@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -36,6 +36,11 @@ pub const LEASE_BYTES: u64 = 16 * 1024 * 1024;
 const OVERHEAD_PCT: u64 = 3;
 /// Socket binds that fail in a row before the handle is dropped (a VPN that forbids bypass, a network gone).
 const BIND_FAILS_MAX: u32 = 3;
+/// Mobile connects that fail in a row with no mobile byte between them before the status says mobile data isn't
+/// reaching the server.
+const FAILING_AFTER: u32 = 3;
+/// Once it is failing, nothing new starts on mobile data this often, so a dead line is asked gently.
+const FAILING_PAUSE: Duration = Duration::from_secs(30);
 const COUNT_FILE: &str = "boost.json";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -89,13 +94,85 @@ struct Registry {
 /// The OS error of the last socket bind to the mobile network that failed, 0 for none, so a phone log says why.
 static LAST_BIND_ERRNO: AtomicI32 = AtomicI32::new(0);
 
+/// Mobile connects that failed since the last mobile byte (or the last change of handle).
+static CONNECT_FAILS: AtomicU32 = AtomicU32::new(0);
+/// One bit per `FailKind` already logged in this run of failures, so a dead line writes one line per kind and not one
+/// per retry.
+static FAIL_LOGGED: AtomicU32 = AtomicU32::new(0);
+
+#[derive(Clone, Copy)]
+enum FailKind {
+    Timeout,
+    Refused,
+    Dns,
+    Other,
+}
+
+impl FailKind {
+    fn word(self) -> &'static str {
+        match self {
+            FailKind::Timeout => "timed out",
+            FailKind::Refused => "refused",
+            FailKind::Dns => "name lookup",
+            FailKind::Other => "other",
+        }
+    }
+
+    fn of(e: &io::Error) -> Self {
+        match e.kind() {
+            io::ErrorKind::TimedOut => FailKind::Timeout,
+            io::ErrorKind::ConnectionRefused => FailKind::Refused,
+            _ => FailKind::Other,
+        }
+    }
+}
+
+/// Counts a mobile connect that failed. Binding failures count here too; `bind_result` has its own line for them.
+fn count_connect_failure() {
+    CONNECT_FAILS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Counts a failed mobile connect and logs it the first time its kind shows up in a run of failures. Only the kind and
+/// the OS error are written, never the address: the same privacy as the other boost lines.
+fn note_connect_failure(kind: FailKind, e: &io::Error) {
+    count_connect_failure();
+    let bit = 1u32 << (kind as u32);
+    if FAIL_LOGGED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+        tracing::info!("boost: mobile connect failed ({}): {e}", kind.word());
+    }
+}
+
+/// A byte came over mobile data, so the line works: the run of failures ends and the next one is logged afresh.
+fn connect_works() {
+    if CONNECT_FAILS.load(Ordering::Relaxed) != 0 {
+        CONNECT_FAILS.store(0, Ordering::Relaxed);
+        FAIL_LOGGED.store(0, Ordering::Relaxed);
+    }
+}
+
+/// True after several mobile connects failed in a row with no mobile byte between them.
+pub fn mobile_failing() -> bool {
+    CONNECT_FAILS.load(Ordering::Relaxed) >= FAILING_AFTER
+}
+
+/// How long nothing new starts on mobile data after a mobile connection broke: `normal`, or longer while mobile data
+/// is failing.
+pub fn lost_pause(normal: Duration) -> Duration {
+    if mobile_failing() {
+        FAILING_PAUSE.max(normal)
+    } else {
+        normal
+    }
+}
+
 static REG: LazyLock<Mutex<Registry>> = LazyLock::new(|| Mutex::new(Registry::default()));
 
 /// Kotlin's word on the mobile network: its handle, or 0 for none. Any change cancels every registered mobile
 /// connection before this returns, those still connecting included.
 pub fn set_network(handle: u64) {
     let mut r = REG.lock();
-    if handle == 0 || r.handle != handle {
+    let changed = r.handle != handle;
+    if handle == 0 || changed {
         for c in r.live.values() {
             c.cancel();
         }
@@ -103,6 +180,11 @@ pub fn set_network(handle: u64) {
     r.handle = handle;
     r.bind_fails = 0;
     r.bind_failed = false;
+    // A new network, or none, is a new chance: what failed on the old one says nothing about it.
+    if handle == 0 || changed {
+        CONNECT_FAILS.store(0, Ordering::Relaxed);
+        FAIL_LOGGED.store(0, Ordering::Relaxed);
+    }
 }
 
 /// True while a handle is set: new mobile connections may start.
@@ -280,13 +362,21 @@ pub async fn connect_on(host: &str, port: u16) -> io::Result<(TcpStream, Ticket)
         Ok(ip) => vec![SocketAddr::new(ip, port)],
         Err(_) => {
             let lookup = tokio::task::spawn_blocking(move || net::resolve(handle, &host_owned, port));
-            tokio::select! {
+            let found = tokio::select! {
                 _ = cancel.cancelled() => return Err(refused("boost stopped")),
-                r = lookup => r.map_err(|_| refused("lookup stopped"))??,
+                r = lookup => r.map_err(|_| refused("lookup stopped"))?,
+            };
+            match found {
+                Ok(a) => a,
+                Err(e) => {
+                    note_connect_failure(FailKind::Dns, &e);
+                    return Err(e);
+                }
             }
         }
     };
     let mut last = refused("no address");
+    let mut tried = false;
     for addr in addrs.into_iter().filter(|a| public(a.ip())).take(2) {
         let sock = if addr.is_ipv4() { tokio::net::TcpSocket::new_v4()? } else { tokio::net::TcpSocket::new_v6()? };
         #[cfg(unix)]
@@ -295,11 +385,13 @@ pub async fn connect_on(host: &str, port: u16) -> io::Result<(TcpStream, Ticket)
             if let Err(e) = net::bind(handle, sock.as_raw_fd()) {
                 LAST_BIND_ERRNO.store(e.raw_os_error().unwrap_or(-1), Ordering::Relaxed);
                 tracing::info!("boost: socket bind to the mobile network failed: {e}");
+                count_connect_failure();
                 bind_result(handle, false);
                 return Err(e);
             }
         }
         bind_result(handle, true);
+        tried = true;
         // Tests tell a relay connection from any other at the far end by its port, so it is noted before connecting.
         #[cfg(test)]
         if addr.is_ipv4() && sock.bind(SocketAddr::from(([127, 0, 0, 1], 0))).is_ok() {
@@ -314,10 +406,20 @@ pub async fn connect_on(host: &str, port: u16) -> io::Result<(TcpStream, Ticket)
                     let _ = s.set_nodelay(true);
                     return Ok((s, t));
                 }
-                Ok(Err(e)) => last = e,
-                Err(_) => last = io::Error::new(io::ErrorKind::TimedOut, "connect timed out"),
+                Ok(Err(e)) => {
+                    note_connect_failure(FailKind::of(&e), &e);
+                    last = e;
+                }
+                Err(_) => {
+                    last = io::Error::new(io::ErrorKind::TimedOut, "connect timed out");
+                    note_connect_failure(FailKind::Timeout, &last);
+                }
             },
         }
+    }
+    if !tried {
+        // The name gave nothing a mobile connection may use (no answer, or only local addresses).
+        note_connect_failure(FailKind::Dns, &last);
     }
     Err(last)
 }
@@ -783,6 +885,7 @@ pub fn status_json() -> serde_json::Value {
         "mobile_conns": conns,
         "bind_failed": bind_failed,
         "bind_errno": LAST_BIND_ERRNO.load(Ordering::Relaxed),
+        "mobile_failing": mobile_failing(),
     })
 }
 
@@ -971,6 +1074,7 @@ where
             break;
         }
         MOBILE_BYTES.fetch_add(n as u64, Ordering::Relaxed);
+        connect_works();
         if w.write_all(&buf[..n]).await.is_err() {
             break;
         }
@@ -1364,6 +1468,37 @@ mod tests {
         assert!(!network_on());
         assert_eq!(status_json()["bind_failed"], true);
         set_network(0);
+    }
+
+    #[tokio::test]
+    async fn three_failed_connects_with_no_mobile_byte_say_mobile_data_is_failing() {
+        let _g = test_lock();
+        let d = tmpdir("failing");
+        fresh(&d, 100 * 1024 * 1024);
+        set_network(9);
+        // A port nothing listens on: every connect is refused.
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        assert_eq!(status_json()["mobile_failing"], false);
+        for i in 0..3 {
+            assert_eq!(status_json()["mobile_failing"], false, "failing too early, after {i}");
+            assert!(connect_on("127.0.0.1", port).await.is_err());
+        }
+        assert_eq!(status_json()["mobile_failing"], true);
+        assert_eq!(lost_pause(Duration::from_secs(5)), FAILING_PAUSE);
+        // A mobile byte ends the run of failures.
+        connect_works();
+        assert_eq!(status_json()["mobile_failing"], false);
+        assert_eq!(lost_pause(Duration::from_secs(5)), Duration::from_secs(5));
+        // A new network is a fresh start too.
+        for _ in 0..3 {
+            let _ = connect_on("127.0.0.1", port).await;
+        }
+        assert!(mobile_failing());
+        set_network(0);
+        assert!(!mobile_failing());
     }
 
     #[test]

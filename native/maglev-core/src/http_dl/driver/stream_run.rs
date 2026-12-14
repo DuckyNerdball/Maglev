@@ -891,7 +891,8 @@ impl Downloads {
             m.pause_until = Some(m.pause_until.unwrap_or(now).max(now + wait));
         }
         if lost {
-            m.pause_until = Some(m.pause_until.unwrap_or(now).max(now + MOBILE_LOST_PAUSE));
+            // Slower while connects keep failing: asking a dead line every 5 s helps no one.
+            m.pause_until = Some(m.pause_until.unwrap_or(now).max(now + boost::lost_pause(MOBILE_LOST_PAUSE)));
         }
         if refused || !boost::enabled() {
             for f in window.0.iter_mut().filter(|f| f.mobile) {

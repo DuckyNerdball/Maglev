@@ -279,6 +279,7 @@ It is one row on `colors.surface` with a 1px `colors.border` hairline and `radiu
 | Boosting | `boost` (zap) | Boost on | `↓ 6.1 MB/s on mobile data · 312 MB of 1 GB today` | Stop |
 | Waiting, first 20 s | `boost` | Boost is starting | Waiting for mobile data | Stop |
 | Waiting, after 20 s | `boostOff` (zap-off) | Mobile data isn't available | Turn on mobile data to boost. | (none) |
+| Mobile data connected but failing | `boostOff` | Mobile data isn't reaching the server | Wi-Fi carries on. Boost mode keeps trying. | Stop |
 | Paused: limit reached | `boostOff` | Boost paused | You've used today's 1 GB. Wi-Fi carries on. | Change limit |
 | Off: VPN | `boostOff` | Boost is off while a VPN is on | Your VPN keeps your address hidden. | (none) |
 | Off: roaming | `boostOff` | Boost is off while roaming | (none) | (none) |
