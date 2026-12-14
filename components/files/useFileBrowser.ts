@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { BackHandler } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import {
@@ -63,6 +63,11 @@ export function useFileBrowser<T extends TreeFile>(files: readonly T[], backEnab
 
   const view = useMemo(() => buildView(tree, { dir: dirState, query: deferredQuery, show, sort }), [tree, dirState, deferredQuery, show, sort]);
   const dir = view.dir;
+  // A Show chip can empty the folder being looked at. The view stands in a folder above; make that the real place, so
+  // Clear does not jump back into the folder.
+  useEffect(() => {
+    if (!view.flat && dirState !== view.dir) setDir(view.dir);
+  }, [view.flat, view.dir, dirState]);
   const canGoUp = dir !== '' && !view.flat;
   const goUp = useCallback(() => setDir(parentDir(dir)), [dir]);
 

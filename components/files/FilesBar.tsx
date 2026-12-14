@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, radius, spacing, type } from '../../constants/theme';
+import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { addTorrentFilterCopy, folderViewCopy as copy } from '../../constants/copy';
 import type { TickState } from '../../utils/fileTree';
 import { Button, IconButton, TextField } from '../ui';
@@ -20,6 +20,8 @@ interface Props {
   /** Search and sort need two files or more. */
   canSearch: boolean;
   searchTestID?: string;
+  /** The select-all box. Default on. The torrent page shows it only in selection mode, where it means "select". */
+  showBox?: boolean;
   /** The screen's own tools under the bar: the room-left bar, Biggest first, Check again. */
   children?: React.ReactNode;
 }
@@ -28,32 +30,61 @@ interface Props {
  * The summary card over a file list: a box that ticks what is visible, how much is picked, and the search and sort
  * buttons. It replaces the All and None buttons, the filter box and the extension chips.
  */
-export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTone = 'muted', canSearch, searchTestID, children }: Props) {
+export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTone = 'muted', canSearch, searchTestID, showBox = true, children }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { view, filtering } = browser;
-  const boxLabel = filtering
+  // A Show chip on its own keeps the folders: the box and the counts then belong to the folder being looked at.
+  const inFolder = !view.flat && view.dir !== '';
+  const boxLabel = filtering && !inFolder
     ? boxState === 'all' ? addTorrentFilterCopy.deselectAllMatching : addTorrentFilterCopy.selectAllMatching
     : browser.dirLabel
       ? boxState === 'all' ? copy.deselectAllIn(browser.dirLabel) : copy.selectAllIn(browser.dirLabel)
       : boxState === 'all' ? addTorrentFilterCopy.deselectAll : addTorrentFilterCopy.selectAll;
   const toneColor = subtitleTone === 'bad' ? colors.danger : subtitleTone === 'warn' ? colors.warning : colors.textMuted;
   const kindWord = browser.show ? copy.kinds[browser.show] : null;
-  const matchLine = filtering ? [copy.matches(view.matched.length), kindWord ? copy.only(kindWord) : null].filter(Boolean).join(' · ') : null;
+  const hasQuery = browser.query.trim().length > 0;
+  const matchLine = filtering
+    ? [hasQuery ? copy.matches(inFolder ? view.visible.length : view.matched.length) : null, kindWord ? copy.only(kindWord) : null].filter(Boolean).join(' · ')
+    : null;
+  const searching = canSearch && browser.searchOpen;
 
   return (
     <View style={styles.card}>
       <View style={styles.head}>
-        <Checkbox
-          checked={boxState === 'all' ? true : boxState === 'some' ? 'mixed' : false}
-          onChange={onBox}
-          disabled={view.visible.length === 0}
-          accessibilityLabel={boxLabel}
-        />
-        <View style={styles.body}>
-          <Text style={styles.title}>{title}</Text>
-          {subtitle ? <Text style={[styles.sub, { color: toneColor }]}>{subtitle}</Text> : null}
-        </View>
+        {showBox ? (
+          <Checkbox
+            checked={boxState === 'all' ? true : boxState === 'some' ? 'mixed' : false}
+            onChange={onBox}
+            disabled={view.visible.length === 0}
+            accessibilityLabel={boxLabel}
+          />
+        ) : (
+          <View style={styles.boxSpacer} />
+        )}
+        {searching ? (
+          <View style={styles.field}>
+            <TextField
+              leadingIcon="search"
+              clearable
+              clearLabel={addTorrentFilterCopy.clear}
+              size="lg"
+              mono
+              autoFocus
+              value={browser.query}
+              onChangeText={browser.setQuery}
+              placeholder={addTorrentFilterCopy.placeholder}
+              returnKeyType="search"
+              accessibilityLabel={addTorrentFilterCopy.label}
+              testID={searchTestID}
+            />
+          </View>
+        ) : (
+          <View style={styles.body}>
+            <Text style={styles.title}>{title}</Text>
+            {subtitle ? <Text style={[styles.sub, { color: toneColor }]}>{subtitle}</Text> : null}
+          </View>
+        )}
         {canSearch ? (
           <>
             <IconButton
@@ -67,25 +98,6 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
           </>
         ) : null}
       </View>
-
-      {canSearch && browser.searchOpen ? (
-        <View style={styles.field}>
-          <TextField
-            leadingIcon="search"
-            clearable
-            clearLabel={addTorrentFilterCopy.clear}
-            size="lg"
-            mono
-            autoFocus
-            value={browser.query}
-            onChangeText={browser.setQuery}
-            placeholder={addTorrentFilterCopy.placeholder}
-            returnKeyType="search"
-            accessibilityLabel={addTorrentFilterCopy.label}
-            testID={searchTestID}
-          />
-        </View>
-      ) : null}
 
       {matchLine ? (
         <View style={styles.matchRow}>
@@ -125,7 +137,8 @@ const makeStyles = (c: ThemeColors) =>
     body: { flex: 1, paddingVertical: spacing.sm, gap: 2 },
     title: { ...type.mono, fontSize: type.size.md, color: c.text },
     sub: { ...type.body, fontSize: type.size.sm },
-    field: { paddingLeft: spacing.sm },
+    field: { flex: 1, paddingVertical: spacing.xs },
+    boxSpacer: { width: touch.min },
     matchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingLeft: spacing.md },
     match: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, flexShrink: 1 },
   });

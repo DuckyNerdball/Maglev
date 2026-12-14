@@ -44,6 +44,17 @@ export const DEFAULT_FILE_SORT: FileSort = { key: 'name', dir: 'asc' };
 
 const SUBTITLE_EXT = new Set(['srt', 'sub', 'ass', 'ssa', 'vtt', 'idx', 'sup']);
 
+/** Kind and lower-cased path of a file, worked out once per file object: a view is rebuilt on every search key and sort change. */
+const metaCache = new WeakMap<object, { kind: ShowKind; lower: string }>();
+function metaOf(f: { path: string }): { kind: ShowKind; lower: string } {
+  let m = metaCache.get(f);
+  if (!m) {
+    m = { kind: showKind(f.path), lower: f.path.toLowerCase() };
+    metaCache.set(f, m);
+  }
+  return m;
+}
+
 const segmentsOf = (path: string): string[] => {
   const segs = path.split('/').filter((s) => s.length > 0);
   return segs.length > 0 ? segs : [path];
@@ -126,6 +137,8 @@ export function tickTotals(files: readonly TreeFile[], selected: ReadonlySet<num
 export function tickedProgress(
   files: readonly TreeFile[],
   selected: ReadonlySet<number>,
+  /** Where a file's bytes on disk come from. Default: the file's own `progressBytes`. The torrent page reads them fresh each tick from a map, so the tree itself never rebuilds for progress. */
+  bytesOf?: (f: TreeFile) => number,
 ): { doneBytes: number; wantBytes: number; allDone: boolean; fraction: number } {
   let doneBytes = 0;
   let wantBytes = 0;
@@ -135,7 +148,7 @@ export function tickedProgress(
     if (!selected.has(f.index)) continue;
     any = true;
     wantBytes += f.length;
-    const have = Math.min(Math.max(f.progressBytes ?? 0, 0), f.length);
+    const have = Math.min(Math.max((bytesOf ? bytesOf(f) : f.progressBytes) ?? 0, 0), f.length);
     doneBytes += have;
     if (f.length > 0 && have < f.length) allDone = false;
   }
@@ -164,11 +177,21 @@ export function setFiles(selected: ReadonlySet<number>, files: readonly Pick<Tre
 }
 
 const CHUNK = /(\d+)|(\D+)/g;
+const chunkCache = new Map<string, string[]>();
+function chunksOf(name: string): string[] {
+  let c = chunkCache.get(name);
+  if (!c) {
+    if (chunkCache.size > 20000) chunkCache.clear();
+    c = name.toLowerCase().match(CHUNK) ?? [];
+    chunkCache.set(name, c);
+  }
+  return c;
+}
 
 /** Names the way people count: "Episode 2" before "Episode 10", capitals ignored. */
 export function compareNames(a: string, b: string): number {
-  const ca = a.toLowerCase().match(CHUNK) ?? [];
-  const cb = b.toLowerCase().match(CHUNK) ?? [];
+  const ca = chunksOf(a);
+  const cb = chunksOf(b);
   for (let i = 0; i < Math.min(ca.length, cb.length); i++) {
     const x = ca[i];
     const y = cb[i];
@@ -176,10 +199,17 @@ export function compareNames(a: string, b: string): number {
     const nx = /^\d/.test(x);
     const ny = /^\d/.test(y);
     if (nx && ny) {
-      const d = Number(x) - Number(y);
-      if (d !== 0) return d < 0 ? -1 : 1;
+      // Digit runs of any length compare as text once the leading zeros are gone: Number() would lose the last digits.
+      const sx = x.replace(/^0+/, '');
+      const sy = y.replace(/^0+/, '');
+      if (sx.length !== sy.length) return sx.length < sy.length ? -1 : 1;
+      if (sx !== sy) return sx < sy ? -1 : 1;
       if (x.length !== y.length) return x.length - y.length;
-    } else return x < y ? -1 : 1;
+    } else {
+      const d = x.localeCompare(y, undefined, { sensitivity: 'base' });
+      if (d !== 0) return d < 0 ? -1 : 1;
+      return x < y ? -1 : 1;
+    }
   }
   if (ca.length !== cb.length) return ca.length - cb.length;
   return a < b ? -1 : a > b ? 1 : 0;
@@ -243,10 +273,10 @@ function sortFolders<T extends TreeFile>(list: readonly DirNode<T>[], sort: File
  */
 export function buildView<T extends TreeFile>(tree: FileTree<T>, opts: FileViewOptions): FileView<T> {
   const q = opts.query.trim().toLowerCase();
-  const queried = q ? tree.files.filter((f) => f.path.toLowerCase().includes(q)) : [...tree.files];
+  const queried = q ? tree.files.filter((f) => metaOf(f).lower.includes(q)) : [...tree.files];
   const counts = { all: queried.length, video: 0, audio: 0, subtitles: 0, image: 0, other: 0 };
-  for (const f of queried) counts[showKind(f.path)]++;
-  const matched = opts.show ? queried.filter((f) => showKind(f.path) === opts.show) : queried;
+  for (const f of queried) counts[metaOf(f).kind]++;
+  const matched = opts.show ? queried.filter((f) => metaOf(f).kind === opts.show) : queried;
   const filtering = q.length > 0 || opts.show !== null;
   const labelOf = (f: T) => (tree.hasFolders ? tree.rel.get(f.index) ?? f.path : f.path);
 
@@ -259,7 +289,10 @@ export function buildView<T extends TreeFile>(tree: FileTree<T>, opts: FileViewO
 
   // Only a Show chip is on: browse the folders of just that kind.
   const shown = opts.show ? buildTree(matched, { root: tree.root, hasFolders: true }) : tree;
-  const node = shown.dirs.get(opts.dir) ?? shown.top;
+  // A folder the chip emptied is gone: stand in the nearest folder above that still has files.
+  let want = opts.dir;
+  while (want !== '' && !shown.dirs.has(want)) want = parentDir(want);
+  const node = shown.dirs.get(want) ?? shown.top;
   const rows: FileRow<T>[] = [];
   if (node.path !== '') rows.push({ kind: 'up', key: 'up', parent: parentDir(node.path) });
   for (const d of sortFolders(node.folders, opts.sort)) rows.push({ kind: 'folder', key: 'd:' + d.path, node: d });

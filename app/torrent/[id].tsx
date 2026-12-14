@@ -475,9 +475,31 @@ export default function TorrentDetailScreen() {
     [detail, pending],
   );
   // Folders, search, Show chip and sort of the Files tab. Android back goes up a folder while that tab is open.
-  const browser = useFileBrowser(files, tab === 'files');
+  // The tree, counts and sort depend on names, sizes and priorities only. Bytes on disk change every tick, so they are read
+  // from a map at render and the list handed to the tree stays the same object until one of those fields changes.
+  const prevStruct = useRef<readonly DetailFile[]>([]);
+  const structFiles = useMemo(() => {
+    const prev = prevStruct.current;
+    const same =
+      prev.length === files.length &&
+      files.every((f, i) => {
+        const p = prev[i];
+        return p.index === f.index && p.path === f.path && p.length === f.length && p.included === f.included && p.priority === f.priority;
+      });
+    if (same) return prev;
+    prevStruct.current = files;
+    return files;
+  }, [files]);
+  // The newest copy of each file (bytes on disk, stream-ready bytes), for the rows on screen.
+  const fileByIndex = useMemo(() => {
+    const m = new Map<number, DetailFile>();
+    for (const f of files) m.set(f.index, f);
+    return m;
+  }, [files]);
+  const bytesOf = useCallback((f: { index: number }) => fileByIndex.get(f.index)?.progressBytes ?? 0, [fileByIndex]);
+  const browser = useFileBrowser(structFiles, tab === 'files');
   // The files that are wanted (not skipped): what a folder's size, count and progress are worked out from.
-  const includedSet = useMemo(() => new Set(files.filter((f) => f.included).map((f) => f.index)), [files]);
+  const includedSet = useMemo(() => new Set(structFiles.filter((f) => f.included).map((f) => f.index)), [structFiles]);
   // A selection survives moving between folders. What a search or Show chip hides must not stay selected, or Remove
   // could delete a file the user can no longer see.
   const matchedFiles = browser.view.matched;
@@ -1044,8 +1066,8 @@ export default function TorrentDetailScreen() {
   // Every included file is complete, so Open / Share / Open folder show.
   const includedFiles = files.filter((f) => f.included && f.length > 0);
   // The bar over the file list: done of wanted for the whole torrent, or for the folder looked at.
-  const barFiles = browser.dir !== '' && !browser.flat ? browser.view.visible : files;
-  const barProgress = tickedProgress(barFiles, includedSet);
+  const barFiles = browser.dir !== '' && !browser.flat ? browser.view.visible : structFiles;
+  const barProgress = tickedProgress(barFiles, includedSet, bytesOf);
   const skippedCount = files.length - includedSet.size;
   const filesBarTitle =
     browser.dir !== '' && !browser.flat
@@ -1295,6 +1317,7 @@ export default function TorrentDetailScreen() {
             title={filesBarTitle}
             subtitle={filesBarSubtitle}
             canSearch
+            showBox={!!selection}
             searchTestID="detail-file-filter"
           />
         </View>
@@ -1361,10 +1384,19 @@ export default function TorrentDetailScreen() {
             if (row.kind === 'folder') {
               const node = row.node;
               const wanted = tickTotals(node.all, includedSet);
-              const prog = tickedProgress(node.all, includedSet);
+              const prog = tickedProgress(node.all, includedSet, bytesOf);
+              const missingHere = missingSet.size > 0 ? node.all.reduce((n, f) => n + (missingSet.has(f.index) ? 1 : 0), 0) : 0;
+              const picked0 = selection ? tickTotals(node.all, selection).count : 0;
               const { line } = folderDoneLine(node.bytes, wanted, node.all.length, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined);
               const pct = Math.floor(prog.fraction * 100);
               const lead = wanted.count === 0 ? undefined : prog.allDone ? folderViewCopy.done : `${pct}%`;
+              const spokenExtra = [
+                wanted.count > 0 ? lead?.replace('%', ' percent') : undefined,
+                selection ? (picked0 === node.all.length ? folderViewCopy.selection.all : picked0 === 0 ? folderViewCopy.selection.none : folderViewCopy.selection.some(picked0, node.all.length)) : undefined,
+                missingHere > 0 ? folderViewCopy.missing(missingHere) : undefined,
+              ]
+                .filter(Boolean)
+                .join(', ');
               const picked = selection ? tickState(node.all, selection) : tickState(node.all, includedSet);
               return (
                 <FolderRow
@@ -1376,26 +1408,28 @@ export default function TorrentDetailScreen() {
                   skipped={wanted.count === 0}
                   showBox={!!selection}
                   selected={!!selection && picked === 'all'}
+                  missing={missingHere}
                   progress={wanted.count === 0 ? undefined : prog.fraction}
                   paused={snap.state === 'PAUSED'}
-                  onToggle={() =>
+                  onToggle={() => {
+                    haptic('select');
                     setSelection((prev) => {
                       const next = toggleFiles(prev ?? NO_SELECTION, node.all);
                       return next.size === 0 ? null : next;
-                    })
-                  }
+                    });
+                  }}
                   onPress={() => browser.enter(node.path)}
                   onLongPress={() => {
                     haptic('select');
                     setSelection((prev) => prev ?? new Set(node.all.map((f) => f.index)));
                   }}
-                  accessibilityLabel={folderSpoken(node.name, node.all.length, wanted.count, wanted.count > 0 ? lead?.replace('%', ' percent') : undefined, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined)}
+                  accessibilityLabel={folderSpoken(node.name, node.all.length, wanted.count, spokenExtra || undefined, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined, 'wanted')}
                   boxLabel={folderViewCopy.selectFolder(node.name)}
                   arrivalIndex={filesArriving ? index : undefined}
                 />
               );
             }
-            const file = row.file;
+            const file = fileByIndex.get(row.file.index) ?? row.file;
             return (
               <ArrivalSlide index={filesArriving ? index : undefined}>
               <FileListRow
@@ -1426,7 +1460,7 @@ export default function TorrentDetailScreen() {
         initialNumToRender={12}
         windowSize={7}
         keyboardShouldPersistTaps="handled"
-        extraData={[selection, missingSet]}
+        extraData={[selection, missingSet, fileByIndex]}
       />
 
       {/* Outside the list so it is on screen wherever the list is scrolled: a result of a tap in the selection bar

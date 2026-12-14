@@ -2518,6 +2518,10 @@ export const folderViewCopy = {
   openFolder: 'Opens the folder',
   folderWord: 'folder',
   ticked: { all: 'all ticked', some: (k: number, n: number) => `${k} of ${n} ticked`, none: 'none ticked' },
+  /** The torrent page says what is wanted, not what is ticked: a box there only means "selected" in selection mode. */
+  wanted: { all: 'all wanted', some: (k: number, n: number) => `${k} of ${n} wanted`, none: 'all skipped' },
+  selection: { all: 'selected', some: (k: number, n: number) => `${k} of ${n} selected`, none: 'not selected' },
+  missing: (n: number) => `${n} missing`,
   selectAllIn: (name: string) => `Select all files in ${name}`,
   deselectAllIn: (name: string) => `Deselect all files in ${name}`,
   tickFolder: (name: string) => `Include all files in ${name}`,

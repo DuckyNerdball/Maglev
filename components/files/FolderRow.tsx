@@ -25,6 +25,8 @@ interface Props {
   onToggle: () => void;
   onPress: () => void;
   onLongPress?: () => void;
+  /** Files of this folder that were deleted outside Maglev: "3 missing", in the danger colour after the line. */
+  missing?: number;
   /** Selection mode on the torrent page: the card has an accent border while it is fully selected. */
   selected?: boolean;
   /** 0 to 1: the full-width bar under the row, for the torrent page. */
@@ -52,6 +54,7 @@ function FolderRowBase({
   onPress,
   onLongPress,
   selected = false,
+  missing = 0,
   progress,
   paused = false,
   accessibilityLabel,
@@ -84,6 +87,7 @@ function FolderRowBase({
                 {lead ? <Text style={leadDone ? styles.leadDone : undefined}>{lead}</Text> : null}
                 {lead ? ' · ' : ''}
                 {line}
+                {missing > 0 ? <Text style={styles.missing}>{` · ${copy.missing(missing)}`}</Text> : null}
               </Text>
             </View>
             <PixelIcon name="chevron-right" size={20} color={colors.textMuted} />
@@ -122,8 +126,9 @@ export function folderDoneLine(totalBytes: number, ticked: { count: number; byte
 }
 
 /** What a screen reader says for a folder row: "Season 1, folder, 18 files, all ticked". */
-export function folderSpoken(name: string, fileCount: number, ticked: number, extra?: string, noun?: string): string {
-  const state = ticked === fileCount ? copy.ticked.all : ticked === 0 ? copy.ticked.none : copy.ticked.some(ticked, fileCount);
+export function folderSpoken(name: string, fileCount: number, ticked: number, extra?: string, noun?: string, words: 'ticked' | 'wanted' = 'ticked'): string {
+  const w = words === 'wanted' ? copy.wanted : copy.ticked;
+  const state = ticked === fileCount ? w.all : ticked === 0 ? w.none : w.some(ticked, fileCount);
   return [name, copy.folderWord, noun ? `${fileCount} ${noun}` : copy.files(fileCount), state, extra].filter(Boolean).join(', ');
 }
 
@@ -155,5 +160,6 @@ const makeStyles = (c: ThemeColors) =>
     nameOff: { color: c.textMuted },
     line: { ...type.mono, fontSize: type.size.xs, color: c.textMuted, marginTop: 2 },
     leadDone: { color: c.success },
+    missing: { color: c.danger },
     bar: { paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
   });

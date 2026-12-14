@@ -1,6 +1,6 @@
 # Folders in torrent file lists
 
-Status: design. Planned for after 1.6. The approved mockup is folder view v7 (kept by the maintainer). One shared implementation serves three screens: Add torrent (and the debrid "already has it" list on that screen), the torrent page's Files tab, and the debrid Choose files page. It is UI and pure functions, so it has no state model.
+Status: shipped in 1.6. One shared implementation serves three screens: Add torrent (and the debrid "already has it" list on that screen), the torrent page's Files tab, and the debrid Choose files page. It is UI and pure functions, so it has no state model.
 
 ## When the view appears
 

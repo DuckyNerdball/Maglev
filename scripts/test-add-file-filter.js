@@ -112,6 +112,25 @@ async function main() {
   const elapsed = Date.now() - t0;
   check(`20,000 files: build, search and open a folder in under 500 ms (${elapsed} ms)`, elapsed < 500 && hit.rows.length === 1 && hit.rows[0].file.index === 19_999 && open.dir === 'Disc 7' && open.visible.length === 400);
 
+  console.log('\nfixes');
+  check('long digit runs compare exactly, past what a Number holds', compareNames('x 12345678901234567891', 'x 12345678901234567890') > 0 && compareNames('a007', 'a7') > 0 && compareNames('a7', 'a007') < 0 && compareNames('a 9', 'a 10') < 0);
+  check('text chunks ignore capitals and accents of case', compareNames('Banana', 'apple') > 0 && compareNames('APPLE', 'banana') < 0);
+  {
+    const t = buildTree([f(0, 'R/A/x.mkv', 10), f(1, 'R/A/y.srt', 1), f(2, 'R/B/z.mkv', 10)]);
+    const gone = view(t, { dir: 'A', show: 'image' });
+    check('a Show chip that empties the folder stands in the nearest folder above', gone.dir === '' && !gone.flat, gone.dir);
+    const deep = buildTree([f(0, 'R/A/B/C/x.mkv', 10), f(1, 'R/A/B/y.srt', 1), f(2, 'R/Z/z.mkv', 10)]);
+    check('and goes up one level at a time to a folder that still has files', view(deep, { dir: 'A/B/C', show: 'subtitles' }).dir === 'A/B', view(deep, { dir: 'A/B/C', show: 'subtitles' }).dir);
+    const lonely = view(t, { dir: 'A', show: 'video' });
+    check('a Show chip that keeps the folder stays in it', lonely.dir === 'A' && lonely.visible.length === 1);
+  }
+  {
+    const tf = [f(0, 'a.mkv', 100, 0), f(1, 'b.mkv', 100, 0)];
+    const fresh = { 0: 100, 1: 40 };
+    const p = tickedProgress(tf, new Set([0, 1]), (x) => fresh[x.index]);
+    check('progress can be read from outside the tree, so a tick never rebuilds it', p.doneBytes === 140 && p.wantBytes === 200 && !p.allDone, p);
+  }
+
   console.log('\nscreen wiring');
   const addTorrent = read('app/add-torrent.tsx');
   const torrent = read('app/torrent/[id].tsx');
