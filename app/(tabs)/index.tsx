@@ -336,7 +336,7 @@ export default function TransfersScreen() {
 
   // Low-space banner. Free space and what unfinished downloads still need are read at the same
   // moment, so the numbers agree with each other (and the text changes every 30 s, not every tick).
-  // Read again when the unfinished set changes. Unknown free space shows nothing.
+  // Read again when the unfinished set changes. Free space never read shows nothing; a failed read keeps the last one.
   const [lowSpace, setLowSpace] = useState<LowSpaceWarning | null>(null);
   const bannerShown = lowSpace !== null;
   // Link downloads count too: see pendingNeedOf for which states and sizes.
@@ -357,11 +357,16 @@ export default function TransfersScreen() {
       void getFreeSpace()
         .then((res) => {
           if (!alive) return;
+          // A read that failed, or gave no free space, keeps the last warning: clearing it for one read would make the
+          // storage item leave and come back, and with it the bar.
+          if (!res.ok) return;
+          const free = usableFreeOf(res);
+          if (free === null) return;
           // The line named is the storage guard's own reserve, from the total of the volume the guard reads.
-          setLowSpace(res.ok ? lowSpaceWarning(usableFreeOf(res), allRef.current, downloadsRef.current, guardReserveOf(res)) : null);
+          setLowSpace(lowSpaceWarning(free, allRef.current, downloadsRef.current, guardReserveOf(res)));
         })
         .catch(() => {
-          if (alive) setLowSpace(null);
+          // Kept as it was, for the same reason as a failed read.
         });
     };
     read();
