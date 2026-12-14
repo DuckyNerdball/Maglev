@@ -1124,6 +1124,8 @@ enum SliceErr {
     Status,
     /// A 206 that is not the range asked for, or whose body is not that long.
     Wrong,
+    /// A 206 that is a web page, or text, JSON or XML that is not the range asked for: the link leads to a page now.
+    Page,
 }
 
 /// Fetches `len` bytes at `off` of a link: one ranged GET with the link's own headers, cookies and sign-in,
@@ -1147,7 +1149,14 @@ async fn fetch_slice_checked(
         return Err(SliceErr::Status);
     }
     let cr = resp.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok());
-    if cr.and_then(content_range_span) != Some((off, last)) {
+    let ct = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    let span_ok = cr.and_then(content_range_span) == Some((off, last));
+    // Judged as a resume judges its answer (`resume_met_a_page`): a page is not another file, only a link that ran
+    // out, and a text file's own range is still its bytes.
+    if super::rules::is_page(ct) || (ct.is_some() && super::rules::not_a_file(ct) && !span_ok) {
+        return Err(SliceErr::Page);
+    }
+    if !span_ok {
         return Err(SliceErr::Wrong);
     }
     let total = cr.and_then(parse_content_range).and_then(|(_, _, t)| t);
@@ -1229,6 +1238,9 @@ enum Recheck {
     /// The final look got no 206 (a refusal, a page): another file for a plain link. A share link's file address may
     /// just have run out, so `finish_checked` reads the share link again instead (only `check_finished_bare` gives it).
     Refused,
+    /// A web page (or text, JSON or XML) instead of the slice: the link leads to a page now, so it waits for a new
+    /// link with its bytes, as an expired link. Nothing says the file changed.
+    Page,
 }
 
 impl Downloads {
@@ -1261,6 +1273,7 @@ impl Downloads {
                     Err(SliceErr::Net) => return Recheck::Unreachable,
                     Err(SliceErr::Status) => return if strict { Recheck::Refused } else { Recheck::Same },
                     Err(SliceErr::Wrong) => return Recheck::Differs,
+                    Err(SliceErr::Page) => return Recheck::Page,
                     Ok((remote, got_total)) => {
                         if total.is_none() || got_total != total {
                             return Recheck::Differs;

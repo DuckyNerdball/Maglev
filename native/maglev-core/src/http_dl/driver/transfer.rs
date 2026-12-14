@@ -323,6 +323,21 @@ impl Downloads {
                         self.dispatch(&id, Event::ValidatorChanged);
                         return;
                     }
+                    Recheck::Page => {
+                        if share && !read_again {
+                            // A share link's file address answering a page has usually run out: read the share link again.
+                            read_again = true;
+                            self.update(&id, |_, l| l.direct = None);
+                            continue;
+                        }
+                        // The link leads to a page now, as when a resume gets one: wait for a new link with the bytes.
+                        self.update(&id, |r, _| {
+                            r.status = None;
+                            r.page_on_resume = true;
+                        });
+                        self.dispatch(&id, Event::Auth);
+                        return;
+                    }
                     Recheck::Unreachable => {
                         if !self.transient(&id, None).await {
                             return;
@@ -379,8 +394,8 @@ impl Downloads {
                     return;
                 }
             }
-            // A resume answered with anything but the file (a page, text, JSON, or a 200 with no type that doesn't
-            // prove it is the same file) means the link now leads to a page: a sign in, an address that ran out, a
+            // A resume answered with anything but the file (a page, text, JSON, XML, or a 200 that doesn't prove it is
+            // the same file and sends no other ETag or date) means the link now leads to a page: a sign in, an address that ran out, a
             // block, an API's error. Its bytes stay and the download waits for a new link (Change link, Find it on the
             // page). This comes before `judge_get`, which could take such a 200 for the whole file again and empty the
             // part file. No status is kept and `page_on_resume` is set, so the wait reads as an expired link even for
@@ -495,10 +510,9 @@ impl Downloads {
                 }
                 Reply::Event(ev) => {
                     let (state, effects) = self.dispatch(&id, ev);
-                    if ev == Event::NotAFile && (held == 0 || !ranged) {
+                    if ev == Event::NotAFile && held == 0 {
                         // A page is never saved: drop the part file. Bytes of the file written before the page came
-                        // stay, so a new link can go on from them; a request that asked for no range was going to
-                        // write from 0 anyway.
+                        // stay, so a new link can go on from them.
                         self.update(&id, |rec, _| delete_partial(rec));
                     }
                     if effects.contains(&Effect::TruncatePart) {
@@ -1057,14 +1071,15 @@ impl Downloads {
             }
             match self.check_finished_bare(id, client, total).await {
                 Recheck::Same => break,
-                Recheck::Refused if share => {
+                // The finished file can't be vouched for by a page either.
+                Recheck::Refused | Recheck::Page if share => {
                     self.update(id, |_, l| l.direct = None);
                     if read_again && !self.transient(id, None).await {
                         return;
                     }
                     read_again = !read_again;
                 }
-                Recheck::Differs | Recheck::Refused => {
+                Recheck::Differs | Recheck::Refused | Recheck::Page => {
                     self.dispatch(id, Event::ChangedAtEnd);
                     return;
                 }

@@ -557,12 +557,17 @@ async fn a_split_download_answered_with_a_web_page_keeps_every_part() {
 
     // A new link to the same file goes on splitting from each part's own offset.
     st.dead.store(false, SeqCst);
+    // Only what the new link asks for counts: the requests that met the page are dropped.
+    st.ranges.lock().unwrap().clear();
     d.refresh_url("dl_1", &format!("{url}?fresh=1"), "{}").await.unwrap();
     wait_state(&d, "finished").await;
     assert!(std::fs::read(dir.join("big.bin")).unwrap() == data);
     let asked = st.ranges.lock().unwrap().clone();
-    assert!(asked.contains(&format!("bytes={}-{}", segs[1].pos, segs[1].end)), "{asked:?}");
-    assert!(!asked.iter().any(|r| r == &format!("bytes={}-", segs[0].end + 1)), "fell back: {asked:?}");
+    for s in &segs[1..] {
+        assert!(asked.contains(&format!("bytes={}-{}", s.pos, s.end)), "part at {} not asked: {asked:?}", s.pos);
+    }
+    let prefix = crate::http_dl::sidecar::contiguous_prefix(&segs);
+    assert!(!asked.iter().any(|r| r == &format!("bytes={prefix}-")), "fell back: {asked:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

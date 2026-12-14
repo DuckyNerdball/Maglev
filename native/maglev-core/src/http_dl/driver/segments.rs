@@ -513,6 +513,8 @@ impl Downloads {
                         self.dispatch(id, Event::ValidatorChanged);
                         return PartsEnd::Stop;
                     }
+                    // The link leads to a page now: every part stays where it is for a new link.
+                    Recheck::Page => return PartsEnd::Page,
                     Recheck::Unreachable => {
                         if !self.transient(id, None).await {
                             return PartsEnd::Stop;
@@ -851,6 +853,11 @@ impl Downloads {
                         live.bps = 0;
                     });
                     return PartsEnd::Expired;
+                }
+                // A fresh split with nothing written has no bytes to keep: one connection judges the page as any
+                // first request does (not a file, nothing saved).
+                Outcome::Page if held_of(&shared.snapshot()) == 0 => {
+                    return self.fall_back(id, &shared, &mut side, &side_path)
                 }
                 Outcome::Page => {
                     self.flush_parts(id, &shared, &mut side, &side_path);
@@ -1376,9 +1383,16 @@ mod tests {
     fn a_200_or_another_status_on_a_segment_ends_the_split() {
         let h = Headers::default();
         let file = Headers { content_type: Some("application/octet-stream".into()), ..Headers::default() };
-        for s in [200u16, 401, 403, 416, 404, 301] {
+        for s in [401u16, 403, 416, 404, 301] {
             assert_eq!(judge_part(s, &file, 0, 9, 10, "v"), PartReply::Fallback, "{s}");
         }
+        // A 200 ends the split when it is the whole file again, or plainly another file (another ETag). One that
+        // can't tell is a link that ran out: every part waits for a new link.
+        let whole = Headers { content_length: Some(10), etag: Some("v".into()), ..file.clone() };
+        assert_eq!(judge_part(200, &whole, 0, 9, 10, "v"), PartReply::Fallback);
+        let other = Headers { etag: Some("w".into()), ..file.clone() };
+        assert_eq!(judge_part(200, &other, 0, 9, 10, "v"), PartReply::Fallback);
+        assert_eq!(judge_part(200, &file, 0, 9, 10, "v"), PartReply::Page);
         for s in [408u16, 500, 502, 504] {
             assert!(matches!(judge_part(s, &h, 0, 9, 10, "v"), PartReply::Retry { .. }), "{s}");
         }

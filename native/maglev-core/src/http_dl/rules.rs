@@ -109,8 +109,8 @@ pub fn is_page(content_type: Option<&str>) -> bool {
         .unwrap_or(false)
 }
 
-/// An answer that does not look like file bytes: a page, any text, JSON (an API's `{"error": ...}`), or no type at
-/// all. Only used on an answer to a resume, where the probe already said what the file is: a host whose link ran
+/// An answer that does not look like file bytes: a page, any text, JSON (an API's `{"error": ...}`), XML (an S3 or
+/// CDN error), or no type at all. Only used on an answer to a resume, where the probe already said what the file is: a host whose link ran
 /// out answers with one of these, often as 200 and often with no length or validator.
 pub fn not_a_file(content_type: Option<&str>) -> bool {
     let Some(c) = content_type else {
@@ -122,6 +122,8 @@ pub fn not_a_file(content_type: Option<&str>) -> bool {
         || main.starts_with("text/")
         || main == "application/json"
         || main.ends_with("+json")
+        || main == "application/xml"
+        || main.ends_with("+xml")
 }
 
 /// An HLS or DASH playlist, by its type or by the end of the link's path.
@@ -251,7 +253,8 @@ pub fn judge_response(status: u16, h: &Headers, held: u64, total: Option<u64>, r
 ///
 /// A 200 to a resume empties the part file and starts over, so it is taken only when it can still be the same file:
 /// a length or validator that differs from the stored one is a changed file instead, and the bytes held stay until
-/// the user picks Start over. A server that ignores `Range` and sends the same file again still starts over.
+/// the user picks Start over. The driver asks `resume_met_a_page` first, which sends every such 200 that does not
+/// carry another validator to a new link instead. A server that ignores `Range` and sends the same file again still starts over.
 pub fn judge_get(
     status: u16,
     h: &Headers,
@@ -307,7 +310,11 @@ fn proves_same_file(h: &Headers, total: Option<u64>, validator: Option<&str>) ->
 /// to the same tag), a date with `Last-Modified`. None when the answer does not send that header.
 pub(crate) fn validator_matches(h: &Headers, stored: &str) -> Option<bool> {
     let stored = stored.trim();
-    let is_date = !stored.starts_with('"') && (stored.to_ascii_uppercase().ends_with("GMT") || stored.contains(", "));
+    // `pick_validator` stores an ETag as sent (quoted, or bare from a server that skips the quotes) and a date as
+    // sent, so the stored text itself says which it is: anything quoted is an ETag, anything that reads as an HTTP
+    // date (any of its three forms) is a date, and the rest is a bare ETag.
+    let quoted = stored.starts_with('"') || stored.starts_with("W/") || stored.starts_with("w/");
+    let is_date = !quoted && is_http_date(stored);
     let got = if is_date {
         h.last_modified.as_deref().map(str::trim)
     } else {
@@ -319,6 +326,39 @@ pub(crate) fn validator_matches(h: &Headers, stored: &str) -> Option<bool> {
     got.filter(|g| !g.is_empty()).map(|g| g == stored)
 }
 
+/// An HTTP date in any of the three forms a server may send: `Sun, 06 Nov 1994 08:49:37 GMT` (the usual one),
+/// `Sunday, 06-Nov-94 08:49:37 GMT` (RFC 850) and `Sun Nov  6 08:49:37 1994` (asctime). Only the shape is checked:
+/// telling a date from an ETag needs no calendar.
+fn is_http_date(s: &str) -> bool {
+    const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    let lower = s.to_ascii_lowercase();
+    let t: Vec<&str> = lower.split_whitespace().collect();
+    let num = |x: &str, min: usize, max: usize| (min..=max).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit());
+    let day = |x: &str| x.len() >= 3 && x.bytes().all(|b| b.is_ascii_alphabetic()) && DAYS.contains(&&x[..3]);
+    let month = |x: &str| MONTHS.contains(&x);
+    let time = |x: &str| {
+        let p: Vec<&str> = x.split(':').collect();
+        p.len() == 3 && p.iter().all(|n| num(n, 2, 2))
+    };
+    match t[..] {
+        [d, dd, mon, yyyy, hms, "gmt"] => {
+            d.strip_suffix(',').is_some_and(day) && num(dd, 1, 2) && month(mon) && num(yyyy, 4, 4) && time(hms)
+        }
+        [d, dmy, hms, "gmt"] => {
+            let p: Vec<&str> = dmy.split('-').collect();
+            d.strip_suffix(',').is_some_and(day)
+                && p.len() == 3
+                && num(p[0], 1, 2)
+                && month(p[1])
+                && num(p[2], 2, 4)
+                && time(hms)
+        }
+        [d, mon, dd, hms, yyyy] => day(d) && month(mon) && num(dd, 1, 2) && time(hms) && num(yyyy, 4, 4),
+        _ => false,
+    }
+}
+
 /// A ranged request that holds bytes from `start` got something that is not the file. A page always counts. Text or
 /// JSON (and, on a 200, no type at all) counts unless the answer is plainly the file: a 200 that proves it is the
 /// stored file (a server that ignores `Range`), or a 206 whose `Content-Range` starts where we asked (a `.txt` or
@@ -327,7 +367,13 @@ pub fn resume_met_a_page(status: u16, h: &Headers, start: u64, total: Option<u64
     let ct = h.content_type.as_deref();
     let starts_at = || matches!(h.content_range.as_deref().and_then(parse_content_range), Some((Some(a), _, _)) if a == start);
     match status {
-        200 => is_page(ct) || (not_a_file(ct) && !proves_same_file(h, total, validator)),
+        // Starting over empties the part file and a changed file's only way on deletes it, so a 200 that can't prove
+        // it is the stored file is taken for a link that ran out (a new link can still prove the file), unless it
+        // looks like file bytes and sends a validator that is plainly another one: that is a changed file.
+        200 => {
+            let other_validator = validator.is_some_and(|v| validator_matches(h, v) == Some(false));
+            is_page(ct) || (!proves_same_file(h, total, validator) && (not_a_file(ct) || !other_validator))
+        }
         // A 206 with no type at all is left to the range checks, which keep the bytes when it does not fit.
         206 => is_page(ct) || (ct.is_some() && not_a_file(ct) && !starts_at()),
         _ => false,
@@ -1186,6 +1232,14 @@ mod tests {
         // A header of the other kind cannot be compared.
         let lm_only = Headers { last_modified: Some(date.into()), ..h() };
         assert_eq!(validator_matches(&lm_only, "\"v\""), None);
+        // Every form of HTTP date is a date, compared with Last-Modified; a bare ETag is still an ETag.
+        for d in ["Sun Nov  6 08:49:37 1994", "Sunday, 06-Nov-94 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:37 GMT"] {
+            let lm = Headers { etag: Some("\"x\"".into()), last_modified: Some(d.into()), ..h() };
+            assert_eq!(validator_matches(&lm, d), Some(true), "{d}");
+            assert_eq!(validator_matches(&Headers { last_modified: Some("Mon, 07 Nov 1994 08:49:37 GMT".into()), ..h() }, d), Some(false), "{d}");
+        }
+        let bare = Headers { etag: Some("abc, 123".into()), last_modified: Some(date.into()), ..h() };
+        assert_eq!(validator_matches(&bare, "abc, 123"), Some(true));
         let same = Headers { content_length: Some(5000), etag: Some("W/\"v\"".into()), ..h() };
         assert_eq!(judge_get(200, &same, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
     }
@@ -1204,7 +1258,16 @@ mod tests {
         assert!(!resume_met_a_page(206, &txt, 1000, Some(5000), Some("\"v\"")));
         let again = Headers { content_length: Some(5000), etag: Some("\"v\"".into()), ..ct(None) };
         assert!(!resume_met_a_page(200, &again, 1000, Some(5000), Some("\"v\"")));
-        assert!(!resume_met_a_page(200, &ct(Some("application/octet-stream")), 1000, Some(5000), Some("\"v\"")));
+        // File bytes that can't prove they are the stored file wait for a new link; another validator is a changed file.
+        assert!(resume_met_a_page(200, &ct(Some("application/octet-stream")), 1000, Some(5000), Some("\"v\"")));
+        let other = Headers { etag: Some("\"w\"".into()), ..ct(Some("application/octet-stream")) };
+        assert!(!resume_met_a_page(200, &other, 1000, Some(5000), Some("\"v\"")));
+        let other_page = Headers { etag: Some("\"w\"".into()), ..ct(Some("application/json")) };
+        assert!(resume_met_a_page(200, &other_page, 1000, Some(5000), Some("\"v\"")));
+        // An S3 or CDN error is XML.
+        for t in ["application/xml", "text/xml", "application/problem+xml"] {
+            assert!(resume_met_a_page(200, &ct(Some(t)), 1000, Some(5000), Some("\"v\"")), "{t}");
+        }
         assert!(!resume_met_a_page(404, &ct(Some("text/html")), 1000, Some(5000), Some("\"v\"")));
     }
 
