@@ -251,7 +251,7 @@ const nativeErr = (code) => Object.assign(new Error(code), { code });
   check('both cards keep their swipe wrapper and action button', /<SwipeRow/.test(card) && /<SwipeRow/.test(dcard) && /actionAnchor/.test(card) && /actionAnchor/.test(dcard));
   const icon = read('components/subtitles/SubtitleCardIcon.tsx');
   check('card icon: 44 px tap area (28 box + hitSlop), TalkBack label, PixelIcon only', /hitSlop=\{\{ top: 8, bottom: 8, left: 12, right: 12 \}\}/.test(icon) && /cardIconLabel/.test(icon) && /<PixelIcon/.test(icon));
-  check('file menu, torrent menu and link page each get Find subtitles…', /FIND_SUBTITLES/.test(read('components/detail/sheets.tsx')) && /FIND_SUBTITLES/.test(read('components/detail/TorrentMoreSheet.tsx')) && /FIND_SUBTITLES/.test(read('app/download/[id].tsx')));
+  check('file menu and torrent menu get Find subtitles…; the link page has the Subtitles card only', /FIND_SUBTITLES/.test(read('components/detail/sheets.tsx')) && /FIND_SUBTITLES/.test(read('components/detail/TorrentMoreSheet.tsx')) && !/FIND_SUBTITLES/.test(read('app/download/[id].tsx')) && !/FIND_SUBTITLES/.test(read('components/detail/DownloadMoreSheet.tsx')));
   check('Transfers, Detail and the link page host the sheet', /<SubtitleSheet/.test(read('app/(tabs)/index.tsx')) && /<SubtitleSheet/.test(read('app/torrent/[id].tsx')) && /<SubtitleSheet/.test(read('app/download/[id].tsx')));
   const sheet = read('components/subtitles/SubtitleSheet.tsx');
   check('sheet: hashes through the bridge, saves through the bridge, unzips through the bridge', /hashIfComplete\(t, maglevEngine\)/.test(sheet) && /maglevEngine\.saveSubtitle/.test(sheet) && /maglevEngine\.unzipSubtitles/.test(sheet));

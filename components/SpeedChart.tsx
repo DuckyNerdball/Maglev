@@ -9,6 +9,8 @@ interface SpeedChartProps {
   upBps: number;
   /** Changes once per real telemetry sample; each change appends one bar. */
   sampleId: number;
+  /** False for a transfer that never uploads (a link download): no up bar, legend or spoken upload speed. Default true. */
+  showUp?: boolean;
 }
 
 const SAMPLES = 40;
@@ -23,7 +25,7 @@ interface Sample {
  * Rolling speed history, kept in component state from real samples only.
  * Starts empty (no fabricated zeros) and grows to SAMPLES bars.
  */
-function SpeedChartBase({ downBps, upBps, sampleId }: SpeedChartProps) {
+function SpeedChartBase({ downBps, upBps, sampleId, showUp = true }: SpeedChartProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [history, setHistory] = useState<Sample[]>([]);
@@ -35,13 +37,13 @@ function SpeedChartBase({ downBps, upBps, sampleId }: SpeedChartProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sampleId]);
 
-  const peak = Math.max(1, ...history.map((s) => Math.max(s.down, s.up)));
+  const peak = Math.max(1, ...history.map((s) => Math.max(s.down, showUp ? s.up : 0)));
 
   return (
     <View
       style={styles.card}
       accessible
-      accessibilityLabel={`Speed. Download ${formatSpeed(downBps)}, upload ${formatSpeed(upBps)}`}
+      accessibilityLabel={showUp ? `Speed. Download ${formatSpeed(downBps)}, upload ${formatSpeed(upBps)}` : `Speed. Download ${formatSpeed(downBps)}`}
     >
       <View style={styles.header}>
         <Text style={styles.title}>Speed</Text>
@@ -54,7 +56,7 @@ function SpeedChartBase({ downBps, upBps, sampleId }: SpeedChartProps) {
           history.map((s, i) => (
             <View key={i} style={styles.col}>
               <View style={[styles.barDown, { height: Math.max(2, (s.down / peak) * CHART_HEIGHT) }]} />
-              <View style={[styles.barUp, { height: Math.max(2, (s.up / peak) * CHART_HEIGHT) }]} />
+              {showUp ? <View style={[styles.barUp, { height: Math.max(2, (s.up / peak) * CHART_HEIGHT) }]} /> : null}
             </View>
           ))
         )}
@@ -64,10 +66,12 @@ function SpeedChartBase({ downBps, upBps, sampleId }: SpeedChartProps) {
           <View style={[styles.swatch, { backgroundColor: colors.download }]} />
           <Text style={[styles.legendText, { color: colors.download }]}>Down {formatSpeed(downBps)}</Text>
         </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.swatch, { backgroundColor: colors.upload }]} />
-          <Text style={[styles.legendText, { color: colors.upload }]}>Up {formatSpeed(upBps)}</Text>
-        </View>
+        {showUp ? (
+          <View style={styles.legendItem}>
+            <View style={[styles.swatch, { backgroundColor: colors.upload }]} />
+            <Text style={[styles.legendText, { color: colors.upload }]}>Up {formatSpeed(upBps)}</Text>
+          </View>
+        ) : null}
       </View>
     </View>
   );
