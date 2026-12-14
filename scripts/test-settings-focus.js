@@ -29,7 +29,7 @@ function check(name, cond, extra) {
   }
 
   const search = read('components/settings/SettingsSearch.tsx');
-  check('SettingsSearch passes the entry id as focus', /params:\s*\{\s*focus:\s*entry\.id\s*\}/.test(search));
+  check('SettingsSearch passes the entry id as focus', /params:\s*\{[^}]*focus:\s*entry\.id\s*\}/.test(search));
 
   const parts = read('components/settings/SettingsParts.tsx');
   check('SettingsPage reads focus param', /useLocalSearchParams/.test(parts) && /focus/.test(parts));

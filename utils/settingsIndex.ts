@@ -3231,11 +3231,29 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "stats-year-ticket",
-    "Year ticket",
+    "Year in review",
     "stats",
     "Stats",
-    ["year in review", "wrapped", "ticket", "share stats"],
+    ["year in review", "wrapped", "ticket", "year card", "share stats"],
     "App", { route: "/stats?section=records" },
+  ),
+  // The row shows only from 1 December to 31 January with Keep stats on. Out of season the link lands on Stats → Records, which
+  // says when the card arrives (or that stats are off), so the result is never a dead end.
+  e(
+    "stats-share-card",
+    "Share year card",
+    "stats",
+    "Stats",
+    ["share card", "year card", "wrapped", "year in review", "share stats", "share image", "ticket", "recap"],
+    "App", { route: "/stats?sheet=ticket" },
+  ),
+  e(
+    "stats-keep",
+    "Keep stats",
+    "stats",
+    "Stats",
+    ["turn off stats", "stop stats", "disable stats", "stats off", "turn on stats", "record", "tracking", "privacy", "history"],
+    "App", { route: "/stats?sheet=privacy" },
   ),
   e(
     "settings-stop-maglev",

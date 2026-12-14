@@ -617,30 +617,30 @@ The mockup's "Data: New/Have" column was a review aid. It is not built.
 - Outside that window the card shows the teaser "Your 2027 ticket arrives on 1 December" and "It stays here until 31 January".
 - The share icon in the app bar shows only while the ticket is offered.
 
-**What is on the image** (each line can be turned off; the choices are remembered in kv `maglev.stats.ticket.v1`, all on by default):
+**What is on the image:** a 4:5 card (1080 × 1350), always in the same night colours (`shareCardColors` in `constants/theme.ts`). Each figure can be turned off; the choices are remembered in kv `maglev.stats.ticket.v2`. A figure with no data hides itself.
 
-| Option | Line | Source |
-|---|---|---|
-| Total, downloads, hours and songs | big size (`Σ daily.downloaded` of the year); "N downloads · H h of video · S songs" (a part reading 0 is left out); the stub's "No. N" is the same N downloads (`Σ daily.finished` of the year) and is hidden with this option | year slice |
-| Top 3 sites | "Top stations: a, b, c": the top 3 by count among hosts that are names (not IP addresses), and debrid service names | year slice `host` |
-| Usual hour | "Usually departs: 22:00", plus ", a night train" when the hour is from 21 to 4 | `peakHour` |
-| Longest streak | "Longest run: N days in a row" within that year | `longestStreakIn` |
-| Favourite quality | "Favourite quality: 1080p · MP3" (top video bucket · top audio format) | year slice |
-| Ads blocked | "Ads blocked: N" | year daily |
+| Option | Figure | Source | Default |
+|---|---|---|---|
+| Video and music | hours (minutes under an hour) of videos and songs together | year slice `media` video + audio `secs` | on |
+| Shared back | bytes uploaded | `Σ daily.uploaded` of the year | on |
+| Longest run | days in a row (2 or more) within that year | `longestStreakIn` | on |
+| Top speed | fastest single download | `best.fastest` | on |
+| Biggest file | biggest single download | `best.biggest` | off |
+| Top site | the top host by count that is a name (not an IP address) | year slice `host` | off |
+| Ads blocked | count | `Σ daily.blocked` of the year | off |
 
 Always on the image:
 
-- the band "MAGLEV · 2026";
-- "Admit one · 1 Jan to 5 Dec" (today's date in December, "to 31 Dec" in January);
-- the Maglev mark;
-- the year;
-- the barcode.
+- "My 2026 on Maglev" (drawn in capitals);
+- the year's total (`Σ daily.downloaded`), the unit smaller on the same line;
+- "N downloads." and, with 5 or more finishes, "Usually departs at 23:00."; ", mostly after dark" only when the usual hour is from 21 to 4;
+- the pixel night scene (moon, stars, a two-layer city, the Maglev train pulling three wagons of crates), drawn from a fixed seed so a card always looks the same; it grows into the room left by unticked figures;
+- the footer: the app icon, the MAGLEV wordmark and "downloads almost any link".
 
 **Privacy rules** (must):
 
 - No file names, titles, page addresses, search words, account names, device names or exact times besides the usual hour.
-- Hosts appear only when **Top 3 sites** is on.
-- The barcode is decoration seeded by the year only. It encodes nothing.
+- A host appears only when **Top site** is on.
 - The image is drawn on the phone. Nothing is sent anywhere until the person picks a target in Android's share sheet.
 - The PNG has no metadata. It is written to the app's cache folder as `maglev-<year>-ticket.png` and shared through the existing FileProvider path (`FileActions.shareLocalFile`, `FileActions.kt:107`). It is deleted on the next app start.
 

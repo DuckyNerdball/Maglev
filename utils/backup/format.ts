@@ -334,7 +334,7 @@ export const NEVER_BACK_UP: Readonly<Record<string, string>> = {
   'maglev.star.prefs.v1': 'prompt state',
   'maglev.stats.baseline.v1': 'counter baseline for this phone',
   'maglev.stats.origins.v1': 'cache',
-  'maglev.stats.ticket.v1': 'which lines the year ticket shows; picked again at each share',
+  'maglev.stats.ticket.v2': 'which figures the year card shows; picked again at each share',
   'maglev.tabs.browserShown.v1': 'one-time migration flag',
   'maglev.tips.last.v1': 'tip state',
   'maglev.transfers.cache.v1': 'cache of the Transfers list',
