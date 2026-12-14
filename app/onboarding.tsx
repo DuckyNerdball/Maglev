@@ -47,8 +47,8 @@ export default function OnboardingScreen() {
   const [direction, setDirection] = useState<1 | -1>(1);
   const [busy, setBusy] = useState(false);
   const [folderNote, setFolderNote] = useState<string | null>(null);
-  // Wi-Fi only is pre-selected. The setting changes only when the user taps Continue.
-  const [wifiOnly, setWifiOnly] = useState(true);
+  // Wi-Fi only starts off, like the setting. It changes only when the user taps Continue.
+  const [wifiOnly, setWifiOnly] = useState(false);
   const step = STEPS[index];
 
   // A first install never sees the new-feature sheet: remember the installed version.
@@ -229,7 +229,7 @@ export default function OnboardingScreen() {
         extra={
           <View style={styles.optionWrap}>
             <ListRow
-              title="Wi-Fi only (recommended)"
+              title="Wi-Fi only"
               subtitle="Downloads wait until you are on Wi-Fi"
               selected={wifiOnly}
               onPress={() => {
