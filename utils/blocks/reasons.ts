@@ -181,6 +181,17 @@ export function wifiOverrideAllowed(blocks: readonly ActiveBlock[] | undefined):
   return !(blocks ?? []).some((b) => b.tag !== 'wifi_only' && b.tag !== 'seed_metered');
 }
 
+/**
+ * The hold a row should name. A Wi-Fi hold with no network at all is an offline wait: the engine keeps the hold
+ * closed, only the words change. Mobile data without working internet still lists the Wi-Fi block, so Wi-Fi only
+ * stays the real reason there.
+ */
+export function displayHold(pausedBy: string | null | undefined, blocks: readonly ActiveBlock[] | undefined): string | null | undefined {
+  if (pausedBy !== 'wifi_only') return pausedBy;
+  const list = blocks ?? [];
+  return list.some((b) => b.tag === 'offline') && !list.some((b) => b.tag === 'wifi_only') ? 'offline' : pausedBy;
+}
+
 export interface HeldItem {
   finished: boolean;
   paused: boolean;
@@ -209,7 +220,7 @@ export function reasonsForItem(item: HeldItem, blocks: readonly ActiveBlock[], q
   const offlineRunning = item.downloading && blocks.some((b) => b.tag === 'offline');
   if (ruleHeld || offlineRunning) {
     for (const b of sortBlocks(blocks)) if (b.tag !== 'seed_metered') add(b.tag);
-    if (ruleHeld && own !== 'seed_metered') add(own as string);
+    if (ruleHeld && own !== 'seed_metered') add(displayHold(own, blocks) as string);
     out.sort((a, b) => rank(a.key) - rank(b.key));
   }
   if (item.queued) add('queued');

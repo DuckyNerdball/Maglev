@@ -2,7 +2,7 @@ import type { DebridJob, DownloadSnapshot, TorrentTelemetry } from 'maglev-engin
 import type { SortKey, TransferSort } from '../../utils/prefs/transfers';
 import { formatBytes, formatCompactAmount, formatSpeed } from '../../constants/format.ts';
 import { resolvingLine } from '../detail/fileHealthMachine.ts';
-import { reasonFor, wifiOverrideAllowed, type BlockContext } from '../../utils/blocks/reasons.ts';
+import { displayHold, reasonFor, wifiOverrideAllowed, type BlockContext } from '../../utils/blocks/reasons.ts';
 import { COPY_FAILED_LEAD, downloadProgress } from '../../utils/downloadCopy.ts';
 import { doneLead } from '../../utils/stats/format.ts';
 import { existingFilesCopy, filesMissingCopy, sortByTypeCopy } from '../../constants/copy.ts';
@@ -410,7 +410,7 @@ export function torrentStatus(t: StatusRow, etaLabel: string, ctx: BlockContext 
       if (t.pausedBy === 'storage_full') return held(pausedReason(t.pausedBy, ctx), 'danger');
       // A Wi-Fi hold with no network at all is an offline wait: the engine keeps the hold closed, only the row says why.
       // Mobile data without working internet still shows the Wi-Fi block, and Wi-Fi only is then the real reason.
-      return held(pausedReason(t.pausedBy === 'wifi_only' && ctx.blocks?.some((b) => b.tag === 'offline') && !ctx.blocks?.some((b) => b.tag === 'wifi_only') ? 'offline' : t.pausedBy, ctx), 'muted');
+      return held(pausedReason(displayHold(t.pausedBy, ctx.blocks), ctx), 'muted');
     case 'COMPLETED':
       return line(
         t.sortFallback ? sortByTypeCopy.transferRow.savedToRoot(opts.rootName || 'Maglev') : doneLead(t.activeSecs, t.finishedAt),
@@ -821,7 +821,7 @@ export function debridStatus(
       const pct = t.size > 0 ? Math.min(99, Math.round(debridProgress(r) * 100)) : null;
       if (allPaused(r)) {
         const by = children.find((d) => d.state === 'paused')?.pausedBy;
-        return mk(by === 'offline' ? debridRowCopy.offline : reasonFor(by, ctx)?.short ?? debridRowCopy.paused, 'muted', t.downloaded > 0 ? pct : null, size, size ? 'size' : undefined);
+        return mk(by === 'offline' ? debridRowCopy.offline : reasonFor(displayHold(by, ctx.blocks), ctx)?.short ?? debridRowCopy.paused, 'muted', t.downloaded > 0 ? pct : null, size, size ? 'size' : undefined);
       }
       const hasEta = t.eta >= 0 && etaLabel !== '—';
       const lead = hasEta ? `${etaLabel} left` : 'Downloading';
