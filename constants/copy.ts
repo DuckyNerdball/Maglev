@@ -1133,15 +1133,19 @@ export const statsCopy = {
     sheetTitle: (y: string) => `Your ${y} card`,
     sheetLead: 'Made on this phone. Nothing leaves it until you share the image.',
     show: 'Show on the card',
-    options: { media: 'Video and music', shared: 'Shared back', run: 'Longest run', speed: 'Top speed', biggest: 'Biggest file', site: 'Top site', ads: 'Ads blocked' },
+    options: { media: 'Video and music', shared: 'Shared back', run: 'Longest run', speed: 'Top speed', biggest: 'Biggest file', site: 'Top site', ads: 'Ads and trackers blocked', hour: 'Usual departure time' },
     /** The short labels under each figure on the card. */
-    labels: { media: 'video & music', shared: 'shared back', run: 'longest run', speed: 'top speed', biggest: 'biggest file', site: 'top site', ads: 'ads blocked' },
+    labels: { media: 'video & music', shared: 'shared back', run: 'longest run', speed: 'top speed', biggest: 'biggest file', site: 'top site', ads: 'blocked' },
+    /** "blocked" counts ads and trackers; the longer words do not fit under a figure in a row of three. */
+    loadFailed: "Your card couldn't be loaded.", retry: 'Retry',
+    downloadsUnit: (count: number) => (count === 1 ? 'download' : 'downloads'),
     privacyNote: 'Amounts and one site name at most. Never titles, file names, page addresses or search words.',
     shareImage: 'Share image', close: 'Close',
     /** Drawn in capitals on the card (textTransform), so the copy itself stays in sentence case. */
     kicker: (y: string) => `My ${y} on Maglev`,
-    /** "1,284 downloads, mostly after dark." The night words only when the usual hour is from 21:00 to 04:59. */
-    story: (n: string, count: number, night: boolean) => `${n} ${count === 1 ? 'download' : 'downloads'}${night ? ', mostly after dark.' : '.'}`,
+    /** "1,284 downloads, mostly after dark." The night words only when most finishes were from 21:00 to 04:59. Without the count (it is the big number) only the night words. */
+    story: (n: string, count: number, night: boolean, withCount = true) =>
+      withCount ? `${n} ${count === 1 ? 'download' : 'downloads'}${night ? ', mostly after dark.' : '.'}` : night ? 'Mostly after dark.' : '',
     /** The hour goes where the bar is, so it can be bold. */
     departs: 'Usually departs at |.',
     tagline: 'downloads almost any link',

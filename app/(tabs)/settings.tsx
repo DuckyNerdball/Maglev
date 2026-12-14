@@ -66,7 +66,14 @@ function StatsRow() {
   const keep = useStatsPrefs().keepStats;
   const router = useRouter();
   const onPress = useCallback(() => router.push('/stats' as never), [router]);
-  const win = useMemo(() => ticketWindow(Date.now()), []);
+  // Read again each time Settings comes into view: the tab stays mounted across midnight, so the row must follow the date.
+  const [win, setWin] = useState(() => ticketWindow(Date.now()));
+  useFocusEffect(
+    useCallback(() => {
+      const next = ticketWindow(Date.now());
+      setWin((cur) => (cur.offered === next.offered && cur.year === next.year ? cur : next));
+    }, []),
+  );
   const onShare = useCallback(() => router.push('/stats?sheet=ticket' as never), [router]);
   return (
     <>

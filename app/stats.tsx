@@ -132,6 +132,11 @@ function StatsBody() {
   const cards = useMemo(() => cardsOf(slice, { today, live }), [slice, today, live]);
   const firstDay = slice.firstDay;
   const offer = useTicketOffer(slice.dailyAll, now);
+  // A deep link may ask for the sheet before the year's days are in. Once they are and there is nothing to share, drop the
+  // request, so the sheet cannot appear later (a new finish, a new day) that nobody asked for.
+  useEffect(() => {
+    if (ticket && loaded != null && !offer.ready) setTicket(false);
+  }, [ticket, loaded, offer.ready]);
 
   // `view` follows the controls at once; `shown` is what the sections draw, swapped mid cross-fade.
   const pending = useRef<View_>(view);

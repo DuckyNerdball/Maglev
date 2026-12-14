@@ -292,7 +292,7 @@ export function ShareCard({ lines, width, viewRef }: { lines: TicketLines; width
           {lines.story}
           {lines.hour ? (
             <>
-              {'\n'}
+              {lines.story ? '\n' : ''}
               {departs[0]}
               <Text style={st.storyB}>{lines.hour}</Text>
               {departs[1]}
@@ -372,20 +372,27 @@ export function TicketSheet({ visible, onClose, now }: { visible: boolean; onClo
   const win = useMemo(() => ticketWindow(now), [now]);
   const [opts, setOpts] = useState<TicketOptions>(() => getTicketOptions());
   const [year, setYear] = useState<Slice | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const ref = useRef<React.ComponentRef<typeof View>>(null);
   const { width: screenW } = useWindowDimensions();
   useEffect(() => {
     if (!visible) return;
     let alive = true;
+    setFailed(false);
     getStatsStore()
       .then((st) => st.slice(asSliceRange(yearRange(win.year))))
       .then((sl) => alive && setYear(sl))
-      .catch(() => alive && setYear(null));
+      .catch(() => {
+        if (!alive) return;
+        setYear(null);
+        setFailed(true);
+      });
     return () => {
       alive = false;
     };
-  }, [visible, win.year]);
+  }, [visible, win.year, attempt]);
   const lines = useMemo(() => (year ? ticketLines(year, win, opts, now) : null), [year, win, opts, now]);
   const flip = useCallback((k: keyof TicketOptions) => {
     setOpts((cur) => {
@@ -410,6 +417,12 @@ export function TicketSheet({ visible, onClose, now }: { visible: boolean; onClo
   }, [busy, win.year, showNotice]);
   return (
     <Sheet visible={visible} onClose={onClose} title={C.year.sheetTitle(String(win.year))} subtitle={C.year.sheetLead}>
+      {failed && !lines ? (
+        <View style={optStyles.preview}>
+          <Text style={s.cap}>{C.year.loadFailed}</Text>
+          <Button label={C.year.retry} onPress={() => setAttempt((n) => n + 1)} />
+        </View>
+      ) : null}
       {lines ? (
         <View style={optStyles.preview}>
           <ShareCard lines={lines} width={Math.min(CANVAS_W, screenW - 2 * spacing.lg)} viewRef={ref} />
@@ -441,7 +454,7 @@ const styles = StyleSheet.create({
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    preview: { alignItems: 'center' },
+    preview: { alignItems: 'center', gap: spacing.sm },
     opt: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 44 },
     optText: { ...type.body, fontSize: type.size.base, flex: 1, color: c.text },
   });

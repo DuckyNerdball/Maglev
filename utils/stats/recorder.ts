@@ -283,6 +283,8 @@ export function createRecorder(deps: RecorderDeps) {
 
   async function run(torrents: readonly Snapshot[], downloads: readonly DownloadSnapshot[]): Promise<void> {
     if (!deps.prefs().keepStats) {
+      // Blocked counts gather in memory whatever the switch says; drop them so they are not written when Keep stats comes back.
+      takeBlocked();
       pending.clear();
       lastTickAt = 0;
       latest = null;

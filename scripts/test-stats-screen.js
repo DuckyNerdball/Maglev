@@ -355,7 +355,7 @@ async function main() {
     const slice = { range: { kind: 'year', start: range.start, end: range.end }, firstDay: N('2026-03-02'), dailyAll, daily: dailyAll, rows: [], monthly: [], parts, best, milestones: [], blockedSince: '2026-03-01' };
     const win = { offered: true, year: 2026 };
     const now = Date.UTC(2026, 11, 5, 12);
-    const allOn = { media: true, shared: true, run: true, speed: true, biggest: true, site: true, ads: true };
+    const allOn = { media: true, shared: true, run: true, speed: true, biggest: true, site: true, ads: true, hour: true };
     const full = TK.ticketLines(slice, win, allOn, now, 0);
     const fig = (k) => full.figures.find((f) => f.key === k);
     check('card: total and the story line with the night words at a night hour', full.big.n === '4.0' && full.big.unit === 'GB' && full.story === '6 downloads, mostly after dark.' && full.hour === F.fmtHour(22) && full.kicker === 'My 2026 on Maglev', JSON.stringify([full.big, full.story, full.hour]));
@@ -365,7 +365,7 @@ async function main() {
     day1.daily = day1.dailyAll;
     const bare = TK.ticketLines(day1, win, allOn, now, 0);
     check('card: no "after dark" by day, and a figure with no data hides itself', bare.story === '1 download.' && bare.figures.length === 0, JSON.stringify(bare));
-    check('card: the default figures are the owner\'s four', eq(TK.TICKET_OPTION_KEYS.filter((k) => TK.DEFAULT_TICKET_OPTIONS[k]), ['media', 'shared', 'run', 'speed']));
+    check('card: the default figures are the owner\'s four', eq(TK.TICKET_OPTION_KEYS.filter((k) => k !== 'hour' && TK.DEFAULT_TICKET_OPTIONS[k]), ['media', 'shared', 'run', 'speed']));
     const noSite = TK.ticketLines(slice, win, TK.DEFAULT_TICKET_OPTIONS, now, 0);
     check('card: no hosts anywhere when Top site is off', !JSON.stringify(noSite).includes('youtube') && !JSON.stringify(noSite).includes('203.0') && noSite.figures.length === 4);
     check('card: figures sit 2, 3, 2+2, 3+2 per row', eq(TK.figureRows([1, 2]), [[1, 2]]) && eq(TK.figureRows([1, 2, 3]), [[1, 2, 3]]) && eq(TK.figureRows([1, 2, 3, 4]), [[1, 2], [3, 4]]) && eq(TK.figureRows([1, 2, 3, 4, 5]), [[1, 2, 3], [4, 5]]));
