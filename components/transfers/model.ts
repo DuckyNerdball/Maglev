@@ -409,7 +409,8 @@ export function torrentStatus(t: StatusRow, etaLabel: string, ctx: BlockContext 
       // Storage full: the card's button ("Free up space") is the way out.
       if (t.pausedBy === 'storage_full') return held(pausedReason(t.pausedBy, ctx), 'danger');
       // A Wi-Fi hold with no network at all is an offline wait: the engine keeps the hold closed, only the row says why.
-      return held(pausedReason(t.pausedBy === 'wifi_only' && ctx.blocks?.some((b) => b.tag === 'offline') ? 'offline' : t.pausedBy, ctx), 'muted');
+      // Mobile data without working internet still shows the Wi-Fi block, and Wi-Fi only is then the real reason.
+      return held(pausedReason(t.pausedBy === 'wifi_only' && ctx.blocks?.some((b) => b.tag === 'offline') && !ctx.blocks?.some((b) => b.tag === 'wifi_only') ? 'offline' : t.pausedBy, ctx), 'muted');
     case 'COMPLETED':
       return line(
         t.sortFallback ? sortByTypeCopy.transferRow.savedToRoot(opts.rootName || 'Maglev') : doneLead(t.activeSecs, t.finishedAt),
