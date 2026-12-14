@@ -47,7 +47,7 @@ check('the app builds Referer, Origin (streams only), User-Agent and per-host co
   }
   assert(/getCookies\(u\)|cookieFor\(u\)/.test(fn), 'the page host cookie is not read');
   assert(fn.includes('[t.url, t.referer, t.pageUrl]'), 'cookies are read for url, referer and pageUrl');
-  assert(/const referer = t\.referer \|\| t\.pageUrl/.test(fn), 'Referer/Origin prefer captured request referer over pageUrl');
+  assert(/t\.referer && !isSameLink\(t\.url, t\.referer\) \? t\.referer : t\.pageUrl/.test(fn), 'Referer/Origin prefer captured request referer over pageUrl and skip self-referer');
   assert(/downloadHeaders\(t[^)]*\)[^{]*\{\s*return buildDownloadHeaders\(t, getCookies\);/.test(found), 'downloadHeaders must not ask for Origin');
   assert(/stream: true/.test(found), 'streamHeaders must ask for Origin');
 });
@@ -80,6 +80,19 @@ check('a direct file gets Referer, cookies and User-Agent but no Origin; a strea
   assert.deepStrictEqual(streamRest, directRest);
   const bare = await buildDownloadHeaders({ url: 'https://cdn.test/a.mp4', pageUrl: '', userAgent: '' }, async () => null);
   assert.deepStrictEqual(bare, {});
+  // A direct file opened in its own tab has pageUrl (and possibly referer) equal to url: never send self-referer.
+  const selfRef = await buildDownloadHeaders(
+    { url: 'https://cdn.test/app.apk', pageUrl: 'https://cdn.test/app.apk', referer: 'https://cdn.test/app.apk#top', userAgent: 'UA/1' },
+    async () => null,
+  );
+  assert.deepStrictEqual(selfRef, { 'User-Agent': 'UA/1' });
+  // If t.referer is the file itself but pageUrl is the referring page, fall back to pageUrl.
+  const fallbackRef = await buildDownloadHeaders(
+    { url: 'https://cdn.test/app.apk', pageUrl: 'https://site.test/dl', referer: 'https://cdn.test/app.apk', userAgent: 'UA/1' },
+    async () => null,
+  );
+  assert.strictEqual(fallbackRef.Referer, 'https://site.test/dl');
+  assert.strictEqual(fallbackRef.RetryOrigin, 'https://site.test');
 });
 
 check('the TS options type carries Origin and Cookies', () => {

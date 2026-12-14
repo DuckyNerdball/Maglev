@@ -27,6 +27,11 @@ export function originOf(url: string): string {
   return m ? m[1].replace(/\/\/[^/@]*@/, '//') : '';
 }
 
+/** True when two URLs refer to the same resource (ignoring any `#fragment`). */
+function isSameLink(a: string, b: string): boolean {
+  return a.trim().split('#')[0] === b.trim().split('#')[0];
+}
+
 /**
  * Headers that make the download look like the request the WebView actually sent: the cookies, the referer and the
  * user agent. `Cookie` is the target link's own cookie; `Cookies` holds the WebView jar's cookies per host (link,
@@ -59,7 +64,10 @@ export async function buildDownloadHeaders(
   }
   if (cookies.length) headers.Cookies = cookies;
   // Cross-origin iframe players send the iframe's own Referer/Origin, never the outer page's.
-  const referer = t.referer || t.pageUrl;
+  // A direct link opened in its own tab has pageUrl (and WebView's referer) equal to url itself;
+  // never send a file as its own Referer, since anti-hotlink servers redirect self-referers to an HTML page.
+  const candidate = t.referer && !isSameLink(t.url, t.referer) ? t.referer : t.pageUrl;
+  const referer = candidate && !isSameLink(t.url, candidate) ? candidate : '';
   if (referer) {
     headers.Referer = referer;
     const origin = originOf(referer);
