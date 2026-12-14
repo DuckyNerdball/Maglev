@@ -162,7 +162,7 @@ The runner is `PlaylistQueue`'s loop, generalised (`LinkQueue`; the file can kee
 - **One read at a time.** No two yt-dlp reads from one batch run together, and batches and playlist queues share the one runner (`nextRunning` picks one queue). That is the read slot: there is no other limit in the app today, and this design does not add a global one.
 - **Everything is one at a time**, probes included. The runner's recovery rule is "an entry at `reading` or `adding` was cut off, so redo it", which only holds when one entry is in flight. Torrents and files are quick, so pass 1 is still seconds for dozens of links.
 - **Every step has a time limit**, so one stuck host can't hold the batch (the model's `NoItemLimit.cfg` is why): a probe or a stream probe 30 s, a video read 90 s as today, a page guess 20 s. Past it the entry is `timeout`.
-- **Wi-Fi only.** Probes and reads use data. With Wi-Fi only on and no Wi-Fi, the batch is set to `waitingNetwork` (not busy, so the foreground service can stop) and the network callback the transfer rules already use kicks it when Wi-Fi is back. Its line says "Waiting for Wi-Fi".
+- **Wi-Fi only.** Probes and reads use data. With Wi-Fi only on and no Wi-Fi, the batch is set to `waitingNetwork` (not busy, so the foreground service can stop) and the network callback the transfer rules already use kicks it when Wi-Fi is back. Its line says "Waiting for Wi-Fi" while a network exists that Wi-Fi only refuses, and "No internet connection" when there is no network at all (the batch still waits, and carries on when the connection is back). Torrents stay held by Wi-Fi only the whole time, so a returning mobile link never starts them.
 - **A list that stops itself.** Today a rate limit or a sign-in problem on one entry stops the whole playlist (`STOPS_LIST`), which is right when every entry is on one site. In a batch it must stop only the entries **on the same site**; entries on other sites and non-video entries carry on. The site comes from the entry's own link (`VideoHosts.siteOf(entry.url)`), because a rate-limit error carries no site. The queue's single `listStoppedBy` / `listStoppedSite` / `usedSite` become a map `stoppedSites: {site: code}`, and **Try these with my account** and its grant work per site. This changes a modelled flow (see [Is a model worth it](#is-a-model-worth-it)).
 - **Ownership is decided before the add.** Just before an entry is marked `adding`, the runner looks it up in Transfers (torrent by info hash, file by full link, video page by page link). Found → `duplicate` with `preexisting: true`, and it is never added or removed by this batch. Only after that check is it marked `adding`. So a match found at recovery can only be this batch's own add.
 - **File links carry the batch's mark.** `addDownload` gets an `origin` of `<batchId>:<entryId>`, which the engine saves with the download. Recovery looks for that mark, so two links that differ only in their query are never mixed up.
@@ -191,7 +191,7 @@ The runner is `PlaylistQueue`'s loop, generalised (`LinkQueue`; the file can kee
 | Storage full | The 1.3 rule: before each entry the runner checks for a `storage_full` pause and, when the size is known, the free space. Either stops the batch: every entry left is "Not added: storage full". |
 | Rate limit or sign-in on one site | Entries on that site stop with the reason; others carry on. **Try these with my account** works as for a playlist, for that site. |
 | A link added from elsewhere while the batch waits | The check before the add finds it: `duplicate`, counted as "already in Transfers" in the summary, not as a failure. |
-| Wi-Fi only on, no Wi-Fi | The batch waits (`waitingNetwork`) with "Waiting for Wi-Fi" and carries on when Wi-Fi is back. Stop adding and Undo work while it waits. |
+| Wi-Fi only on, no Wi-Fi | The batch waits (`waitingNetwork`) with "Waiting for Wi-Fi" (or "No internet connection" when no network is up) and carries on when Wi-Fi is back. Stop adding and Undo work while it waits. |
 | A step hangs | Its time limit ends it as `timeout`; the batch moves on. |
 
 ## Android closing Maglev
@@ -365,7 +365,7 @@ On Android 16, with a PR build (`com.maglev.pr`):
 5. Share a WhatsApp or Notes message with 5 links: the review screen opens with all 5.
 6. Add 20 YouTube links, then force-stop Maglev from Settings › Apps while the line says "Adding links: 6 of 20". Reopen: the batch resumes, nothing is added twice.
 7. Same, with force-stop right after Undo: after reopening, all removes are done, and Dismiss isn't offered until they are.
-8. Wi-Fi only on, Wi-Fi off: the batch waits with "Waiting for Wi-Fi"; turning Wi-Fi on carries on.
+8. Wi-Fi only on, Wi-Fi off: the batch waits with "Waiting for Wi-Fi", or "No internet connection" when mobile data is off too; turning Wi-Fi on carries on.
 9. Fill the disk to under 200 MB, add a batch with a large file first: the batch stops with "Not added: storage full" for the rest.
 10. TalkBack: rows read as checkboxes with name and reason; the counts are announced on tick.
 11. Light, dim and OLED themes; largest font size: rows grow to fit, nothing clips the tick box or the reason line.

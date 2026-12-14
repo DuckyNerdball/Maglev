@@ -326,7 +326,6 @@ export const NEVER_BACK_UP: Readonly<Record<string, string>> = {
   'maglev.browser.privateSiteChoices.v1': 'private browsing, one session',
   'maglev.clipboard.dismissed.v1': 'last copied text',
   'maglev.crashLog.v1': 'crash log',
-  'maglev.defaults.wifiOnly.v1': 'one-time migration flag',
   'maglev.feeds.lastids.v1': 'feed check state',
   'maglev.feeds.seen.v1': 'feed check state',
   'maglev.filters.ubo.v1': 'downloaded list catalog cache',

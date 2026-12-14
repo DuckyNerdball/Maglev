@@ -760,6 +760,7 @@ export const linkBatchCopy = {
     adding: (at: number, total: number) => `Adding links: ${at} of ${total}`,
     videos: (n: number) => `${n} video ${n === 1 ? 'page is' : 'pages are'} read one at a time.`,
     waitingWifi: 'Waiting for Wi-Fi',
+    waitingOnline: 'No internet connection',
     waitingTurn: 'Waiting for the list before it',
     removing: 'Removing the links you added',
   },
@@ -2166,6 +2167,7 @@ export const RELINK = {
   useForThis: 'Use this link',
   useForThisLabel: 'Use this link for this download',
   heldWifi: 'Waits until Wi-Fi only allows downloads.',
+  heldOffline: 'Waits until you are back online.',
   heldVpn: 'Waits until VPN only allows downloads.',
   updated: 'Link updated.',
   /** A pasted link the site refused, after the download's own page gave a fresh one. */

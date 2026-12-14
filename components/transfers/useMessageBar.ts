@@ -84,6 +84,9 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
     () => (hasTransfers ? visibleBlocks(blocks, { hasUnfinished, hasSeedEligible }) : []),
     [blocks, hasTransfers, hasUnfinished, hasSeedEligible],
   );
+  // A batch that waits with no network at all says so, not "Waiting for Wi-Fi".
+  // Mobile data that is not validated yet raises both: Wi-Fi only is then the true reason.
+  const offline = blocks.some((b) => b.tag === 'offline') && !blocks.some((b) => b.tag === 'wifi_only');
   // A schedule's "Resumes at" must not show a time that has passed.
   const now = useMinuteTick(shownBlocks.some((b) => b.tag === 'schedule'));
 
@@ -123,7 +126,7 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
         icon: 'download',
         short,
         title: short,
-        body: q.state === 'waitingNetwork' ? BC.line.waitingWifi : turn ? BC.line.waitingTurn : undefined,
+        body: q.state === 'waitingNetwork' ? (offline ? BC.line.waitingOnline : BC.line.waitingWifi) : turn ? BC.line.waitingTurn : undefined,
         actions,
       });
     });
@@ -194,7 +197,7 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
     return out;
     // countsKey stands for counts, a new object every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [working, busy, undoable, countsKey, shownBlocks, now, stop, stopAccount, undo, lowSpace, hasUnfinished, hasTransfers, onFreeSpace, oneConnection, clip, onAddClip, onDismissClip, router, settings.network.boost.enabled, boost, readBoost]);
+  }, [working, busy, undoable, countsKey, shownBlocks, offline, now, stop, stopAccount, undo, lowSpace, hasUnfinished, hasTransfers, onFreeSpace, oneConnection, clip, onAddClip, onDismissClip, router, settings.network.boost.enabled, boost, readBoost]);
 
   const dismissed = useSyncExternalStore(subscribeDismissed, getDismissed, getDismissed).keys;
   const keys = items.map((i) => i.key).join('\n');
