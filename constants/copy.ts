@@ -2165,6 +2165,7 @@ export const RELINK = {
   useForThis: 'Use this link',
   useForThisLabel: 'Use this link for this download',
   heldWifi: 'Waits until Wi-Fi only allows downloads.',
+  heldOffline: 'Waits until you are back online.',
   heldVpn: 'Waits until VPN only allows downloads.',
   updated: 'Link updated.',
   /** A pasted link the site refused, after the download's own page gave a fresh one. */

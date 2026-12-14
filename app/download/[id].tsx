@@ -405,7 +405,7 @@ export default function DownloadScreen() {
   const problem = needsNewLink(d) ? linkProblem(d) : null;
   // The Link row: Change for a plain file that can take a new link, Copy for everything else. A Wi-Fi-only or VPN-only
   // rule holds the engine off the network, so it can't check a link then: Change stays, off, with the reason under it.
-  const heldReason = changeHeldReason(d);
+  const heldReason = changeHeldReason(d, blockCtx.blocks);
   // A debrid link is a secret the service hands out and renews itself, so there is nothing for the user to paste.
   const privateLink = !!(d.secretLink || d.debridJobId);
   const canChange = !problem && !privateLink && canUpdateLink(d);
@@ -508,7 +508,7 @@ export default function DownloadScreen() {
           <WhyHeld item={heldItem} blocks={blockCtx.blocks ?? []} queueLimit={blockCtx.queueLimit} />
         </View>
       ) : null}
-      {d.state === 'paused' && d.pausedBy === 'wifi_only' ? <Text style={[styles.hint, styles.block]}>{WIFI_ANYWAY_NOTE}</Text> : null}
+      {d.state === 'paused' && d.pausedBy === 'wifi_only' && all.some((a) => a.kind === 'resumeAnyway') ? <Text style={[styles.hint, styles.block]}>{WIFI_ANYWAY_NOTE}</Text> : null}
       {caption ? <Text style={[styles.hint, styles.block]}>{caption}</Text> : null}
 
       {/* Link problem: "Why it stopped" in WhyHeld's style, then the same paste form the Change link sheet has.
