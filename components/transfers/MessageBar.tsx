@@ -23,7 +23,8 @@ import { OPEN_FORGET_MS, hideable, type MessageItem, type MessageTone } from './
  *   content that grew: the height moves at once (GROW); content that shrank: after SHRINK_AFTER_MS, in GROW
  *   the chevron turns in TURN; the rail fades in FADE_IN and its fill moves in GROW
  *   a swipe follows the finger; short of a third it goes back in GROW, past it it flies off in GROW. On the folded bar
- *   it takes the lead: the card comes back in place at once and the next lead's words fade in (FADE_IN). On the open
+ *   it takes the lead: the next lead waits on a still card under it from the start, and the card comes back in place
+ *   at once already carrying those words, with no fade. On the open
  *   bar each row swipes on its own, and the rows after it glide up (ROW_MOVE, in GROW's time) while the height follows
  */
 const EASE = Easing.out(Easing.cubic);
@@ -263,6 +264,23 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   const lastLine = useRef<Line | null>(null);
   if (computed && computed.key === lineKey) lastLine.current = computed;
   const line = computed ?? (lastLine.current?.key === lineKey ? lastLine.current : null);
+  /*
+   * The line under the card: what the folded bar names once the message on its line is hidden, drawn as a still card
+   * in the same slot, behind the one a swipe moves. As the card slides away the next words are already there, so no
+   * frame shows an empty slot, and when the card comes back in place it carries the same words over it (the line
+   * itself, already handed over in dismissNow), so nothing swaps, remounts or fades. Once the swipe commits the bar
+   * already names the next lead (want); before that it is the item the lead would pass to, the first other one, or for
+   * the arrival's line the lead under it. With nothing left there is nothing under the card and the bar folds away.
+   */
+  const underKey: string | null = open || !shown || lineKey === null
+    ? null
+    : want !== null && want !== lineKey
+      ? want
+      : lineKey.startsWith('arrival:')
+        ? view.lead?.key ?? view.items[0]?.key ?? null
+        : view.items.find((i) => i.key !== lineKey)?.key ?? null;
+  const underItem = underKey === null ? undefined : view.items.find((i) => i.key === underKey);
+  const underOthers = underItem ? view.items.filter((i) => i.key !== lineKey && i.key !== underKey).length : 0;
   // "+N": how many more items the bar holds. It changes with no animation. While the arrival has the line every item
   // is one more: the batch it stands for has already left the items (settleItems).
   const others = trainLine ? view.items.length : Math.max(0, view.items.length - 1);
@@ -452,6 +470,25 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
       accessibilityElementsHidden={!shown}
     >
       <View style={styles.pad}>
+        {/*
+          Still and behind the card, so it shows only where the card has slid away (or through it as it dims). A screen
+          reader never finds it: the card above says the same words once it is back in place.
+        */}
+        {underItem ? (
+          <View style={styles.under} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <View style={styles.head}>
+              <View style={styles.lead}>
+                <PixelIcon name={underItem.icon} size={20} color={toneColor(underItem.tone)} />
+                <Text style={[styles.line, { color: toneColor(underItem.tone) }]} numberOfLines={1}>
+                  {underItem.short}
+                </Text>
+              </View>
+              {underOthers > 0 ? <Text style={styles.more}>{copy.more(underOthers)}</Text> : null}
+              <View style={styles.lane} />
+              <PixelIcon name="chevron-down" size={CHEVRON} color={colors.textMuted} />
+            </View>
+          </View>
+        ) : null}
         <GestureDetector gesture={pan}>
           <Animated.View style={[styles.card, cardStyle]} onLayout={onCardLayout}>
             <Text style={styles.spoken} accessibilityLiveRegion={urgent ? 'assertive' : 'polite'}>
@@ -678,6 +715,19 @@ const makeStyles = (c: ThemeColors) =>
     line: { ...type.body, fontSize: type.size.md, flexShrink: 1, fontVariant: ['tabular-nums'] },
     more: { ...type.body, fontSize: type.size.md, color: c.textMuted, fontVariant: ['tabular-nums'] },
     lane: { flex: 1, alignSelf: 'stretch' },
+    // The still card under the moving one: the same box in the same place, at rest.
+    under: {
+      position: 'absolute',
+      top: PAD_TOP,
+      bottom: PAD_BOTTOM,
+      left: spacing.lg,
+      right: spacing.lg,
+      backgroundColor: c.surface,
+      borderWidth: BORDER,
+      borderColor: c.border,
+      borderRadius: radius.lg,
+      overflow: 'hidden',
+    },
     // Read by a screen reader only: the live region that says the lead. Drawn nowhere.
     spoken: { position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' },
     // Its bottom padding keeps the rail below the last buttons, never across them.
