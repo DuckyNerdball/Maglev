@@ -6,27 +6,31 @@ import { PixelIcon } from '../PixelIcon';
 import { PressableScale } from '../ui';
 
 export interface CheckboxProps {
-  checked: boolean;
+  /** `'mixed'` is the dash: some of what the box stands for is ticked (a folder with part of its files ticked). */
+  checked: boolean | 'mixed';
   onChange: (next: boolean) => void;
   accessibilityLabel: string;
   disabled?: boolean;
 }
 
-/** 44x44 touch target around a 20 px box. Checked state shows a check glyph, not color alone. */
+/**
+ * 44x44 touch target around a 20 px box. Checked state shows a check glyph, not color alone; the mixed state shows a dash.
+ * Pressing a mixed box ticks it.
+ */
 export function Checkbox({ checked, onChange, accessibilityLabel, disabled = false }: CheckboxProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <PressableScale
-      onPress={() => onChange(!checked)}
+      onPress={() => onChange(checked !== true)}
       disabled={disabled}
       accessibilityRole="checkbox"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ checked, disabled }}
+      accessibilityState={{ checked: checked === 'mixed' ? 'mixed' : checked, disabled }}
       style={styles.target}
     >
-      <View style={[styles.box, checked && styles.boxOn, disabled && styles.boxOff]}>
-        {checked ? <PixelIcon name="check" size={16} color={colors.onAccent} /> : null}
+      <View style={[styles.box, checked !== false && styles.boxOn, disabled && styles.boxOff]}>
+        {checked === 'mixed' ? <PixelIcon name="minus" size={16} color={colors.onAccent} /> : checked ? <PixelIcon name="check" size={16} color={colors.onAccent} /> : null}
       </View>
     </PressableScale>
   );
