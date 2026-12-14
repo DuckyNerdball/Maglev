@@ -18,7 +18,7 @@ type Headers = NonNullable<DownloadOptions['headers']>;
 export type StreamProbeResult = EngineResult<StreamProbe>;
 
 export interface StreamProbeDeps {
-  headersFor: (t: { url: string; pageUrl: string; userAgent: string; referer?: string | null }) => Promise<Headers>;
+  headersFor: (t: { url: string; pageUrl: string; userAgent: string; referer?: string | null; noReferer?: boolean }) => Promise<Headers>;
   probeStream: (url: string, options?: DownloadOptions) => Promise<StreamProbeResult>;
   resolveFreshStreamLink: (
     frameUrl: string,
@@ -54,12 +54,12 @@ export function isRefused(res: StreamProbeResult): boolean {
 
 export async function probeStreamWithAgents(
   deps: StreamProbeDeps,
-  t: { url: string; pageUrl: string; referer?: string | null; userAgents: string[]; settingsUa: string },
+  t: { url: string; pageUrl: string; referer?: string | null; noReferer?: boolean; userAgents: string[]; settingsUa: string },
   /** True once the caller no longer wants the answer: no further request is made. */
   isStale: () => boolean = () => false,
 ): Promise<StreamProbeOutcome> {
   const agents = t.userAgents.slice(0, MAX_STREAM_UAS);
-  const base = { pageUrl: t.pageUrl, referer: t.referer };
+  const base = { pageUrl: t.pageUrl, referer: t.referer, ...(t.noReferer ? { noReferer: true } : {}) };
   const probeWith = async (url: string, userAgent: string): Promise<StreamProbeOutcome> => {
     const headers = await deps.headersFor({ url, userAgent, ...base });
     return { res: await deps.probeStream(url, { headers }), url, userAgent };

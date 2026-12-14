@@ -31,6 +31,8 @@ export type FoundItem = {
   pageTitle: string;
   /** Referer header of the intercepted network request (e.g. an embedded player iframe), when captured. */
   referer?: string | null;
+  /** A typed file address: a download of it sends no Referer, even though another page was showing. */
+  noReferer?: boolean;
   /** User-Agent header of the intercepted network request (or the WebView's active UA), when captured. */
   userAgent?: string | null;
   /**

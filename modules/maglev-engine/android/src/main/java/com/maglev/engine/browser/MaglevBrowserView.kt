@@ -192,6 +192,12 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private var typedLoad = false
     private var loadReferer: String? = null
 
+    /** The tab's next page, a history step, a reload or a stop ends the typed load: later downloads are the page's own. */
+    private fun clearTypedLoad() {
+        typedLoad = false
+        loadReferer = null
+    }
+
     // 24.10. Main thread only.
     private var active = true
     private var popupPolicy = "ask"
@@ -919,6 +925,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             return
         }
         if (!webView.canGoBack()) return
+        clearTypedLoad()
         cancelUpgrade()
         // Back steps over entries the page added without a tap, to the last one the user made.
         val backForward = webView.copyBackForwardList()
@@ -930,6 +937,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     fun goForward() {
         if (destroyed || !webView.canGoForward()) return
         startToken++
+        clearTypedLoad()
         cancelUpgrade()
         val backForward = webView.copyBackForwardList()
         navigationUrl = backForward.getItemAtIndex(backForward.currentIndex + 1)?.url
@@ -978,6 +986,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     }
 
     private fun reloadMainFrame() {
+        clearTypedLoad()
         navigationUrl = webView.url
         webView.reload()
     }
@@ -986,6 +995,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         if (destroyed) return
         startToken++
         navigationUrl = null
+        clearTypedLoad()
         webView.stopLoading()
         // stopLoading does not always end with onPageFinished; the bar must not stay on Stop.
         loading = false
@@ -1791,6 +1801,11 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         }
         // A download counts as asked for when the user typed or tapped to get it. Otherwise it only joins the Files list.
         // The tap vouches for the same document for 30 s (and while its load is in flight).
+        // One-shot: only the download that ends the typed load is the typed file's.
+        val typedReferer = if (typedLoad) loadReferer else null
+        val noReferer = typedLoad && loadReferer == null
+        val typed = typedLoad
+        clearTypedLoad()
         val tapped = DownloadRules.tapped(tapAge(), dlTapUses, pendingUserNav, vouchEpoch == docEpoch, loading)
         dlTapUses++
         pendingUserNav = false
@@ -1803,14 +1818,15 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                 "name" to name,
                 "userAgent" to (userAgent ?: webView.settings.userAgentString),
                 // A typed address sends no Referer, and the page the tab shows is not the one that asked for the file.
-                "referer" to if (typedLoad) loadReferer else (webView.url ?: curUrl).ifEmpty { null },
-                "noReferer" to (typedLoad && loadReferer == null),
+                "referer" to if (typed) typedReferer else (webView.url ?: curUrl).ifEmpty { null },
+                "noReferer" to noReferer,
             ),
         )
         // Leave referer null here (pageUrl already covers it) so a later network hit's iframe Referer wins merge.
+        // A typed file keeps its no-Referer flag on the tray item, so a later tray download sends none either.
         val ua = (userAgent ?: webView.settings.userAgentString).ifEmpty { null }
         val c = FoundClassifier.classifyPage(norm) ?: Classified(kindFromMime(cleanMime), FoundClassifier.extensionOf(norm), null, false)
-        val item = FoundClassifier.item(norm, c, "download", curUrl, curTitle, mime = cleanMime, size = size, userAgent = ua)
+        val item = FoundClassifier.item(norm, c, "download", curUrl, curTitle, mime = cleanMime, size = size, userAgent = ua, noReferer = noReferer)
         if (item != null && tracker.add(item)) scheduleFlush()
     }
 
@@ -2253,7 +2269,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             mainRequestUrl = uri.toString()
             // A link the user tapped (or a navigation with a gesture) is theirs; a script's jump is not.
             if (!request.isRedirect) {
-                typedLoad = false
+                clearTypedLoad()
                 pendingUserNav = request.hasGesture() || (recentTap() && entryTapUses++ == 0)
                 if (pendingUserNav) vouchCarry = true // the new document inherits the tap vouch
             }
@@ -2430,6 +2446,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             // A new top-level load starts a new document; a server redirect hop continues the current load.
             if (!redirectInFlight) loadedOnce = false
             if (!redirectInFlight) {
+                // A load that reaches a page is no longer a typed file: its later downloads carry the page as Referer.
+                // A load that turns into a download never gets here, so the typed-file case keeps its flag.
+                clearTypedLoad()
                 navigationUrl = url
                 // The old document's blobs are gone with it; a copy in flight can't finish.
                 fileJobs.abortAll()
