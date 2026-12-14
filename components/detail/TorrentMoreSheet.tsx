@@ -12,13 +12,11 @@ interface Props {
   onClose: () => void;
   state: TorrentState;
   onCopyMagnet: () => void;
-  onShareMagnet: () => void;
   onSaveTorrent: () => void;
   onSpeedLimit: () => void;
   onMove: () => void;
   /** Short summary of the per-torrent limit, or undefined when none is set. */
   limitSummary?: string;
-  onOpenFolder: () => void;
   onDelete: () => void;
   /** Opens the Fix problems sheet (the caller closes this menu first). */
   onFixProblems: () => void;
@@ -33,19 +31,17 @@ interface Props {
   returnFocusRef?: React.RefObject<any>;
 }
 
-/** Detail overflow: four quick actions, then the settings-like rows, then Fix problems. */
+/** Detail overflow: two quick actions (Share and Open folder are the page's own buttons), then the settings-like rows, then Fix problems. */
 export function TorrentMoreSheet({
   visible,
   onClose,
   returnFocusRef,
   state,
   onCopyMagnet,
-  onShareMagnet,
   onSaveTorrent,
   onSpeedLimit,
   onMove,
   limitSummary,
-  onOpenFolder,
   onDelete,
   onFixProblems,
   subtitles = 'hidden',
@@ -59,8 +55,6 @@ export function TorrentMoreSheet({
     <Sheet visible={visible} onClose={onClose} title="Torrent options" returnFocusRef={returnFocusRef}>
       <IconActionRow
         actions={[
-          { key: 'folder', icon: 'folder', label: 'Folder', onPress: onOpenFolder },
-          { key: 'share', icon: 'share', label: 'Share', onPress: onShareMagnet },
           { key: 'copy', icon: 'magnet', label: 'Copy link', onPress: onCopyMagnet },
           { key: 'delete', icon: 'trash', label: 'Delete', destructive: true, onPress: onDelete },
         ]}

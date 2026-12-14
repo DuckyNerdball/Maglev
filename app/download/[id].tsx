@@ -6,7 +6,9 @@ import { isDownloadLink, maglevEngine, normalizeIncoming, type DownloadOptions, 
 import { useTheme } from '../../context/ThemeContext';
 import { useEngineActions, useEngineTelemetry } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
-import { formatBytes } from '../../constants/format';
+import { formatBytes, formatSpeed } from '../../constants/format';
+import { SpeedChart } from '../../components/SpeedChart';
+import { InfoRow, InfoRows } from '../../components/detail/InfoRow';
 import { haptic } from '../../constants/haptics';
 import { empty, notices, sortByTypeCopy } from '../../constants/copy';
 import { friendlySavePath, rootFolderLeaf } from '../../utils/sortDestination';
@@ -34,7 +36,7 @@ import { friendlyPath, formatLimit } from '../../components/settings/SettingsPar
 import { useFollowToggle } from '../../utils/useFollowToggle';
 import { DownloadMoreSheet } from '../../components/detail/DownloadMoreSheet';
 import { SpeedLimitSheet } from '../../components/detail/SpeedLimitSheet';
-import { Banner, Button, ButtonPair, EmptyBlock, IconButton, ListRow, LongName, type ProgressTone, Screen, Sheet } from '../../components/ui';
+import { Banner, Button, ButtonPair, EmptyBlock, IconButton, LongName, type ProgressTone, Screen, Sheet } from '../../components/ui';
 import { toneColor } from '../../components/transfers/StatusLine';
 import { ProgressBadge, ProgressCard } from '../../components/detail/ProgressCard';
 import { CompactLine } from '../../components/detail/CompactLine';
@@ -49,8 +51,7 @@ import { SubtitleSheet } from '../../components/subtitles/SubtitleSheet';
 import { SubtitlesRow } from '../../components/subtitles/SubtitlesRow';
 import { downloadRowFacts, type SheetStart } from '../../components/subtitles/rowModel';
 import { useSubtitleAvailability } from '../../components/subtitles/useSubtitleEntry';
-import { downloadEntryMode, entrySubtitle, type SubtitleTarget } from '../../components/subtitles/flow';
-import { FIND_SUBTITLES } from '../../utils/subtitles/copy';
+import { type SubtitleTarget } from '../../components/subtitles/flow';
 import { useLiveBlockContext } from '../../utils/blocks/useActiveBlocks';
 import { reasonsForItem } from '../../utils/blocks/reasons';
 import { afterSheetCloses } from '../../components/browser/FloatingSheet';
@@ -103,6 +104,9 @@ export default function DownloadScreen() {
   const moreRef = useRef<any>(null);
   const [removeStep, setRemoveStep] = useState<RemoveStep>('closed');
   const [limitOpen, setLimitOpen] = useState(false);
+  // The Speed row folds open a chart; each telemetry sample appends one bar (the same rule as the torrent page's).
+  const [speedOpen, setSpeedOpen] = useState(false);
+  const [sampleId, setSampleId] = useState(0);
   const [subtitleTarget, setSubtitleTarget] = useState<SubtitleTarget | null>(null);
   const [subtitleStart, setSubtitleStart] = useState<SheetStart>('results');
   const [link, setLink] = useState('');
@@ -135,8 +139,13 @@ export default function DownloadScreen() {
     settings.notifications.downloads !== 'each' && d != null && d.state !== 'finished' && d.state !== 'error' && d.state !== 'needs_link';
   const [followed, setFollowed] = useFollowToggle(d ? `d:${d.id}` : null, moreOpen && canFollow);
 
+  useEffect(() => {
+    setSampleId((n) => n + 1);
+  }, [downloads]);
+
   // A new page for another download starts with a clean field.
   useEffect(() => {
+    setSpeedOpen(false);
     setLink('');
     setLinkError(null);
     setBusy(false);
@@ -396,7 +405,6 @@ export default function DownloadScreen() {
   const tint = toneColor(status.tone, colors);
   const limit = d.downLimitBps;
   const limitText = limit > 0 ? formatLimit(limit) : 'No limit';
-  const subtitles = downloadEntryMode(d, subtitleAvail);
   const subtitleRow = downloadRowFacts(d, subtitleAvail);
   const copy = removeCopy(d);
   const finished = d.state === 'finished';
@@ -578,61 +586,72 @@ export default function DownloadScreen() {
         </View>
       )}
 
-      {/* Rows */}
-      <View style={[styles.block, styles.stack]}>
-        {problem ? (
-          <ListRow title={RELINK.rowTitle} subtitle={rowHost} icon="link" testID="download-link" />
-        ) : (
-          <ListRow
-            title={RELINK.rowTitle}
-            subtitle={rowHost}
-            value={canChange ? RELINK.change : RELINK.copy}
-            icon="link"
-            disabled={canChange && heldReason != null}
-            onPress={canChange ? () => void startChangeLink() : () => void copyLink()}
-            accessibilityLabel={
-              canChange
-                ? `Link, ${rowHost}. Change the link.`
-                : privateLink
-                  ? `Link, ${rowHost}. The link is private.`
-                  : `Link, ${rowHost}. Copies the link.`
-            }
-            testID="download-link"
-          />
-        )}
-        {canChange && heldReason ? <Text style={styles.heldReason}>{heldReason}</Text> : null}
-        {d.folder ? (
-          <ListRow
-            title="Saved to"
-            value={friendlyPath(d.folder)}
-            icon="folder"
-            onPress={() => actions.openFolder(d.id)}
-            accessibilityLabel={`Saved to ${friendlyPath(d.folder)}. Opens the folder.`}
-          />
-        ) : null}
-        <TimeRows addedAt={d.addedAt} finishedAt={d.finishedAt} />
-        {/* In Compact the Speed limit row moves into the ⋮ menu. Detailed keeps the row. */}
-        {!compact ? (
-          <ListRow
-            title="Speed limit"
-            icon="speed-limit"
-            value={limitText}
-            onPress={() => setLimitOpen(true)}
-            accessibilityLabel={`Speed limit, ${limitText}. Opens the speed limit options.`}
-          />
-        ) : null}
-        {subtitles !== 'hidden' ? (
-          <ListRow
-            title={FIND_SUBTITLES}
-            subtitle={entrySubtitle(subtitles)}
-            icon="file-doc"
-            disabled={subtitles !== 'enabled'}
-            onPress={() => {
-              const t = actions.findSubtitles(d);
-              if (t) setSubtitleTarget(t);
-            }}
-          />
-        ) : null}
+      {/* Facts: plain rows on the page, spaced and with no divider. Speed folds open the chart like the torrent page's. */}
+      <View style={styles.block}>
+        <InfoRows>
+          {problem ? (
+            <InfoRow label={RELINK.rowTitle} value={rowHost} testID="download-link" />
+          ) : (
+            <InfoRow
+              label={RELINK.rowTitle}
+              valueNode={
+                <Text style={styles.linkValue} numberOfLines={2}>
+                  {rowHost}
+                  <Text style={{ color: colors.accentText }}>{`  ${canChange ? RELINK.change : RELINK.copy}`}</Text>
+                </Text>
+              }
+              disabled={canChange && heldReason != null}
+              onPress={canChange ? () => void startChangeLink() : () => void copyLink()}
+              accessibilityLabel={
+                canChange
+                  ? `Link, ${rowHost}. Change the link.`
+                  : privateLink
+                    ? `Link, ${rowHost}. The link is private.`
+                    : `Link, ${rowHost}. Copies the link.`
+              }
+              testID="download-link"
+            />
+          )}
+          {canChange && heldReason ? <Text style={styles.heldReason}>{heldReason}</Text> : null}
+          {d.folder ? (
+            <InfoRow
+              label="Saved to"
+              value={friendlyPath(d.folder)}
+              onPress={() => actions.openFolder(d.id)}
+              accessibilityLabel={`Saved to ${friendlyPath(d.folder)}. Opens the folder.`}
+            />
+          ) : null}
+          <TimeRows addedAt={d.addedAt} finishedAt={d.finishedAt} />
+          {d.state === 'downloading' ? (
+            <InfoRow
+              label="Speed"
+              valueNode={
+                <Text style={styles.speedValue} numberOfLines={1}>
+                  <Text style={{ color: colors.download }}>{`↓ ${formatSpeed(d.downBps)}`}</Text>
+                </Text>
+              }
+              expanded={speedOpen}
+              onPress={() => setSpeedOpen((v) => !v)}
+              accessibilityLabel={`Speed: down ${formatSpeed(d.downBps)}`}
+              accessibilityHint={speedOpen ? 'Hides the chart' : 'Shows the chart'}
+            />
+          ) : null}
+          {/* Kept mounted while folded so the chart keeps its history. */}
+          {d.state === 'downloading' ? (
+            <View style={speedOpen ? styles.speedChart : styles.hidden}>
+              <SpeedChart downBps={d.downBps} upBps={0} sampleId={sampleId} />
+            </View>
+          ) : null}
+          {/* In Compact the Speed limit row moves into the ⋮ menu. Detailed keeps the row. */}
+          {!compact ? (
+            <InfoRow
+              label="Speed limit"
+              value={limitText}
+              onPress={() => setLimitOpen(true)}
+              accessibilityLabel={`Speed limit, ${limitText}. Opens the speed limit options.`}
+            />
+          ) : null}
+        </InfoRows>
       </View>
 
       {/* A file already in the folder: the answer comes before anything is fetched. */}
@@ -659,15 +678,13 @@ export default function DownloadScreen() {
         onStartOver={() => void startOver()}
       />
 
-      {/* Header menu, laid out like the torrent's: quick actions, then Change link…, Speed limit and Find subtitles. */}
+      {/* Header menu, laid out like the torrent's: quick actions, then Change link… and Speed limit. Share, Open folder and Subtitles live on the page. */}
       <DownloadMoreSheet
         returnFocusRef={moreRef}
         visible={moreOpen}
         onClose={() => setMoreOpen(false)}
         title={d.name}
         follow={canFollow ? { on: followed, onChange: setFollowed } : undefined}
-        onOpenFolder={d.folder && !noFile ? () => { setMoreOpen(false); actions.openFolder(d.id); } : undefined}
-        onShare={fileThere ? () => { setMoreOpen(false); actions.share(d.id); } : undefined}
         onCopyLink={() => {
           setMoreOpen(false);
           afterSheetCloses(() => void copyLink());
@@ -688,12 +705,6 @@ export default function DownloadScreen() {
         onSpeedLimit={() => {
           setMoreOpen(false);
           afterSheetCloses(() => setLimitOpen(true));
-        }}
-        subtitles={subtitles}
-        onFindSubtitles={() => {
-          setMoreOpen(false);
-          const t = actions.findSubtitles(d);
-          if (t) afterSheetCloses(() => setSubtitleTarget(t));
         }}
       />
       {/* The sheet's copy and two-step confirm, unchanged. */}
@@ -759,5 +770,9 @@ const makeStyles = (c: ThemeColors) =>
     whyTitle: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     whyBody: { ...type.body, fontSize: type.size.md, color: c.textMuted, lineHeight: 18 },
     linkBox: { marginTop: spacing.md },
-    heldReason: { ...type.body, fontSize: type.size.md, color: c.text, paddingHorizontal: spacing.lg },
+    heldReason: { ...type.body, fontSize: type.size.md, color: c.text },
+    linkValue: { ...type.body, fontSize: type.size.md, color: c.textMuted, textAlign: 'right' },
+    speedValue: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, textAlign: 'right' },
+    speedChart: { marginBottom: spacing.xs },
+    hidden: { display: 'none' },
   });

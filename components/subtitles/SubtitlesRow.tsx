@@ -149,29 +149,19 @@ export const SubtitlesRow = memo(SubtitlesRowImpl);
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
+    // A plain row on the page, like the info rows under it: no box, no border.
     card: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.lg,
       paddingVertical: spacing.sm,
-      paddingLeft: spacing.lg,
       paddingRight: spacing.sm,
       minHeight: 56,
       marginBottom: spacing.md,
     },
-    cardColumn: {
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.lg,
-      marginBottom: spacing.md,
-    },
-    cardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm, paddingLeft: spacing.lg, paddingRight: spacing.sm, minHeight: 56 },
-    moreButton: { minHeight: touch.min, paddingLeft: spacing.lg + 28 + spacing.md, paddingRight: spacing.md, justifyContent: 'center', alignSelf: 'flex-start' },
+    cardColumn: { marginBottom: spacing.md },
+    cardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm, paddingRight: spacing.sm, minHeight: 56 },
+    moreButton: { minHeight: touch.min, paddingLeft: 28 + spacing.md, paddingRight: spacing.md, justifyContent: 'center', alignSelf: 'flex-start' },
     icon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
     ring: { position: 'absolute', width: 28, height: 28, borderRadius: radius.lg, borderWidth: 1, borderStyle: 'dotted' },
     text: { flex: 1, gap: 2 },
