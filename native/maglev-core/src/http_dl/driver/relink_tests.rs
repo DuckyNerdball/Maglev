@@ -565,6 +565,15 @@ async fn a_device_the_user_allowed_stays_allowed_for_a_new_link_to_it() {
 async fn start_over_is_for_a_paused_download_or_one_waiting_for_a_link_with_bytes() {
     let (dir, port) = (tmp("restart-nl"), serve().await);
     let d = build(&dir, &[]);
+    // A stream never starts over (its segments are proven one by one): it takes a fresh link, and nothing changes.
+    put(&d, &dir, port, State::NeedsLink);
+    d.inner.lock().records.get_mut("dl_a").unwrap().stream =
+        Some(StreamRec { kind: StreamKind::Hls, variant_id: "v".into(), audio_id: None, segments_done: 1, segments_total: 4, chunks: 6 });
+    let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/index.m3u8"), r#"{"restart":true}"#).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidState);
+    assert_eq!(rec(&d).state, State::NeedsLink);
+    assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000);
+    d.inner.lock().records.get_mut("dl_a").unwrap().stream = None;
     // Waiting for a link with nothing held: nothing to start over from.
     put(&d, &dir, port, State::NeedsLink);
     d.inner.lock().records.get_mut("dl_a").unwrap().held = 0;
@@ -578,6 +587,55 @@ async fn start_over_is_for_a_paused_download_or_one_waiting_for_a_link_with_byte
     let r = wait_for(&d, State::Finished).await;
     assert_eq!(r.name, "other.bin");
     assert_eq!(std::fs::metadata(dir.join("other.bin")).unwrap().len(), (LEN + 7) as u64);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_over_on_its_own_link_only_for_a_whole_file_no_link_can_prove() {
+    let (dir, port) = (tmp("retry-nl"), serve().await);
+    let d = build(&dir, &[]);
+    let offered = |d: &Arc<Downloads>| d.snapshots()[0]["unproven_whole"] == true;
+    // An ordinary wait (a page, a 404): Retry is refused as before, and the bytes stay for a new link.
+    put(&d, &dir, port, State::NeedsLink);
+    assert!(!offered(&d));
+    assert_eq!(d.retry("dl_a").unwrap_err().code, ErrorCode::InvalidState);
+    assert_eq!(rec(&d).state, State::NeedsLink);
+    assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000);
+    // The link sent the file whole with nothing to prove it, but the saved link may be cut or run out: a sign-in,
+    // cookie or secret query, a debrid link, a video-site read's link, a stream. Not offered, and refused.
+    type Mark = fn(&mut DlRecord);
+    let cut: [(&str, Mark); 4] = [
+        ("needs_login", |r| r.needs_login = true),
+        ("secret_link", |r| r.secret_link = true),
+        ("from_read", |r| r.from_read = true),
+        ("stream", |r| {
+            r.stream = Some(StreamRec { kind: StreamKind::Hls, variant_id: "v".into(), audio_id: None, segments_done: 1, segments_total: 4, chunks: 6 })
+        }),
+    ];
+    for (what, mark) in cut {
+        put(&d, &dir, port, State::NeedsLink);
+        {
+            let mut inner = d.inner.lock();
+            let r = inner.records.get_mut("dl_a").unwrap();
+            r.unproven_whole = true;
+            mark(r);
+        }
+        assert!(!offered(&d), "{what}");
+        assert_eq!(d.retry("dl_a").unwrap_err().code, ErrorCode::InvalidState, "{what}");
+        assert_eq!(rec(&d).state, State::NeedsLink, "{what}");
+        assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000, "{what}");
+    }
+    // A plain link that sent the file whole: offered, and Start over drops the bytes and downloads it from 0.
+    put(&d, &dir, port, State::NeedsLink);
+    d.inner.lock().records.get_mut("dl_a").unwrap().unproven_whole = true;
+    assert!(offered(&d));
+    d.retry("dl_a").unwrap();
+    assert!(!part_path(&dir, "a.bin").exists());
+    assert!(!offered(&d));
+    // The old name went with the bytes: the probe named the file again and it downloaded whole.
+    let r = wait_for(&d, State::Finished).await;
+    assert_eq!(r.name, "old.bin");
+    assert_eq!(std::fs::metadata(dir.join("old.bin")).unwrap().len(), LEN as u64);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -272,10 +272,10 @@ impl Downloads {
         if s == State::Finished {
             return self.redownload(id).map(|_| Admitted::GO);
         }
-        // Start over on a download waiting for a new link with bytes held: the app offers it when no link can prove
-        // those bytes. It starts from 0 on the link it has, as FILE_CHANGED's Start over does. A video stream's
-        // segments are always proven one by one, so a stream only ever needs a fresh link, never this.
-        if s == State::NeedsLink && self.update(id, |r, _| r.held > 0 && r.stream.is_none()).unwrap_or(false) {
+        // Start over on a download waiting for a new link, from 0 on the link it has, as FILE_CHANGED's Start over
+        // does: only when that link sent the file whole with nothing to prove it and is saved whole
+        // (`starts_over_in_place`). Any other wait is refused as before: its bytes stay, and a new link is the way on.
+        if s == State::NeedsLink && self.update(id, |r, _| starts_over_in_place(r)).unwrap_or(false) {
             return self.start_over_with(id, None).map(|_| Admitted::GO);
         }
         let State::Error(e) = s else {
@@ -473,6 +473,10 @@ impl Downloads {
         if opts.restart && !paused && !waits_with_bytes {
             return Err(EngineError::new(ErrorCode::InvalidState, "Only a paused download can start over with a new link"));
         }
+        if opts.restart && is_stream {
+            // A stream's segments are proven one by one, so it never starts over; it takes a fresh link, as `retry`.
+            return Err(EngineError::new(ErrorCode::InvalidState, "A video stream takes a new link; it doesn't start over"));
+        }
         if self.network_blocked() {
             return Err(EngineError::new(ErrorCode::Blocked, BLOCKED_MSG));
         }
@@ -522,11 +526,28 @@ impl Downloads {
                 // answer and wait again, so it starts over from 0 on it. A link that sent a real page keeps the bytes.
                 return self.start_over(id, &bind, &reply);
             }
-            if same {
-                self.update(id, |rec, live| bind.apply(rec, live));
+            // The link and the step under one lock, and only while it still waits: a Start over or a Remove that came
+            // while the link was probed has moved it on, and this link must not re-point what runs now.
+            let mut waited = false;
+            self.dispatch_if(id, None, None, |rec, live| {
+                if rec.state != State::NeedsLink {
+                    return None;
+                }
+                if same {
+                    bind.apply(rec, live);
+                }
+                waited = true;
+                Some(Event::NewLink { matches: same })
+            });
+            if !waited {
+                return Err(if self.state_of(id).is_none() {
+                    EngineError::not_found()
+                } else {
+                    EngineError::new(ErrorCode::InvalidState, CHANGED_MEANWHILE_MSG)
+                });
             }
-            self.apply_new_link(id, same);
             if same {
+                self.pause_again_after_link(id);
                 self.pump();
                 return Ok(());
             }
@@ -596,8 +617,16 @@ impl Downloads {
             None => Event::UserStartOver,
         };
         let mut moved_on = false;
+        let in_place = link.is_none();
         let stepped = self.dispatch_if(id, tag.as_deref(), None, |rec, live| {
-            if !matches!(rec.state, State::Paused(_)) && !(rec.state == State::NeedsLink && rec.held > 0) {
+            // With a new link (already probed): paused, or waiting for a link with bytes held. On the link it has: only
+            // what `starts_over_in_place` allows, checked again here, since the bytes go in this same step.
+            let may = if in_place {
+                starts_over_in_place(rec)
+            } else {
+                matches!(rec.state, State::Paused(_)) || (rec.state == State::NeedsLink && rec.held > 0)
+            };
+            if !may {
                 return None;
             }
             delete_partial(rec);
@@ -640,7 +669,14 @@ impl Downloads {
     /// takes the link and stays paused.
     pub(super) fn apply_new_link(self: &Arc<Self>, id: &str, matches: bool) {
         self.dispatch(id, Event::NewLink { matches });
-        if matches && self.update(id, |r, _| std::mem::take(&mut r.resume_paused)).unwrap_or(false) {
+        if matches {
+            self.pause_again_after_link(id);
+        }
+    }
+
+    /// A secret-link download the user had paused before a restart, now given its link: paused again.
+    fn pause_again_after_link(self: &Arc<Self>, id: &str) {
+        if self.update(id, |r, _| std::mem::take(&mut r.resume_paused)).unwrap_or(false) {
             self.dispatch(id, Event::UserPause);
         }
     }
@@ -758,6 +794,7 @@ impl Downloads {
                     "kept_existing": r.kept_existing,
                     "debrid_job_id": r.debrid_job_id,
                     "secret_link": r.secret_link,
+                    "unproven_whole": starts_over_in_place(r),
                     "file_key": r.file_key,
                     "sorted_into": r.sorted_into,
                     "sort_fallback": r.sort_fallback,
@@ -803,4 +840,21 @@ impl Downloads {
         }
         self.save();
     }
+}
+
+/// Start over on the link a download waiting for a new link already has (Retry, the app's Start over on Link expired).
+/// Only when that link sent the file whole with nothing to prove it (`unproven_whole`): it answers, so the probe that
+/// follows the dropped bytes can work. Never for a link the record may hold only in part or that may have run out: a
+/// stream (its segments are proven one by one), a sign-in, cookie or secret query (`needs_login`: after a restart the
+/// saved link has lost them), a debrid link (`secret_link`) or a video-site read's link (`from_read`, signed for the
+/// read). Those keep their bytes and wait for a new link. The snapshot's `unproven_whole` is this, so the app offers
+/// Start over exactly when the engine takes it.
+pub(super) fn starts_over_in_place(r: &DlRecord) -> bool {
+    r.state == State::NeedsLink
+        && r.held > 0
+        && r.unproven_whole
+        && r.stream.is_none()
+        && !r.needs_login
+        && !r.secret_link
+        && !r.from_read
 }

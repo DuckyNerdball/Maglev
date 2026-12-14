@@ -882,6 +882,12 @@ export interface DownloadSnapshot {
   segmentsActive: number;
   /** Of `segmentsActive`, the parts running on mobile data now (Boost). Absent means 0. */
   segmentsMobile?: number;
+  /**
+   * A `needs_link` download whose own link sent the file whole with nothing to prove the bytes held, saved whole (no
+   * stream, sign-in, cookie, secret query, debrid or video-site link): Start over (`retry`) drops them and downloads
+   * from 0 on that link. Only then does the engine take it. Absent means false.
+   */
+  unprovenWhole?: boolean;
   /** Boost did not use mobile data for this download (the site refused it, or it is skipped: debrid, signed-in, YouTube). Absent means false. */
   boostOff?: boolean;
   /** This download's own speed limit in bytes per second. 0 = no limit. Saved, so it survives a restart. */

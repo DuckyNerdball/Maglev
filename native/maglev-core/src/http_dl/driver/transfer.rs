@@ -262,11 +262,7 @@ impl Downloads {
                 // A part got a web page: the link now leads to a page. The split layout stays on disk, so a new link
                 // goes on from every part's own offset. No status is kept, so the wait reads as an expired link.
                 PartsEnd::Page => {
-                    self.update(&id, |r, _| {
-                        r.status = None;
-                        r.page_on_resume = true;
-                    });
-                    self.dispatch(&id, Event::Auth);
+                    self.wait_after_page(&id, false);
                     return;
                 }
                 PartsEnd::Expired => {
@@ -331,11 +327,7 @@ impl Downloads {
                             continue;
                         }
                         // The link leads to a page now, as when a resume gets one: wait for a new link with the bytes.
-                        self.update(&id, |r, _| {
-                            r.status = None;
-                            r.page_on_resume = true;
-                        });
-                        self.dispatch(&id, Event::Auth);
+                        self.wait_after_page(&id, false);
                         return;
                     }
                     Recheck::Unreachable => {
@@ -413,12 +405,7 @@ impl Downloads {
                 // What looks like the file sent whole (file bytes as a 200) that can't prove it is the same file: the
                 // same link will answer the same way, so pasting it again starts over instead of waiting again.
                 let whole_unproven = status == 200 && !crate::http_dl::rules::not_a_file(headers.content_type.as_deref());
-                self.update(&id, |r, _| {
-                    r.status = None;
-                    r.page_on_resume = true;
-                    r.unproven_whole = whole_unproven;
-                });
-                self.dispatch(&id, Event::Auth);
+                self.wait_after_page(&id, whole_unproven);
                 return;
             }
             let reply = if bare_changed {
@@ -581,6 +568,22 @@ impl Downloads {
 
     /// `ensure_direct` for the transfer: a network failure or a busy host waits the backoff and asks again, any other
     /// failure ends the download on its own error.
+    /// Waits for a new link with the bytes after the link answered a resume with anything but the file. No status is
+    /// kept and `page_on_resume` is set, so the wait reads as an expired link; `unproven_whole` when what came was the
+    /// file sent whole with nothing to prove it. The marks and the step go under one lock, and only while the transfer
+    /// still runs: a pause or a Start over in between never finds the marks without the wait.
+    fn wait_after_page(self: &Arc<Self>, id: &str, unproven_whole: bool) {
+        self.dispatch_if(id, None, None, |r, _| {
+            if r.state != State::Downloading {
+                return None;
+            }
+            r.status = None;
+            r.page_on_resume = true;
+            r.unproven_whole = unproven_whole;
+            Some(Event::Auth)
+        });
+    }
+
     async fn direct_or_wait(self: &Arc<Self>, id: &str, client: &Client) -> DirectRead {
         let (fail, retry_after) = match self.ensure_direct(id, client).await {
             Ok(()) => return DirectRead::Ready,

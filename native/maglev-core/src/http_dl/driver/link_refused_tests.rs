@@ -593,17 +593,23 @@ async fn a_split_download_answered_with_a_web_page_keeps_every_part() {
 /// A one-connection download whose resume gets file bytes as a 200 with no length and no ETag: it waits for a new link
 /// with its bytes, marked as a link that can't prove them.
 async fn unproven_whole_case(tag: &str) -> (PathBuf, u16, Arc<Flaky>, Arc<Downloads>, String, usize) {
+    unproven_whole_at(tag, "/a.bin", true).await
+}
+
+/// `unproven_whole_case` at `path`; `offered`: whether the snapshot offers Start over on the link it has.
+async fn unproven_whole_at(tag: &str, path: &str, offered: bool) -> (PathBuf, u16, Arc<Flaky>, Arc<Downloads>, String, usize) {
     use std::sync::atomic::Ordering::SeqCst;
     let dir = tmpdir(tag);
     let (port, st) = serve_flaky().await;
     st.page.store(PAGE_FILE200, SeqCst);
     let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
-    let id = d.add(&format!("http://127.0.0.1:{port}/a.bin"), r#"{"segments":1}"#).unwrap().id;
+    let id = d.add(&format!("http://127.0.0.1:{port}{path}"), r#"{"segments":1}"#).unwrap().id;
     let snap = wait_state(&d, "needs_link").await;
     assert_eq!(snap["error"]["code"], "LINK_EXPIRED", "{tag}");
     let held = snap["downloaded"].as_u64().unwrap() as usize;
     assert!(held > 0 && held <= CUT, "{tag}: held {held}");
     assert!(d.inner.lock().records[&id].unproven_whole, "{tag}");
+    assert_eq!(snap["unproven_whole"], offered, "{tag}");
     // Never written over: the part still holds the file's first bytes.
     let part = std::fs::read(part_path(&dir, "a.bin")).unwrap();
     assert_eq!(&part[..held], &flaky_body(FILE_LEN)[..held], "{tag}");
@@ -621,6 +627,24 @@ async fn start_over_from_link_expired_finishes_a_file_no_link_can_prove() {
     let last = st.ranges.lock().unwrap().last().cloned().unwrap();
     assert!(last.is_empty() || last == "bytes=0-", "asked {last}");
     assert!(!d.inner.lock().records[&id].unproven_whole);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_over_is_refused_for_a_signed_link_and_the_bytes_stay() {
+    use std::sync::atomic::Ordering::SeqCst;
+    // A signed link is saved without its secret, so after a restart a probe of it would fail with the bytes gone:
+    // Start over on the link it has is not offered, Retry is refused, and the bytes wait for a new link.
+    let (dir, port, st, d, id, held) = unproven_whole_at("unproven-signed", "/a.bin?token=old", false).await;
+    st.dead.store(false, SeqCst);
+    assert_eq!(d.retry(&id).unwrap_err().code, ErrorCode::InvalidState);
+    assert_eq!(d.state_of(&id), Some(State::NeedsLink));
+    assert_eq!(std::fs::read(part_path(&dir, "a.bin")).unwrap()[..held], flaky_body(FILE_LEN)[..held]);
+    // A fresh link to the same file still goes on, or starts over when it too can't prove the bytes.
+    st.page.store(PAGE_NONE, SeqCst);
+    d.refresh_url(&id, &format!("http://127.0.0.1:{port}/a.bin?token=new"), "{}").await.unwrap();
+    wait_state(&d, "finished").await;
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), flaky_body(FILE_LEN));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
