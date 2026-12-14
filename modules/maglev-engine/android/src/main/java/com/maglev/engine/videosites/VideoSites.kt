@@ -198,6 +198,8 @@ object VideoSites {
     /** Why a release was marked bad (`badKind`): its test run ended in an error, or ran out of time. */
     const val KIND_ERROR = "error"
     const val KIND_TIMEOUT = "timeout"
+    /** The status-file keys that mark a release whose test run failed; a good install clears them all. */
+    private val BAD_KEYS = listOf("badSha", "badReason", "badKind", "badTries")
 
     /** What the Settings line and the debug log say about the last check (`result` in the status file). */
     const val RESULT_UPDATED = "updated"
@@ -269,7 +271,7 @@ object VideoSites {
             val install = YtDlpInstall.install(context, version)
             when (install.outcome) {
                 YtDlpInstall.Outcome.INSTALLED -> {
-                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256).remove("badSha").remove("badReason").remove("badKind").remove("badTries") }
+                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256); for (k in BAD_KEYS) it.remove(k) }
                     Log.i(TAG, "yt-dlp ${version ?: latest.tag} installed and ran")
                     note(context, RESULT_UPDATED, null, checked = true)
                     UpdateResult(UPDATED, versionLabel(context))
