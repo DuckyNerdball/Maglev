@@ -16,10 +16,11 @@ import { useAssistantPrefs } from '../../utils/prefs/assistantApp';
 import { useBrowserPrefs } from '../../utils/prefs/browser';
 import { Card, formatLimit, friendlyPath } from '../../components/settings/SettingsParts';
 import { spacing } from '../../constants/theme';
-import { audioCopy, banners, watchCopy } from '../../constants/copy';
+import { audioCopy, banners, statsCopy, watchCopy } from '../../constants/copy';
 import { useWatches } from '../../utils/watch/store';
 import { useUpdatePrefs } from '../../utils/prefs/update';
 import { useStatsPrefs } from '../../utils/stats/prefs';
+import { ticketWindow } from '../../utils/stats/ticket';
 import { useLinkDownloadPrefs } from '../../utils/prefs/linkDownloads';
 import { useSubtitleSettings } from '../../components/subtitles-settings/useSubtitleSettings';
 import { tipsCopy } from '../../constants/tipsCopy';
@@ -57,12 +58,22 @@ const SettingsRow = React.memo(function SettingsRow({ icon, title, value, route 
   return <ListRow icon={icon} title={title} value={value} onPress={onPress} />;
 });
 
-/** Stats row: opens the Stats screen, which lives outside /settings. */
+/**
+ * Stats row: opens the Stats screen, which lives outside /settings. From 1 December to 31 January a second row opens the
+ * year card sheet there (Stats shows Records instead when the year has nothing to share yet).
+ */
 function StatsRow() {
   const keep = useStatsPrefs().keepStats;
   const router = useRouter();
   const onPress = useCallback(() => router.push('/stats' as never), [router]);
-  return <ListRow icon="grid" title="Stats" value={keep ? 'Your downloads, by day' : 'Off'} onPress={onPress} />;
+  const win = useMemo(() => ticketWindow(Date.now()), []);
+  const onShare = useCallback(() => router.push('/stats?sheet=ticket' as never), [router]);
+  return (
+    <>
+      <ListRow icon="grid" title="Stats" value={keep ? 'Your downloads, by day' : 'Off'} onPress={onPress} />
+      {keep && win.offered ? <ListRow icon="share" title={statsCopy.year.settingsRow} value={String(win.year)} onPress={onShare} /> : null}
+    </>
+  );
 }
 
 /** Debrid row: what Kotlin saved about the accounts, read again each time Settings comes into view. It makes no call to a service. */

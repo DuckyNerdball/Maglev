@@ -8,8 +8,9 @@ export const rectD = (x: number, y: number, w: number, h: number): string => (w 
 export const frameD = (x: number, y: number, w: number, h: number): string =>
   rectD(x, y, w, 1) + rectD(x, y + h - 1, w, 1) + rectD(x, y + 1, 1, h - 2) + rectD(x + w - 1, y + 1, 1, h - 2);
 
-/** 8 x 8 sprites. X is the body, * a star. */
+/** 8 x 8 sprites (the crescent is 14 x 14, for the year card, where the 8 x 8 moon reads as a bracket). X is the body, * a star. */
 export const SPRITES = {
+  crescent: ['......X.......', '...XXX........', '..XXX.........', '.XXXX.........', '.XXXX.........', '.XXXX.........', 'XXXXX.........', 'XXXXX.........', '.XXXXX........', '.XXXXX........', '.XXXXXXX....X.', '..XXXXXXXXXX..', '...XXXXXXXX...', '......XX......'],
   moon: ['..XXX...', '.XX...*.', 'XX......', 'XX...*..', 'XX......', 'XX......', '.XX.....', '..XXX...'],
   sun: ['...XX...', '.X....X.', '..XXXX..', 'X.XXXX.X', 'X.XXXX.X', '..XXXX..', '.X....X.', '...XX...'],
 } as const;

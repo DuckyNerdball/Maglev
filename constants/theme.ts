@@ -1,4 +1,4 @@
-import { DEFAULT_FONT_STYLE, fontFamilies, resolveFontStyle, slotAdvance, type FontStyleName } from './fontStyles.ts';
+import { DEFAULT_FONT_STYLE, FONT_NAMES, fontFamilies, resolveFontStyle, slotAdvance, type FontStyleName } from './fontStyles.ts';
 
 /**
  * Maglev theme foundation.
@@ -106,6 +106,44 @@ export const flowColors = {
   mobileDark: '#C4A7FF',
   mobileLight: '#6D28D9',
   debridChevron: '#FFFFFF',
+} as const;
+
+/**
+ * The year share card. It is an image, so it keeps one look whatever the phone's theme, accent or font style: a night sky
+ * from the OLED page down to the app icon's teal, Inter for every number and label, Silkscreen for the wordmark only.
+ * The scene colours are the Stats city's, darkened to sit in the sky; lime and cyan are the brand's.
+ */
+export const shareCardColors = {
+  skyTop: '#05070A',
+  skyMid: '#05090C',
+  skyLow: '#082027',
+  skyBottom: '#0B2A30',
+  kicker: '#00E5FF',
+  hero: '#CCFF00',
+  story: '#C5D5D8',
+  strong: '#F3F4F6',
+  unit: '#A5FB48',
+  label: '#93AAAF',
+  tagline: '#7F9A9F',
+  moon: '#C9D6D9',
+  star: '#7FA3AA',
+  far: '#0A222A',
+  nearA: '#0B171C',
+  nearB: '#0E1C22',
+  edge: '#1B3640',
+  winOff: '#081115',
+  window: '#00E5FF',
+  beacon: '#CCFF00',
+  ground: '#040E10',
+  pillar: '#071D22',
+  beam: '#08242B',
+  rail: '#01E5EF',
+  deck: '#6B8A90',
+  skirt: '#1D3A42',
+  crateLime: '#A5FB48',
+  crateCyan: '#00E5FF',
+  slat: '#05070A',
+  tile: '#0B2A30',
 } as const;
 
 export function alpha(hex: string, a: number): string {
@@ -312,6 +350,17 @@ export type Radius = typeof radius;
 
 /** Alias of `type` for modules where the bare word `type` reads badly. */
 export const fonts = type;
+
+/**
+ * The year share card's faces. Fixed on purpose: the shared image looks the same in every font style, so it names the
+ * Inter faces here instead of reading a style slot. The wordmark still uses `type.brand`.
+ */
+export const shareCardType = {
+  hero: { fontFamily: FONT_NAMES.interExtraBold },
+  bold: { fontFamily: FONT_NAMES.interBold, fontVariant: ['tabular-nums' as const] },
+  semi: { fontFamily: FONT_NAMES.interSemiBold, fontVariant: ['tabular-nums' as const] },
+  medium: { fontFamily: FONT_NAMES.interMedium, fontVariant: ['tabular-nums' as const] },
+} as const;
 
 /*
  * MOTION. Pure tokens and helpers only: this file imports nothing, so node tests can load it.

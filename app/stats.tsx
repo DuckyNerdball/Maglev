@@ -107,6 +107,8 @@ const isSection = (v: unknown): v is SectionKey => typeof v === 'string' && (SEC
 function StatsBody() {
   const router = useRouter();
   const params = useLocalSearchParams<{ section?: string; sheet?: string }>();
+  // Settings → Share year card opens the card sheet over Records.
+  const askTicket = params.sheet === 'ticket';
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const m = useMotion();
@@ -117,10 +119,10 @@ function StatsBody() {
   // The screen opens on Week and Overview; neither is remembered after it closes. A route may ask for a section or a sheet.
   const [view, setView] = useState<View_>(() => ({ kind: 'week', range: rangeOf('week', today0) }));
   const [shown, setShown] = useState<View_>(view);
-  const [section, setSection] = useState<SectionKey>(() => (isSection(params.section) ? params.section : 'overview'));
+  const [section, setSection] = useState<SectionKey>(() => (isSection(params.section) ? params.section : askTicket ? 'records' : 'overview'));
   const [privacy, setPrivacy] = useState(params.sheet === 'privacy');
   const [forget, setForget] = useState(false);
-  const [ticket, setTicket] = useState(false);
+  const [ticket, setTicket] = useState(askTicket);
 
   const sr: SliceRange = shown.range ? asSliceRange(shown.range) : allRange(today0);
   const { slice: loaded, failed, live, now } = useStatsSlice(sr);
@@ -292,7 +294,8 @@ function StatsBody() {
       </ScrollView>
 
       <PrivacySheets privacy={privacy} onClosePrivacy={() => setPrivacy(false)} onOpenForget={() => setForget(true)} forget={forget} onCloseForget={() => setForget(false)} />
-      <TicketSheet visible={ticket} onClose={() => setTicket(false)} now={now} />
+      {/* Asked for from Settings, the sheet waits for the year's days; with nothing to share, Records says so instead. */}
+      <TicketSheet visible={ticket && offer.ready && !off} onClose={() => setTicket(false)} now={now} />
     </Screen>
   );
 }
