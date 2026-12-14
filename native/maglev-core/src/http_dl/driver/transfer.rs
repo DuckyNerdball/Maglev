@@ -410,9 +410,13 @@ impl Downloads {
                     self.update(&id, |_, l| l.direct = None);
                     continue;
                 }
+                // What looks like the file sent whole (file bytes as a 200) that can't prove it is the same file: the
+                // same link will answer the same way, so pasting it again starts over instead of waiting again.
+                let whole_unproven = status == 200 && !crate::http_dl::rules::not_a_file(headers.content_type.as_deref());
                 self.update(&id, |r, _| {
                     r.status = None;
                     r.page_on_resume = true;
+                    r.unproven_whole = whole_unproven;
                 });
                 self.dispatch(&id, Event::Auth);
                 return;
@@ -510,10 +514,15 @@ impl Downloads {
                 }
                 Reply::Event(ev) => {
                     let (state, effects) = self.dispatch(&id, ev);
-                    if ev == Event::NotAFile && held == 0 {
+                    if ev == Event::NotAFile {
                         // A page is never saved: drop the part file. Bytes of the file written before the page came
-                        // stay, so a new link can go on from them.
-                        self.update(&id, |rec, _| delete_partial(rec));
+                        // stay, so a new link can go on from them, unless the record has no ETag, date or size to
+                        // resume them by: then nothing could ever go on from them, and they would only fill the disk.
+                        self.update(&id, |rec, _| {
+                            if held == 0 || (rec.validator.is_none() && rec.size.is_none()) {
+                                delete_partial(rec);
+                            }
+                        });
                     }
                     if effects.contains(&Effect::TruncatePart) {
                         // The server sent the whole file again: write it from the start.

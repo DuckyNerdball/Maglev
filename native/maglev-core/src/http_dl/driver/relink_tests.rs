@@ -562,14 +562,22 @@ async fn a_device_the_user_allowed_stays_allowed_for_a_new_link_to_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn start_over_is_only_for_a_paused_download() {
+async fn start_over_is_for_a_paused_download_or_one_waiting_for_a_link_with_bytes() {
     let (dir, port) = (tmp("restart-nl"), serve().await);
     let d = build(&dir, &[]);
+    // Waiting for a link with nothing held: nothing to start over from.
     put(&d, &dir, port, State::NeedsLink);
+    d.inner.lock().records.get_mut("dl_a").unwrap().held = 0;
     let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), r#"{"restart":true}"#).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidState);
     assert_eq!(rec(&d).state, State::NeedsLink);
-    assert_eq!(rec(&d).held, 1000);
+    // With bytes held it starts over on the new link: the old bytes go and the new file downloads whole.
+    put(&d, &dir, port, State::NeedsLink);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), r#"{"restart":true}"#).await.unwrap();
+    assert!(!part_path(&dir, "a.bin").exists());
+    let r = wait_for(&d, State::Finished).await;
+    assert_eq!(r.name, "other.bin");
+    assert_eq!(std::fs::metadata(dir.join("other.bin")).unwrap().len(), (LEN + 7) as u64);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

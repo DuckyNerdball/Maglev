@@ -502,8 +502,12 @@ export function downloadActions(d: DownloadSnapshot, ctx: BlockContext = {}): Do
       }
       return [A.resume];
     }
-    case 'needs_link':
-      return offersFreshLink(d) ? [A.freshLink, A.newLink] : [A.newLink];
+    case 'needs_link': {
+      const links = offersFreshLink(d) ? [A.freshLink, A.newLink] : [A.newLink];
+      // Bytes kept for a link that may never prove them (a server that sends the file whole with nothing to compare):
+      // Start over drops them and downloads the file again from the start, so the wait always has a way out.
+      return d.error?.code === 'LINK_EXPIRED' && d.downloaded > 0 && !d.stream ? [...links, A.restart] : links;
+    }
     case 'finished':
       // Open needs the file. When a check found it gone, offer what the torrent banner offers for a deleted file.
       // While the move into the chosen folder runs there is no file there to open yet.

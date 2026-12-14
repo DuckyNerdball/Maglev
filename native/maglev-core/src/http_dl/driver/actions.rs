@@ -272,6 +272,12 @@ impl Downloads {
         if s == State::Finished {
             return self.redownload(id).map(|_| Admitted::GO);
         }
+        // Start over on a download waiting for a new link with bytes held: the app offers it when no link can prove
+        // those bytes. It starts from 0 on the link it has, as FILE_CHANGED's Start over does. A video stream's
+        // segments are always proven one by one, so a stream only ever needs a fresh link, never this.
+        if s == State::NeedsLink && self.update(id, |r, _| r.held > 0 && r.stream.is_none()).unwrap_or(false) {
+            return self.start_over_with(id, None).map(|_| Admitted::GO);
+        }
         let State::Error(e) = s else {
             return Err(EngineError::new(ErrorCode::InvalidState, "Only a failed download can be retried"));
         };
@@ -430,17 +436,32 @@ impl Downloads {
     /// server that can't continue, or a record that never knew its size and ETag changes nothing and answers
     /// `FILE_CHANGED`; the app then offers "Start over with this link", which is `options.restart`. A link read from
     /// another video than the one a `NeedsLink` download holds bytes of (`another_video`) is `FILE_CHANGED` too, and
-    /// changes nothing.
+    /// changes nothing. A `NeedsLink` download that holds bytes can start over too, and pasting the same link again
+    /// starts it over when that link sent the file whole with nothing to prove it (`unproven_whole`).
     pub async fn refresh_url(self: &Arc<Self>, id: &str, url: &str, options_json: &str) -> Result<(), EngineError> {
         let opts = parse_options(options_json)?;
         let (clean, auth) = parse_http_url(url)?;
-        let (state, size, validator, is_stream, old_url, old_lan, old_pinned, other_video) = self
+        let (state, size, validator, is_stream, old_url, old_lan, old_pinned, other_video, held, unproven) = self
             .update(id, |r, _| {
                 let other = r.held > 0 && another_video(r, &opts);
-                (r.state, r.size, r.validator.clone(), r.stream.is_some(), r.url.clone(), r.allow_lan, r.lan_pinned.clone(), other)
+                (
+                    r.state,
+                    r.size,
+                    r.validator.clone(),
+                    r.stream.is_some(),
+                    r.url.clone(),
+                    r.allow_lan,
+                    r.lan_pinned.clone(),
+                    other,
+                    r.held,
+                    r.unproven_whole,
+                )
             })
             .ok_or_else(EngineError::not_found)?;
         let paused = matches!(state, State::Paused(_));
+        // A wait for a new link that holds bytes can start over too: a link may never be able to prove those bytes
+        // (it sends the file whole with nothing to compare), and Start over is then the only way on.
+        let waits_with_bytes = state == State::NeedsLink && held > 0;
         if state != State::NeedsLink && !paused {
             let msg = if matches!(state, State::Downloading | State::Queued | State::Resolving) {
                 "Pause the download first, then give it a new link"
@@ -449,7 +470,7 @@ impl Downloads {
             };
             return Err(EngineError::new(ErrorCode::InvalidState, msg));
         }
-        if opts.restart && !paused {
+        if opts.restart && !paused && !waits_with_bytes {
             return Err(EngineError::new(ErrorCode::InvalidState, "Only a paused download can start over with a new link"));
         }
         if self.network_blocked() {
@@ -462,7 +483,7 @@ impl Downloads {
             }
             return self.refresh_stream_url(id, clean, auth, opts).await;
         }
-        if state == State::NeedsLink && other_video {
+        if state == State::NeedsLink && other_video && !opts.restart {
             // `link_matches` takes any link for a record that never knew its size or ETag, so a link read from another
             // video is refused here, as a stream refuses it: nothing changes, the bytes and the page included, and the
             // download still waits for a link to its own video.
@@ -490,9 +511,17 @@ impl Downloads {
         };
         let bind = NewLinkBind { clean: &clean, final_url: &reply.final_url, auth, opts: &opts, allow_lan, pinned };
 
+        if opts.restart {
+            return self.start_over(id, &bind, &reply);
+        }
         if state == State::NeedsLink {
             // As it always was: the old comparison, the record's facts untouched.
             let same = link_matches(size, validator.as_deref(), &reply.info);
+            if same && unproven && clean.as_str() == old_url {
+                // The same link that sent the file whole with nothing to prove it: resuming would only meet the same
+                // answer and wait again, so it starts over from 0 on it. A link that sent a real page keeps the bytes.
+                return self.start_over(id, &bind, &reply);
+            }
             if same {
                 self.update(id, |rec, live| bind.apply(rec, live));
             }
@@ -504,9 +533,6 @@ impl Downloads {
             return Err(EngineError::new(ErrorCode::FileChanged, FILE_CHANGED_MSG));
         }
 
-        if opts.restart {
-            return self.start_over(id, &bind, &reply);
-        }
         // Same size but no ETag or date to vouch for it (another host's mirror rarely repeats them): the paused
         // download has stopped writing, so slices of the new link are compared with the bytes on disk, off the lock.
         let plan = self.update(id, |rec, live| OverlapPlan::take(rec, live, &reply.info)).flatten();
@@ -553,9 +579,16 @@ impl Downloads {
     /// "Start over with this link": the bytes so far belong to the old file, so they go with its name, size and ETag
     /// (a name the user typed stays). The link is bound and the download probes it, or stays paused for a rule that
     /// holds it; a transfer that later finds no name probes before it writes. All of it, the transition included,
-    /// happens under one lock and only while the download is still paused, so no transfer is writing and a Resume
-    /// can't slip in between.
+    /// happens under one lock and only while the download is still paused (or still waiting for a link with bytes
+    /// held), so no transfer is writing and a Resume can't slip in between.
     pub(super) fn start_over(self: &Arc<Self>, id: &str, bind: &NewLinkBind<'_>, reply: &ProbeReply) -> Result<(), EngineError> {
+        self.start_over_with(id, Some((bind, reply)))
+    }
+
+    /// Start over, with a new link and what its probe found, or on the link the download has (`None`: Start over on
+    /// a download waiting for a new link, whose bytes no link can prove). Allowed while paused, or while waiting for a
+    /// link with bytes held; the probe that follows reads the file's facts again.
+    fn start_over_with(self: &Arc<Self>, id: &str, link: Option<(&NewLinkBind<'_>, &ProbeReply)>) -> Result<(), EngineError> {
         // A user pause is lifted by Start over; a rule that holds the download still holds it.
         let tag = top_block(&self.blocked_for(id)).cloned();
         let ev = match tag.as_deref() {
@@ -564,7 +597,7 @@ impl Downloads {
         };
         let mut moved_on = false;
         let stepped = self.dispatch_if(id, tag.as_deref(), None, |rec, live| {
-            if !matches!(rec.state, State::Paused(_)) {
+            if !matches!(rec.state, State::Paused(_)) && !(rec.state == State::NeedsLink && rec.held > 0) {
                 return None;
             }
             delete_partial(rec);
@@ -575,11 +608,24 @@ impl Downloads {
             rec.boost_off = false;
             rec.notice = None;
             rec.name = String::new();
-            bind.apply(rec, live);
-            rec.size = reply.info.size;
-            rec.validator = reply.info.validator.clone();
-            rec.resumable = reply.info.resumable;
-            rec.parts_ok = reply.ranges_ok;
+            rec.page_on_resume = false;
+            rec.unproven_whole = false;
+            rec.error = None;
+            match link {
+                Some((bind, reply)) => {
+                    bind.apply(rec, live);
+                    rec.size = reply.info.size;
+                    rec.validator = reply.info.validator.clone();
+                    rec.resumable = reply.info.resumable;
+                    rec.parts_ok = reply.ranges_ok;
+                }
+                None => {
+                    // The old file's facts go with its bytes; the probe reads the link's own.
+                    rec.size = None;
+                    rec.validator = None;
+                    rec.resumable = false;
+                }
+            }
             moved_on = true;
             Some(ev)
         });

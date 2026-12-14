@@ -855,9 +855,10 @@ impl Downloads {
                     return PartsEnd::Expired;
                 }
                 // A fresh split with nothing written has no bytes to keep: one connection judges the page as any
-                // first request does (not a file, nothing saved).
+                // first request does (not a file, nothing saved). Only for this run: the page says nothing about
+                // whether the file can be split, so a later run (a new link, a Retry) may split again.
                 Outcome::Page if held_of(&shared.snapshot()) == 0 => {
-                    return self.fall_back(id, &shared, &mut side, &side_path)
+                    return self.fall_back_once(id, &shared, &mut side, &side_path)
                 }
                 Outcome::Page => {
                     self.flush_parts(id, &shared, &mut side, &side_path);
@@ -910,9 +911,27 @@ impl Downloads {
     /// Splitting is over for this download, for good. The sidecar is cut down to the contiguous prefix, which the
     /// single connection resumes from under the usual rules.
     fn fall_back(self: &Arc<Self>, id: &str, shared: &PartsShared, side: &mut Sidecar, side_path: &Path) -> PartsEnd {
+        self.fall_back_as(id, shared, side, side_path, true)
+    }
+
+    /// One connection for the rest of this run only: `split_off` stays as it was, so the next run may split again.
+    fn fall_back_once(self: &Arc<Self>, id: &str, shared: &PartsShared, side: &mut Sidecar, side_path: &Path) -> PartsEnd {
+        self.fall_back_as(id, shared, side, side_path, false)
+    }
+
+    fn fall_back_as(
+        self: &Arc<Self>,
+        id: &str,
+        shared: &PartsShared,
+        side: &mut Sidecar,
+        side_path: &Path,
+        for_good: bool,
+    ) -> PartsEnd {
         let prefix = contiguous_prefix(&shared.snapshot());
         let alive = self.update(id, |rec, live| {
-            rec.split_off = true;
+            if for_good {
+                rec.split_off = true;
+            }
             rec.held = prefix;
             live.bps = 0;
         });
@@ -928,7 +947,9 @@ impl Downloads {
             }
         });
         // The flag is saved, so a restart does not try to split again.
-        self.save();
+        if for_good {
+            self.save();
+        }
         PartsEnd::Fallback
     }
 
@@ -1355,6 +1376,21 @@ mod tests {
 
     fn part_headers(range: &str, etag: Option<&str>) -> Headers {
         Headers { content_range: Some(range.to_string()), etag: etag.map(str::to_string), ..Headers::default() }
+    }
+
+    #[test]
+    fn a_segment_held_to_a_date_in_any_zone_form_goes_on_beside_a_weak_etag() {
+        let d = "Mon, 01 Jan 2024 00:00:00 -0000";
+        let h = Headers {
+            content_range: Some("bytes 100-199/1000".into()),
+            content_type: Some("application/octet-stream".into()),
+            etag: Some("W/\"weak\"".into()),
+            last_modified: Some(d.into()),
+            ..Headers::default()
+        };
+        assert_eq!(judge_part(206, &h, 100, 199, 1000, d), PartReply::Body);
+        let other = Headers { last_modified: Some("Tue, 02 Jan 2024 00:00:00 -0000".into()), ..h.clone() };
+        assert_eq!(judge_part(206, &other, 100, 199, 1000, d), PartReply::Fallback);
     }
 
     #[test]

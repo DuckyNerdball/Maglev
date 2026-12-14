@@ -18,6 +18,8 @@ A link found in the browser carries the page's cookies, which are kept in memory
 
 A resume that gets anything but the file back (a sign-in page, an API's JSON error, plain text, a 200 with no type that doesn't prove it is the same file) waits for a new link with its bytes, as an expired link, also for a signed link: the answer is never written and the part file is never emptied or deleted. A split download keeps every part where it was and splits on after the new link. A server that answers a resume with the whole file starts over only when it sends back the saved size and ETag or date and they match. It is `FILE_CHANGED` (bytes kept until Start over) only when it sends a different ETag or date; any other answer that can't prove the file waits for a new link. Both reuse `LinkExpires` and the existing `FILE_CHANGED` path, so the model gains no transition.
 
+While it waits with bytes held there are two actions: **Paste new link** (or Find it on the page), which goes on from the bytes when the link proves the same file, and **Start over**, which drops the bytes and downloads the file again from the start, as Start over from a pause does (wipe, then probe, in one step under one lock). Start over is the way on when no link can prove the bytes: a server that sends the file whole with no length and no ETag or date. Pasting that same link again starts over by itself instead of waiting again; a link that sent a real page keeps the bytes. This model does not check Start over from the wait yet.
+
 Check it:
 
 ```bash
@@ -51,6 +53,7 @@ stateDiagram-v2
   Checking --> Running: start over, probes the new link
   Checking --> Held: start over while a rule holds it
   NeedsLink --> Checking: you paste a link
+  NeedsLink --> Running: Start over (bytes held)
   NeedsLink --> Checking: the app reads a video-site page again (an expired or refused link)
   Checking --> Changed: another file, it needed a link
   Changed --> Running: Start over

@@ -305,25 +305,45 @@ fn proves_same_file(h: &Headers, total: Option<u64>, validator: Option<&str>) ->
     validator.is_none_or(|v| validator_matches(h, v) == Some(true))
 }
 
-/// A stored validator is a strong ETag or a date (`pick_validator`). Each is compared with the header of its own
-/// kind: an ETag with the answer's ETag (a weak `W/` mark is dropped, since a CDN in front of the server adds it
-/// to the same tag), a date with `Last-Modified`. None when the answer does not send that header.
+/// A stored validator is a strong ETag or a date (`pick_validator`). A quoted one is an ETag and is compared with the
+/// answer's ETag (a weak `W/` mark is dropped, since a CDN in front of the server adds it to the same tag). An
+/// unquoted one may be a date in any form a server writes (`GMT`, `+0000`, `-0000`, `UTC`) or an ETag sent without
+/// quotes, and the text alone can't always tell which, so it matches when it equals either header. It differs only
+/// when the answer sends the header of the kind it looks like and that header is another value: a date that is not
+/// in the answer's `Last-Modified`, or a bare tag that is not its ETag. Reading an odd date as a tag would compare it
+/// with a weak ETag and call the same file changed for good. None when the answer sends nothing to compare with.
 pub(crate) fn validator_matches(h: &Headers, stored: &str) -> Option<bool> {
     let stored = stored.trim();
-    // `pick_validator` stores an ETag as sent (quoted, or bare from a server that skips the quotes) and a date as
-    // sent, so the stored text itself says which it is: anything quoted is an ETag, anything that reads as an HTTP
-    // date (any of its three forms) is a date, and the rest is a bare ETag.
-    let quoted = stored.starts_with('"') || stored.starts_with("W/") || stored.starts_with("w/");
-    let is_date = !quoted && is_http_date(stored);
-    let got = if is_date {
-        h.last_modified.as_deref().map(str::trim)
-    } else {
-        h.etag.as_deref().map(|e| {
+    let etag = h
+        .etag
+        .as_deref()
+        .map(|e| {
             let e = e.trim();
             e.strip_prefix("W/").or_else(|| e.strip_prefix("w/")).unwrap_or(e)
         })
-    };
-    got.filter(|g| !g.is_empty()).map(|g| g == stored)
+        .filter(|e| !e.is_empty());
+    let last_modified = h.last_modified.as_deref().map(str::trim).filter(|d| !d.is_empty());
+    let quoted = stored.starts_with('"') || stored.starts_with("W/") || stored.starts_with("w/");
+    if quoted {
+        return etag.map(|e| e == stored);
+    }
+    if etag == Some(stored) || last_modified == Some(stored) {
+        return Some(true);
+    }
+    // Not equal to anything sent: another value only when the answer sends the header of the kind it looks like.
+    let other_kind_sent = if looks_like_date(stored) { last_modified.is_some() } else { etag.is_some() };
+    other_kind_sent.then_some(false)
+}
+
+/// Text that reads as a date rather than a tag: an HTTP date in any of its forms, or anything with a space and a
+/// clock time (`08:49:37`), which a server's own date format always has and an ETag never does.
+fn looks_like_date(s: &str) -> bool {
+    is_http_date(s)
+        || (s.contains(' ')
+            && s.split_whitespace().any(|t| {
+                let p: Vec<&str> = t.split(':').collect();
+                p.len() == 3 && p.iter().all(|n| (1..=2).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+            }))
 }
 
 /// An HTTP date in any of the three forms a server may send: `Sun, 06 Nov 1994 08:49:37 GMT` (the usual one),
@@ -1242,6 +1262,38 @@ mod tests {
         assert_eq!(validator_matches(&bare, "abc, 123"), Some(true));
         let same = Headers { content_length: Some(5000), etag: Some("W/\"v\"".into()), ..h() };
         assert_eq!(judge_get(200, &same, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
+    }
+
+    #[test]
+    fn a_date_in_any_zone_form_is_matched_beside_a_weak_etag() {
+        // Servers write their date with "-0000", "+0000" or "UTC" too. Stored as it was sent, and the answer
+        // carries a weak ETag (never stored), the date still proves the same file.
+        for d in ["Mon, 01 Jan 2024 00:00:00 -0000", "Mon, 01 Jan 2024 00:00:00 +0000", "Mon, 01 Jan 2024 00:00:00 UTC"] {
+            let same = Headers { etag: Some("W/\"weak\"".into()), last_modified: Some(d.into()), ..h() };
+            assert_eq!(validator_matches(&same, d), Some(true), "{d}");
+            let other = Headers { etag: Some("W/\"weak\"".into()), last_modified: Some("Tue, 02 Jan 2024 00:00:00 -0000".into()), ..h() };
+            assert_eq!(validator_matches(&other, d), Some(false), "{d}");
+            // Only a weak ETag to compare with: a date is no tag, so it can't be told apart.
+            let etag_only = Headers { etag: Some("W/\"weak\"".into()), ..h() };
+            assert_eq!(validator_matches(&etag_only, d), None, "{d}");
+            assert_eq!(validator_matches(&h(), d), None, "{d}");
+            // A fresh download from 0, and a resume answered with its 206, both go on.
+            let whole = Headers { content_length: Some(5000), content_type: Some("application/octet-stream".into()), ..same.clone() };
+            assert_eq!(judge_get(200, &whole, 0, Some(5000), Some(d), false), Reply::Body { offset: 0, total: Some(5000) }, "{d}");
+            let part = Headers {
+                content_length: Some(4000),
+                content_range: Some("bytes 1000-4999/5000".into()),
+                content_type: Some("application/octet-stream".into()),
+                ..same.clone()
+            };
+            assert!(matches!(judge_get(206, &part, 1000, Some(5000), Some(d), true), Reply::Body { offset: 1000, .. }), "{d}");
+            assert!(!resume_met_a_page(206, &part, 1000, Some(5000), Some(d)), "{d}");
+        }
+        // A bare tag sent without quotes is still held to the ETag.
+        let bare = Headers { etag: Some("abc123".into()), ..h() };
+        assert_eq!(validator_matches(&bare, "abc123"), Some(true));
+        assert_eq!(validator_matches(&bare, "abc999"), Some(false));
+        assert_eq!(validator_matches(&Headers { last_modified: Some("Mon, 01 Jan 2024 00:00:00 GMT".into()), ..h() }, "abc999"), None);
     }
 
     #[test]

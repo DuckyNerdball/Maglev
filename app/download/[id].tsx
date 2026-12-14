@@ -546,7 +546,8 @@ export default function DownloadScreen() {
             key={a.kind}
             label={a.label}
             icon={a.icon}
-            variant={i === 0 ? 'primary' : 'secondary'}
+            // Under a link problem the paste form is the main way on; Start over, which drops the bytes, stays secondary.
+            variant={i === 0 && !(problem && a.kind === 'restart') ? 'primary' : 'secondary'}
             size={finished && i === 0 ? 'lg' : undefined}
             fullWidth
             onPress={() => (a.kind === 'remove' ? removeNow(false) : actions.run(d, a))}

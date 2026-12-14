@@ -144,6 +144,12 @@ pub struct DlRecord {
     /// error keeps it. Cleared when the download starts again.
     #[serde(skip)]
     pub page_on_resume: bool,
+    /// The resume that sent the download to wait for a new link got what looks like the whole file (file bytes as a
+    /// 200) with nothing to prove it is the same file. The same link would answer the same way every time, so
+    /// pasting it again starts over from 0 instead of waiting again. Saved, since the same paste after a restart
+    /// would loop too; cleared when the download starts again.
+    #[serde(default)]
+    pub unproven_whole: bool,
 }
 
 impl Default for DlRecord {
@@ -206,6 +212,7 @@ impl Default for DlRecord {
             adopted: false,
             kept_existing: false,
             page_on_resume: false,
+            unproven_whole: false,
         }
     }
 }

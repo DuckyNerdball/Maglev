@@ -271,6 +271,7 @@ impl Downloads {
             State::Downloading | State::Queued | State::Resolving | State::Verifying | State::Finished => {
                 rec.error = None;
                 rec.page_on_resume = false;
+                rec.unproven_whole = false;
             }
             _ => {}
         }
@@ -288,6 +289,7 @@ impl Downloads {
                     rec.status = None;
                     rec.error = None;
                     rec.page_on_resume = false;
+                    rec.unproven_whole = false;
                     let me = self.clone();
                     let id2 = id.to_string();
                     let jh = self.handle.spawn(async move { me.run_probe(id2).await });
