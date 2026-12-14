@@ -2229,9 +2229,12 @@ object EngineHost {
     /** Set while Wi-Fi only blocks, so the pass that clears it can wake the batches that waited. */
     private var wifiWasBlocked = false
 
-    /** "metered" or "ssid" while Wi-Fi only blocks transfers on this network, else null. Unknown links never block. */
+    /**
+     * "metered" or "ssid" while Wi-Fi only blocks transfers on this network, else null. Unknown links never block, and
+     * neither does no network at all: that is "offline", and saying "Waiting for Wi-Fi" for it would be wrong.
+     */
     private fun wifiBlockCause(g: Governance, n: NetworkGovernanceManager?): String? {
-        if (!g.wifiOnly || n == null || !n.monitoring) return null
+        if (!g.wifiOnly || n == null || !n.monitoring || !n.connected) return null
         if (!n.unmeteredLink) return "metered"
         if (g.ssidWhitelist.isNotEmpty()) {
             val ssid = n.currentSsid()
@@ -2241,8 +2244,15 @@ object EngineHost {
         return null
     }
 
-    /** True while Wi-Fi only is on and this network is not allowed: the same test the transfer rules use. */
-    fun wifiOnlyBlocked(): Boolean = wifiBlockCause(governance, net) != null
+    /** Wi-Fi only is on and there is no network at all. The transfer rules call that "offline", but a batch of links waits then too. */
+    private fun wifiOnlyOffline(g: Governance, n: NetworkGovernanceManager?): Boolean =
+        g.wifiOnly && n != null && n.monitoring && !n.connected
+
+    /**
+     * True while a batch of links must not use data: Wi-Fi only is on and this network is not allowed (the test the transfer
+     * rules use), or there is no network. A batch hits the network itself, so it waits for both, unlike a transfer.
+     */
+    fun wifiOnlyBlocked(): Boolean = wifiBlockCause(governance, net) != null || wifiOnlyOffline(governance, net)
 
     @Synchronized
     private fun evaluateGovernance(force: Boolean) {
@@ -2263,7 +2273,7 @@ object EngineHost {
         val wifiCause = wifiBlockCause(g, n)
         val wifiBlocked = wifiCause != null
         // A batch of links waiting for Wi-Fi carries on when it is back. Off this thread: the queue takes its own lock.
-        if (wifiBlocked) {
+        if (wifiBlocked || wifiOnlyOffline(g, n)) {
             wifiWasBlocked = true
         } else if (wifiWasBlocked) {
             wifiWasBlocked = false

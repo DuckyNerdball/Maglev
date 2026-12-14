@@ -760,6 +760,7 @@ export const linkBatchCopy = {
     adding: (at: number, total: number) => `Adding links: ${at} of ${total}`,
     videos: (n: number) => `${n} video ${n === 1 ? 'page is' : 'pages are'} read one at a time.`,
     waitingWifi: 'Waiting for Wi-Fi',
+    waitingOnline: 'No internet connection',
     waitingTurn: 'Waiting for the list before it',
     removing: 'Removing the links you added',
   },
