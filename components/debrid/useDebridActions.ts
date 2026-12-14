@@ -48,6 +48,21 @@ export function useDebridActions(): DebridActions {
     [pauseDownload, resumeDownload],
   );
 
+  // Open folder: the folder of the job's finished files, for one file as for several.
+  const openFolder = useCallback(
+    async (row: DebridRow) => {
+      const done = row.children.filter((d) => d.state === 'finished' && !d.fileMissing);
+      if (done.length === 0) {
+        showNotice({ message: OPEN_FOLDER_FAILED_TEXT });
+        return false;
+      }
+      const res = await maglevEngine.openDownloadFolder(done[0].id);
+      if (!res.ok) showNotice({ message: OPEN_FOLDER_FAILED_TEXT });
+      return res.ok;
+    },
+    [showNotice],
+  );
+
   const openFiles = useCallback(
     async (row: DebridRow, share: boolean) => {
       const done = row.children.filter((d) => d.state === 'finished' && !d.fileMissing);
@@ -95,15 +110,16 @@ export function useDebridActions(): DebridActions {
         case 'resume':
           return setPaused(row, false);
         case 'open':
-        case 'openFolder':
           return openFiles(row, false);
+        case 'openFolder':
+          return openFolder(row);
         case 'share':
           return openFiles(row, true);
         case 'remove':
           return false;
       }
     },
-    [fail, router, setPaused, openFiles, showNotice],
+    [fail, router, setPaused, openFiles, openFolder, showNotice],
   );
 
   const remove = useCallback(

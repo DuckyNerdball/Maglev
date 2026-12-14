@@ -65,6 +65,9 @@ export function boostStripModel(enabled: boolean, s: BoostStatus | null, oneConn
       };
     case 'waiting':
       return { icon: 'boost', title: c.stripStarting, line: c.stripWaiting, mono: false, button: 'stop' };
+    case 'mobileFailing':
+      // Connected to the mobile network but nothing has come back over it: say so instead of "on, 0 B/s".
+      return { icon: 'boostOff', title: c.stripMobileFailing, line: c.stripMobileFailingLine, mono: false, button: 'stop' };
     case 'unavailable':
       return { icon: 'boostOff', title: c.stripUnavailable, line: c.stripUnavailableLine, mono: false, button: null };
     case 'limit': {

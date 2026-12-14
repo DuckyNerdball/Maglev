@@ -5,7 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { maglevEngine, type DetailFile, type FilePriority, type TorrentLimits } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { useEngineActions, useTapView } from '../../context/EngineContext';
-import { ThemeColors, radius, spacing, type } from '../../constants/theme';
+import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatProgressPercent, formatSpeed } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,13 +21,14 @@ import { useSubtitleAvailability } from '../../components/subtitles/useSubtitleE
 import { fileEntryMode, torrentEntryMode, torrentTarget, type SubtitleTarget } from '../../components/subtitles/flow';
 import { OPEN_FOLDER_FAILED_TEXT } from '../../utils/downloadCopy';
 import { friendlyPath } from '../../components/settings/SettingsParts';
-import { Banner, Button, Dialog, EDGES_NO_BOTTOM, EmptyBlock, IconButton, ListRow, LongName, PressableScale, ProgressBar, Screen, SegmentedControl, TextField } from '../../components/ui';
+import { Banner, Button, Dialog, EDGES_NO_BOTTOM, EmptyBlock, IconButton, ListRow, LongName, ProgressBar, Screen, SegmentedControl, TextField } from '../../components/ui';
 import { SpeedChart } from '../../components/SpeedChart';
 import { PiecesMatrix } from '../../components/PiecesMatrix';
 import { StateBadge } from '../../components/detail/StateBadge';
 import { TorrentStats } from '../../components/detail/TorrentStats';
 import { CompactLine } from '../../components/detail/CompactLine';
 import { TimeRows } from '../../components/detail/TimeRows';
+import { InfoRow, InfoRows } from '../../components/detail/InfoRow';
 import { ProgressCard } from '../../components/detail/ProgressCard';
 import { useSettings } from '../../context/SettingsContext';
 import { PeerRow, TrackerRow } from '../../components/detail/rows';
@@ -703,13 +704,6 @@ export default function TorrentDetailScreen() {
     else if (res.resumed) showNotice({ tone: 'info', text: playCopy.resumedToPlay });
   }, [snap, playTarget, id, resumeTorrent, showNotice]);
 
-  const handleOpenFolder = useCallback(async () => {
-    setMoreOpen(false);
-    if (!id) return;
-    const res = await maglevEngine.openFolder(id);
-    if (!res.ok) showNotice({ tone: 'danger', text: res.debugMessage || notices.detail.openFolderFailed });
-  }, [id, showNotice]);
-
   const handleDelete = useCallback(
     async (withFiles: boolean) => {
       if (!id) return;
@@ -1165,16 +1159,14 @@ export default function TorrentDetailScreen() {
         </View>
       ) : null}
 
-      {!allDone && playTarget && playVisible(snap, playTarget) ? (
-        <View style={styles.block}>
-          <Button label={playCopy.label} icon="play" size="lg" fullWidth loading={playBusy} onPress={() => void handlePlay()} />
-        </View>
-      ) : null}
-
+      {/* One action block, like every transfer page: the main button (Play), then Open folder. A finished one is Open, then Share | Open folder. */}
       {filesGone ? null : allDone ? (
         <DoneActions id={id} files={files} onNotice={showNotice} />
       ) : (
-        <View style={styles.block}>
+        <View style={[styles.block, { gap: spacing.sm }]}>
+          {playTarget && playVisible(snap, playTarget) ? (
+            <Button label={playCopy.label} icon="play" size="lg" fullWidth loading={playBusy} onPress={() => void handlePlay()} />
+          ) : null}
           <OpenFolderButton id={id} onNotice={showNotice} />
         </View>
       )}
@@ -1212,47 +1204,37 @@ export default function TorrentDetailScreen() {
         </View>
       ) : null}
 
-      {snap.outputFolder ? (
-        <View style={styles.block}>
-          <ListRow
-            title="Saved to"
-            value={friendlyPath(snap.outputFolder)}
-            icon="folder"
-            onPress={() => void openSavedFolder()}
-            accessibilityLabel={`Saved to ${friendlyPath(snap.outputFolder)}. Opens the folder.`}
-          />
-        </View>
-      ) : null}
-
-      {(snap.addedAt ?? 0) > 0 || (snap.finishedAt ?? 0) > 0 ? (
-        <View style={styles.block}>
-          <TimeRows addedAt={snap.addedAt} finishedAt={snap.finishedAt} />
-        </View>
-      ) : null}
-
+      {/* Facts: plain rows on the page, spaced and with no divider. */}
       <View style={styles.block}>
-        <PressableScale
-          onPress={() => setSpeedOpen((v) => !v)}
-          style={styles.speedRow}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: speedOpen }}
-          accessibilityLabel={`Speed: down ${formatSpeed(snap.downBps)}, up ${formatSpeed(snap.upBps)}`}
-          accessibilityHint={speedOpen ? 'Hides the chart' : 'Shows the chart'}
-        >
-          <Text style={styles.speedTitle}>Speed</Text>
-          <Text style={styles.speedValue} numberOfLines={1}>
-            <Text style={{ color: colors.download }}>{`↓ ${formatSpeed(snap.downBps)}`}</Text>
-            {' · '}
-            <Text style={{ color: colors.upload }}>{`↑ ${formatSpeed(snap.upBps)}`}</Text>
-          </Text>
-          <View style={speedOpen ? styles.flipY : null}>
-            <PixelIcon name="chevron-down" size={20} color={colors.textMuted} />
+        <InfoRows>
+          {snap.outputFolder ? (
+            <InfoRow
+              label="Saved to"
+              value={friendlyPath(snap.outputFolder)}
+              onPress={() => void openSavedFolder()}
+              accessibilityLabel={`Saved to ${friendlyPath(snap.outputFolder)}. Opens the folder.`}
+            />
+          ) : null}
+          <TimeRows addedAt={snap.addedAt} finishedAt={snap.finishedAt} />
+          <InfoRow
+            label="Speed"
+            valueNode={
+              <Text style={styles.speedValue} numberOfLines={1}>
+                <Text style={{ color: colors.download }}>{`↓ ${formatSpeed(snap.downBps)}`}</Text>
+                {' · '}
+                <Text style={{ color: colors.upload }}>{`↑ ${formatSpeed(snap.upBps)}`}</Text>
+              </Text>
+            }
+            expanded={speedOpen}
+            onPress={() => setSpeedOpen((v) => !v)}
+            accessibilityLabel={`Speed: down ${formatSpeed(snap.downBps)}, up ${formatSpeed(snap.upBps)}`}
+            accessibilityHint={speedOpen ? 'Hides the chart' : 'Shows the chart'}
+          />
+          {/* Kept mounted while folded so the chart keeps its history. */}
+          <View style={speedOpen ? styles.speedChart : styles.hidden}>
+            <SpeedChart downBps={snap.downBps} upBps={snap.upBps} sampleId={tick} />
           </View>
-        </PressableScale>
-        {/* Kept mounted while folded so the chart keeps its history. */}
-        <View style={speedOpen ? styles.speedChart : styles.hidden}>
-          <SpeedChart downBps={snap.downBps} upBps={snap.upBps} sampleId={tick} />
-        </View>
+        </InfoRows>
       </View>
 
       <View style={styles.tabs}>
@@ -1533,7 +1515,6 @@ export default function TorrentDetailScreen() {
           setMoveError(null);
           afterSheetCloses(() => setMoveOpen(true));
         }}
-        onOpenFolder={handleOpenFolder}
         onDelete={() => {
           setMoreOpen(false);
           setDeleteError(null);
@@ -1644,22 +1625,8 @@ const makeStyles = (c: ThemeColors) =>
     block: { marginBottom: spacing.md },
     noticeDock: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
     nameRow: { paddingTop: spacing.xs, marginBottom: spacing.md },
-    speedRow: {
-      minHeight: 48,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.md,
-    },
-    speedTitle: { ...type.body, fontSize: type.size.base, color: c.text },
-    speedValue: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, flex: 1, textAlign: 'right' },
-    flipY: { transform: [{ scaleY: -1 }] },
-    speedChart: { marginTop: spacing.sm },
+    speedValue: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, textAlign: 'right' },
+    speedChart: { marginBottom: spacing.xs },
     hidden: { display: 'none' },
     errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
     limitRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

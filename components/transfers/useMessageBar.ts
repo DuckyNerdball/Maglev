@@ -139,6 +139,9 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
     () => (hasTransfers ? visibleBlocks(mergeNetworkBlocks(blocks), { hasUnfinished, hasSeedEligible }) : []),
     [blocks, hasTransfers, hasUnfinished, hasSeedEligible],
   );
+  // A batch that waits with no network at all says so, not "Waiting for Wi-Fi".
+  // Mobile data that is not validated yet raises both: Wi-Fi only is then the true reason.
+  const offline = blocks.some((b) => b.tag === 'offline') && !blocks.some((b) => b.tag === 'wifi_only');
   // A schedule's "Resumes at" must not show a time that has passed.
   const now = useMinuteTick(shownBlocks.some((b) => b.tag === 'schedule'));
 
@@ -179,7 +182,7 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
         short,
         title: short,
         announce: copy.addingAnnounce(q.total, q.batch ? 'links' : 'videos'),
-        body: q.state === 'waitingNetwork' ? BC.line.waitingWifi : turn ? BC.line.waitingTurn : undefined,
+        body: q.state === 'waitingNetwork' ? (offline ? BC.line.waitingOnline : BC.line.waitingWifi) : turn ? BC.line.waitingTurn : undefined,
         actions,
       });
     });
@@ -255,7 +258,7 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
       });
     }
     return out;
-  }, [working, busy, undoable, shownBlocks, now, stop, stopAccount, undo, lowSpace, hasUnfinished, hasTransfers, onFreeSpace, oneConnection, clip, onAddClip, onDismissClip, router, settings.network.boost.enabled, boost, readBoost]);
+  }, [working, busy, undoable, shownBlocks, offline, now, stop, stopAccount, undo, lowSpace, hasUnfinished, hasTransfers, onFreeSpace, oneConnection, clip, onAddClip, onDismissClip, router, settings.network.boost.enabled, boost, readBoost]);
 
   // What the bar holds: each item after its kind's settle time, in the bar's order (danger first).
   const items = useSettledItems(raw);

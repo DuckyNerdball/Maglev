@@ -88,7 +88,7 @@ export function reasonFor(key: string | null | undefined, ctx: BlockContext = {}
     case 'vpn_required':
       return fixed(key, 'Waiting for VPN', 'Waiting for VPN', 'VPN only is on, and no VPN is connected.', { label: 'VPN only', route: '/settings/network' }, false);
     case 'offline':
-      return fixed(key, 'No internet connection', 'No internet connection', "Transfers continue when you're back online.", null, false);
+      return fixed(key, 'No internet connection', 'No internet connection', "Transfers go on when the connection is back.", null, false);
     case 'schedule': {
       // A time that has already passed is stale: say the generic line instead of a past clock time.
       const at = block?.resumesAtMs != null && block.resumesAtMs > (ctx.nowMs ?? Date.now()) ? block.resumesAtMs : null;
@@ -189,6 +189,17 @@ export function wifiOverrideAllowed(blocks: readonly ActiveBlock[] | undefined):
   return !(blocks ?? []).some((b) => b.tag !== 'wifi_only' && b.tag !== 'seed_metered');
 }
 
+/**
+ * The hold a row should name. A Wi-Fi hold with no network at all is an offline wait: the engine keeps the hold
+ * closed, only the words change. Mobile data without working internet still lists the Wi-Fi block, so Wi-Fi only
+ * stays the real reason there.
+ */
+export function displayHold(pausedBy: string | null | undefined, blocks: readonly ActiveBlock[] | undefined): string | null | undefined {
+  if (pausedBy !== 'wifi_only') return pausedBy;
+  const list = blocks ?? [];
+  return list.some((b) => b.tag === 'offline') && !list.some((b) => b.tag === 'wifi_only') ? 'offline' : pausedBy;
+}
+
 export interface HeldItem {
   finished: boolean;
   paused: boolean;
@@ -217,7 +228,7 @@ export function reasonsForItem(item: HeldItem, blocks: readonly ActiveBlock[], q
   const offlineRunning = item.downloading && blocks.some((b) => b.tag === 'offline');
   if (ruleHeld || offlineRunning) {
     for (const b of sortBlocks(blocks)) if (b.tag !== 'seed_metered') add(b.tag);
-    if (ruleHeld && own !== 'seed_metered') add(own as string);
+    if (ruleHeld && own !== 'seed_metered') add(displayHold(own, blocks) as string);
     out.sort((a, b) => rank(a.key) - rank(b.key));
   }
   if (item.queued) add('queued');

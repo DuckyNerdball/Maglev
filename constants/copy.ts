@@ -760,6 +760,7 @@ export const linkBatchCopy = {
     adding: (at: number, total: number) => `Adding links: ${at} of ${total}`,
     videos: (n: number) => `${n} video ${n === 1 ? 'page is' : 'pages are'} read one at a time.`,
     waitingWifi: 'Waiting for Wi-Fi',
+    waitingOnline: 'No internet connection',
     waitingTurn: 'Waiting for the list before it',
     removing: 'Removing the links you added',
   },
@@ -1126,19 +1127,30 @@ export const statsCopy = {
   },
   year: {
     title: 'Year in review',
-    band: (y: string) => `MAGLEV · ${y}`, noSites: 'Not enough sites yet',
-    teaser: (y: string) => `Your ${y} ticket arrives on 1 December`, teaserSub: 'It stays here until 31 January.',
-    here: (y: string) => `Your ${y} ticket is here until 31 January. Pick what it shows, then share it.`,
-    shareTicket: 'Share ticket', shareLabel: 'Share year ticket', nothing: 'Nothing to put on a ticket yet',
-    sheetTitle: (y: string) => `Your ${y} ticket`,
+    teaser: (y: string) => `Your ${y} card arrives on 1 December`, teaserSub: 'It stays here until 31 January.',
+    here: (y: string) => `Your ${y} card is here until 31 January. Pick what it shows, then share it.`,
+    shareTicket: 'Share card', shareLabel: 'Share year card', nothing: 'Nothing to put on a card yet',
+    sheetTitle: (y: string) => `Your ${y} card`,
     sheetLead: 'Made on this phone. Nothing leaves it until you share the image.',
-    show: 'Show on the ticket',
-    options: { total: 'Total, downloads, hours and songs', sites: 'Top 3 sites', hour: 'Usual hour', streak: 'Longest streak', quality: 'Favourite quality', ads: 'Ads blocked' },
-    privacyNote: 'Counts and site names only. Never titles, file names, page addresses or search words.',
+    show: 'Show on the card',
+    options: { media: 'Video and music', shared: 'Shared back', run: 'Longest run', speed: 'Top speed', biggest: 'Biggest file', site: 'Top site', ads: 'Ads and trackers blocked', hour: 'Usual departure time' },
+    /** The short labels under each figure on the card. */
+    labels: { media: 'video & music', shared: 'shared back', run: 'longest run', speed: 'top speed', biggest: 'biggest file', site: 'top site', ads: 'blocked' },
+    /** "blocked" counts ads and trackers; the longer words do not fit under a figure in a row of three. */
+    loadFailed: "Your card couldn't be loaded.", retry: 'Retry',
+    downloadsUnit: (count: number) => (count === 1 ? 'download' : 'downloads'),
+    privacyNote: 'Amounts and one site name at most. Never titles, file names, page addresses or search words.',
     shareImage: 'Share image', close: 'Close',
-    admit: (from: string, to: string) => `Admit one · ${from} to ${to}`,
-    rows: { sites: 'Top stations', hour: 'Usually departs', nightTrain: ', a night train', streak: 'Longest run', streakValue: (n: string) => `${n} days in a row`, quality: 'Favourite quality', ads: 'Ads blocked' },
-    stub: { year: 'Year', no: (n: string) => `No. ${n}` },
+    /** Drawn in capitals on the card (textTransform), so the copy itself stays in sentence case. */
+    kicker: (y: string) => `My ${y} on Maglev`,
+    /** "1,284 downloads, mostly after dark." The night words only when most finishes were from 21:00 to 04:59. Without the count (it is the big number) only the night words. */
+    story: (n: string, count: number, night: boolean, withCount = true) =>
+      withCount ? `${n} ${count === 1 ? 'download' : 'downloads'}${night ? ', mostly after dark.' : '.'}` : night ? 'Mostly after dark.' : '',
+    /** The hour goes where the bar is, so it can be bold. */
+    departs: 'Usually departs at |.',
+    tagline: 'downloads almost any link',
+    /** Settings → App: the row that opens the card while it is offered. */
+    settingsRow: 'Share year card',
   },
   board: {
     title: 'Nerd details', button: 'Departure board', sub: 'Raw numbers for this range',
@@ -1160,6 +1172,7 @@ export const statsCopy = {
     never: 'Never kept: page addresses, page titles, search words.',
     backup: 'Stats, new data included, go in a backup when you tick them.',
     forget: 'Forget history', close: 'Close',
+    keep: 'Keep stats', keepOn: 'New downloads are counted on this phone.', keepOff: "Off: nothing new is counted. What's kept stays until you forget it.",
   },
   forget: {
     title: 'Forget Stats history?',
@@ -1750,6 +1763,8 @@ export const networkCopy = {
     stripWaiting: 'Waiting for mobile data',
     stripUnavailable: "Mobile data isn't available",
     stripUnavailableLine: 'Turn on mobile data for Boost mode.',
+    stripMobileFailing: "Mobile data isn't reaching the server",
+    stripMobileFailingLine: 'Wi-Fi carries on. Boost mode keeps trying.',
     stripPaused: 'Boost mode paused',
     stripLimitDay: (size: string) => `You've used today's ${size}. Wi-Fi carries on.`,
     stripLimitMonth: (size: string) => `You've used this month's ${size}. Wi-Fi carries on.`,
@@ -2164,6 +2179,7 @@ export const RELINK = {
   useForThis: 'Use this link',
   useForThisLabel: 'Use this link for this download',
   heldWifi: 'Waits until Wi-Fi only allows downloads.',
+  heldOffline: 'Waits until you are back online.',
   heldVpn: 'Waits until VPN only allows downloads.',
   updated: 'Link updated.',
   /** A pasted link the site refused, after the download's own page gave a fresh one. */

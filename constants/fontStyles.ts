@@ -24,6 +24,8 @@ export const FONT_NAMES = {
   interMedium: 'InterMedium',
   interSemiBold: 'InterSemiBold',
   interBold: 'InterBold',
+  /** The year share card's big number only (shareCardType in theme.ts). */
+  interExtraBold: 'InterExtraBold',
 } as const;
 
 export const FONT_SLOTS = ['brand', 'heading', 'mono', 'monoBold', 'body', 'bodyStrong'] as const;

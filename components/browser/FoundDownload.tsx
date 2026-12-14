@@ -39,6 +39,8 @@ export interface DownloadTarget {
   mime?: string | null;
   /** Referer header from the intercepted request (e.g. an iframe player), when different from pageUrl. */
   referer?: string | null;
+  /** The file was opened by its address with no Referer (typed): send none, even though a page was showing. */
+  noReferer?: boolean;
   /** The user agent the page used. Sent as the User-Agent. */
   userAgent: string;
   installer?: boolean;
@@ -49,12 +51,12 @@ export interface DownloadTarget {
 type Phase = 'probing' | 'ready' | 'error' | 'adding';
 
 /** Headers for a direct file or media link: cookies, referer and user agent, never `Origin` (see `buildDownloadHeaders`). */
-export function downloadHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer'>): Promise<NonNullable<DownloadOptions['headers']>> {
+export function downloadHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer' | 'noReferer'>): Promise<NonNullable<DownloadOptions['headers']>> {
   return buildDownloadHeaders(t, getCookies);
 }
 
 /** The same for a stream (HLS or DASH), whose requests also carry the page's `Origin`. */
-export function streamHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer'>): Promise<NonNullable<DownloadOptions['headers']>> {
+export function streamHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer' | 'noReferer'>): Promise<NonNullable<DownloadOptions['headers']>> {
   return buildDownloadHeaders(t, getCookies, { stream: true });
 }
 

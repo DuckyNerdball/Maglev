@@ -105,7 +105,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
     void (async () => {
       const outcome = await probeStreamWithAgents(
         { headersFor: streamHeaders, probeStream, resolveFreshStreamLink, cookieFor: getCookies },
-        { url, pageUrl: item.pageUrl || pageUrl, referer, userAgents: userAgentCandidates(item, userAgent), settingsUa: userAgent },
+        { url, pageUrl: item.pageUrl || pageUrl, referer, noReferer: item.noReferer, userAgents: userAgentCandidates(item, userAgent), settingsUa: userAgent },
         () => mine !== token.current,
       );
       const res = outcome.res;
@@ -187,7 +187,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
       // The pair the probe was answered with, so the download is fetched the way the probe was.
       const ok = accepted.current;
       const startUrl = ok?.url ?? it.url;
-      const headers = await streamHeaders({ url: startUrl, pageUrl: it.pageUrl || pageUrl, referer: it.referer, userAgent: ok?.userAgent ?? (it.userAgent || userAgent) });
+      const headers = await streamHeaders({ url: startUrl, pageUrl: it.pageUrl || pageUrl, referer: it.referer, noReferer: it.noReferer, userAgent: ok?.userAgent ?? (it.userAgent || userAgent) });
       if (mine !== token.current) return;
       const res = await startDownload(startUrl, {
         headers,
