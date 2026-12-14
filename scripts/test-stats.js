@@ -319,10 +319,15 @@ async function main() {
   check('siteHost: host only, lowercase, no userinfo, port, www or m', sh('https://User:pw@WWW.Example.com:8443/a/b?q=1') === 'example.com' && sh('http://m.youtube.com/watch?v=1') === 'youtube.com' && sh('https://www.www.x.org/') === 'www.x.org');
   check('siteHost: a trailing dot is dropped', sh('https://cdn.example.com./f') === 'cdn.example.com');
   check('siteHost: capped at 253 characters', sh('https://' + 'a'.repeat(300) + '.com/').length === 253);
-  check('siteHost: private and loopback addresses are never kept', ['http://10.1.2.3/', 'http://172.16.0.1/', 'http://172.31.9.9/', 'http://192.168.1.5:8080/f', 'http://127.0.0.1/', 'http://127.1/', 'http://0177.0.0.1/', 'http://0x7f000001/', 'http://169.254.1.1/', 'http://[::1]/', 'http://[fc00::1]/', 'http://[fd12:3456::1]/', 'http://[fe80::1]/'].every((u) => sh(u) === null));
+  check('siteHost: private and loopback addresses are never kept', ['http://10.1.2.3/', 'http://172.16.0.1/', 'http://172.31.9.9/', 'http://192.168.1.5:8080/f', 'http://127.0.0.1/', 'http://127.1/', 'http://0177.0.0.1/', 'http://0x7f000001/', 'http://[::ffff:192.168.1.4]/', 'http://169.254.1.1/', 'http://[::1]/', 'http://[fc00::1]/', 'http://[fd12:3456::1]/', 'http://[fe80::1]/'].every((u) => sh(u) === null));
   check('siteHost: public addresses are kept', sh('http://8.8.8.8/x') === '8.8.8.8' && sh('http://172.32.0.1/') === '172.32.0.1' && sh('http://[2001:db8::1]:80/') === '2001:db8::1');
   check('siteHost: local names and names with no dot are never kept', ['http://nas.local/', 'http://box.lan/', 'http://x.home/', 'http://svc.internal/', 'http://a.localhost/', 'http://nas/', 'http://localhost:3000/'].every((u) => sh(u) === null));
   check('siteHost: no address, no host', sh('magnet:?xt=urn:btih:abc') === null && sh('') === null && sh(null) === null && sh('not a url') === null);
+
+  const Net = await import('../utils/ownNetwork.ts');
+  check('own network: every written form of a local host is one', ['127.0.0.1', '127.1', '127.9.9.9', '0177.0.0.1', '0x7f.0.0.1', '0x7f000001', '2130706433', '0', '10.0.0.2', '172.16.0.1', '172.31.255.255', '192.168.1.4', '169.254.169.254', '100.64.0.1', '224.0.0.1', 'localhost', 'localhost.', 'app.localhost', 'nas', 'nas.', 'nas.local', 'box.lan', 'x.home.arpa', 'svc.localdomain', '[::1]', '::1', '::', 'fd12:3456::1', '[fe80::1]', '[::ffff:192.168.1.4]'].every((h) => Net.isOwnNetworkHost(h) === true));
+  check('own network: a public host is not one', ['8.8.8.8', '1.1.1.1', '172.15.0.1', '172.32.0.1', '192.169.0.1', '11.0.0.1', '999.1.1.1', 'example.com', 'cdn.example.co.uk', '2001:db8::1', 'fe::1'].every((h) => Net.isOwnNetworkHost(h) === false));
+  check('own network: a written form of an address is still an address', Net.isIpAddressHost('1.2.3.4') && Net.isIpAddressHost('127.1') && Net.isIpAddressHost('::1') && !Net.isIpAddressHost('example.com'));
 
   check('statsTag: off attaches nothing', Tag.statsTag({ via: 'video', format: '1080p' }, false) === undefined);
   check('statsTag: long text and bad lengths are dropped', eq(Tag.statsTag({ via: 'video', format: 'x'.repeat(25), durationSec: 172801, batch: 'abcdef012345' }, true), { via: 'video', batch: 'abcdef012345' }) && eq(Tag.statsTag({ durationSec: 0 }, true), undefined) && Tag.statsTag({ durationSec: 90.4 }, true).durationSec === 90);
