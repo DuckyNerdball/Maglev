@@ -98,13 +98,13 @@ export default function AboutSettings() {
       </Card>
       <Section title={aboutExtrasCopy.sections.help}>
         <Card>
-          <ListRow title={updateCopy.report.title} subtitle={updateCopy.report.subtitle} icon="external" onPress={() => void openBugReport().catch(failedOpen)} />
           <ListRow
             title={aboutExtrasCopy.releaseNotes}
             value={appVersion}
             icon="clock"
             onPress={() => router.push('/settings/whats-new' as Href)}
           />
+          <ListRow title={updateCopy.report.title} subtitle={updateCopy.report.subtitle} icon="external" onPress={() => void openBugReport().catch(failedOpen)} />
           <ListRow
             title={aboutExtrasCopy.debugLog.title}
             subtitle={aboutExtrasCopy.debugLog.subtitle}
@@ -133,6 +133,15 @@ export default function AboutSettings() {
       </Section>
       <Section title={aboutExtrasCopy.sections.community}>
         <Card>
+          {extra.homepage ? (
+            <ListRow
+              title={aboutExtrasCopy.website.title}
+              icon="network"
+              accessory={external}
+              onPress={() => openLink(extra.homepage!)}
+              accessibilityHint={aboutExtrasCopy.website.hint}
+            />
+          ) : null}
           <ListRow
             title={aboutExtrasCopy.reddit.title}
             subtitle={aboutExtrasCopy.reddit.subtitle}
@@ -148,15 +157,6 @@ export default function AboutSettings() {
             onPress={() => openLink(REPO_URL)}
             accessibilityHint="Opens the Maglev source code on GitHub"
           />
-          {extra.homepage ? (
-            <ListRow
-              title={aboutExtrasCopy.website.title}
-              icon="network"
-              accessory={external}
-              onPress={() => openLink(extra.homepage!)}
-              accessibilityHint={aboutExtrasCopy.website.hint}
-            />
-          ) : null}
         </Card>
       </Section>
       <Section title={aboutExtrasCopy.sections.legal}>

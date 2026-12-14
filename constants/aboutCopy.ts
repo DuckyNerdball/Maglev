@@ -6,8 +6,6 @@ export const SPONSORS_URL = 'https://github.com/sponsors/Kaos599';
 export const KOFI_URL = 'https://ko-fi.com/kaos599';
 export const REDDIT_URL = 'https://www.reddit.com/r/MaglevDownloader/';
 export const UPI_ID = 'dayal.28@superyes';
-// The UPI ID stays literal: its @ must not be escaped. Name and note are escaped. No amount, so the payer chooses it.
-export const UPI_URL = `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent('Maglev')}&tn=${encodeURIComponent('Maglev tip')}&cu=INR`;
 
 export const aboutExtrasCopy = {
   tagline: 'Downloads almost any link: videos, files, magnets and torrents.',
@@ -62,18 +60,15 @@ export const aboutExtrasCopy = {
     },
     upi: {
       title: 'UPI',
-      subtitle: 'Scan the code or open your UPI app',
+      subtitle: 'Scan the code or copy the ID',
       hint: 'Shows the UPI code and ID',
       back: 'Back',
       backHint: 'Returns to the support options',
-      noApp: 'No UPI app found. UPI ID copied.',
-      noAppNoCopy: `No UPI app found. UPI ID: ${UPI_ID}`,
-      copied: 'UPI ID copied',
+      copied: 'ID copied',
       copyFailed: `UPI ID: ${UPI_ID}`,
       qrLabel: `UPI QR code for ${UPI_ID}`,
-      copy: 'Copy UPI ID',
-      open: 'Open UPI app',
-      note: "If your UPI app won't pay from a link, copy the ID or scan the QR.",
+      copy: 'Copy ID',
+      note: 'Scan this code or copy the ID into your payment app.',
     },
     ticket: {
       top: 'FREE · NO ADS · OPEN SOURCE',
