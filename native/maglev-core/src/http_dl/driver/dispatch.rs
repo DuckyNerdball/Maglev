@@ -266,12 +266,19 @@ impl Downloads {
                 });
             }
             State::NeedsLink => {
-                rec.error = Some(needs_link_info(rec.status, rec.needs_login, rec.link_login, rec.from_read));
+                rec.error = Some(needs_link_info(rec.status, rec.needs_login, rec.link_login, rec.from_read, rec.page_on_resume));
             }
             State::Downloading | State::Queued | State::Resolving | State::Verifying | State::Finished => {
                 rec.error = None;
+                rec.page_on_resume = false;
+                rec.unproven_whole = false;
             }
             _ => {}
+        }
+        // Whatever leaves the wait for a link (a pause, an error, a removal path) ends what the wait was about.
+        if before == State::NeedsLink && next != State::NeedsLink {
+            rec.page_on_resume = false;
+            rec.unproven_whole = false;
         }
         if next == State::Downloading && before != State::Downloading {
             live.bps = 0;
@@ -286,6 +293,8 @@ impl Downloads {
                 Effect::Probe => {
                     rec.status = None;
                     rec.error = None;
+                    rec.page_on_resume = false;
+                    rec.unproven_whole = false;
                     let me = self.clone();
                     let id2 = id.to_string();
                     let jh = self.handle.spawn(async move { me.run_probe(id2).await });

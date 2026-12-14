@@ -562,9 +562,12 @@ fn error_message(e: DlError, status: Option<u16>) -> String {
 /// `read_page`: the link came from a video-site read (`from_read`). Its signed query and the cookies the read set
 /// lived in memory only, so a restart that lost them is an expired link, not a sign in: nobody signed in, and the
 /// app reads the page again for a fresh link, which only `LINK_EXPIRED` and `LINK_REFUSED` trigger.
-fn needs_link_info(status: Option<u16>, needs_login: bool, link_login: bool, read_page: bool) -> DlErrInfo {
+///
+/// `page_on_resume`: the link answered a resume with a web page instead of the file. Nothing was lost to a restart,
+/// so a link that carried a cookie or a signed query has expired; it does not ask for a sign in.
+fn needs_link_info(status: Option<u16>, needs_login: bool, link_login: bool, read_page: bool, page_on_resume: bool) -> DlErrInfo {
     let refused = status == Some(403) && !link_login;
-    let lost = status.is_none() && needs_login;
+    let lost = status.is_none() && needs_login && !page_on_resume;
     let auth = status == Some(401) || (status == Some(403) && link_login) || (lost && !read_page);
     let (code, message) = if refused {
         ("LINK_REFUSED", REFUSED_COPY)
@@ -1121,6 +1124,8 @@ enum SliceErr {
     Status,
     /// A 206 that is not the range asked for, or whose body is not that long.
     Wrong,
+    /// A 206 that is a web page, or text, JSON or XML that is not the range asked for: the link leads to a page now.
+    Page,
 }
 
 /// Fetches `len` bytes at `off` of a link: one ranged GET with the link's own headers, cookies and sign-in,
@@ -1144,7 +1149,14 @@ async fn fetch_slice_checked(
         return Err(SliceErr::Status);
     }
     let cr = resp.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok());
-    if cr.and_then(content_range_span) != Some((off, last)) {
+    let ct = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    let span_ok = cr.and_then(content_range_span) == Some((off, last));
+    // Judged as a resume judges its answer (`resume_met_a_page`): a page is not another file, only a link that ran
+    // out, and a text file's own range is still its bytes.
+    if super::rules::is_page(ct) || (ct.is_some() && super::rules::not_a_file(ct) && !span_ok) {
+        return Err(SliceErr::Page);
+    }
+    if !span_ok {
         return Err(SliceErr::Wrong);
     }
     let total = cr.and_then(parse_content_range).and_then(|(_, _, t)| t);
@@ -1226,6 +1238,9 @@ enum Recheck {
     /// The final look got no 206 (a refusal, a page): another file for a plain link. A share link's file address may
     /// just have run out, so `finish_checked` reads the share link again instead (only `check_finished_bare` gives it).
     Refused,
+    /// A web page (or text, JSON or XML) instead of the slice: the link leads to a page now, so it waits for a new
+    /// link with its bytes, as an expired link. Nothing says the file changed.
+    Page,
 }
 
 impl Downloads {
@@ -1258,6 +1273,7 @@ impl Downloads {
                     Err(SliceErr::Net) => return Recheck::Unreachable,
                     Err(SliceErr::Status) => return if strict { Recheck::Refused } else { Recheck::Same },
                     Err(SliceErr::Wrong) => return Recheck::Differs,
+                    Err(SliceErr::Page) => return Recheck::Page,
                     Ok((remote, got_total)) => {
                         if total.is_none() || got_total != total {
                             return Recheck::Differs;

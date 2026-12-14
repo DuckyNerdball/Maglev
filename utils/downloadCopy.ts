@@ -502,8 +502,13 @@ export function downloadActions(d: DownloadSnapshot, ctx: BlockContext = {}): Do
       }
       return [A.resume];
     }
-    case 'needs_link':
-      return offersFreshLink(d) ? [A.freshLink, A.newLink] : [A.newLink];
+    case 'needs_link': {
+      const links = offersFreshLink(d) ? [A.freshLink, A.newLink] : [A.newLink];
+      // Bytes kept for a link that sends the file whole with nothing to compare (`unprovenWhole`): Start over drops them
+      // and downloads the file again from the start on that link. Only then: any other wait keeps its bytes for a new
+      // link, since a probe of a link that ran out (or lost its secret to a restart) would fail with the bytes gone.
+      return d.unprovenWhole === true && !d.stream ? [...links, A.restart] : links;
+    }
     case 'finished':
       // Open needs the file. When a check found it gone, offer what the torrent banner offers for a deleted file.
       // While the move into the chosen folder runs there is no file there to open yet.
