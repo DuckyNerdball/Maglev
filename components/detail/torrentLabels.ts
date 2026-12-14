@@ -64,11 +64,6 @@ export function fileName(path: string): string {
   return path.split('/').pop() || path;
 }
 
-export function fileExt(path: string): string {
-  const m = /\.([A-Za-z0-9]{1,6})$/.exec(path);
-  return m ? `.${m[1].toLowerCase()}` : 'other';
-}
-
 /** "HH:MM" in the device's 24-hour clock for an epoch-ms boundary. */
 export function clockTime(epochMs: number): string {
   const d = new Date(epochMs);
