@@ -718,7 +718,7 @@ export interface NetworkState {
 }
 
 export type BoostState =
-  | 'off' | 'idle' | 'waiting' | 'unavailable' | 'boosting' | 'limit' | 'vpn' | 'roaming' | 'batterySaver'
+  | 'off' | 'idle' | 'waiting' | 'unavailable' | 'boosting' | 'mobileFailing' | 'limit' | 'vpn' | 'roaming' | 'batterySaver'
   | 'hot' | 'dataSaver' | 'proxy' | 'wifiOnly' | 'vpnOnly' | 'charging' | 'stopped';
 
 /** What Boost is doing now. `downloading`: something Boost may help is running on Wi-Fi or Ethernet. */

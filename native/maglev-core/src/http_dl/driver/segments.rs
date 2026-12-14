@@ -696,7 +696,8 @@ impl Downloads {
                             SegEnd::Stopped => break Outcome::Stopped,
                             SegEnd::MobileLost => {
                                 if let Some(m) = mobile.as_mut() {
-                                    m.pause_until = Some(m.pause_until.unwrap_or(now).max(Instant::now() + MOBILE_LOST_PAUSE));
+                                    // Slower while connects keep failing: asking a dead line every 5 s helps no one.
+                                    m.pause_until = Some(m.pause_until.unwrap_or(now).max(Instant::now() + boost::lost_pause(MOBILE_LOST_PAUSE)));
                                 }
                                 put_back(&shared, &mut waiting, idx, cut_it);
                             }

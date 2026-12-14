@@ -57,6 +57,8 @@ class DefaultNetworkTrackerTest {
         assertEquals("waiting", BoostPolicy.state(running, handleSet = false, unavailable = false))
         assertEquals("boosting", BoostPolicy.state(running, handleSet = true, unavailable = false))
         assertEquals("unavailable", BoostPolicy.state(running, handleSet = false, unavailable = true))
+        assertEquals("mobileFailing", BoostPolicy.state(running, handleSet = true, unavailable = false, mobileFailing = true))
+        assertEquals("waiting", BoostPolicy.state(running, handleSet = false, unavailable = false, mobileFailing = true))
     }
 
     @Test fun precedenceFollowsTheList() {

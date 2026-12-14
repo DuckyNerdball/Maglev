@@ -1750,6 +1750,8 @@ export const networkCopy = {
     stripWaiting: 'Waiting for mobile data',
     stripUnavailable: "Mobile data isn't available",
     stripUnavailableLine: 'Turn on mobile data for Boost mode.',
+    stripMobileFailing: "Mobile data isn't reaching the server",
+    stripMobileFailingLine: 'Wi-Fi carries on. Boost mode keeps trying.',
     stripPaused: 'Boost mode paused',
     stripLimitDay: (size: string) => `You've used today's ${size}. Wi-Fi carries on.`,
     stripLimitMonth: (size: string) => `You've used this month's ${size}. Wi-Fi carries on.`,
