@@ -88,7 +88,7 @@ export function reasonFor(key: string | null | undefined, ctx: BlockContext = {}
     case 'vpn_required':
       return fixed(key, 'Waiting for VPN', 'Waiting for VPN', 'VPN only is on, and no VPN is connected.', { label: 'VPN only', route: '/settings/network' }, false);
     case 'offline':
-      return fixed(key, 'No internet connection', 'No internet connection', "Transfers continue when you're back online.", null, false);
+      return fixed(key, 'No internet connection', 'No internet connection', "Transfers go on when the connection is back.", null, false);
     case 'schedule': {
       // A time that has already passed is stale: say the generic line instead of a past clock time.
       const at = block?.resumesAtMs != null && block.resumesAtMs > (ctx.nowMs ?? Date.now()) ? block.resumesAtMs : null;

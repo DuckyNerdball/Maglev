@@ -306,7 +306,7 @@ async function main() {
   check('link connecting while offline: No internet connection', d.lead === 'No internet connection', JSON.stringify(d));
   d = copy.downloadStatus(dl({ downBps: 8.4 * MB, downloaded: 460 * MB, eta: -1 }), '—', off);
   check('link with data arriving keeps its speed even with the offline tag', d.slot === 'speed' && d.lead === 'Downloading', JSON.stringify(d));
-  check('page caption while offline says when it continues', copy.downloadCaption(dl({ stalled: true }), off) === "No internet connection. Transfers continue when you're back online.", String(copy.downloadCaption(dl({ stalled: true }), off)));
+  check('page caption while offline says when it continues', copy.downloadCaption(dl({ stalled: true }), off) === "No internet connection. Transfers go on when the connection is back.", String(copy.downloadCaption(dl({ stalled: true }), off)));
   d = copy.downloadStatus(dl({ downBps: 0, eta: -1 }), '—', {}, { quietMs: 9000, speedHold: true });
   check('link inside the hold counts as flowing', d.slot === 'speed' && d.lead === 'Downloading', JSON.stringify(d));
   d = copy.downloadStatus(dl({ state: 'paused', pausedBy: 'user', downBps: 0 }), '—', {}, { quietMs: 99999 });

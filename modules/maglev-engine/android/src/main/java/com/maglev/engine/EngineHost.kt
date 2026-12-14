@@ -1183,7 +1183,8 @@ object EngineHost {
             else -> null
         }
         val reason = when {
-            wifiPaused -> "wifi_only"
+            // Wi-Fi-held torrents with no network at all read "Waiting for internet": that is the true wait.
+            wifiPaused -> if (wifiOnlyOffline(governance, net)) "network_unvalidated" else "wifi_only"
             unvalidatedPaused -> "network_unvalidated"
             vpnPaused -> "vpn_required"
             batteryPaused -> "battery"
@@ -2302,7 +2303,9 @@ object EngineHost {
             call { NativeCore.nativeSetNetworkMetered(metered) }
         }
         if (force || storageReserveBlocked) send("storage_full", !storageReserveBlocked, force)
-        send("wifi_only", !wifiBlocked, force)
+        // The engine hold stays closed while offline (fail-closed: Rust drops offline for torrents, so opening it would let
+        // Wi-Fi-held torrents run on mobile data the moment a link returns). Only the shown block list says "offline".
+        send("wifi_only", !(wifiBlocked || wifiOnlyOffline(g, n)), force)
         send("battery", !batteryBlocked, force)
         send("charging_only", !chargingBlocked, force)
         send("network_unvalidated", !unvalidatedBlocked, force)

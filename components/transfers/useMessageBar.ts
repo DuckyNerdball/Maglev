@@ -85,7 +85,8 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
     [blocks, hasTransfers, hasUnfinished, hasSeedEligible],
   );
   // A batch that waits with no network at all says so, not "Waiting for Wi-Fi".
-  const offline = blocks.some((b) => b.tag === 'offline');
+  // Mobile data that is not validated yet raises both: Wi-Fi only is then the true reason.
+  const offline = blocks.some((b) => b.tag === 'offline') && !blocks.some((b) => b.tag === 'wifi_only');
   // A schedule's "Resumes at" must not show a time that has passed.
   const now = useMinuteTick(shownBlocks.some((b) => b.tag === 'schedule'));
 

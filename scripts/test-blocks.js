@@ -52,7 +52,7 @@ async function main() {
   check('charging copy', R.reasonFor('charging_only').title === 'Waiting for the charger' && R.reasonFor('charging_only').body === 'Charging only is on.');
   check('unvalidated copy', R.reasonFor('network_unvalidated').title === 'Waiting for internet' && R.reasonFor('network_unvalidated').body === "This network can't reach the internet. If it has a sign-in page, open it.");
   check('vpn copy', R.reasonFor('vpn_required').title === 'Waiting for VPN' && R.reasonFor('vpn_required').body === 'VPN only is on, and no VPN is connected.');
-  check('offline copy', R.reasonFor('offline').title === 'No internet connection' && R.reasonFor('offline').body === "Transfers continue when you're back online.");
+  check('offline copy', R.reasonFor('offline').title === 'No internet connection' && R.reasonFor('offline').body === "Transfers go on when the connection is back.");
   const at = new Date(2026, 0, 1, 7, 5).getTime();
   const sch = R.reasonFor('schedule', { ...ctx([{ tag: 'schedule', resumesAtMs: at, sinceMs: 1 }]), nowMs: at - 60_000 });
   check('schedule copy with a time', sch.title === 'Paused by your schedule' && sch.body === 'Resumes at 07:05.', sch.body);
