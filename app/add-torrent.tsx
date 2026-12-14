@@ -6,21 +6,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { File as FsFile } from 'expo-file-system';
-import { getCookies, maglevEngine, isDownloadLink, infoHashToMagnet, parseSource, type DebridService, type FilePriority, type Metadata } from 'maglev-engine';
+import { getCookies, maglevEngine, isDownloadLink, infoHashToMagnet, parseSource, type DebridService, type FilePriority, type Metadata, type MetadataFile } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
 import { useMaglevEngine } from '../context/EngineContext';
 import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
 import { formatBytes } from '../constants/format';
 import { haptic } from '../constants/haptics';
-import { Banner, Button, Chip, EDGES_NO_BOTTOM, EmptyBlock, MorphButton, Screen, TextField, useMorphSettle, type TextFieldRef } from '../components/ui';
+import { Banner, Button, EDGES_NO_BOTTOM, EmptyBlock, MorphButton, Screen, TextField, useMorphSettle, type TextFieldRef } from '../components/ui';
 import { ResolveProgress } from '../components/add/ResolveProgress';
 import { AddFileRow } from '../components/add/AddFileRow';
-import { deselectVisibleFiles, filterTorrentFiles, selectVisibleFiles, visibleSelectionFlags } from '../components/add/fileFilter';
+import { FolderRow, folderLine, folderSpoken } from '../components/files/FolderRow';
+import { UpRow } from '../components/files/UpRow';
+import { useFileBrowser } from '../components/files/useFileBrowser';
+import { dirName, tickState, tickTotals, toggleFiles } from '../utils/fileTree';
 import { SelectionCard } from '../components/add/SelectionCard';
 import { DebridChoice, type DebridStatus } from '../components/add/DebridChoice';
 import { Card } from '../components/settings/SettingsParts';
 import { PrioritySheet } from '../components/detail/PrioritySheet';
-import { fileExt } from '../components/detail/torrentLabels';
 import { admissionFree, admit, pendingNeedOf, type AdmissionOutcome } from '../utils/admission';
 import { useFreeSpace, useSpaceRecheck } from '../utils/useDownloadAdmission';
 import { fitsWithoutFile, roomBytes, untickBiggestUntilFits } from '../utils/addSpace';
@@ -28,7 +30,7 @@ import { takePrefetchedMetadata } from '../components/search/metadataCache';
 import { buildDownloadHeaders } from '../components/browser/downloadHeaders';
 import { pageUrlOption } from '../components/browser/pageUrlOption';
 import { cachedTorrentSource, removeCachedTorrent } from '../components/browser/torrentFile';
-import { torrentLinkCopy, addMenu, addTorrentFilterCopy, banners, linkBatchCopy, empty, mobileDataLine, notices, recognisedCopy, watchCopy } from '../constants/copy';
+import { torrentLinkCopy, addMenu, addTorrentFilterCopy, banners, folderViewCopy, linkBatchCopy, empty, mobileDataLine, notices, recognisedCopy, watchCopy } from '../constants/copy';
 import { recognisedLink } from '../utils/linkRecognised';
 import { providerMap } from '../components/search/meta';
 import { getSearchPrefs } from '../utils/prefs/search';
@@ -52,6 +54,7 @@ import { DEBRID_SERVICES, isFreeTorBox, sheetSubtitle, useDebridAccounts, usable
 import { checkOutcome, debridOn as debridSwitchOn, effectiveDefault, magnetName, magnetWaitsOn, metadataFromCheck, onlyFilesFor, startingChoice, unusableDefault, type DownloadChoice } from '../utils/debridAdd';
 
 const fileFilterCopy = addTorrentFilterCopy;
+const NO_FILES: readonly MetadataFile[] = [];
 
 /** The add flow states. */
 type Phase = 'input' | 'validating' | 'invalid' | 'resolving' | 'timeout' | 'error' | 'duplicate' | 'preview' | 'adding' | 'added' | 'debrid';
@@ -111,8 +114,9 @@ export default function AddTorrentScreen() {
   const [firsts, setFirsts] = useState<Set<number>>(new Set());
   const [prioIndex, setPrioIndex] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
-  const [fileQuery, setFileQuery] = useState('');
-  const deferredFileQuery = useDeferredValue(fileQuery);
+  // Folders, search, Show chip and sort of the file list. It looks at the torrent's files once they are in.
+  const browser = useFileBrowser(meta?.files ?? NO_FILES);
+  const { reset: resetBrowser } = browser;
   // The Subtitles row, for a torrent with a video among the chosen files.
   const videoFiles = useMemo(
     () => (meta ? meta.files.filter((f) => selected.has(f.index) && fileKind(f.path) === 'video') : []),
@@ -339,7 +343,7 @@ export default function AddTorrentScreen() {
         setMeta(res);
         setSelected(new Set(res.files.map((f) => f.index)));
         setFirsts(new Set());
-        setFileQuery('');
+        resetBrowser();
         setPhase('preview');
         return;
       }
@@ -395,7 +399,7 @@ export default function AddTorrentScreen() {
           setSizesKnown(built.sizesKnown);
           setSelected(new Set(built.meta.files.map((f) => f.index)));
           setFirsts(new Set());
-          setFileQuery('');
+          resetBrowser();
           setDebridView({ service, state: 'ready' });
           setPhase('preview');
         } else {
@@ -536,7 +540,7 @@ export default function AddTorrentScreen() {
     setDebridView(null);
     setSelected(new Set());
     setFirsts(new Set());
-    setFileQuery('');
+    resetBrowser();
     setDupId(null);
     setAddError(null);
     setMessage(null);
@@ -556,7 +560,7 @@ export default function AddTorrentScreen() {
     setMessage(null);
     setMeta(null);
     setDebridView(null);
-    setFileQuery('');
+    resetBrowser();
     setPhase('input');
   };
 
@@ -853,29 +857,10 @@ export default function AddTorrentScreen() {
     () => (meta ? largestSelectedFileName(meta.files, selected, (i) => meta.files[i].index) : null),
     [meta, selected],
   );
-  const exts = useMemo(() => {
-    const map = new Map<string, number[]>();
-    if (!meta) return map;
-    for (const f of meta.files) {
-      const e = fileExt(f.path);
-      let list = map.get(e);
-      if (!list) {
-        list = [];
-        map.set(e, list);
-      }
-      list.push(f.index);
-    }
-    return map;
-  }, [meta]);
   const selectedBytes = useMemo(
     () => (meta ? meta.files.reduce((n, f) => (selected.has(f.index) ? n + f.length : n), 0) : 0),
     [meta, selected],
   );
-  const visibleFiles = useMemo(
-    () => (meta ? filterTorrentFiles(meta.files, deferredFileQuery) : []),
-    [meta, deferredFileQuery],
-  );
-  const hasFileQuery = deferredFileQuery.trim().length > 0;
   // The file list has just arrived: its first rows slide in one after another. Rows that mount later (scrolling) do not.
   const arrivedAt = useRef<number | null>(null);
   if (meta && (phase === 'preview' || phase === 'adding')) arrivedAt.current ??= Date.now();
@@ -885,15 +870,14 @@ export default function AddTorrentScreen() {
     haptic('tap');
     setPrioIndex(i);
   }, []);
-  const selectAllVisible = useCallback(() => {
+  const toggleVisible = useCallback(() => {
     haptic('select');
-    setSelected((prev) => selectVisibleFiles(prev, visibleFiles));
-  }, [visibleFiles]);
-  const selectNoneVisible = useCallback(() => {
+    setSelected((prev) => toggleFiles(prev, browser.view.visible));
+  }, [browser.view.visible]);
+  const toggleFolder = useCallback((files: readonly { index: number }[]) => {
     haptic('select');
-    setSelected((prev) => deselectVisibleFiles(prev, visibleFiles));
-  }, [visibleFiles]);
-  const clearFileQuery = useCallback(() => setFileQuery(''), []);
+    setSelected((prev) => toggleFiles(prev, files));
+  }, []);
 
   const rootDisplay = settings.downloadFolder?.displayName ?? storageStatus?.path ?? defaultStoragePath;
   const savePreview = buildSavePreview({
@@ -953,7 +937,7 @@ export default function AddTorrentScreen() {
   // ---------- Preview ----------
   if ((phase === 'preview' || phase === 'adding') && meta) {
     const adding = phase === 'adding' || sending;
-    const { allVisibleSelected, anyVisibleSelected } = visibleSelectionFlags(selected, visibleFiles);
+    const boxState = tickState(browser.view.visible, selected);
     const room = admission ? roomBytes(admission, stagingFactor) : 0;
     const biggestFirst = () => {
       haptic('select');
@@ -970,41 +954,6 @@ export default function AddTorrentScreen() {
           {formatBytes(meta.totalBytes)} · {meta.files.length} {meta.files.length === 1 ? 'file' : 'files'}
         </Text>
         {riskyBanner}
-        {exts.size > 1 ? (
-          <View style={styles.chips}>
-            {[...exts.entries()].map(([ext, idx]) => (
-              <Chip
-                key={ext}
-                label={ext}
-                count={idx.length}
-                selected={idx.every((i) => selected.has(i))}
-                onPress={() => {
-                  const all = idx.every((i) => selected.has(i));
-                  setSelected((prev) => {
-                    const s = new Set(prev);
-                    idx.forEach((i) => (all ? s.delete(i) : s.add(i)));
-                    return s;
-                  });
-                }}
-              />
-            ))}
-          </View>
-        ) : null}
-        {meta.files.length > 1 ? (
-          <TextField
-            leadingIcon="search"
-            clearable
-            clearLabel={fileFilterCopy.clear}
-            size="lg"
-            mono
-            value={fileQuery}
-            onChangeText={setFileQuery}
-            placeholder={fileFilterCopy.placeholder}
-            returnKeyType="search"
-            accessibilityLabel={fileFilterCopy.label}
-            testID="add-torrent-file-filter"
-          />
-        ) : null}
         <SelectionCard
           selectedCount={selected.size}
           fileCount={meta.files.length}
@@ -1014,12 +963,10 @@ export default function AddTorrentScreen() {
           pendingNeed={pendingNeed}
           stagingFactor={stagingFactor}
           free={freeSpace}
-          hasFileQuery={hasFileQuery}
-          matchCount={visibleFiles.length}
-          allDisabled={allVisibleSelected}
-          noneDisabled={!anyVisibleSelected}
-          onAll={selectAllVisible}
-          onNone={selectNoneVisible}
+          browser={browser}
+          boxState={boxState}
+          onBox={toggleVisible}
+          sizesKnown={!(debridOn && !sizesKnown)}
           onBiggestFirst={biggestFirst}
           onCheckAgain={recheckSpace}
         />
@@ -1056,28 +1003,51 @@ export default function AddTorrentScreen() {
       <Screen title="Add torrent" onBack={close} edges={EDGES_NO_BOTTOM}>
         <View ref={kbRef} style={{ flex: 1, paddingBottom: kbInset }}>
         <FlatList
-          data={visibleFiles}
-          keyExtractor={(f) => String(f.index)}
-          renderItem={({ item, index }) => (
-            <AddFileRow
-              file={item}
-              arrivalIndex={fresh ? index : undefined}
-              checked={selected.has(item.index)}
-              first={firsts.has(item.index)}
-              fitsIfUnticked={doesntFit && selected.has(item.index) && fitsWithoutFile(selectedBytes, item.length, room, selected.size)}
-              onToggle={toggleFile}
-              onLongPress={debridOn ? noop : handleFileLongPress}
-            />
-          )}
+          data={browser.view.rows}
+          keyExtractor={(row) => row.key}
+          renderItem={({ item: row, index }) => {
+            if (row.kind === 'up') return <UpRow parentName={dirName(row.parent)} onPress={browser.goUp} />;
+            if (row.kind === 'folder') {
+              const node = row.node;
+              const ticked = tickTotals(node.all, selected);
+              const { line } = folderLine(node.bytes, ticked, node.all.length, !(debridOn && !sizesKnown));
+              return (
+                <FolderRow
+                  name={node.name}
+                  line={line}
+                  state={tickState(node.all, selected)}
+                  showBox
+                  onToggle={() => toggleFolder(node.all)}
+                  onPress={() => browser.enter(node.path)}
+                  accessibilityLabel={folderSpoken(node.name, node.all.length, ticked.count)}
+                  boxLabel={folderViewCopy.tickFolder(node.name)}
+                  arrivalIndex={fresh ? index : undefined}
+                />
+              );
+            }
+            const item = row.file;
+            return (
+              <AddFileRow
+                file={item}
+                label={row.label}
+                arrivalIndex={fresh ? index : undefined}
+                checked={selected.has(item.index)}
+                first={firsts.has(item.index)}
+                fitsIfUnticked={doesntFit && selected.has(item.index) && fitsWithoutFile(selectedBytes, item.length, room, selected.size)}
+                onToggle={toggleFile}
+                onLongPress={debridOn ? noop : handleFileLongPress}
+              />
+            );
+          }}
           ListHeaderComponent={header}
           ListFooterComponent={footer}
           ListEmptyComponent={
-            debridOn ? undefined : hasFileQuery ? (
+            debridOn ? undefined : browser.filtering ? (
               <EmptyBlock
                 icon="search"
                 title={empty.addTorrent.noMatchingFiles.title}
                 body={empty.addTorrent.noMatchingFiles.body}
-                secondary={{ label: fileFilterCopy.clearButton, onPress: clearFileQuery }}
+                secondary={{ label: fileFilterCopy.clearButton, onPress: browser.clearFilter }}
               />
             ) : (
               <EmptyBlock icon="file" title={empty.addTorrent.noFiles.title} body={empty.addTorrent.noFiles.body} />
