@@ -31,6 +31,8 @@ export type FoundItem = {
   pageTitle: string;
   /** Referer header of the intercepted network request (e.g. an embedded player iframe), when captured. */
   referer?: string | null;
+  /** A typed file address: a download of it sends no Referer, even though another page was showing. */
+  noReferer?: boolean;
   /** User-Agent header of the intercepted network request (or the WebView's active UA), when captured. */
   userAgent?: string | null;
   /**
@@ -92,6 +94,8 @@ export type BrowserDownloadRequestEvent = {
   name: string | null;
   userAgent: string;
   referer: string | null;
+  /** The address was typed or opened by Maglev with no Referer: the tab's previous page asked for nothing, so no Referer goes with the file. */
+  noReferer?: boolean;
   /** The page built this file itself (a blob or data link): `url` is a one-off address on this phone for the finished copy. */
   handed?: boolean;
   /** The file is an installer or script, so the save sheet warns. Set for page-built files only. */

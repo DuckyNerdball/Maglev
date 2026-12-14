@@ -20,8 +20,8 @@ const prober = createSizeProber();
 
 const UNKNOWN: FoundSize = { size: null, estimate: false, height: null };
 
-function sizeKey(item: Pick<FoundItem, 'stream' | 'url' | 'referer'>): string {
-  return `${item.stream ? 's' : 'f'}:${item.url}\0${item.referer ?? ''}`;
+function sizeKey(item: Pick<FoundItem, 'stream' | 'url' | 'referer' | 'noReferer'>): string {
+  return `${item.stream ? 's' : 'f'}:${item.url}\0${item.referer ?? ''}\0${item.noReferer ? 'n' : ''}`;
 }
 
 /**
@@ -39,7 +39,7 @@ export function useFoundSize(item: FoundItem, userAgent: string, probeStream: Pr
     let live = true;
     void prober
       .run<FoundSize>(key, async () => {
-        const headers = await downloadHeaders({ url: item.url, pageUrl: item.pageUrl, referer: item.referer, userAgent: item.userAgent || userAgent });
+        const headers = await downloadHeaders({ url: item.url, pageUrl: item.pageUrl, referer: item.referer, noReferer: item.noReferer, userAgent: item.userAgent || userAgent });
         if (item.stream) {
           const res = await probeStream(item.url, { headers });
           const est = res.ok ? streamEstimate(res.variants ?? []) : null;
@@ -53,7 +53,7 @@ export function useFoundSize(item: FoundItem, userAgent: string, probeStream: Pr
     return () => {
       live = false;
     };
-  }, [key, own, item.url, item.pageUrl, item.referer, item.userAgent, item.stream, userAgent, probeStream]);
+  }, [key, own, item.url, item.pageUrl, item.referer, item.noReferer, item.userAgent, item.stream, userAgent, probeStream]);
 
   return own != null ? { size: own, estimate: false, height: null } : found;
 }

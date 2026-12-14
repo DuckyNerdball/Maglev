@@ -29,11 +29,14 @@ data class FoundItem(
     val userAgents: List<String> = emptyList(),
     /** Installer types get a warning in the UI. Not part of the JS shape: the UI derives it from [ext]. */
     val installer: Boolean = false,
+    /** A typed file address: the download sends no Referer, even though another page was showing. */
+    val noReferer: Boolean = false,
 ) {
     fun toMap(): Map<String, Any?> = linkedMapOf(
         "id" to id, "url" to url, "kind" to kind, "mime" to mime, "ext" to ext, "name" to name,
         "size" to size?.toDouble(), "width" to width, "height" to height, "source" to source, "stream" to stream,
         "pageUrl" to pageUrl, "pageTitle" to pageTitle, "referer" to referer, "userAgent" to userAgent, "userAgents" to userAgents,
+        "noReferer" to noReferer,
     )
 }
 
@@ -236,6 +239,7 @@ object FoundClassifier {
         height: Int? = null,
         referer: String? = null,
         userAgent: String? = null,
+        noReferer: Boolean = false,
     ): FoundItem? {
         val n = normalize(url) ?: return null
         return FoundItem(
@@ -246,6 +250,7 @@ object FoundClassifier {
             userAgent = userAgent?.trim()?.takeIf { it.isNotEmpty() },
             userAgents = listOfNotNull(userAgent?.trim()?.takeIf { it.isNotEmpty() }),
             installer = c.installer,
+            noReferer = noReferer,
         )
     }
 
@@ -311,9 +316,10 @@ class FoundTracker(private val cap: Int = FoundClassifier.MAX_ITEMS) {
             requestUas[item.id] = (seen + item.userAgents).distinct().take(FoundClassifier.MAX_USER_AGENTS)
             val list = candidates(item.id)
             val nextUserAgent = list.firstOrNull() ?: prev.userAgent ?: item.userAgent
-            if (!promote && nextReferer == prev.referer && list == prev.userAgents && nextUserAgent == prev.userAgent) return false
+            val nextNoReferer = prev.noReferer || item.noReferer
+            if (!promote && nextNoReferer == prev.noReferer && nextReferer == prev.referer && list == prev.userAgents && nextUserAgent == prev.userAgent) return false
             val base = if (promote) prev.copy(kind = item.kind, ext = item.ext, stream = item.stream, mime = item.mime ?: prev.mime, source = item.source) else prev
-            val merged = base.copy(referer = nextReferer, userAgent = nextUserAgent, userAgents = list)
+            val merged = base.copy(noReferer = nextNoReferer, referer = nextReferer, userAgent = nextUserAgent, userAgents = list)
             items[item.id] = merged
             pending.removeAll { it.id == item.id }
             pending.add(merged)

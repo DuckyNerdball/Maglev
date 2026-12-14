@@ -184,6 +184,25 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private var firstReferrer: String? = null
     /** The first load has gone out with the referrer: the next load of any kind, and the end of this one, drop it. */
     private var referrerSent = false
+    /**
+     * The main-frame load in flight was started by Maglev itself (a typed or opened address) and no page link or script
+     * has navigated since. A download that ends such a load had only [loadReferer] as its Referer, never the page the
+     * tab was showing before: sending that one makes anti-hotlink hosts answer with an HTML page.
+     */
+    private var typedLoad = false
+    private var loadReferer: String? = null
+    /** The typed address and its server-redirect targets (no #fragment): only a download of one of these is the typed file. */
+    private val typedUrls = mutableSetOf<String>()
+
+    /** The tab's next page, a history step, a reload or a stop ends the typed load: later downloads are the page's own. */
+    private fun clearTypedLoad() {
+        typedLoad = false
+        loadReferer = null
+        typedUrls.clear()
+    }
+
+    /** One form for both sides: the typed text and the address WebView reports (case, port, encoding) compare equal. */
+    private fun typedKey(url: String): String = (FoundClassifier.normalize(url.trim()) ?: url.trim()).substringBefore('#')
 
     // 24.10. Main thread only.
     private var active = true
@@ -527,7 +546,12 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         navigationUrl = url
         val headers = linkedMapOf<String, String>()
         if (globalPrivacyControl) headers += "Sec-GPC" to "1"
-        referrerFor(url)?.let { headers += "Referer" to it }
+        val sentReferer = referrerFor(url)
+        typedLoad = true
+        loadReferer = sentReferer
+        typedUrls.clear()
+        typedUrls += typedKey(url)
+        sentReferer?.let { headers += "Referer" to it }
         if (headers.isEmpty()) webView.loadUrl(url) else webView.loadUrl(url, headers)
     }
 
@@ -909,6 +933,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             return
         }
         if (!webView.canGoBack()) return
+        clearTypedLoad()
         cancelUpgrade()
         // Back steps over entries the page added without a tap, to the last one the user made.
         val backForward = webView.copyBackForwardList()
@@ -920,6 +945,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     fun goForward() {
         if (destroyed || !webView.canGoForward()) return
         startToken++
+        clearTypedLoad()
         cancelUpgrade()
         val backForward = webView.copyBackForwardList()
         navigationUrl = backForward.getItemAtIndex(backForward.currentIndex + 1)?.url
@@ -968,6 +994,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     }
 
     private fun reloadMainFrame() {
+        clearTypedLoad()
         navigationUrl = webView.url
         webView.reload()
     }
@@ -976,6 +1003,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         if (destroyed) return
         startToken++
         navigationUrl = null
+        clearTypedLoad()
         webView.stopLoading()
         // stopLoading does not always end with onPageFinished; the bar must not stay on Stop.
         loading = false
@@ -1781,6 +1809,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         }
         // A download counts as asked for when the user typed or tapped to get it. Otherwise it only joins the Files list.
         // The tap vouches for the same document for 30 s (and while its load is in flight).
+        // Only a download of the typed address (or where its server redirects led) is the typed file: older WebViews
+        // report a page start before a load turns into a download, so the flag can't be cleared on page start, and a
+        // download the old page starts meanwhile is that page's own.
+        val typed = typedLoad && (typedKey(url) in typedUrls || typedKey(norm) in typedUrls)
+        val typedReferer = if (typed) loadReferer else null
+        val noReferer = typed && loadReferer == null
+        if (typed) clearTypedLoad()
         val tapped = DownloadRules.tapped(tapAge(), dlTapUses, pendingUserNav, vouchEpoch == docEpoch, loading)
         dlTapUses++
         pendingUserNav = false
@@ -1792,13 +1827,16 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                 "size" to size?.toDouble(),
                 "name" to name,
                 "userAgent" to (userAgent ?: webView.settings.userAgentString),
-                "referer" to (webView.url ?: curUrl).ifEmpty { null },
+                // A typed address sends no Referer, and the page the tab shows is not the one that asked for the file.
+                "referer" to if (typed) typedReferer else (webView.url ?: curUrl).ifEmpty { null },
+                "noReferer" to noReferer,
             ),
         )
         // Leave referer null here (pageUrl already covers it) so a later network hit's iframe Referer wins merge.
+        // A typed file keeps its no-Referer flag on the tray item, so a later tray download sends none either.
         val ua = (userAgent ?: webView.settings.userAgentString).ifEmpty { null }
         val c = FoundClassifier.classifyPage(norm) ?: Classified(kindFromMime(cleanMime), FoundClassifier.extensionOf(norm), null, false)
-        val item = FoundClassifier.item(norm, c, "download", curUrl, curTitle, mime = cleanMime, size = size, userAgent = ua)
+        val item = FoundClassifier.item(norm, c, "download", curUrl, curTitle, mime = cleanMime, size = size, referer = typedReferer, userAgent = ua, noReferer = noReferer)
         if (item != null && tracker.add(item)) scheduleFlush()
     }
 
@@ -2239,8 +2277,10 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             // A server redirect never reaches shouldInterceptRequest, so the page's current address is taken here too:
             // a certificate error on the redirect's target must still show the refusal.
             mainRequestUrl = uri.toString()
+            if (request.isRedirect && typedLoad) typedUrls += typedKey(uri.toString())
             // A link the user tapped (or a navigation with a gesture) is theirs; a script's jump is not.
             if (!request.isRedirect) {
+                clearTypedLoad()
                 pendingUserNav = request.hasGesture() || (recentTap() && entryTapUses++ == 0)
                 if (pendingUserNav) vouchCarry = true // the new document inherits the tap vouch
             }
@@ -2405,6 +2445,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             if (destroyed) return
             pageHost = url?.let { Uri.parse(it).host?.lowercase() }
             if (url != null) mainRequestUrl = url
+            // The address WebView itself reports for the typed load (after its own rewriting and any redirects) is the typed
+            // file's too; older WebViews report this page start even for a load that turns into a download.
+            if (typedLoad && url != null) typedUrls += typedKey(url)
             // A new load ends the last refusal; its own certificate error, if any, comes after this.
             sslRefusedUrl = null
             if (!redirectInFlight) loadFailed = false
@@ -2441,6 +2484,10 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             if (destroyed) return
             // The error page WebView draws can commit too, but loadFailed is already set by then.
             if (!loadFailed) pageCommitted = true
+            // A load that shows a page is no longer a typed file: its later downloads carry the page as Referer.
+            // A load that turns into a download never shows a page (older WebViews still report a page start for it).
+            // Only the typed load's own commit counts: an earlier page or an error page committing late must not clear it.
+            if (url == null || typedKey(url) in typedUrls) clearTypedLoad()
             endTryIfCommitted(url)
             injectScripts(view)
             emitPage()

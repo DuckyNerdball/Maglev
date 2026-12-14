@@ -18,7 +18,7 @@ type Headers = NonNullable<DownloadOptions['headers']>;
 export type StreamProbeResult = EngineResult<StreamProbe>;
 
 export interface StreamProbeDeps {
-  headersFor: (t: { url: string; pageUrl: string; userAgent: string; referer?: string | null }) => Promise<Headers>;
+  headersFor: (t: { url: string; pageUrl: string; userAgent: string; referer?: string | null; noReferer?: boolean }) => Promise<Headers>;
   probeStream: (url: string, options?: DownloadOptions) => Promise<StreamProbeResult>;
   resolveFreshStreamLink: (
     frameUrl: string,
@@ -54,12 +54,12 @@ export function isRefused(res: StreamProbeResult): boolean {
 
 export async function probeStreamWithAgents(
   deps: StreamProbeDeps,
-  t: { url: string; pageUrl: string; referer?: string | null; userAgents: string[]; settingsUa: string },
+  t: { url: string; pageUrl: string; referer?: string | null; noReferer?: boolean; userAgents: string[]; settingsUa: string },
   /** True once the caller no longer wants the answer: no further request is made. */
   isStale: () => boolean = () => false,
 ): Promise<StreamProbeOutcome> {
   const agents = t.userAgents.slice(0, MAX_STREAM_UAS);
-  const base = { pageUrl: t.pageUrl, referer: t.referer };
+  const base = { pageUrl: t.pageUrl, referer: t.referer, ...(t.noReferer ? { noReferer: true } : {}) };
   const probeWith = async (url: string, userAgent: string): Promise<StreamProbeOutcome> => {
     const headers = await deps.headersFor({ url, userAgent, ...base });
     return { res: await deps.probeStream(url, { headers }), url, userAgent };
@@ -73,6 +73,8 @@ export async function probeStreamWithAgents(
   // Every candidate was refused. One page read, with the one UA the app can name for sure.
   // The referer is the player frame, or only its origin when the playlist is on another site; then the native read
   // goes to the tab's page (passed as `referer`) and its iframes instead of the origin's home page.
+  // A typed playlist has no page behind it: the tab's page is an unrelated earlier one, so there is nothing to read.
+  if (t.noReferer) return failed;
   const frameUrl = t.referer || t.pageUrl;
   const ua = t.settingsUa || agents[agents.length - 1] || '';
   if (!frameUrl || !ua) return failed;

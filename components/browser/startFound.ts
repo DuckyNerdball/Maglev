@@ -7,14 +7,14 @@ import type { DownloadOptions, EngineResult, UrlProbe } from '../../modules/magl
 import { pageUrlOption } from './pageUrlOption';
 
 export interface StartDeps {
-  headersFor: (t: { url: string; pageUrl: string; userAgent: string; referer?: string | null }) => Promise<NonNullable<DownloadOptions['headers']>>;
+  headersFor: (t: { url: string; pageUrl: string; userAgent: string; referer?: string | null; noReferer?: boolean }) => Promise<NonNullable<DownloadOptions['headers']>>;
   probeUrl: (url: string, options?: DownloadOptions) => Promise<({ ok: true } & UrlProbe) | { ok: false; code: string; debugMessage: string; httpStatus?: number | null }>;
   startDownload: (url: string, options?: DownloadOptions) => Promise<EngineResult<{ id: string }>>;
 }
 
 export async function startFound(
   deps: StartDeps,
-  t: { url: string; pageUrl: string; userAgent: string; referer?: string | null },
+  t: { url: string; pageUrl: string; userAgent: string; referer?: string | null; noReferer?: boolean },
   extra: Pick<DownloadOptions, 'name' | 'folder' | 'stats'> = {},
 ): Promise<{ ok: true; id: string } | { ok: false; code?: string; debugMessage?: string }> {
   const headers = await deps.headersFor(t);
