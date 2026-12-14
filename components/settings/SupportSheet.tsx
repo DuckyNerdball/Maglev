@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { SvgXml } from 'react-native-svg';
+import { haptic } from '../../constants/haptics';
 import { useTheme } from '../../context/ThemeContext';
 import { useMaglevEngine } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
-import { KOFI_URL, SPONSORS_URL, UPI_ID, UPI_URL, aboutExtrasCopy } from '../../constants/aboutCopy';
+import { KOFI_URL, SPONSORS_URL, UPI_ID, aboutExtrasCopy } from '../../constants/aboutCopy';
 import { UPI_QR_TILE, UPI_QR_XML } from '../../constants/upiQr';
 import { Button, ListRow, PressableScale, Sheet } from '../ui';
 import { PixelIcon } from '../PixelIcon';
@@ -25,7 +26,7 @@ async function copyText(text: string): Promise<boolean> {
 
 /**
  * The ways to support Maglev. One sheet with two views: the list of options, and one step in, the UPI code with the
- * ID to copy and a button that hands the payment link to a UPI app. Back (hardware or the on-screen control) leaves the
+ * ID to copy. There is no button that opens a payment app: the link did not complete a payment on real phones. Back (hardware or the on-screen control) leaves the
  * UPI view first and only then closes the sheet.
  */
 export function SupportSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
@@ -55,13 +56,9 @@ export function SupportSheet({ visible, onClose }: { visible: boolean; onClose: 
     });
   };
   const onCopy = async () => {
-    showNotice({ message: (await copyText(UPI_ID)) ? upi.copied : upi.copyFailed });
-  };
-  // Some phones have no UPI app, and openURL then rejects. The ID is the way out, so copy it and say so.
-  const onOpen = () => {
-    Linking.openURL(UPI_URL).catch(async () => {
-      showNotice({ message: (await copyText(UPI_ID)) ? upi.noApp : upi.noAppNoCopy });
-    });
+    const ok = await copyText(UPI_ID);
+    if (ok) haptic('done');
+    showNotice({ message: ok ? upi.copied : upi.copyFailed });
   };
 
   return (
@@ -114,7 +111,6 @@ export function SupportSheet({ visible, onClose }: { visible: boolean; onClose: 
             {UPI_ID}
           </Text>
           <Button label={upi.copy} fullWidth onPress={() => void onCopy()} />
-          <Button label={upi.open} variant="secondary" fullWidth onPress={onOpen} />
           <Text style={s.note}>{upi.note}</Text>
         </View>
       )}
