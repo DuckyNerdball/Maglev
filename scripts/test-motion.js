@@ -158,6 +158,30 @@ async function main() {
   check('message bar: the train runs only in the lane right of the text', /onLayout=\{onLaneLayout\}/.test(messageBar) && /<BarTrain[^>]*left=\{lane\.x\}/.test(messageBar));
   check('message bar: the hide Undo is kept, only an error takes its slot and it comes back after', /keep: true,\s*\},\s*UNDO_BASE_MS/.test(srcOf('components/transfers/useMessageBar.ts')) && /const held = noticeHold\.current != null/.test(srcOf('context/EngineContext.tsx')) && /cur\.next\.keep && next\.error/.test(srcOf('context/EngineContext.tsx')));
 
+  // The message bar's settle times and swipe rules are the model's (specs/message-bar/MessageBar.cfg): storage full
+  // never waits, only the model's Delayed keys wait, the Pinned keys can't be swiped away and the Revivers bring back
+  // what a swipe hid. Boost is not in the model; it behaves as a rule does.
+  const MB = await import('../components/transfers/messageBarModel.ts');
+  const cfg = srcOf('specs/message-bar/MessageBar.cfg');
+  const cfgSet = (name) => {
+    const m = cfg.match(new RegExp(`\\b${name} = \\{([^}]*)\\}`));
+    return m ? new Set(m[1].split(',').map((s) => s.trim().replace(/"/g, '')).filter(Boolean)) : null;
+  };
+  const pinned = cfgSet('Pinned');
+  const revivers = cfgSet('Revivers');
+  const delayed = cfgSet('Delayed');
+  const kindOf = { storage: 'danger', adding: 'adding', rule: 'rule', clip: 'clip' };
+  const item = (kind) => ({ key: kind, kind, tone: 'neutral', icon: 'bell', short: '', title: '', actions: [] });
+  check('message bar: storage full shows at once (SETTLE.danger.show is 0)', MB.SETTLE.danger.show === 0);
+  check('message bar: the model names Pinned, Revivers and Delayed', !!pinned && !!revivers && !!delayed);
+  if (pinned && revivers && delayed) {
+    const keys = Object.keys(kindOf);
+    check('message bar: hideable is the model\'s Pinned, the other way round', keys.every((k) => MB.hideable(item(kindOf[k])) === !pinned.has(k)));
+    check('message bar: revives is the model\'s Revivers', keys.every((k) => MB.revives(item(kindOf[k])) === revivers.has(k)));
+    check('message bar: only the model\'s Delayed keys wait before they show', keys.every((k) => MB.SETTLE[kindOf[k]].show > 0 === delayed.has(k)));
+    check('message bar: Boost is like a rule (waits, hideable, no revive)', MB.SETTLE.boost.show > 0 && MB.hideable(item('boost')) && !MB.revives(item('boost')));
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);
 }

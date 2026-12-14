@@ -14,6 +14,7 @@ import {
   NO_LEAD,
   addingKey,
   barShown,
+  clockNow,
   dismissAll,
   forgetIn,
   getDismissed,
@@ -33,12 +34,12 @@ import { useBoostStatus } from './useBoostStatus';
 import { UNDO_BASE_MS } from '../../utils/undoWindow';
 import { batchCanUndo, batchDone, queueLive, type VideoWork } from './useVideoWork';
 
-/** Renders again at [at] (a Date.now() time), or never when it is null, so the settle and lead waits end on time. */
+/** Renders again at [at] (a clockNow() time), or never when it is null, so the settle and lead waits end on time. */
 function useWakeAt(at: number | null): void {
   const [, setTick] = useState(0);
   useEffect(() => {
     if (at === null) return;
-    const timer = setTimeout(() => setTick((n) => n + 1), Math.max(0, at - Date.now()) + 20);
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.max(0, at - clockNow()) + 20);
     return () => clearTimeout(timer);
   }, [at]);
 }
@@ -55,9 +56,9 @@ function useStable(items: MessageItem[]): MessageItem[] {
  * stays its linger time after it goes (settleItems). Worked out on each render from the time now, so a render for
  * another reason never shows something early or late; a timer renders again when the next wait ends.
  */
-function useSettledItems(raw: readonly MessageItem[], arriving: boolean): MessageItem[] {
+function useSettledItems(raw: readonly MessageItem[]): MessageItem[] {
   const state = useRef<SettleState>({});
-  const res = settleItems(state.current, raw, Date.now(), arriving);
+  const res = settleItems(state.current, raw, clockNow());
   state.current = res.state;
   useWakeAt(res.wakeAt);
   return useStable(res.items);
@@ -66,7 +67,7 @@ function useSettledItems(raw: readonly MessageItem[], arriving: boolean): Messag
 /** The item that leads the folded bar (nextLead): a new first item takes over only once it has held a moment. */
 function useLead(items: readonly MessageItem[]): MessageItem | null {
   const state = useRef<LeadState>(NO_LEAD);
-  const res = nextLead(state.current, items, Date.now());
+  const res = nextLead(state.current, items, clockNow());
   state.current = res.state;
   useWakeAt(res.wakeAt);
   return items.find((i) => i.key === res.state.key) ?? null;
@@ -169,7 +170,7 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
         icon: 'download',
         short,
         title: short,
-        announce: copy.addingAnnounce(q.batch ? 'links' : 'videos'),
+        announce: copy.addingAnnounce(q.total, q.batch ? 'links' : 'videos'),
         body: q.state === 'waitingNetwork' ? BC.line.waitingWifi : turn ? BC.line.waitingTurn : undefined,
         actions,
       });
@@ -223,6 +224,9 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
         icon: model.icon,
         short: model.title,
         title: model.title,
+        // One fixed line for every Boost state: its title changes with the speed and the phone's state, and a screen
+        // reader must not read each change out while Boost leads.
+        announce: copy.boostAnnounce,
         body: [model.speed, model.line].filter(Boolean).join(' ') || undefined,
         actions: model.button ? [{ label, onPress: press }] : [],
       });
@@ -246,14 +250,14 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
   }, [working, busy, undoable, shownBlocks, now, stop, stopAccount, undo, lowSpace, hasUnfinished, hasTransfers, onFreeSpace, oneConnection, clip, onAddClip, onDismissClip, router, settings.network.boost.enabled, boost, readBoost]);
 
   // What the bar holds: each item after its kind's settle time, in the bar's order (danger first).
-  const items = useSettledItems(raw, p.arriving);
+  const items = useSettledItems(raw);
   const dismissed = useSyncExternalStore(subscribeDismissed, getDismissed, getDismissed).keys;
   const keys = items.map((i) => i.key).join('\n');
   // A key gone for longer than the grace is forgotten, so the same thing coming back later is new; one that flickers
   // out for a read is not. A timer reads again when the next gone key's grace ends.
   const [graceEnd, setGraceEnd] = useState(0);
   useEffect(() => {
-    const now = Date.now();
+    const now = clockNow();
     const next = nextDismissed(getDismissed(), items, now);
     setDismissed(next);
     const wait = forgetIn(next, now);
@@ -280,6 +284,11 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
     if (hidden.length === 0) return;
     // The danger and adding items it leaves are noted too: only one no swipe saw brings back what it hid.
     setDismissed(dismissAll(before, hidden, held));
+    // Something reviving that came during the fly-off (not in the swipe) brings everything back at once, as it would on
+    // the next change of items; then nothing stayed hidden and there is no Undo to offer.
+    const after = nextDismissed(getDismissed(), itemsRef.current, clockNow());
+    setDismissed(after);
+    if (!hidden.some((k) => after.keys.has(k))) return;
     // Kept for the whole Undo window: a batch ending right after the swipe must not swap this toast for its own.
     showNotice(
       {

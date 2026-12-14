@@ -39,8 +39,6 @@ const RAIL = 2;
 const OPEN_MAX_SHARE = 0.4;
 /** Past this share of the bar's width a swipe hides it; short of it the bar goes back. */
 const DISMISS_SHARE = 1 / 3;
-/** After the set of items changes, the next measure within this long is the new set's height (a timer, not motion). */
-const MEASURE_WAIT_MS = 150;
 
 export interface Arrival {
   /** A new id plays the train again. */
@@ -129,24 +127,23 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
    * The height the bar settles at. An open bar changes height only when its set of items changes (or it opens or
    * folds), never because words inside an item changed: Boost's live speed must not make the list below twitch. The
    * one exception is words that wrapped onto a new line, which would otherwise be cut off: the bar then grows.
+   * After a change of set, the first measure taken for the new set is its height, larger or smaller and however late
+   * it comes (no time window, which a slow layout could miss and leave a folded bar at its open height); after that
+   * only growth is taken until the set changes again.
    */
   const sig = open ? 'open\n' + keysNow.current.join('\n') : 'folded';
   const sigRef = useRef(sig);
   sigRef.current = sig;
   const [measured, setMeasured] = useState({ h: 0, sig: '' });
   const onLayout = useCallback((e: LayoutChangeEvent) => setMeasured({ h: e.nativeEvent.layout.height, sig: sigRef.current }), []);
-  const applied = useRef({ h: 0, sig: '', until: 0 });
+  const applied = useRef({ h: 0, sig: '', pending: true });
   const [barH, setBarH] = useState(0);
   useEffect(() => {
+    if (sig !== applied.current.sig) applied.current = { h: applied.current.h, sig, pending: true };
     const a = applied.current;
-    if (sig !== a.sig) {
-      applied.current = { h: measured.h, sig, until: Date.now() + MEASURE_WAIT_MS };
-      setBarH(measured.h);
-      return;
-    }
-    if (measured.sig !== sig || measured.h === a.h) return;
-    if (Date.now() < a.until || measured.h > a.h) {
-      applied.current = { ...a, h: measured.h };
+    if (measured.sig !== sig) return;
+    if (a.pending || measured.h > a.h) {
+      applied.current = { h: measured.h, sig, pending: false };
       setBarH(measured.h);
     }
   }, [sig, measured]);
@@ -195,9 +192,11 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
 
   /*
    * The folded line names the lead. A new lead cross-fades in place: the old words fade out, the new ones fade in, the
-   * height and the "+N" stay. A change of words inside the same lead (its count) draws at once.
+   * height and the "+N" stay. A change of words inside the same lead (its count) draws at once. The arrival takes the
+   * line while the train plays, except from storage full or low space: that leads at once, train or not.
    */
-  const want: string | null = arriving ? 'arrival:' + (view.arrival as Arrival).id : view.lead?.key ?? null;
+  const trainLine = arriving && view.lead?.kind !== 'danger';
+  const want: string | null = trainLine ? 'arrival:' + (view.arrival as Arrival).id : view.lead?.key ?? null;
   const wantRef = useRef(want);
   wantRef.current = want;
   const [lineKey, setLineKey] = useState<string | null>(want);
@@ -228,7 +227,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
   }, [want, lineKey, reduce, shown, leadFade, swapLine]);
   const lineItem = lineKey === null ? undefined : view.items.find((i) => i.key === lineKey) ?? seen.current.get(lineKey);
   const computed: Line | null =
-    arriving && lineKey === want
+    trainLine && lineKey === want
       ? { key: lineKey as string, icon: 'check', text: (view.arrival as Arrival).label, tone: 'done' }
       : lineItem
         ? { key: lineItem.key, icon: lineItem.icon, text: lineItem.short, tone: lineItem.tone }
@@ -237,9 +236,9 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
   const lastLine = useRef<Line | null>(null);
   if (computed && computed.key === lineKey) lastLine.current = computed;
   const line = computed ?? (lastLine.current?.key === lineKey ? lastLine.current : null);
-  // "+N": how many more items the bar holds. It changes with no animation. Links being added that the arrival stands
-  // for are not counted while it plays.
-  const others = arriving ? view.items.filter((i) => i.kind !== 'adding').length : Math.max(0, view.items.length - 1);
+  // "+N": how many more items the bar holds. It changes with no animation. While the arrival has the line every item
+  // is one more: the batch it stands for has already left the items (settleItems).
+  const others = trainLine ? view.items.length : Math.max(0, view.items.length - 1);
 
   const onLaneLayout = useCallback((e: LayoutChangeEvent) => {
     const { x, width: w } = e.nativeEvent.layout;
@@ -306,10 +305,10 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
   const count = view.items.length;
   // What a screen reader hears: the lead's words with no counts, so a count changing says nothing, and only a new
   // lead (or the arrival) is announced. Empty while the bar is hidden, so its coming back is a change too. Assertive
-  // only when storage full or low space leads, which is when it first appears: it leads at once.
-  const spoken = !shown ? '' : arriving ? (view.arrival as Arrival).label : view.lead ? view.lead.announce ?? view.lead.title : '';
-  const urgent = !arriving && view.lead?.kind === 'danger';
-  const label = arriving ? (view.arrival as Arrival).label : copy.label(count, view.lead?.short ?? '');
+  // only when storage full or low space leads, which is when it first appears: it leads at once, during the train too.
+  const spoken = !shown ? '' : trainLine ? (view.arrival as Arrival).label : view.lead ? view.lead.announce ?? view.lead.title : '';
+  const urgent = !trainLine && view.lead?.kind === 'danger';
+  const label = trainLine ? (view.arrival as Arrival).label : copy.label(count, view.lead?.short ?? '');
 
   return (
     // Folded away, its last items stay drawn at height 0 until they fade: a screen reader must not find them there.

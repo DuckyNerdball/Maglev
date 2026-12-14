@@ -162,8 +162,8 @@ ThingForgotten(t) ==
   /\ UNCHANGED <<items, onBar, swiped, before, undoOpen, arriving, fresh, hiddenByYou, swipedOnTrain>>
 
 \* The batch the bar showed as adding ends with everything in: its item goes
-\* and the train plays on the bar (the code keeps the item on the bar, under
-\* the train, until the train ends).
+\* and the train plays on the bar (the code drops the item at once too: the
+\* arrival's line stands in for it until the train ends).
 BatchArrives ==
   /\ Adding \in items
   /\ Adding \in onBar

@@ -66,13 +66,13 @@ The "Queued 8 links." toast on Add multiple is gone: the bar's adding item appea
 
 Items, in order (the order is also who leads):
 
-1. **Storage** — low space or storage full (`lowSpace.ts` and the `storage_full` block), with Free up space. A free space read that fails keeps the last warning instead of clearing it.
+1. **Storage** — low space or storage full (`lowSpace.ts` and the `storage_full` block), with Free up space. A free space read that fails works on with the last good reading (the warning is still worked out again from it and the downloads now, so one that finished clears it); that reading is dropped after 3 failed reads in a row or once it is a minute old.
 2. **Adding** — one per batch or playlist that is adding. Line "Adding 3 of 8 links" ("videos" for a playlist; "Adding 1 link" when there is one), with "Waiting for Wi-Fi" or "Waiting for the list before it" under it when that holds. Buttons: **Stop adding**, **Stop using my account** when the playlist uses one, **Undo** while the batch can be undone, **Show details**. A swipe never hides it: it has no row, so these are its only controls while it runs. After Undo it reads "Removing the links you added" with no buttons until that ends. Their progress together drives the rail. The count is what the last poll read: it moves once per poll, with no counting up in between, in tabular figures so the line never shifts.
 3. **Held by** — each rule or schedule block (`utils/blocks/reasons.ts`), with its setting button. No internet and Wi-Fi only are one item (`mergeNetworkBlocks`, one key `block:network`): with no network at all it says "No internet connection", with a network and the Wi-Fi only rule holding it says "Waiting for Wi-Fi".
 4. **Boost** — `boostStripModel`, with Stop boost, Change limit or Open settings.
 5. **Copied link** — the clipboard offer, with Download and Not now.
 
-The folded bar is one line and names one item, the lead: its icon, its short words (ellipsized), then a muted "+2" when more items hold, then a chevron that says it opens. The colour and the icon follow the lead only (`danger` text for storage). Items are never joined into one "A · B" line. The whole bar is the button (44 dp tall at least); a screen reader hears "Message bar, 3 items. Low space. Shows details." and gets an action to hide it while something on it can be hidden. A live region, read by the screen reader only, holds the lead's title with no counts in it ("Adding links", not "Adding 3 of 8 links"), so it speaks only when the lead changes or the bar comes back: polite, and assertive only when storage full or low space appears (it leads at once).
+The folded bar is one line and names one item, the lead: its icon, its short words (ellipsized), then a muted "+2" when more items hold, then a chevron that says it opens. The colour and the icon follow the lead only (`danger` text for storage). Items are never joined into one "A · B" line. The whole bar is the button (44 dp tall at least); a screen reader hears "Message bar, 3 items. Low space. Shows details." and gets an action to hide it while something on it can be hidden. A live region, read by the screen reader only, holds the lead's title with no running counts in it ("Adding 8 links", not "Adding 3 of 8 links"; Boost always says "Boost"), so it speaks only when the lead changes or the bar comes back: polite, and assertive only when storage full or low space appears (it leads at once, also over the arrival's line while the train plays).
 
 Tap opens it in place: the items fade in together, each with its title, one line and its buttons. Tap the header again to fold it. An open bar stays open through a hide shorter than the linger; it folds once it has really been gone 3 s (`OPEN_FORGET_MS`) or when Transfers loses focus.
 
@@ -83,7 +83,7 @@ The bar reads its items through a settle layer (`settleItems` in `messageBarMode
 | Kind | Waits before it shows | Stays after it goes |
 |---|---|---|
 | Storage full, low space | 0 | 3 s |
-| Links being added | 0 | until the arrival ends |
+| Links being added | 0 | 0 (the arrival's line stands in for a batch that ended) |
 | Copied link | 0 | 0 |
 | A network or rule hold (no internet, internet, VPN, Wi-Fi only, charger, battery, schedule, seeding) | 2 s | 3 s |
 | Boost | 2 s | 5 s |
@@ -112,7 +112,7 @@ The set lives in memory for the app run (module state), so switching tabs does n
 
 A 2 dp rail runs along the bar's bottom edge while something is being added, filled in `download` with the adding progress.
 
-When a batch or playlist that the bar was showing as adding ends with everything in, the bar plays the arrival (about 1.6 s): the line becomes "All 8 links added" in `accentText` with a check, the rail fills with the accent, a small pixel maglev train (the brand's body, window band, nose, speed lines and rails from `components/brand/markPaths.ts`, drawn as 1 dp pixels, 19 dp tall) rides on the rail in the free lane right of the line's text: it comes in at the lane's left edge, clipped by a straight edge (not the card's round corner), glides right once and stops just left of the chevron, with no overshoot. The check, the words and the chevron are never covered; a lane too short for the train shows none. Then the adding item goes; if nothing else holds, the bar folds away. The toast "Added all 8 links." comes at the same time. A batch that ended with problems has no train: its row stays.
+When a batch or playlist that the bar was showing as adding ends with everything in, the bar plays the arrival (about 1.6 s): the line becomes "All 8 links added" in `accentText` with a check, the rail fills with the accent, a small pixel maglev train (the brand's body, window band, nose, speed lines and rails from `components/brand/markPaths.ts`, drawn as 1 dp pixels, 19 dp tall) rides on the rail in the free lane right of the line's text: it comes in at the lane's left edge, clipped by a straight edge (not the card's round corner), glides right once and stops just left of the chevron, with no overshoot. The check, the words and the chevron are never covered; a lane too short for the train shows none. The adding item goes at once (an open bar never keeps "Adding 23 of 24" under the train); when the train ends, if nothing else holds, the bar folds away. A new batch that starts during the train shows on the bar as usual. The toast "Added all 8 links." comes at the same time. A batch that ended with problems has no train: its row stays.
 
 The arrival plays only while the bar is on screen and not dismissed, only on Transfers in front, and only when no other batch or playlist is still adding: "All 8 links added" and a full rail would stand over the other one's count. The toast still says it.
 

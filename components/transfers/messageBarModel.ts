@@ -37,8 +37,10 @@ export interface MessageItem {
  *
  * show: how long a thing must hold before it reaches the bar, so a rule or Boost that flips for a moment never makes
  * the bar jump. linger: how long it stays on the bar after the poll stops seeing it, so a gap between two reads or two
- * files never folds it. Storage and copied links show at once; links being added show at once and stay while their
- * arrival plays (settleItems), with no linger of their own.
+ * files never folds it. Storage, links being added and copied links show at once, and links being added leave at once
+ * (the arrival's line stands in for a batch that ended). A thing that keeps flipping faster than its show time never
+ * reaches the bar at all: each flip back starts its wait again. That is meant: calm wins over a hold that can't make
+ * up its mind, and storage full, which must always show, waits 0.
  */
 export const SETTLE: Readonly<Record<MessageKind, { show: number; linger: number }>> = {
   danger: { show: 0, linger: 3000 },
@@ -47,6 +49,14 @@ export const SETTLE: Readonly<Record<MessageKind, { show: number; linger: number
   boost: { show: 2000, linger: 5000 },
   clip: { show: 0, linger: 0 },
 };
+/**
+ * The time every wait above is measured on: a monotonic clock, so a change of the phone's clock (a time zone, a
+ * network time fix) never ends a wait early or holds it for hours. Not a date: compare it only with itself.
+ */
+export function clockNow(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+}
+
 /** A new item leads the folded bar only once it has stayed first this long; a danger item leads at once. */
 export const LEAD_HOLD_MS = 1000;
 /** How long a hidden key must be gone from the bar before it counts as new when it comes back. */
@@ -75,15 +85,11 @@ export type SettleState = Readonly<Record<string, SettleEntry>>;
 /**
  * The items the bar holds now, from what the poll sees ([raw]) and what the bar held before ([prev]). A new item waits
  * its kind's show time before it reaches the bar, and one that goes stays its linger time; one that comes back during
- * its linger never left, and one that goes before it showed never shows. Links being added stay while their arrival
- * plays ([arriving]), so the bar never drops their item under the train. [wakeAt] is when the next wait ends, or null.
+ * its linger never left, and one that goes before it showed never shows. A batch that ended leaves at once, also while
+ * its arrival plays: the open bar must not keep "Adding 23 of 24" with live buttons under the train. A new batch that
+ * starts during the train is in [raw] and shows. [wakeAt] is when the next wait ends, or null.
  */
-export function settleItems(
-  prev: SettleState,
-  raw: readonly MessageItem[],
-  now: number,
-  arriving: boolean,
-): { state: SettleState; items: MessageItem[]; wakeAt: number | null } {
+export function settleItems(prev: SettleState, raw: readonly MessageItem[], now: number): { state: SettleState; items: MessageItem[]; wakeAt: number | null } {
   const state: Record<string, SettleEntry> = {};
   let wakeAt: number | null = null;
   const wake = (at: number) => {
@@ -101,9 +107,8 @@ export function settleItems(
     if (state[key] || !e.shown) continue;
     const goneAt = e.goneAt ?? now;
     const { linger } = SETTLE[e.item.kind];
-    const held = e.item.kind === 'adding' && arriving;
-    if (!held && now - goneAt >= linger) continue;
-    if (!held) wake(goneAt + linger);
+    if (now - goneAt >= linger) continue;
+    wake(goneAt + linger);
     state[key] = { ...e, goneAt };
   }
   const items = byPriority(Object.values(state).filter((e) => e.shown)).map((e) => e.item);

@@ -34,6 +34,7 @@ import { Button, EmptyBlock, IconButton, TextField } from '../../components/ui/i
 import { ProgressMotionContext, type ProgressMotion } from '../../components/ui/ProgressBar';
 import { steadyResolvingSecs } from '../../components/transfers/snapshots';
 import { lowSpaceWarning, usableFreeOf, type LowSpaceWarning } from '../../components/transfers/lowSpace';
+import { clockNow } from '../../components/transfers/messageBarModel';
 import { guardReserveOf } from '../../components/transfers/freeSpace';
 import { SPACE_RECHECK_MS } from '../../utils/useDownloadAdmission';
 import { MessageBar, type Arrival } from '../../components/transfers/MessageBar';
@@ -76,10 +77,13 @@ const LIST_END = 96;
 
 /** How often free space is read while Transfers is on screen. */
 const FREE_SPACE_EVERY_MS = 30_000;
+/** A free-space reading is dropped after this many failed reads in a row, or once it is this old with no good read. */
+const FREE_SPACE_MAX_FAILS = 3;
+const FREE_SPACE_STALE_MS = 60_000;
 // While the low-space banner shows, read as often as the add screens do so it clears soon after room comes back.
 const FREE_SPACE_BANNER_EVERY_MS = SPACE_RECHECK_MS;
 
-/** The arrival's line, rail and train last as long as the train's run (glide, dock, sparks), then the bar folds. */
+/** The arrival's line, rail and train last as long as the train's run (one glide, then standing at the dock), then the bar folds. */
 const ARRIVAL_HOLD_MS = TRAIN_MS;
 
 /** How long a "went in" toast without Undo stays; one with Undo stays for exactly what is left of the batch's window. */
@@ -344,6 +348,8 @@ export default function TransfersScreen() {
   allRef.current = all;
   const downloadsRef = useRef(downloads);
   downloadsRef.current = downloads;
+  // The last good free-space reading, kept across failed reads (see read below).
+  const lastFree = useRef<{ free: number; reserve: number; at: number; fails: number } | null>(null);
   const unfinishedKey = useMemo(
     () =>
       [...all.filter((t) => !t.finished).map((t) => t.id), ...downloads.filter((d) => d.state !== 'finished').map((d) => `d:${d.id}`)].join(','),
@@ -354,19 +360,34 @@ export default function TransfersScreen() {
     let alive = true;
     const read = () => {
       if (AppState.currentState === 'background') return;
+      /*
+       * A read that failed, or gave no free space, works on with the last good reading: clearing the warning for one
+       * read would make the storage item leave and come back, and with it the bar. The warning is still worked out
+       * again from that reading and the downloads now, so a download that finished or was removed clears it (the
+       * storage item can't be swiped away, so a stale one would stay). A reading is dropped after a few failed reads
+       * in a row or once it is a minute old: then the warning goes, as free space is unknown.
+       */
+      const apply = (good: { free: number; reserve: number } | null) => {
+        const at = clockNow();
+        const prev = lastFree.current;
+        if (good) lastFree.current = { ...good, at, fails: 0 };
+        else if (prev) {
+          const fails = prev.fails + 1;
+          lastFree.current = fails >= FREE_SPACE_MAX_FAILS || at - prev.at >= FREE_SPACE_STALE_MS ? null : { ...prev, fails };
+        }
+        const l = lastFree.current;
+        setLowSpace(l ? lowSpaceWarning(l.free, allRef.current, downloadsRef.current, l.reserve) : null);
+      };
       void getFreeSpace()
         .then((res) => {
           if (!alive) return;
-          // A read that failed, or gave no free space, keeps the last warning: clearing it for one read would make the
-          // storage item leave and come back, and with it the bar.
-          if (!res.ok) return;
+          if (!res.ok) return apply(null);
           const free = usableFreeOf(res);
-          if (free === null) return;
           // The line named is the storage guard's own reserve, from the total of the volume the guard reads.
-          setLowSpace(lowSpaceWarning(free, allRef.current, downloadsRef.current, guardReserveOf(res)));
+          apply(free === null ? null : { free, reserve: guardReserveOf(res) });
         })
         .catch(() => {
-          // Kept as it was, for the same reason as a failed read.
+          if (alive) apply(null);
         });
     };
     read();
