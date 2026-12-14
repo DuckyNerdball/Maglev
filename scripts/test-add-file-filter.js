@@ -76,11 +76,16 @@ async function main() {
 
   console.log('\nsearch, show and sort');
   const q = view(tree, { query: 'episode 2' });
+  check('a flat torrent with a chip stays flat', view(buildTree([f(0, 'a.mkv', 1), f(1, 'b.srt', 1)]), { show: 'video' }).flat);
   check('search looks through every folder and keeps the folder path', JSON.stringify(names(q)) === JSON.stringify(['Season 1/Episode 2.mkv', 'Season 1/Episode 2.srt']), names(q));
   check('search matches are what the bar box acts on', q.filtering && q.visible.length === 2 && q.matched.length === 2);
   check('counts for the Show chips follow the search', q.counts.all === 2 && q.counts.video === 1 && q.counts.subtitles === 1 && q.counts.other === 0);
   const vids = view(tree, { show: 'video' });
-  check('one kind lists its files from every folder, flat', vids.rows.length === 3 && vids.rows.every((r) => r.kind === 'file'));
+  check('a Show chip alone filters inside the folders: folders without that kind drop out', JSON.stringify(names(vids)) === JSON.stringify(['Season 1/', 'Season 2/']), names(vids));
+  check('a folder row counts only that kind, and the box acts on just those files', vids.rows[0].node.all.length === 2 && vids.rows[0].node.bytes === 7000 && vids.visible.length === 3 && !vids.flat);
+  const vidsIn = view(tree, { dir: 'Season 1', show: 'video' });
+  check('you can still go into a folder with a Show chip on', JSON.stringify(names(vidsIn)) === JSON.stringify(['..', 'Episode 2.mkv', 'Episode 10.mkv']) && vidsIn.visible.length === 2, names(vidsIn));
+  check('a search stays flat with folder paths, with or without a chip', view(tree, { query: 'episode', show: 'video' }).flat && view(tree, { query: 'episode' }).rows[0].label.includes('/'));
   check('subtitles and kinds', showKind('x.SRT') === 'subtitles' && showKind('x.flac') === 'audio' && showKind('x.jpg') === 'image' && showKind('x.bin') === 'other');
   check('nothing matches: no rows', view(tree, { query: 'zzz' }).rows.length === 0);
   const bySize = view(tree, { sort: { key: 'size', dir: 'desc' } });
@@ -95,7 +100,7 @@ async function main() {
   check('All on the first search ticks the matches only', selected.size === 2 && selected.has(2) && selected.has(4));
   selected = setFiles(selected, view(tree, { query: 'episode 1' }).visible, true);
   check('All on a second search keeps the first', selected.size === 4 && selected.has(1) && selected.has(5) && !selected.has(0));
-  selected = setFiles(selected, view(tree, { show: 'subtitles' }).visible, false);
+  selected = setFiles(selected, view(tree, { query: '.', show: 'subtitles' }).visible, false);
   check('None while filtered removes only what is visible', selected.size === 3 && !selected.has(4));
 
   console.log('\nlarge torrent');

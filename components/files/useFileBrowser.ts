@@ -34,8 +34,10 @@ export interface FileBrowser<T extends TreeFile = TreeFile> {
   toggleSearch: () => void;
   sortOpen: boolean;
   setSortOpen: (open: boolean) => void;
-  /** A search or Show chip is on: the list is flat results, not a folder. */
+  /** A search or Show chip is on. */
   filtering: boolean;
+  /** The rows are one flat list (a search, or no folders). A Show chip alone keeps the folders. */
+  flat: boolean;
   /** The sort is not Name, ascending, or a Show chip is on: the dot on the sort button. */
   active: boolean;
   /** Drops the search and the Show chip. */
@@ -61,7 +63,7 @@ export function useFileBrowser<T extends TreeFile>(files: readonly T[], backEnab
 
   const view = useMemo(() => buildView(tree, { dir: dirState, query: deferredQuery, show, sort }), [tree, dirState, deferredQuery, show, sort]);
   const dir = view.dir;
-  const canGoUp = dir !== '' && !view.filtering;
+  const canGoUp = dir !== '' && !view.flat;
   const goUp = useCallback(() => setDir(parentDir(dir)), [dir]);
 
   useFocusEffect(
@@ -110,6 +112,7 @@ export function useFileBrowser<T extends TreeFile>(files: readonly T[], backEnab
     sortOpen,
     setSortOpen,
     filtering: view.filtering,
+    flat: view.flat,
     active: show !== null || sort.key !== DEFAULT_FILE_SORT.key || sort.dir !== DEFAULT_FILE_SORT.dir,
     clearFilter,
     reset,

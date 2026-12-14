@@ -2532,6 +2532,8 @@ export const folderViewCopy = {
   show: 'Show',
   all: 'All',
   kinds: { video: 'Videos', audio: 'Audio', subtitles: 'Subtitles', image: 'Images', other: 'Other' },
+  /** What a folder row counts while one Show kind is on: "9 of 10 videos". */
+  kindNouns: { video: 'videos', audio: 'audio files', subtitles: 'subtitle files', image: 'images', other: 'other files' },
   matches: (n: number) => `${n} ${n === 1 ? 'match' : 'matches'}`,
   only: (kind: string) => `${kind} only`,
   clear: 'Clear',

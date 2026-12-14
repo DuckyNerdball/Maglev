@@ -1010,7 +1010,7 @@ export default function AddTorrentScreen() {
             if (row.kind === 'folder') {
               const node = row.node;
               const ticked = tickTotals(node.all, selected);
-              const { line } = folderLine(node.bytes, ticked, node.all.length, !(debridOn && !sizesKnown));
+              const { line } = folderLine(node.bytes, ticked, node.all.length, !(debridOn && !sizesKnown), browser.show ? folderViewCopy.kindNouns[browser.show] : undefined);
               return (
                 <FolderRow
                   name={node.name}
@@ -1019,7 +1019,7 @@ export default function AddTorrentScreen() {
                   showBox
                   onToggle={() => toggleFolder(node.all)}
                   onPress={() => browser.enter(node.path)}
-                  accessibilityLabel={folderSpoken(node.name, node.all.length, ticked.count)}
+                  accessibilityLabel={folderSpoken(node.name, node.all.length, ticked.count, undefined, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined)}
                   boxLabel={folderViewCopy.tickFolder(node.name)}
                   arrivalIndex={fresh ? index : undefined}
                 />

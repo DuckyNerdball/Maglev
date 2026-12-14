@@ -1044,15 +1044,15 @@ export default function TorrentDetailScreen() {
   // Every included file is complete, so Open / Share / Open folder show.
   const includedFiles = files.filter((f) => f.included && f.length > 0);
   // The bar over the file list: done of wanted for the whole torrent, or for the folder looked at.
-  const barFiles = browser.dir !== '' && !browser.filtering ? browser.view.visible : files;
+  const barFiles = browser.dir !== '' && !browser.flat ? browser.view.visible : files;
   const barProgress = tickedProgress(barFiles, includedSet);
   const skippedCount = files.length - includedSet.size;
   const filesBarTitle =
-    browser.dir !== '' && !browser.filtering
+    browser.dir !== '' && !browser.flat
       ? browser.dirLabel
       : folderViewCopy.doneOf(formatBytes(barProgress.doneBytes), formatBytes(barProgress.wantBytes));
   const filesBarSubtitle =
-    browser.dir !== '' && !browser.filtering
+    browser.dir !== '' && !browser.flat
       ? `${folderViewCopy.doneOf(formatBytes(barProgress.doneBytes), formatBytes(barProgress.wantBytes))} · ${folderViewCopy.files(barFiles.length)}`
       : folderViewCopy.doneFilesOf(includedSet.size, files.length, skippedCount);
   const allDone = !moving && includedFiles.length > 0 && includedFiles.every((f) => f.progressBytes >= f.length);
@@ -1362,7 +1362,7 @@ export default function TorrentDetailScreen() {
               const node = row.node;
               const wanted = tickTotals(node.all, includedSet);
               const prog = tickedProgress(node.all, includedSet);
-              const { line } = folderDoneLine(node.bytes, wanted, node.all.length);
+              const { line } = folderDoneLine(node.bytes, wanted, node.all.length, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined);
               const pct = Math.floor(prog.fraction * 100);
               const lead = wanted.count === 0 ? undefined : prog.allDone ? folderViewCopy.done : `${pct}%`;
               const picked = selection ? tickState(node.all, selection) : tickState(node.all, includedSet);
@@ -1389,7 +1389,7 @@ export default function TorrentDetailScreen() {
                     haptic('select');
                     setSelection((prev) => prev ?? new Set(node.all.map((f) => f.index)));
                   }}
-                  accessibilityLabel={folderSpoken(node.name, node.all.length, wanted.count, wanted.count > 0 ? lead?.replace('%', ' percent') : undefined)}
+                  accessibilityLabel={folderSpoken(node.name, node.all.length, wanted.count, wanted.count > 0 ? lead?.replace('%', ' percent') : undefined, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined)}
                   boxLabel={folderViewCopy.selectFolder(node.name)}
                   arrivalIndex={filesArriving ? index : undefined}
                 />

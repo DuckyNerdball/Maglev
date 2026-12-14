@@ -230,7 +230,7 @@ export default function DebridScreen() {
           if (row.kind === 'folder') {
             const node = row.node;
             const ticked = tickTotals(node.all, picked);
-            const { line } = folderLine(node.bytes, ticked, node.all.length, sizesKnown);
+            const { line } = folderLine(node.bytes, ticked, node.all.length, sizesKnown, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined);
             return (
               <FolderRow
                 name={node.name}
@@ -239,7 +239,7 @@ export default function DebridScreen() {
                 showBox
                 onToggle={() => toggleFolder(node.all)}
                 onPress={() => browser.enter(node.path)}
-                accessibilityLabel={folderSpoken(node.name, node.all.length, ticked.count)}
+                accessibilityLabel={folderSpoken(node.name, node.all.length, ticked.count, undefined, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined)}
                 boxLabel={folderViewCopy.tickFolder(node.name)}
                 arrivalIndex={fresh ? i : undefined}
               />

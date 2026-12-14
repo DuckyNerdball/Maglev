@@ -102,25 +102,29 @@ function FolderRowBase({
 export const FolderRow = memo(FolderRowBase);
 
 /** "42.0 GB · 18 files", "37.8 of 42.0 GB · 17 of 18 files" or "Skipped · 27.4 GB · 3 files". */
-export function folderLine(totalBytes: number, ticked: { count: number; bytes: number }, fileCount: number, sizesKnown = true): { line: string; skipped: boolean } {
+export function folderLine(totalBytes: number, ticked: { count: number; bytes: number }, fileCount: number, sizesKnown = true, noun?: string): { line: string; skipped: boolean } {
   const total = formatBytes(totalBytes);
+  const files = (n: number) => (noun ? `${n} ${noun}` : copy.files(n));
+  const filesOf = (k: number, n: number) => (noun ? `${k} of ${n} ${noun}` : copy.filesOf(k, n));
   const size = (s: string) => (sizesKnown ? [s] : []);
-  if (ticked.count === 0) return { line: [copy.skipped, ...size(total), copy.files(fileCount)].join(' · '), skipped: true };
-  if (ticked.count === fileCount) return { line: [...size(total), copy.files(fileCount)].join(' · '), skipped: false };
+  if (ticked.count === 0) return { line: [copy.skipped, ...size(total), files(fileCount)].join(' · '), skipped: true };
+  if (ticked.count === fileCount) return { line: [...size(total), files(fileCount)].join(' · '), skipped: false };
   const part = sizesKnown ? [`${formatBytes(ticked.bytes)} of ${total}`] : [];
-  return { line: [...part, copy.filesOf(ticked.count, fileCount)].join(' · '), skipped: false };
+  return { line: [...part, filesOf(ticked.count, fileCount)].join(' · '), skipped: false };
 }
 
 /** The torrent page's line: what is wanted of the folder ("37.8 GB · 17 of 18 files"), or "Skipped · 27.4 GB · 3 files". */
-export function folderDoneLine(totalBytes: number, ticked: { count: number; bytes: number }, fileCount: number): { line: string; skipped: boolean } {
-  if (ticked.count === 0) return { line: [copy.skipped, formatBytes(totalBytes), copy.files(fileCount)].join(' · '), skipped: true };
-  return { line: [formatBytes(ticked.bytes), ticked.count === fileCount ? copy.files(fileCount) : copy.filesOf(ticked.count, fileCount)].join(' · '), skipped: false };
+export function folderDoneLine(totalBytes: number, ticked: { count: number; bytes: number }, fileCount: number, noun?: string): { line: string; skipped: boolean } {
+  const files = (n: number) => (noun ? `${n} ${noun}` : copy.files(n));
+  const filesOf = (k: number, n: number) => (noun ? `${k} of ${n} ${noun}` : copy.filesOf(k, n));
+  if (ticked.count === 0) return { line: [copy.skipped, formatBytes(totalBytes), files(fileCount)].join(' · '), skipped: true };
+  return { line: [formatBytes(ticked.bytes), ticked.count === fileCount ? files(fileCount) : filesOf(ticked.count, fileCount)].join(' · '), skipped: false };
 }
 
 /** What a screen reader says for a folder row: "Season 1, folder, 18 files, all ticked". */
-export function folderSpoken(name: string, fileCount: number, ticked: number, extra?: string): string {
+export function folderSpoken(name: string, fileCount: number, ticked: number, extra?: string, noun?: string): string {
   const state = ticked === fileCount ? copy.ticked.all : ticked === 0 ? copy.ticked.none : copy.ticked.some(ticked, fileCount);
-  return [name, copy.folderWord, copy.files(fileCount), state, extra].filter(Boolean).join(', ');
+  return [name, copy.folderWord, noun ? `${fileCount} ${noun}` : copy.files(fileCount), state, extra].filter(Boolean).join(', ');
 }
 
 const makeStyles = (c: ThemeColors) =>

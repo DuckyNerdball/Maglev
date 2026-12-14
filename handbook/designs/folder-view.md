@@ -32,7 +32,7 @@ One card replaces the All and None buttons, the "Filter files" box and the exten
 - A title such as "146 GB of 177 GB selected" and a second line. Add torrent: the space line ("Fits. Leaves 66.5 GB free."). Torrent page: "66 of 70 files · 4 skipped" under "76.2 GB of 146 GB done". Debrid: the file count.
 - A search button (the field opens inside the bar) and a sort button.
 - The space tools stay where they show today, under the bar: the room-left bar when the pick does not fit, "Biggest first", "Check again", and the staging lines.
-- While searching or filtering the bar adds "N matches · Videos only" and Clear. Search matches the whole path and looks through every folder.
+- While searching or showing one kind the bar adds "N matches · Videos only" and Clear. Search matches the whole path and looks through every folder.
 - On the torrent page, inside a folder the bar is named after the folder: "Season 2" and "31.7 of 52.0 GB done · 24 files".
 - Only torrents with two or more files get the search and sort buttons.
 
@@ -42,7 +42,8 @@ The sort button opens a sheet laid out like the Transfers sort sheet: Ascending 
 
 - Default: Name, ascending. Names sort the way people count: "Episode 2" before "Episode 10".
 - Folders sort too (Size uses the folder's total size) and always sit above files.
-- Showing one kind lists the matching files from every folder, flat, with their folder path. Clear returns to the folders.
+- A Show chip on its own filters inside the folders. Folders with none of that kind drop out, a folder row shows only that kind's totals ("37.8 GB · 9 of 10 videos"), and you can still go into folders. The bar's box and counts act on just those files.
+- A search lists matches flat, from every folder, with their folder path (with a Show chip on, only that kind). Clear returns to the folders.
 - The sort button carries a small dot while the sort is not the default or a Show chip is on.
 
 ## Per screen

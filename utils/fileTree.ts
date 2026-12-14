@@ -50,12 +50,14 @@ const segmentsOf = (path: string): string[] => {
 };
 
 /** Builds the folders of a file list. The top folder is skipped when every path sits under the same one. */
-export function buildTree<T extends TreeFile>(files: readonly T[]): FileTree<T> {
+export function buildTree<T extends TreeFile>(files: readonly T[], keep?: { root: string; hasFolders: boolean }): FileTree<T> {
   const split = files.map((f) => segmentsOf(f.path));
   let root = '';
   if (split.length > 0 && split.every((s) => s.length >= 2 && s[0] === split[0][0])) root = split[0][0];
+  // A subset of a list (one Show kind) keeps the root and folders of the whole list, so its rows line up with it.
+  if (keep) root = keep.root;
   const rels = split.map((s) => (root ? s.slice(1) : s));
-  const hasFolders = rels.some((s) => s.length > 1);
+  const hasFolders = keep ? keep.hasFolders : rels.some((s) => s.length > 1);
 
   const top: DirNode<T> = { path: '', name: '', folders: [], files: [], all: [], bytes: 0 };
   const dirs = new Map<string, DirNode<T>>([['', top]]);
@@ -206,7 +208,10 @@ export interface FileView<T extends TreeFile = TreeFile> {
   matched: T[];
   /** The folder shown ("" when searching, filtering or flat). */
   dir: string;
+  /** A search or Show chip is on. */
   filtering: boolean;
+  /** The rows are one flat list (a search, or a torrent with no folders): no ".." row and no folder to go back from. */
+  flat: boolean;
   /** Counts for the Show chips, over the files the search lets through. */
   counts: { all: number } & Record<ShowKind, number>;
 }
@@ -232,7 +237,10 @@ function sortFolders<T extends TreeFile>(list: readonly DirNode<T>[], sort: File
   return [...list].sort((a, b) => sign * cmp(a, b));
 }
 
-/** The rows for one look at the list: a folder's contents, or flat results while searching or showing one kind. */
+/**
+ * The rows for one look at the list: a folder's contents, or flat results while searching. A Show chip alone filters
+ * inside the folders: folders without that kind drop out, and a folder's size and counts are that kind's.
+ */
 export function buildView<T extends TreeFile>(tree: FileTree<T>, opts: FileViewOptions): FileView<T> {
   const q = opts.query.trim().toLowerCase();
   const queried = q ? tree.files.filter((f) => f.path.toLowerCase().includes(q)) : [...tree.files];
@@ -242,17 +250,20 @@ export function buildView<T extends TreeFile>(tree: FileTree<T>, opts: FileViewO
   const filtering = q.length > 0 || opts.show !== null;
   const labelOf = (f: T) => (tree.hasFolders ? tree.rel.get(f.index) ?? f.path : f.path);
 
-  if (filtering || !tree.hasFolders) {
+  const searching = q.length > 0;
+  if (searching || !tree.hasFolders) {
     const list = filtering ? matched : tree.files;
     const rows = sortFiles(list, opts.sort, labelOf).map((file): FileRow<T> => ({ kind: 'file', key: String(file.index), file, label: labelOf(file) }));
-    return { rows, visible: [...list], matched, dir: '', filtering, counts };
+    return { rows, visible: [...list], matched, dir: '', filtering, flat: true, counts };
   }
 
-  const node = tree.dirs.get(opts.dir) ?? tree.top;
+  // Only a Show chip is on: browse the folders of just that kind.
+  const shown = opts.show ? buildTree(matched, { root: tree.root, hasFolders: true }) : tree;
+  const node = shown.dirs.get(opts.dir) ?? shown.top;
   const rows: FileRow<T>[] = [];
   if (node.path !== '') rows.push({ kind: 'up', key: 'up', parent: parentDir(node.path) });
   for (const d of sortFolders(node.folders, opts.sort)) rows.push({ kind: 'folder', key: 'd:' + d.path, node: d });
-  const leaf = (f: T) => tree.rel.get(f.index)?.split('/').pop() ?? f.path;
+  const leaf = (f: T) => shown.rel.get(f.index)?.split('/').pop() ?? f.path;
   for (const file of sortFiles(node.files, opts.sort, leaf)) rows.push({ kind: 'file', key: String(file.index), file, label: leaf(file) });
-  return { rows, visible: node.all, matched, dir: node.path, filtering, counts };
+  return { rows, visible: node.all, matched, dir: node.path, filtering, flat: false, counts };
 }
