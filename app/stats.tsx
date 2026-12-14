@@ -123,6 +123,19 @@ function StatsBody() {
   const [privacy, setPrivacy] = useState(params.sheet === 'privacy');
   const [forget, setForget] = useState(false);
   const [ticket, setTicket] = useState(askTicket);
+  // A link or a Settings search result can arrive while Stats is already open: open the sheet it asks for, then clear the
+  // param so a re-render or coming back to this screen does not open it again.
+  useEffect(() => {
+    if (params.sheet === 'ticket') {
+      setSection('records');
+      setTicket(true);
+    } else if (params.sheet === 'privacy') {
+      setPrivacy(true);
+    } else {
+      return;
+    }
+    router.setParams({ sheet: undefined });
+  }, [params.sheet, router]);
 
   const sr: SliceRange = shown.range ? asSliceRange(shown.range) : allRange(today0);
   const { slice: loaded, failed, live, now } = useStatsSlice(sr);
