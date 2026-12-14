@@ -7,9 +7,10 @@ import { StyleSheet, Text, View } from 'react-native';
 import { statsCopy as C, notices } from '../../constants/copy';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { useEngineActions } from '../../context/EngineContext';
-import { Button, ButtonPair, Sheet } from '../ui';
+import { Button, ButtonPair, ListRow, Sheet, Toggle } from '../ui';
 import { useStatsStyles } from './cards';
 import { forgetHistory } from '../../utils/stats';
+import { setStatsPrefs, useStatsPrefs } from '../../utils/stats/prefs';
 
 export function PrivacySheets({ privacy, onClosePrivacy, onOpenForget, forget, onCloseForget }: {
   privacy: boolean;
@@ -22,6 +23,8 @@ export function PrivacySheets({ privacy, onClosePrivacy, onOpenForget, forget, o
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { showNotice } = useEngineActions();
   const [busy, setBusy] = useState(false);
+  const keep = useStatsPrefs().keepStats;
+  const setKeep = (v: boolean) => setStatsPrefs({ keepStats: v });
   const p = C.privacy;
   const row = (r: { title: string; keep: string; what: string }) => (
     <View key={r.title} style={[styles.row, { borderTopColor: colors.border }]} accessible accessibilityLabel={`${r.title}. ${r.keep}. ${r.what}`}>
@@ -48,6 +51,12 @@ export function PrivacySheets({ privacy, onClosePrivacy, onOpenForget, forget, o
   return (
     <>
       <Sheet visible={privacy} onClose={onClosePrivacy} title={p.title}>
+        {/* Off, the recorder writes nothing and forgets its baseline; what is already kept stays until Forget history. */}
+        <ListRow
+          title={p.keep}
+          subtitle={keep ? p.keepOn : p.keepOff}
+          accessory={<Toggle value={keep} onValueChange={setKeep} accessibilityLabel={p.keep} />}
+        />
         {row(p.rows)}
         {row(p.days)}
         {row(p.months)}

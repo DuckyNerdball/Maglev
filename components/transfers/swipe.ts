@@ -7,6 +7,12 @@
  *   Swipe left: Remove from the list, files kept, through the same "Removed . Undo" path as bulk remove.
  *   A row waiting on the engine (pending tap, saved list) or moving its files gets nothing.
  */
+/**
+ * How long a finger rests on a Transfers card before it starts selection. React Native's default is 500 ms, which
+ * felt slow. A finger that moves (scroll or swipe) cancels the hold before this fires, so those never select.
+ */
+export const SELECT_HOLD_MS = 350;
+
 export type SwipeRightKind = 'pause' | 'resume';
 
 export interface SwipeRight {

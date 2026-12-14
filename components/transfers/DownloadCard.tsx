@@ -15,7 +15,7 @@ import { CARD_HEIGHT, NAME_LINE, cardMinHeights } from '../TransferCard';
 import { DEFAULT_NAME_LINES, type NameLines } from '../../utils/prefs/transfers';
 import { useBlockContext } from '../../utils/blocks/useActiveBlocks';
 import { SwipeRow } from './SwipeRow';
-import { swipePlan } from './swipe';
+import { swipePlan, SELECT_HOLD_MS } from './swipe';
 import { SubtitleCardIcon } from '../subtitles/SubtitleCardIcon';
 import { sameCardIcon, type CardIconModel } from '../subtitles/flow';
 import { downloadCardGlyph } from '../../utils/cardIcon';
@@ -105,6 +105,7 @@ function DownloadCardImpl({ download: d, onPress, onAction: onActionProp, select
       <PressableScale
         onPress={() => onPress(d.id)}
         onLongPress={onLongPress ? () => onLongPress(d.id) : undefined}
+        delayLongPress={SELECT_HOLD_MS}
         scaleTo={0.99}
         accessibilityRole="button"
         accessibilityLabel={`${d.name}, ${status.text}, ${downloadProgressLabel(d)}${selectionMode && selected ? ', selected' : ''}`}

@@ -111,6 +111,8 @@ export interface PlanContext {
   origin: (kind: StatsKind, id: string, urlDisplay: string) => Origin;
   /** Ids the user removed since the last write. Only these count as cancelled; any other missing item is kept as it was. */
   removed?: ReadonlySet<string>;
+  /** First look after Keep stats was switched back on: bytes moved so far (while it was off) are never counted, not even at the finish. */
+  resumed?: boolean;
 }
 
 export interface WritePlan {
@@ -141,7 +143,7 @@ export function planWrites(baseline: Baseline | null, items: readonly StatsItem[
 
   if (baseline === null) {
     // Nothing is counted at the first look. An unfinished item's bytes so far wait for its finish; a finished one never counts.
-    for (const i of items) next[i.id] = entryOf(i, 0, i.finishedAt > 0 ? { d: i.sessionBytes, w: i.bytesWifi, m: i.bytesMobile } : { d: 0, w: 0, m: 0 });
+    for (const i of items) next[i.id] = entryOf(i, 0, i.finishedAt > 0 || ctx.resumed ? { d: i.sessionBytes, w: i.bytesWifi, m: i.bytesMobile } : { d: 0, w: 0, m: 0 });
     return { baseline: next, finished, delta, torrentDownloaded: 0, hasEvents: false };
   }
 
@@ -243,6 +245,8 @@ export function createRecorder(deps: RecorderDeps) {
   let baseline: Baseline | null | undefined;
   let lastFlushAt = 0;
   let lastTickAt = 0;
+  /** Keep stats was off since the last look: the next first look must not count what moved meanwhile. */
+  let wasOff = false;
   let downloadingNow = 0;
   let busy: Promise<void> = Promise.resolve();
   /** Item-seconds counted but not written, by local day. Whole seconds are written; the fraction stays. */
@@ -283,7 +287,10 @@ export function createRecorder(deps: RecorderDeps) {
 
   async function run(torrents: readonly Snapshot[], downloads: readonly DownloadSnapshot[]): Promise<void> {
     if (!deps.prefs().keepStats) {
+      // Blocked counts gather in memory whatever the switch says; drop them so they are not written when Keep stats comes back.
+      takeBlocked();
       pending.clear();
+      wasOff = true;
       lastTickAt = 0;
       latest = null;
       if (baseline !== null) {
@@ -301,7 +308,8 @@ export function createRecorder(deps: RecorderDeps) {
     const secs = activeTickSecs(lastTickAt, now, downloadingNow, tickMs);
     lastTickAt = now;
     if (secs > 0) pending.set(dayKey(now, tz), (pending.get(dayKey(now, tz)) ?? 0) + secs);
-    const plan = planWrites(baseline, items, { now, tz, origin: deps.origin, removed: deps.removed });
+    const plan = planWrites(baseline, items, { now, tz, origin: deps.origin, removed: deps.removed, resumed: wasOff });
+    wasOff = false;
     if (baseline === null) {
       // First look: only a baseline is saved, nothing is counted.
       await deps.store.setBaseline(plan.baseline);

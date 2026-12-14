@@ -107,6 +107,8 @@ const isSection = (v: unknown): v is SectionKey => typeof v === 'string' && (SEC
 function StatsBody() {
   const router = useRouter();
   const params = useLocalSearchParams<{ section?: string; sheet?: string }>();
+  // Settings → Share year card opens the card sheet over Records.
+  const askTicket = params.sheet === 'ticket';
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const m = useMotion();
@@ -117,10 +119,23 @@ function StatsBody() {
   // The screen opens on Week and Overview; neither is remembered after it closes. A route may ask for a section or a sheet.
   const [view, setView] = useState<View_>(() => ({ kind: 'week', range: rangeOf('week', today0) }));
   const [shown, setShown] = useState<View_>(view);
-  const [section, setSection] = useState<SectionKey>(() => (isSection(params.section) ? params.section : 'overview'));
+  const [section, setSection] = useState<SectionKey>(() => (isSection(params.section) ? params.section : askTicket ? 'records' : 'overview'));
   const [privacy, setPrivacy] = useState(params.sheet === 'privacy');
   const [forget, setForget] = useState(false);
-  const [ticket, setTicket] = useState(false);
+  const [ticket, setTicket] = useState(askTicket);
+  // A link or a Settings search result can arrive while Stats is already open: open the sheet it asks for, then clear the
+  // param so a re-render or coming back to this screen does not open it again.
+  useEffect(() => {
+    if (params.sheet === 'ticket') {
+      setSection('records');
+      setTicket(true);
+    } else if (params.sheet === 'privacy') {
+      setPrivacy(true);
+    } else {
+      return;
+    }
+    router.setParams({ sheet: undefined });
+  }, [params.sheet, router]);
 
   const sr: SliceRange = shown.range ? asSliceRange(shown.range) : allRange(today0);
   const { slice: loaded, failed, live, now } = useStatsSlice(sr);
@@ -130,6 +145,11 @@ function StatsBody() {
   const cards = useMemo(() => cardsOf(slice, { today, live }), [slice, today, live]);
   const firstDay = slice.firstDay;
   const offer = useTicketOffer(slice.dailyAll, now);
+  // A deep link may ask for the sheet before the year's days are in. Once they are and there is nothing to share, drop the
+  // request, so the sheet cannot appear later (a new finish, a new day) that nobody asked for.
+  useEffect(() => {
+    if (ticket && loaded != null && !offer.ready) setTicket(false);
+  }, [ticket, loaded, offer.ready]);
 
   // `view` follows the controls at once; `shown` is what the sections draw, swapped mid cross-fade.
   const pending = useRef<View_>(view);
@@ -292,7 +312,8 @@ function StatsBody() {
       </ScrollView>
 
       <PrivacySheets privacy={privacy} onClosePrivacy={() => setPrivacy(false)} onOpenForget={() => setForget(true)} forget={forget} onCloseForget={() => setForget(false)} />
-      <TicketSheet visible={ticket} onClose={() => setTicket(false)} now={now} />
+      {/* Asked for from Settings, the sheet waits for the year's days; with nothing to share, Records says so instead. */}
+      <TicketSheet visible={ticket && offer.ready && !off} onClose={() => setTicket(false)} now={now} />
     </Screen>
   );
 }

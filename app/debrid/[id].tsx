@@ -188,7 +188,10 @@ export default function DebridScreen() {
       ? debridErrorCopy(job.error?.code ?? PHASE_CODE[job.phase] ?? '', svc, { freePlan })
       : null;
   // The banner's buttons are the stopped phase's own way out. Remove lives in the menu; Choose files is the list below.
-  const buttons = all.filter((a) => a.kind !== 'remove' && a.kind !== 'chooseFiles' && a.kind !== 'pause' && a.kind !== 'resume');
+  // A finished one-file job reads like the other pages: Open, then Share | Open folder side by side. Several files:
+  // Open folder is the main button.
+  const doneOne = job.phase === 'done' && row.children.length === 1 && row.children[0].state === 'finished' && !row.children[0].fileMissing;
+  const buttons = all.filter((a) => a.kind !== 'remove' && a.kind !== 'chooseFiles' && a.kind !== 'pause' && a.kind !== 'resume' && !(doneOne && a.kind === 'share'));
   const headerAction = all.find((a) => a.kind === 'pause' || a.kind === 'resume') ?? null;
   const archiveLine = job.phase === 'done' ? debridArchiveLine(job) : null;
   const removeNote = debridRemoveNote(job);
@@ -303,8 +306,18 @@ export default function DebridScreen() {
             {buttons.length > 0 ? (
               <View style={[styles.block, styles.stack]}>
                 {buttons.map((a, i) => (
-                  <Button key={a.kind} label={a.label} icon={a.icon} variant={i === 0 ? 'primary' : 'secondary'} fullWidth disabled={busy} onPress={() => void run(a.kind)} />
+                  <Button key={a.kind} label={a.label} icon={a.icon} variant={i === 0 ? 'primary' : 'secondary'} size={job.phase === 'done' && i === 0 ? 'lg' : undefined} fullWidth disabled={busy} onPress={() => void run(a.kind)} />
                 ))}
+                {doneOne ? (
+                  <View style={styles.row}>
+                    <View style={styles.half}>
+                      <Button label="Share" icon="share" variant="secondary" fullWidth disabled={busy} onPress={() => void run('share')} />
+                    </View>
+                    <View style={styles.half}>
+                      <Button label="Open folder" icon="folder" variant="secondary" fullWidth disabled={busy} onPress={() => void run('openFolder')} />
+                    </View>
+                  </View>
+                ) : null}
               </View>
             ) : null}
 
@@ -383,5 +396,7 @@ const makeStyles = (c: ThemeColors) =>
     via: { ...type.body, fontSize: type.size.md, color: c.textMuted },
     stack: { gap: spacing.sm },
     fileGap: { marginBottom: spacing.sm },
+    row: { flexDirection: 'row', gap: spacing.sm },
+    half: { flex: 1 },
     hint: { ...type.body, fontSize: type.size.md, color: c.textMuted },
   });

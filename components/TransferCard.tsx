@@ -17,7 +17,7 @@ import { playCopy } from "../constants/copy";
 import { maglevEngine } from "maglev-engine";
 import { useRouter } from "expo-router";
 import { SwipeRow } from "./transfers/SwipeRow";
-import { swipePlan } from "./transfers/swipe";
+import { swipePlan, SELECT_HOLD_MS } from "./transfers/swipe";
 import { SubtitleCardIcon } from "./subtitles/SubtitleCardIcon";
 import { sameCardIcon, type CardIconModel } from "./subtitles/flow";
 import { torrentCardGlyph } from "../utils/cardIcon";
@@ -186,6 +186,7 @@ function TransferCardImpl({
       <PressableScale
         onPress={() => onPress(t.id)}
         onLongPress={() => onLongPress(t.id)}
+        delayLongPress={SELECT_HOLD_MS}
         scaleTo={0.99}
         accessibilityRole="button"
         accessibilityLabel={a11yLabel}
