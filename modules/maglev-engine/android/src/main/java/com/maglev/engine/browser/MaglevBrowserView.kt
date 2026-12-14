@@ -191,12 +191,17 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
      */
     private var typedLoad = false
     private var loadReferer: String? = null
+    /** The typed address and its server-redirect targets (no #fragment): only a download of one of these is the typed file. */
+    private val typedUrls = mutableSetOf<String>()
 
     /** The tab's next page, a history step, a reload or a stop ends the typed load: later downloads are the page's own. */
     private fun clearTypedLoad() {
         typedLoad = false
         loadReferer = null
+        typedUrls.clear()
     }
+
+    private fun typedKey(url: String): String = url.trim().substringBefore('#')
 
     // 24.10. Main thread only.
     private var active = true
@@ -543,6 +548,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         val sentReferer = referrerFor(url)
         typedLoad = true
         loadReferer = sentReferer
+        typedUrls.clear()
+        typedUrls += typedKey(url)
         sentReferer?.let { headers += "Referer" to it }
         if (headers.isEmpty()) webView.loadUrl(url) else webView.loadUrl(url, headers)
     }
@@ -1802,10 +1809,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         // A download counts as asked for when the user typed or tapped to get it. Otherwise it only joins the Files list.
         // The tap vouches for the same document for 30 s (and while its load is in flight).
         // One-shot: only the download that ends the typed load is the typed file's.
-        val typedReferer = if (typedLoad) loadReferer else null
-        val noReferer = typedLoad && loadReferer == null
-        val typed = typedLoad
-        clearTypedLoad()
+        // Only a download of the typed address (or where its server redirects led) is the typed file: older WebViews
+        // report a page start before a load turns into a download, so the flag can't be cleared on page start, and a
+        // download the old page starts meanwhile is that page's own.
+        val typed = typedLoad && (typedKey(url) in typedUrls || typedKey(norm) in typedUrls)
+        val typedReferer = if (typed) loadReferer else null
+        val noReferer = typed && loadReferer == null
+        if (typed) clearTypedLoad()
         val tapped = DownloadRules.tapped(tapAge(), dlTapUses, pendingUserNav, vouchEpoch == docEpoch, loading)
         dlTapUses++
         pendingUserNav = false
@@ -2264,6 +2274,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             }
             redirectInFlight = request.isRedirect
             redirectTarget = if (request.isRedirect) uri.toString() else null
+            if (request.isRedirect && typedLoad) typedUrls += typedKey(uri.toString())
             // A server redirect never reaches shouldInterceptRequest, so the page's current address is taken here too:
             // a certificate error on the redirect's target must still show the refusal.
             mainRequestUrl = uri.toString()
@@ -2445,10 +2456,6 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             docUrl = url
             // A new top-level load starts a new document; a server redirect hop continues the current load.
             if (!redirectInFlight) loadedOnce = false
-            // A load that reaches a page is no longer a typed file: its later downloads carry the page as Referer.
-            // WebView reports one page start per committed page, after any server redirects, so clear it on every
-            // commit. A load that turns into a download never commits a page, so the typed-file case keeps its flag.
-            clearTypedLoad()
             if (!redirectInFlight) {
                 navigationUrl = url
                 // The old document's blobs are gone with it; a copy in flight can't finish.
@@ -2474,6 +2481,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             if (destroyed) return
             // The error page WebView draws can commit too, but loadFailed is already set by then.
             if (!loadFailed) pageCommitted = true
+            // A load that shows a page is no longer a typed file: its later downloads carry the page as Referer.
+            // A load that turns into a download never shows a page (older WebViews still report a page start for it).
+            clearTypedLoad()
             endTryIfCommitted(url)
             injectScripts(view)
             emitPage()
