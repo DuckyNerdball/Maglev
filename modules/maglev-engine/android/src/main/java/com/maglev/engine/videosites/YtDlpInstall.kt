@@ -4,6 +4,7 @@ import android.content.Context
 import android.system.Os
 import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 import java.io.FileInputStream
@@ -11,6 +12,7 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import org.json.JSONObject
 
@@ -45,6 +47,10 @@ object YtDlpInstall {
 
     /** `yt-dlp --version` takes a few seconds on a slow phone; one that hangs counts as broken. */
     private const val TEST_RUN_MS = 60_000L
+
+    /** How much of a failed test run's stderr is kept: the last lines carry the error, the first are warnings. */
+    private const val REASON_LINES = 15
+    private const val REASON_CHARS = 1200
 
     private val lock = ReentrantReadWriteLock()
     private val killer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "maglev-ytdlp-test").apply { isDaemon = true } }
@@ -89,7 +95,17 @@ object YtDlpInstall {
         }
     }
 
-    enum class Outcome { INSTALLED, ROLLED_BACK, BUSY, FAILED }
+    /** [STOPPED]: the run ended for a reason that isn't the release's (cancelled from outside, process couldn't start); the old copy is back. */
+    enum class Outcome { INSTALLED, ROLLED_BACK, STOPPED, BUSY, FAILED }
+
+    /**
+     * What [install] did. [reason] is a short plain account of why a test run failed (exit code, the last stderr lines,
+     * time taken), already redacted. [timedOut] tells a run that took too long from one that ended in an error, so Settings
+     * can say which in plain words.
+     */
+    class InstallResult(val outcome: Outcome, val reason: String? = null, val timedOut: Boolean = false)
+
+    private class TestRun(val ok: Boolean, val reason: String? = null, val timedOut: Boolean = false, val blameless: Boolean = false)
 
     /**
      * Puts the checked download ([downloadFile]) in place of the copy in use and runs it once. While this runs no read
@@ -97,15 +113,15 @@ object YtDlpInstall {
      * is renamed back, so the copy that worked is the one at the path again. [expectedVersion] is the version read from
      * inside the download; the run must print it.
      */
-    fun install(context: Context, expectedVersion: String?): Outcome {
+    fun install(context: Context, expectedVersion: String?): InstallResult {
         val w = lock.writeLock()
-        if (!w.tryLock(SWAP_WAIT_MS, TimeUnit.MILLISECONDS)) return Outcome.BUSY
+        if (!w.tryLock(SWAP_WAIT_MS, TimeUnit.MILLISECONDS)) return InstallResult(Outcome.BUSY)
         try {
             val current = file(context)
             val next = downloadFile(context)
             val prev = prevFile(context)
             val prevTmp = File(dir(context), YoutubeDL.ytdlpBin + PREV + ".tmp")
-            if (!next.isFile) return Outcome.FAILED
+            if (!next.isFile) return InstallResult(Outcome.FAILED)
             // Keep the copy in use. Written under a temp name and renamed, so a yt-dlp.prev that exists is whole.
             try {
                 if (current.isFile) {
@@ -119,21 +135,22 @@ object YtDlpInstall {
                 next.delete()
                 if (prev.isFile && !current.isFile) runCatching { Os.rename(prev.path, current.path) }
                 prev.delete()
-                return Outcome.FAILED
+                return InstallResult(Outcome.FAILED)
             }
-            if (testRun(expectedVersion)) {
+            val test = testRun(expectedVersion)
+            if (test.ok) {
                 prev.delete()
                 // Reads cached by the old copy may hold what it got wrong: the next read uses the new one.
                 VideoSites.clearReadCache(context)
-                return Outcome.INSTALLED
+                return InstallResult(Outcome.INSTALLED)
             }
             return try {
                 if (prev.isFile) Os.rename(prev.path, current.path) else current.delete()
                 Log.w(TAG, "the new yt-dlp failed its test run; the previous one is back")
-                Outcome.ROLLED_BACK
+                if (test.blameless) InstallResult(Outcome.STOPPED, test.reason) else InstallResult(Outcome.ROLLED_BACK, test.reason, test.timedOut)
             } catch (t: Throwable) {
                 Log.w(TAG, "couldn't put the previous yt-dlp back: ${t.javaClass.simpleName}")
-                Outcome.FAILED
+                InstallResult(Outcome.FAILED)
             }
         } finally {
             w.unlock()
@@ -143,20 +160,49 @@ object YtDlpInstall {
     /**
      * `yt-dlp --version` through the library, the same way a read runs it (same Python, same options). A run that takes
      * longer than [TEST_RUN_MS] is stopped with the library's `destroyProcessById`, which makes `execute` throw.
+     * The library throws a [YoutubeDLException] holding stderr when the exit code isn't 0, so that message is the reason.
+     * A failure is logged with its reason (redacted), because "didn't run" alone can't be fixed from a bug report.
      */
-    private fun testRun(expectedVersion: String?): Boolean {
+    private fun testRun(expectedVersion: String?): TestRun {
         val id = "maglev-ytdlp-test-${System.nanoTime()}"
-        val stop = killer.schedule(Runnable { YoutubeDL.destroyProcessById(id) }, TEST_RUN_MS, TimeUnit.MILLISECONDS)
-        return try {
+        val timedOut = AtomicBoolean(false)
+        val started = System.nanoTime()
+        val stop = killer.schedule(Runnable {
+            timedOut.set(true)
+            YoutubeDL.destroyProcessById(id)
+        }, TEST_RUN_MS, TimeUnit.MILLISECONDS)
+        fun took() = "${(System.nanoTime() - started) / 1_000_000_000L} s"
+        val result = try {
             val out = YoutubeDL.execute(YoutubeDLRequest(emptyList<String>()).addOption("--version"), id, null)
             val first = out.out.trim().lineSequence().firstOrNull()?.trim().orEmpty()
-            out.exitCode == 0 && first.isNotEmpty() && (expectedVersion == null || first.startsWith(expectedVersion))
+            when {
+                first.isEmpty() -> TestRun(false, reasonOf("printed nothing after ${took()}", out.err))
+                expectedVersion != null && !first.startsWith(expectedVersion) ->
+                    TestRun(false, reasonOf("printed \"${first.take(40)}\", expected $expectedVersion, after ${took()}", out.err))
+                else -> TestRun(true)
+            }
         } catch (t: Throwable) {
-            Log.w(TAG, "yt-dlp test run failed: ${t.javaClass.simpleName}")
-            false
+            when {
+                timedOut.get() -> TestRun(false, "didn't finish in ${TEST_RUN_MS / 1000} s", timedOut = true)
+                // Not the release's fault, so it must not mark it bad: a cancel that wasn't ours (the library closing,
+                // a shutdown), or the process failing to start or running out of memory.
+                t is YoutubeDL.CanceledException -> TestRun(false, "the run was stopped after ${took()}", blameless = true)
+                t is YoutubeDLException -> TestRun(false, reasonOf("failed after ${took()}", t.message))
+                else -> TestRun(false, reasonOf("${t.javaClass.simpleName} after ${took()}", t.message), blameless = true)
+            }
         } finally {
             stop.cancel(false)
         }
+        if (!result.ok) Log.w(TAG, "yt-dlp test run failed: ${result.reason}")
+        return result
+    }
+
+    /** "[head]: last lines of [detail]", redacted like the rest of the debug log and capped so it fits a status line. */
+    private fun reasonOf(head: String, detail: String?): String {
+        val tail = com.maglev.engine.DebugLogRedactor.redact(detail.orEmpty()).lineSequence()
+            .map { it.trim() }.filter { it.isNotEmpty() }.toList().takeLast(REASON_LINES)
+        val text = if (tail.isEmpty()) head else head + "\n" + tail.joinToString("\n")
+        return if (text.length <= REASON_CHARS) text else text.take(REASON_CHARS - 1) + "…"
     }
 
     private fun copySynced(from: File, to: File) {
@@ -208,7 +254,8 @@ object YtDlpInstall {
      * What the updater last did, kept in `no_backup` next to the file it describes, so a backup restore can't pair a
      * record from one phone with a file from another. Fields: `installedSha` (the copy this updater put in place and
      * saw run), `checkedAt` (epoch ms the last check reached GitHub), `result`, `error`, `badSha` (a release that failed
-     * its test run; skipped until a newer one is out).
+     * its test run, with `badReason`, `badKind` ("error" or "timeout") and `badTries` beside it; skipped by the background
+     * check until a newer one is out, except that a timeout gets one automatic retry; Check now always tries again).
      */
     @Synchronized
     fun readStatus(context: Context): JSONObject = try {

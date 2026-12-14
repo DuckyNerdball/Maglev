@@ -11,8 +11,10 @@ export interface VideoSitesReport {
   /** Epoch ms of the last check that reached GitHub on this phone, or null. */
   lastCheckAt: number | null;
   result: VideoSitesResult | null;
-  /** Plain words about the last failure, or null. */
+  /** The last failure's note, or null. For a rolled-back run it is the full redacted reason: keep it out of the UI. */
   error: string | null;
+  /** For a rolled-back run: "timeout" when the test run took too long, "error" otherwise. */
+  errorKind: 'error' | 'timeout' | null;
   /** True while the copy that came with the app runs (no checked download yet). */
   builtIn: boolean;
 }
@@ -38,6 +40,7 @@ export async function getVideoSitesReport(): Promise<VideoSitesReport | null> {
       lastCheckAt: typeof r.lastCheckAt === 'number' && r.lastCheckAt > 0 ? r.lastCheckAt : null,
       result: RESULTS.includes(r.result as VideoSitesResult) ? (r.result as VideoSitesResult) : null,
       error: str(r.error),
+      errorKind: r.errorKind === 'timeout' || r.errorKind === 'error' ? r.errorKind : null,
       builtIn: r.builtIn === true,
     };
   } catch {

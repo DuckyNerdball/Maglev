@@ -9,7 +9,10 @@ export const videoSitesCopy = {
   builtIn: 'Still the version that came with the app, which sites refuse. It updates on Wi-Fi, or tap Check now.',
   results: {
     blocked: 'Your network settings block this download right now.',
-    rolledBack: "The newest version didn't run on this phone, so Maglev kept the one that works. It tries again when a newer one is out.",
+    rolledBack: "The newest version didn't run on this phone, so Maglev kept the one that works. Tap Check now to try again.",
+    /** Under the rolled-back line: which kind of failure it was. The run's own text stays in the debug log. */
+    rolledBackError: 'It stopped with an error.',
+    rolledBackTimeout: 'It took too long.',
     failed: (why: string | null) => (why ? `The last check didn't finish: ${why}` : "The last check didn't finish. Maglev tries again later."),
   },
   notices: {

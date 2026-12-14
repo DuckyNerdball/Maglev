@@ -27,7 +27,11 @@ function readerNotice(status: string, rawVersion: string | null, report: VideoSi
 function readerResult(report: VideoSitesReport | null): string | null {
   if (!report) return null;
   const r = videoSitesCopy.results;
-  if (report.result === 'rolledBack') return r.rolledBack;
+  // The run's own words (Python errors) stay in the debug log; Settings only says which kind of failure it was.
+  if (report.result === 'rolledBack') {
+    if (report.errorKind === 'timeout') return `${r.rolledBack}\n${r.rolledBackTimeout}`;
+    return report.error ? `${r.rolledBack}\n${r.rolledBackError}` : r.rolledBack;
+  }
   if (report.result === 'blocked') return r.blocked;
   if (report.result === 'failed') return r.failed(report.error);
   return report.builtIn ? videoSitesCopy.builtIn : null;
@@ -38,7 +42,7 @@ async function readReport(): Promise<VideoSitesReport> {
   const full = await getVideoSitesReport();
   if (full) return full;
   const r = await maglevEngine.videoSitesStatus();
-  return { version: r.version, lastCheckAt: r.lastCheckAt, result: null, error: null, builtIn: false };
+  return { version: r.version, lastCheckAt: r.lastCheckAt, result: null, error: null, errorKind: null, builtIn: false };
 }
 
 const VIDEO_SITES_CAPTION = "The part that reads video links from YouTube, X, Instagram and more. Experimental: some sites may fail. It downloads yt-dlp's newest release from GitHub in the background.";
