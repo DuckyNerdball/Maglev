@@ -437,14 +437,13 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   );
 
   const wrapStyle = useAnimatedStyle(() => ({ height: height.value }));
-  const cardStyle = useAnimatedStyle(() => {
+  // The moving card stays opaque, so the still card under it shows only where it has slid away, never through it; only
+  // its words dim as it goes.
+  const cardStyle = useAnimatedStyle(() => ({ transform: [{ translateX: tx.value }] }));
+  const fadeStyle = useAnimatedStyle(() => {
     const w = widthSV.value || 1;
-    return {
-      opacity: 1 - Math.min(Math.abs(tx.value) / w, 1) * 0.7,
-      transform: [{ translateX: tx.value }],
-    };
+    return { opacity: fade.value * (1 - Math.min(Math.abs(tx.value) / w, 1) * 0.7) };
   });
-  const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
   const leadStyle = useAnimatedStyle(() => ({ opacity: leadFade.value * (1 - oldGone.value) }));
   const chevronStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 180}deg` }] }));
   const railStyle = useAnimatedStyle(() => ({ width: railW.value }));
