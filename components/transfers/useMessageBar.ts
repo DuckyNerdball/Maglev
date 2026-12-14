@@ -102,8 +102,11 @@ export interface MessageBarState {
   shown: boolean;
   /** The adding item is on screen right now (not swiped away): a batch ending now may play the train. */
   addingVisible: boolean;
-  /** Hides the one message [key] (the folded bar's lead, or a row of the open bar) and offers Undo for it. */
-  dismiss: (key: string) => void;
+  /**
+   * Hides the one message [key] (the folded bar's lead, or a row of the open bar) and offers Undo for it. [held] is what
+   * the bar held when the finger lifted (every key now when it is left out).
+   */
+  dismiss: (key: string, held?: readonly string[]) => void;
   /** How many messages the bar holds that a swipe hid: the Transfers menu offers to show them while there are any. */
   hiddenCount: number;
   /** Shows every message a swipe hid. */
@@ -275,21 +278,25 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
 
   const itemsRef = useRef(items);
   itemsRef.current = items;
-  const dismiss = useCallback((key: string) => {
+  const dismiss = useCallback((key: string, held?: readonly string[]) => {
     const before = getDismissed();
     const item = itemsRef.current.find((i) => i.key === key);
     // A danger or adding item is never hidden (hideable), and one already hidden or gone has nothing to hide: no
     // toast, so there is never an Undo that does nothing.
     if (!item || !hideable(item) || before.keys.has(key)) return;
-    // Every key on the bar now is noted, the danger and adding items too: only one no swipe saw brings back what it hid.
-    setDismissed(dismissAll(before, [key], itemsRef.current.map((i) => i.key)));
-    // Something reviving that came during the fly-off brings everything back at once, as it would on the next change
-    // of items; then nothing stayed hidden and there is no Undo to offer.
+    // Every key the bar held when the finger lifted is noted, the danger and adding items too: only one no swipe saw
+    // brings back what it hid. One that came during the fly-off is left out, so it still counts as new.
+    const at = held ? new Set(held) : null;
+    const seen = itemsRef.current.map((i) => i.key).filter((k) => !at || at.has(k) || k === key);
+    setDismissed(dismissAll(before, [key], seen));
+    // Something reviving that came during the fly-off (so not noted above) brings everything back at once, as it would
+    // on the next change of items; then nothing stayed hidden and there is no Undo to offer.
     const after = nextDismissed(getDismissed(), itemsRef.current, clockNow());
     setDismissed(after);
     if (!after.keys.has(key)) return;
     // Kept for the whole Undo window: a batch ending right after the swipe must not swap this toast for its own. A
-    // second swipe's toast takes its place, and its Undo brings back only that second message.
+    // second swipe's toast takes its place, and its Undo brings back only that second message. A notice with an action
+    // that this toast replaces (a batch's "Added … Undo") comes back after it (showNotice).
     showNotice(
       {
         message: copy.notices.hidden,

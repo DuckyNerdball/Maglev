@@ -542,9 +542,12 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
     // What goes at once never drops an error: one it replaces goes back to the front of the line for the rest of its
-    // time. An error also takes the slot from a swipe's Undo, which comes back after it with what is left of its own
-    // time rather than making a failed Pause or Remove wait the whole Undo window.
-    if (cur && left >= MIN_NOTICE_MS && (cur.next.error || (cur.next.keep && next.error))) {
+    // time. A kept notice (a swipe's "Message hidden.") that replaces another notice's action does the same, so it never
+    // takes a batch's "Added … Undo" away for good; a second swipe's toast still simply replaces the first. An error
+    // also takes the slot from a swipe's Undo, which comes back after it with what is left of its own time rather than
+    // making a failed Pause or Remove wait the whole Undo window.
+    const keptOverAction = !!next.keep && !cur?.next.keep && !!cur?.next.onAction;
+    if (cur && left >= MIN_NOTICE_MS && (cur.next.error || keptOverAction || (cur.next.keep && next.error))) {
       enqueueNotice(noticeQueue.current, { next: cur.next, ms: left, at: now }, true);
     }
     putNotice(next, autoDismissMs);

@@ -2358,9 +2358,9 @@ export const transfersMenuCopy = {
   openFolder: 'Open download folder',
   openFolderBody: 'Shows your downloads in the Files app.',
   openFolderFailed: "Couldn't open the download folder. Open your Files app and look in Downloads.",
-  /** Shown while a message on the message bar is swiped away: puts every hidden one back. */
+  /** Shown while a message on the message bar is hidden: puts every hidden one back. */
   showHidden: (n: number) => `Show hidden messages (${n})`,
-  showHiddenBody: 'Puts the messages you swiped away back on the bar.',
+  showHiddenBody: 'Puts the messages you hid back on the bar.',
 } as const;
 
 // ---------------------------------------------------------------------------------------------
@@ -2505,9 +2505,11 @@ export const messageBarCopy = {
   openHint: 'Shows the details.',
   foldHint: 'Hides the details.',
   /** The screen reader's action on one open message. */
-  dismissOne: 'Dismiss this message',
-  /** The screen reader's action on the folded bar: it dismisses the message it names. */
-  dismissLead: 'Dismiss the first message',
+  hideOne: 'Hide this message',
+  /** The screen reader's action on the folded bar: it hides the message its line names. */
+  hideLead: 'Hide the message on the bar',
+  /** The same action while the train plays: it ends the arrival's line ("All 8 links added"). */
+  hideArrival: (line: string) => `Hide "${line}"`,
 } as const;
 
 /** Rows in the Transfers list for links and videos that aren't transfers yet. */
