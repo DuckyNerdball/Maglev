@@ -201,7 +201,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         typedUrls.clear()
     }
 
-    private fun typedKey(url: String): String = url.trim().substringBefore('#')
+    /** One form for both sides: the typed text and the address WebView reports (case, port, encoding) compare equal. */
+    private fun typedKey(url: String): String = (FoundClassifier.normalize(url.trim()) ?: url.trim()).substringBefore('#')
 
     // 24.10. Main thread only.
     private var active = true
@@ -1808,7 +1809,6 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         }
         // A download counts as asked for when the user typed or tapped to get it. Otherwise it only joins the Files list.
         // The tap vouches for the same document for 30 s (and while its load is in flight).
-        // One-shot: only the download that ends the typed load is the typed file's.
         // Only a download of the typed address (or where its server redirects led) is the typed file: older WebViews
         // report a page start before a load turns into a download, so the flag can't be cleared on page start, and a
         // download the old page starts meanwhile is that page's own.
@@ -2445,6 +2445,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             if (destroyed) return
             pageHost = url?.let { Uri.parse(it).host?.lowercase() }
             if (url != null) mainRequestUrl = url
+            // The address WebView itself reports for the typed load (after its own rewriting and any redirects) is the typed
+            // file's too; older WebViews report this page start even for a load that turns into a download.
+            if (typedLoad && url != null) typedUrls += typedKey(url)
             // A new load ends the last refusal; its own certificate error, if any, comes after this.
             sslRefusedUrl = null
             if (!redirectInFlight) loadFailed = false
@@ -2483,7 +2486,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             if (!loadFailed) pageCommitted = true
             // A load that shows a page is no longer a typed file: its later downloads carry the page as Referer.
             // A load that turns into a download never shows a page (older WebViews still report a page start for it).
-            clearTypedLoad()
+            // Only the typed load's own commit counts: an earlier page or an error page committing late must not clear it.
+            if (url == null || typedKey(url) in typedUrls) clearTypedLoad()
             endTryIfCommitted(url)
             injectScripts(view)
             emitPage()
