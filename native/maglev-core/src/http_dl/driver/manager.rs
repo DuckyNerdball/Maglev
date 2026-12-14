@@ -263,7 +263,7 @@ impl Downloads {
         if !self.boost_eligible(id) {
             return None;
         }
-        let relay = boost::relay_url(&self.handle)?;
+        let relay = boost::relay_url(&self.handle, boost::RelayUse::Downloads)?;
         let (url, allow, pinned) = self.update(id, |r, _| (r.url.clone(), r.allow_lan, r.lan_pinned.clone()))?;
         let scope = LanScope::for_host(&host_of(&url), allow, &pinned);
         self.cached_client(Some(relay), scope, false).ok()

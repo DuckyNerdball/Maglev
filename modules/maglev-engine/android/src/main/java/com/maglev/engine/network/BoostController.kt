@@ -579,7 +579,12 @@ class BoostController(
     private fun setHandleLocked(handle: Long) {
         val res = nativeJson { NativeCore.nativeSetBoostNetwork(handle) }
         Log.i(TAG, "boost handle ${if (handle > 0L) "set" else "cleared"} ok=${res["ok"] == true}")
-        if (res["ok"] == true) appliedHandle = handle
+        if (res["ok"] == true) {
+            // Rust starts a new network's count of failed connects at 0; until the next status read the old
+            // network's "failing" must not show for the new one.
+            if (handle != appliedHandle) mobileFailing = false
+            appliedHandle = handle
+        }
     }
 
     private fun requestLocked(now: Long) {
