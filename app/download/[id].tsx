@@ -139,9 +139,10 @@ export default function DownloadScreen() {
     settings.notifications.downloads !== 'each' && d != null && d.state !== 'finished' && d.state !== 'error' && d.state !== 'needs_link';
   const [followed, setFollowed] = useFollowToggle(d ? `d:${d.id}` : null, moreOpen && canFollow);
 
+  // One chart sample per telemetry update of this download, and only while it downloads: a finished page never re-renders for it.
   useEffect(() => {
-    setSampleId((n) => n + 1);
-  }, [downloads]);
+    if (d?.state === 'downloading') setSampleId((n) => n + 1);
+  }, [d]);
 
   // A new page for another download starts with a clean field.
   useEffect(() => {
@@ -636,10 +637,10 @@ export default function DownloadScreen() {
               accessibilityHint={speedOpen ? 'Hides the chart' : 'Shows the chart'}
             />
           ) : null}
-          {/* Kept mounted while folded so the chart keeps its history. */}
-          {d.state === 'downloading' ? (
-            <View style={speedOpen ? styles.speedChart : styles.hidden}>
-              <SpeedChart downBps={d.downBps} upBps={0} sampleId={sampleId} />
+          {/* Kept mounted while folded, and through a pause or reconnect, so the chart keeps its history. */}
+          {d.state !== 'finished' && d.state !== 'error' && d.state !== 'needs_link' ? (
+            <View style={speedOpen && d.state === 'downloading' ? styles.speedChart : styles.hidden}>
+              <SpeedChart key={d.id} downBps={d.downBps} upBps={0} showUp={false} sampleId={sampleId} />
             </View>
           ) : null}
           {/* In Compact the Speed limit row moves into the ⋮ menu. Detailed keeps the row. */}

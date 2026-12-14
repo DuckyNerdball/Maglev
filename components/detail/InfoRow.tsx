@@ -40,7 +40,7 @@ export function InfoRow({ label, value, valueNode, onPress, expanded, accessibil
       </View>
       {onPress ? (
         <View style={expanded ? styles.flip : null}>
-          <PixelIcon name={expanded === undefined ? 'chevron-right' : 'chevron-down'} size={16} color={colors.textFaint} />
+          <PixelIcon name={expanded === undefined ? 'chevron-right' : 'chevron-down'} size={16} color={colors.textMuted} />
         </View>
       ) : null}
     </>
@@ -61,7 +61,7 @@ export function InfoRow({ label, value, valueNode, onPress, expanded, accessibil
       accessibilityLabel={accessibilityLabel ?? `${label}, ${value ?? ''}`}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: !!disabled, ...(expanded === undefined ? null : { expanded }) }}
-      style={[styles.row, disabled && styles.disabled]}
+      style={(pressed) => [styles.row, pressed && styles.pressed, disabled && styles.disabled]}
     >
       {body}
     </PressableScale>
@@ -78,6 +78,8 @@ const styles0 = StyleSheet.create({ rows: { gap: spacing.xs } });
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     row: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    // The press feedback that still shows with reduce motion on (the scale does not).
+    pressed: { backgroundColor: c.surface },
     disabled: { opacity: 0.4 },
     label: { ...type.body, fontSize: type.size.base, color: c.text },
     valueBox: { flex: 1, alignItems: 'flex-end' },

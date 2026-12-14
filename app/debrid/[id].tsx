@@ -175,7 +175,7 @@ export default function DebridScreen() {
   // The banner's buttons are the stopped phase's own way out. Remove lives in the menu; Choose files is the list below.
   // A finished one-file job reads like the other pages: Open, then Share | Open folder side by side. Several files:
   // Open folder is the main button.
-  const doneOne = job.phase === 'done' && row.children.length === 1;
+  const doneOne = job.phase === 'done' && row.children.length === 1 && row.children[0].state === 'finished' && !row.children[0].fileMissing;
   const buttons = all.filter((a) => a.kind !== 'remove' && a.kind !== 'chooseFiles' && a.kind !== 'pause' && a.kind !== 'resume' && !(doneOne && a.kind === 'share'));
   const headerAction = all.find((a) => a.kind === 'pause' || a.kind === 'resume') ?? null;
   const archiveLine = job.phase === 'done' ? debridArchiveLine(job) : null;

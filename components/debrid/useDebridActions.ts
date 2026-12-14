@@ -52,7 +52,10 @@ export function useDebridActions(): DebridActions {
   const openFolder = useCallback(
     async (row: DebridRow) => {
       const done = row.children.filter((d) => d.state === 'finished' && !d.fileMissing);
-      if (done.length === 0) return false;
+      if (done.length === 0) {
+        showNotice({ message: OPEN_FOLDER_FAILED_TEXT });
+        return false;
+      }
       const res = await maglevEngine.openDownloadFolder(done[0].id);
       if (!res.ok) showNotice({ message: OPEN_FOLDER_FAILED_TEXT });
       return res.ok;

@@ -35,7 +35,7 @@ interface Props {
 }
 
 /**
- * One card under the progress card and the "why" block. The icon, the label with the state
+ * One plain row (no box) under the progress card and the "why" block. The icon, the label with the state
  * line, and one text button. Tapping anywhere does what the button does. The page decides whether it shows.
  */
 function SubtitlesRowImpl({ requestKey, stateKey = requestKey, started, canOpenSheet, onOpenSheet, onSeeAll, onAskPack }: Props) {
