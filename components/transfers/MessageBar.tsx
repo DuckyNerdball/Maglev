@@ -110,6 +110,8 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   // The key of the message a swipe just flew off the line: its words are already out of sight, so nothing waits for
   // them to fade (the next line shows at once, the bar starts folding at once).
   const flown = useRef<string | null>(null);
+  // Set from the moment a swipe commits until its fly-off lands: the line keeps the old words meanwhile.
+  const flying = useRef<string | null>(null);
   const height = useSharedValue(0);
   const fade = useSharedValue(0);
   const leadFade = useSharedValue(1);
@@ -238,16 +240,9 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
       if (!reduce) leadFade.value = withTiming(1, FADE_IN);
       return;
     }
-    if (flown.current === lineKey && shown && was) {
-      // A swipe hid the words on the line: nothing is left to fade out, so the next lead takes the line now and
-      // fades in as the card comes back, with no blank wait in between. The hidden words stay out of sight (oldGone)
-      // until the line names the new lead, and the fade starts from 0 so they never flash.
-      flown.current = null;
-      setLineKey(want);
-      leadFade.value = 0;
-      leadFade.value = reduce ? 1 : withTiming(1, FADE_IN);
-      return;
-    }
+    // A swipe in flight holds the line: the card is still carrying the old words off, and dismissNow gives the line
+    // to the next lead the moment it lands, so no cross-fade (and no blank wait) happens here.
+    if (flying.current !== null) return;
     if (reduce || lineKey === null || !shown || !was) {
       setLineKey(want);
       leadFade.value = 1;
@@ -298,11 +293,6 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   const lineKeyRef = useRef(lineKey);
   lineKeyRef.current = lineKey;
   const swiped = useRef<string | null>(null);
-  const heldAtLift = useRef<readonly string[] | undefined>(undefined);
-  const snapshot = useCallback((key: string) => {
-    swiped.current = key;
-    heldAtLift.current = keysNow.current;
-  }, []);
   const hideKey = useCallback(
     (key: string, held?: readonly string[]) => {
       if (key.startsWith('arrival:')) onDismissArrival();
@@ -310,21 +300,34 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
     },
     [onDismiss, onDismissArrival],
   );
+  // The swipe hides its message the moment it commits, not when the fly-off lands: the next lead is then already known
+  // when the card lands (no state round trip after it), and with nothing left the bar starts folding at once.
+  const snapshot = useCallback(
+    (key: string) => {
+      swiped.current = key;
+      flying.current = key;
+      if (lineKeyRef.current === key) flown.current = key;
+      hideKey(key, keysNow.current);
+    },
+    [hideKey],
+  );
   const [flung, setFlung] = useState(0);
   const dismissNow = useCallback(() => {
     const key = swiped.current;
-    if (key !== null) {
-      // The old words stay out of sight while the line on screen still shows what flew off, even when a lead (storage
-      // full, say) took over during the fly-off and is cross-fading in: the hidden words must not flash back first. The
-      // line naming something else clears it (the effect below).
-      if (lineKeyRef.current === key) {
+    flying.current = null;
+    if (key !== null && lineKeyRef.current === key) {
+      const next = wantRef.current;
+      if (next !== null && next !== key) {
+        // The next lead takes the line as the card lands, at full strength: the card comes back already carrying it.
+        setLineKey(next);
+        leadFade.value = 1;
+      } else {
+        // Nothing to take the line (the bar is folding away): the hidden words stay out of sight meanwhile.
         oldGone.value = 1;
-        flown.current = key;
       }
-      hideKey(key, heldAtLift.current);
     }
     setFlung((n) => n + 1);
-  }, [hideKey, oldGone]);
+  }, [oldGone, leadFade]);
   useEffect(() => {
     if (!flung || !shown) return;
     if (wantRef.current === swiped.current) {
@@ -403,8 +406,9 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
               tx.value = away;
               scheduleOnRN(dismissNow);
             } else {
-              tx.value = withTiming(away, GROW, (done) => {
-                if (done) scheduleOnRN(dismissNow);
+              // Lands or is interrupted by a new touch: either way the line is released.
+              tx.value = withTiming(away, GROW, () => {
+                scheduleOnRN(dismissNow);
               });
             }
           } else {
