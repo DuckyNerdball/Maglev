@@ -2477,9 +2477,13 @@ export const messageBarCopy = {
   undo: 'Undo',
   tryAgain: 'Try again',
   openSettings: 'Open settings',
-  /** A batch's or playlist's line while it is being added (folded, each item's words joined). One link has no count. */
+  /** A batch's or playlist's line while it is being added (the folded bar's words when it leads). One link has no count. */
   adding: (done: number, total: number, noun: 'links' | 'videos' | null) =>
     total === 1 ? `Adding 1 ${noun === 'videos' ? 'video' : 'link'}` : `Adding ${done} of ${total}${noun ? ` ${noun}` : ''}`,
+  /** What a screen reader hears when links being added start to lead the bar: no count, so it is said once. */
+  addingAnnounce: (noun: 'links' | 'videos') => (noun === 'videos' ? 'Adding videos' : 'Adding links'),
+  /** The muted count after the lead's words: how many more items the bar holds. */
+  more: (n: number) => `+${n}`,
   /** The bar's line while the train docks. */
   arrived: (n: number, batch: boolean) => {
     const noun = batch ? 'link' : 'video';

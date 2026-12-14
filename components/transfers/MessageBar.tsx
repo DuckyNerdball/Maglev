@@ -1,24 +1,33 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
-import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
+import { useIsFocused } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, motion, radius, spacing, touch, type } from '../../constants/theme';
 import { messageBarCopy as copy } from '../../constants/copy';
 import { useReduceMotion } from '../motion/useReduceMotion';
-import { PixelIcon } from '../PixelIcon';
+import { PixelIcon, type PixelIconName } from '../PixelIcon';
 import { BarTrain, TRAIN_W } from '../brand/BarTrain';
 import { Button } from '../ui';
-import { hideable, summaryLine, type MessageItem, type MessageTone } from './messageBarModel';
+import { OPEN_FORGET_MS, hideable, type MessageItem, type MessageTone } from './messageBarModel';
 
-/**
- * The one spring the app allows, approved for the message bar: it settles in about 450 ms with a small overshoot.
- * DESIGN.md's no-spring rule holds everywhere else.
+/*
+ * The bar's motion: every move is one ease-out timing from the theme's tokens, with no spring and no bounce, and none
+ * of it runs with Remove animations on.
+ *   show: the height grows (GROW) while the words fade in (FADE_IN)
+ *   hide: the words fade out (FADE_OUT), then the height goes to 0 (GROW)
+ *   a new lead: its words cross-fade in place (FADE_OUT, then FADE_IN), the height stays
+ *   open, fold, a new set of items: the height moves (GROW), new items fade in together (FADE_IN)
+ *   the chevron turns in TURN; the rail fades in FADE_IN and its fill moves in GROW
+ *   a swipe follows the finger; short of a third it goes back in GROW, past it it flies off in GROW
  */
-const SPRING = { damping: 18, stiffness: 220 } as const; // design-exception: the message bar's approved spring
-/** Items drop in one after another, this far apart. */
-const STAGGER_MS = 40;
+const EASE = Easing.out(Easing.cubic);
+const GROW = { duration: motion.duration.base, easing: EASE };
+const FADE_IN = { duration: motion.duration.fast, easing: EASE };
+const FADE_OUT = { duration: motion.duration.exit, easing: EASE };
+const TURN = { duration: motion.duration.focus, easing: EASE };
 /** Space above and below the card, and its hairline: the animated height is the content's plus these. */
 const PAD_TOP = spacing.sm;
 const PAD_BOTTOM = spacing.xs;
@@ -28,8 +37,10 @@ const CHEVRON = 20;
 const RAIL = 2;
 /** The opened items scroll inside this share of the screen's height, so the transfers below never get pushed off. */
 const OPEN_MAX_SHARE = 0.4;
-/** Past this share of the bar's width a swipe hides it; short of it the bar springs back. */
+/** Past this share of the bar's width a swipe hides it; short of it the bar goes back. */
 const DISMISS_SHARE = 1 / 3;
+/** After the set of items changes, the next measure within this long is the new set's height (a timer, not motion). */
+const MEASURE_WAIT_MS = 150;
 
 export interface Arrival {
   /** A new id plays the train again. */
@@ -41,6 +52,8 @@ export interface MessageBarProps {
   /** Shown while something holds and the bar wasn't swiped away from all of it, or while the train plays. */
   shown: boolean;
   items: readonly MessageItem[];
+  /** The one item the folded bar names (useMessageBar's lead). */
+  lead: MessageItem | null;
   /** 0 to 1 while links are being added (the rail), null otherwise. */
   rail: number | null;
   arrival: Arrival | null;
@@ -48,25 +61,33 @@ export interface MessageBarProps {
   onDismiss: (keys: readonly string[]) => void;
 }
 
+/** What the folded line draws: the lead item's icon, words and colour, or the arrival's. */
+interface Line {
+  key: string;
+  icon: PixelIconName;
+  text: string;
+  tone: MessageTone | 'done';
+}
+
 /**
- * One line above the Transfers list for the things that are not one download. Tap to open it in place, tap again to
- * fold it, swipe it sideways to hide it. Its height animates and the card fills it, so the list below moves with the
- * card's edge, with no gap, instead of jumping.
+ * One line above the Transfers list for the things that are not one download. Folded, it names one item (the lead)
+ * and how many more it holds. Tap to open it in place, tap again to fold it, swipe it sideways to hide it. Its height
+ * animates and the card fills it, so the list below moves with the card's edge, with no gap, instead of jumping.
  */
-export function MessageBar({ shown, items, rail, arrival, onDismiss }: MessageBarProps) {
+export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: MessageBarProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const reduce = useReduceMotion();
+  const focused = useIsFocused();
   const { height: windowH } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const [width, setWidth] = useState(0);
-  const [contentH, setContentH] = useState(0);
   // The free stretch of the head between the line's text and the chevron: the train's lane, in the card's coordinates.
   const [lane, setLane] = useState({ x: 0, w: 0 });
 
   // What the bar last showed, kept while it folds away, so it never empties before its height reaches 0.
-  const last = useRef({ items, arrival, rail });
-  if (shown) last.current = { items, arrival, rail };
+  const last = useRef({ items, lead, arrival, rail });
+  if (shown) last.current = { items, lead, arrival, rail };
   const view = last.current;
   const arriving = !!view.arrival;
   // With only items a swipe never hides (storage full, links being added), there is nothing to swipe or to hide.
@@ -81,25 +102,71 @@ export function MessageBar({ shown, items, rail, arrival, onDismiss }: MessageBa
   }, []);
 
   const height = useSharedValue(0);
+  const fade = useSharedValue(0);
+  const leadFade = useSharedValue(1);
   const tx = useSharedValue(0);
   const turn = useSharedValue(0);
   const railW = useSharedValue(0);
+  const railFade = useSharedValue(0);
   const widthSV = useSharedValue(0);
 
+  // An open bar stays open through a short hide (the next poll brings it back); it folds once it has really been
+  // gone OPEN_FORGET_MS, or when Transfers loses focus.
   useEffect(() => {
-    const target = shown ? contentH + PAD_TOP + PAD_BOTTOM + BORDER * 2 : 0;
-    if (reduce) height.value = target;
-    else if (shown) height.value = withSpring(target, SPRING);
-    else height.value = withTiming(0, { duration: motion.duration.base });
-  }, [shown, contentH, reduce, height]);
-
-  // Undo brings the bar back where it was, not off the side it flew to.
-  useEffect(() => {
-    if (shown) tx.value = 0;
-    else setOpen(false);
+    if (shown) {
+      // Undo brings the bar back where it was, not off the side it flew to.
+      tx.value = 0;
+      return;
+    }
+    const timer = setTimeout(() => setOpen(false), OPEN_FORGET_MS);
+    return () => clearTimeout(timer);
   }, [shown, tx]);
+  useEffect(() => {
+    if (!focused) setOpen(false);
+  }, [focused]);
 
-  // A swipe that hid nothing for good (something new came at the same moment) leaves the bar shown: the card springs
+  /*
+   * The height the bar settles at. An open bar changes height only when its set of items changes (or it opens or
+   * folds), never because words inside an item changed: Boost's live speed must not make the list below twitch. The
+   * one exception is words that wrapped onto a new line, which would otherwise be cut off: the bar then grows.
+   */
+  const sig = open ? 'open\n' + keysNow.current.join('\n') : 'folded';
+  const sigRef = useRef(sig);
+  sigRef.current = sig;
+  const [measured, setMeasured] = useState({ h: 0, sig: '' });
+  const onLayout = useCallback((e: LayoutChangeEvent) => setMeasured({ h: e.nativeEvent.layout.height, sig: sigRef.current }), []);
+  const applied = useRef({ h: 0, sig: '', until: 0 });
+  const [barH, setBarH] = useState(0);
+  useEffect(() => {
+    const a = applied.current;
+    if (sig !== a.sig) {
+      applied.current = { h: measured.h, sig, until: Date.now() + MEASURE_WAIT_MS };
+      setBarH(measured.h);
+      return;
+    }
+    if (measured.sig !== sig || measured.h === a.h) return;
+    if (Date.now() < a.until || measured.h > a.h) {
+      applied.current = { ...a, h: measured.h };
+      setBarH(measured.h);
+    }
+  }, [sig, measured]);
+
+  const wasShown = useRef(false);
+  useEffect(() => {
+    const target = shown ? barH + PAD_TOP + PAD_BOTTOM + BORDER * 2 : 0;
+    const appearing = shown && !wasShown.current;
+    const leaving = !shown && wasShown.current;
+    wasShown.current = shown;
+    if (reduce) height.value = target;
+    else if (leaving) height.value = withDelay(motion.duration.exit, withTiming(0, GROW));
+    else if (appearing || shown) height.value = withTiming(target, GROW);
+  }, [shown, barH, reduce, height]);
+  useEffect(() => {
+    if (reduce) fade.value = shown ? 1 : 0;
+    else fade.value = withTiming(shown ? 1 : 0, shown ? FADE_IN : FADE_OUT);
+  }, [shown, reduce, fade]);
+
+  // A swipe that hid nothing for good (something new came at the same moment) leaves the bar shown: the card goes
   // back instead of staying off the side with its height still taken.
   const [flung, setFlung] = useState(0);
   const dismissNow = useCallback(() => {
@@ -107,22 +174,73 @@ export function MessageBar({ shown, items, rail, arrival, onDismiss }: MessageBa
     setFlung((n) => n + 1);
   }, [onDismiss]);
   useEffect(() => {
-    if (flung && shown) tx.value = reduce ? 0 : withSpring(0, SPRING);
+    if (flung && shown) tx.value = reduce ? 0 : withTiming(0, GROW);
     // Only a finished swipe asks; a change of shown is handled above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flung]);
 
   useEffect(() => {
-    turn.value = reduce ? (open ? 1 : 0) : withSpring(open ? 1 : 0, SPRING);
+    turn.value = reduce ? (open ? 1 : 0) : withTiming(open ? 1 : 0, TURN);
   }, [open, reduce, turn]);
 
+  // The rail: its fill moves once per poll (the counts change only then), and it fades in and out with the adding.
   const fill = arriving ? 1 : view.rail;
+  const lastFill = useRef(0);
+  if (fill !== null) lastFill.current = fill;
   useEffect(() => {
-    const target = (fill ?? 0) * width;
-    railW.value = reduce ? target : withTiming(target, { duration: motion.duration.base });
-  }, [fill, width, reduce, railW]);
+    const target = lastFill.current * width;
+    railW.value = reduce ? target : withTiming(target, GROW);
+    railFade.value = reduce ? (fill !== null ? 1 : 0) : withTiming(fill !== null ? 1 : 0, FADE_IN);
+  }, [fill, width, reduce, railW, railFade]);
 
-  const onLayout = useCallback((e: LayoutChangeEvent) => setContentH(e.nativeEvent.layout.height), []);
+  /*
+   * The folded line names the lead. A new lead cross-fades in place: the old words fade out, the new ones fade in, the
+   * height and the "+N" stay. A change of words inside the same lead (its count) draws at once.
+   */
+  const want: string | null = arriving ? 'arrival:' + (view.arrival as Arrival).id : view.lead?.key ?? null;
+  const wantRef = useRef(want);
+  wantRef.current = want;
+  const [lineKey, setLineKey] = useState<string | null>(want);
+  const seen = useRef(new Map<string, MessageItem>());
+  for (const i of view.items) seen.current.set(i.key, i);
+  if (seen.current.size > 32) seen.current = new Map(view.items.map((i) => [i.key, i]));
+  const swapLine = useCallback(() => {
+    setLineKey(wantRef.current);
+    leadFade.value = withTiming(1, FADE_IN);
+  }, [leadFade]);
+  // A bar coming back takes its new words at once: they fade in with it, not as a cross-fade.
+  const lineWasShown = useRef(shown);
+  useEffect(() => {
+    const was = lineWasShown.current;
+    lineWasShown.current = shown;
+    if (want === lineKey) {
+      if (!reduce) leadFade.value = withTiming(1, FADE_IN);
+      return;
+    }
+    if (reduce || lineKey === null || !shown || !was) {
+      setLineKey(want);
+      leadFade.value = 1;
+      return;
+    }
+    leadFade.value = withTiming(0, FADE_OUT, (done) => {
+      if (done) scheduleOnRN(swapLine);
+    });
+  }, [want, lineKey, reduce, shown, leadFade, swapLine]);
+  const lineItem = lineKey === null ? undefined : view.items.find((i) => i.key === lineKey) ?? seen.current.get(lineKey);
+  const computed: Line | null =
+    arriving && lineKey === want
+      ? { key: lineKey as string, icon: 'check', text: (view.arrival as Arrival).label, tone: 'done' }
+      : lineItem
+        ? { key: lineItem.key, icon: lineItem.icon, text: lineItem.short, tone: lineItem.tone }
+        : null;
+  // The old words stay while they fade out, even once their item (or the arrival) is gone.
+  const lastLine = useRef<Line | null>(null);
+  if (computed && computed.key === lineKey) lastLine.current = computed;
+  const line = computed ?? (lastLine.current?.key === lineKey ? lastLine.current : null);
+  // "+N": how many more items the bar holds. It changes with no animation. Links being added that the arrival stands
+  // for are not counted while it plays.
+  const others = arriving ? view.items.filter((i) => i.kind !== 'adding').length : Math.max(0, view.items.length - 1);
+
   const onLaneLayout = useCallback((e: LayoutChangeEvent) => {
     const { x, width: w } = e.nativeEvent.layout;
     setLane((l) => (l.x === x && l.w === w ? l : { x, w }));
@@ -148,7 +266,7 @@ export function MessageBar({ shown, items, rail, arrival, onDismiss }: MessageBa
         })
         .onEnd((_e, success) => {
           const w = widthSV.value;
-          // A cancelled gesture (the pan turned off under the finger) springs back and hides nothing.
+          // A cancelled gesture (the pan turned off under the finger) goes back and hides nothing.
           if (success && w > 0 && Math.abs(tx.value) > w * DISMISS_SHARE) {
             // Read before the fly-off, so the swipe hides only what was on the bar when the finger lifted.
             scheduleOnRN(snapshot);
@@ -157,12 +275,12 @@ export function MessageBar({ shown, items, rail, arrival, onDismiss }: MessageBa
               tx.value = away;
               scheduleOnRN(dismissNow);
             } else {
-              tx.value = withTiming(away, { duration: motion.duration.base }, (done) => {
+              tx.value = withTiming(away, GROW, (done) => {
                 if (done) scheduleOnRN(dismissNow);
               });
             }
           } else {
-            tx.value = reduce ? 0 : withSpring(0, SPRING);
+            tx.value = reduce ? 0 : withTiming(0, GROW);
           }
         }),
     [reduce, dismissNow, snapshot, tx, widthSV, arriving, canHide],
@@ -173,17 +291,25 @@ export function MessageBar({ shown, items, rail, arrival, onDismiss }: MessageBa
     const w = widthSV.value || 1;
     return {
       opacity: 1 - Math.min(Math.abs(tx.value) / w, 1) * 0.7,
-      transform: [{ translateX: tx.value }, { rotate: `${tx.value / 60}deg` }],
+      transform: [{ translateX: tx.value }],
     };
   });
+  const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
+  const leadStyle = useAnimatedStyle(() => ({ opacity: leadFade.value }));
   const chevronStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 180}deg` }] }));
   const railStyle = useAnimatedStyle(() => ({ width: railW.value }));
+  const trackStyle = useAnimatedStyle(() => ({ opacity: railFade.value }));
 
-  const toneColor = (t: MessageTone) => (t === 'danger' ? colors.danger : t === 'warning' ? colors.warning : t === 'download' ? colors.download : colors.text);
-  const first = view.items[0];
-  const line = arriving ? (view.arrival as Arrival).label : summaryLine(view.items);
-  const lineColor = arriving ? colors.accentText : first ? toneColor(first.tone) : colors.text;
+  const toneColor = (t: MessageTone | 'done') =>
+    t === 'done' ? colors.accentText : t === 'danger' ? colors.danger : t === 'warning' ? colors.warning : t === 'download' ? colors.download : colors.text;
+  const lineColor = line ? toneColor(line.tone) : colors.text;
   const count = view.items.length;
+  // What a screen reader hears: the lead's words with no counts, so a count changing says nothing, and only a new
+  // lead (or the arrival) is announced. Empty while the bar is hidden, so its coming back is a change too. Assertive
+  // only when storage full or low space leads, which is when it first appears: it leads at once.
+  const spoken = !shown ? '' : arriving ? (view.arrival as Arrival).label : view.lead ? view.lead.announce ?? view.lead.title : '';
+  const urgent = !arriving && view.lead?.kind === 'danger';
+  const label = arriving ? (view.arrival as Arrival).label : copy.label(count, view.lead?.short ?? '');
 
   return (
     // Folded away, its last items stay drawn at height 0 until they fade: a screen reader must not find them there.
@@ -196,6 +322,9 @@ export function MessageBar({ shown, items, rail, arrival, onDismiss }: MessageBa
       <View style={styles.pad}>
         <GestureDetector gesture={pan}>
           <Animated.View style={[styles.card, cardStyle]} onLayout={onCardLayout}>
+            <Text style={styles.spoken} accessibilityLiveRegion={urgent ? 'assertive' : 'polite'}>
+              {spoken}
+            </Text>
             {/*
               The train rides only in the lane right of the text, on the rail: it comes in at the lane's straight left
               edge and docks before the chevron, so it never covers the check or the words. A lane too short for it
@@ -210,60 +339,56 @@ export function MessageBar({ shown, items, rail, arrival, onDismiss }: MessageBa
               (with Remove animations on, no line at all). Absolutely placed, it always measures its full height.
             */}
             <View onLayout={onLayout} style={styles.content}>
-              <Pressable
-                onPress={() => setOpen((o) => !o)}
-                disabled={count === 0}
-                style={styles.head}
-                accessibilityRole="button"
-                accessibilityLabel={arriving ? line : copy.label(count, line)}
-                accessibilityHint={open ? copy.foldHint : copy.openHint}
-                accessibilityState={{ expanded: open }}
-                // The only way a screen reader hears the bar change: a second, explicit announcement would read the
-                // same words twice, and again on every remount or Undo. Assertive while a danger item leads.
-                accessibilityLiveRegion={first?.tone === 'danger' ? 'assertive' : 'polite'}
-                accessibilityActions={arriving || !canHide ? [] : [{ name: 'dismiss', label: copy.hide }]}
-                onAccessibilityAction={(e) => {
-                  if (e.nativeEvent.actionName === 'dismiss' && !arriving && canHide) onDismiss(keysNow.current);
-                }}
-              >
-                <PixelIcon name={arriving ? 'check' : first?.icon ?? 'bell'} size={20} color={arriving ? colors.accentText : lineColor} />
-                <Text style={[styles.line, { color: lineColor }]} numberOfLines={1}>
-                  {line}
-                </Text>
-                <View style={styles.lane} onLayout={onLaneLayout} />
-                {count > 0 ? (
-                  <Animated.View style={chevronStyle}>
-                    <PixelIcon name="chevron-down" size={CHEVRON} color={colors.textMuted} />
+              <Animated.View style={fadeStyle}>
+                <Pressable
+                  onPress={() => setOpen((o) => !o)}
+                  disabled={count === 0}
+                  style={styles.head}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityHint={open ? copy.foldHint : copy.openHint}
+                  accessibilityState={{ expanded: open }}
+                  accessibilityActions={arriving || !canHide ? [] : [{ name: 'dismiss', label: copy.hide }]}
+                  onAccessibilityAction={(e) => {
+                    if (e.nativeEvent.actionName === 'dismiss' && !arriving && canHide) onDismiss(keysNow.current);
+                  }}
+                >
+                  <Animated.View style={[styles.lead, leadStyle]}>
+                    <PixelIcon name={line?.icon ?? 'bell'} size={20} color={lineColor} />
+                    <Text style={[styles.line, { color: lineColor }]} numberOfLines={1}>
+                      {line?.text ?? ''}
+                    </Text>
                   </Animated.View>
-                ) : null}
-              </Pressable>
-              {open ? (
-                <ScrollView style={{ maxHeight: Math.round(windowH * OPEN_MAX_SHARE) }} nestedScrollEnabled>
-                  {view.items.map((item, i) => (
-                    <Animated.View
-                      key={item.key}
-                      style={styles.item}
-                      entering={reduce ? undefined : FadeInDown.delay(i * STAGGER_MS).springify().damping(SPRING.damping).stiffness(SPRING.stiffness)}
-                    >
-                      <Text style={[styles.title, { color: toneColor(item.tone) }]}>{item.title}</Text>
-                      {item.body ? <Text style={styles.body}>{item.body}</Text> : null}
-                      {item.actions.length ? (
-                        <View style={styles.actions}>
-                          {item.actions.map((a, at) => (
-                            <Button key={a.label} label={a.label} variant={at === 0 ? 'secondary' : 'ghost'} disabled={a.disabled} onPress={a.onPress} />
-                          ))}
-                        </View>
-                      ) : null}
+                  {others > 0 ? <Text style={styles.more}>{copy.more(others)}</Text> : null}
+                  <View style={styles.lane} onLayout={onLaneLayout} />
+                  {count > 0 ? (
+                    <Animated.View style={chevronStyle}>
+                      <PixelIcon name="chevron-down" size={CHEVRON} color={colors.textMuted} />
                     </Animated.View>
-                  ))}
-                </ScrollView>
-              ) : null}
+                  ) : null}
+                </Pressable>
+                {open ? (
+                  <ScrollView style={{ maxHeight: Math.round(windowH * OPEN_MAX_SHARE) }} nestedScrollEnabled>
+                    {view.items.map((item) => (
+                      <Animated.View key={item.key} style={styles.item} entering={reduce ? undefined : FadeIn.duration(motion.duration.fast).easing(EASE)}>
+                        <Text style={[styles.title, { color: toneColor(item.tone) }]}>{item.title}</Text>
+                        {item.body ? <Text style={styles.body}>{item.body}</Text> : null}
+                        {item.actions.length ? (
+                          <View style={styles.actions}>
+                            {item.actions.map((a, at) => (
+                              <Button key={a.label} label={a.label} variant={at === 0 ? 'secondary' : 'ghost'} disabled={a.disabled} onPress={a.onPress} />
+                            ))}
+                          </View>
+                        ) : null}
+                      </Animated.View>
+                    ))}
+                  </ScrollView>
+                ) : null}
+              </Animated.View>
             </View>
-            {fill !== null ? (
-              <View style={styles.track} pointerEvents="none">
-                <Animated.View style={[styles.fill, { backgroundColor: arriving ? colors.accent : colors.download }, railStyle]} />
-              </View>
-            ) : null}
+            <Animated.View style={[styles.track, trackStyle]} pointerEvents="none">
+              <Animated.View style={[styles.fill, { backgroundColor: arriving ? colors.accent : colors.download }, railStyle]} />
+            </Animated.View>
           </Animated.View>
         </GestureDetector>
       </View>
@@ -275,8 +400,8 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     wrap: { overflow: 'hidden' },
     pad: { flex: 1, paddingHorizontal: spacing.lg, paddingTop: PAD_TOP, paddingBottom: PAD_BOTTOM },
-    // The card fills the animated height, so while it springs the card itself grows and settles: no blank strip shows
-    // between it and the list.
+    // The card fills the animated height, so while it grows the card itself grows: no blank strip shows between it
+    // and the list.
     card: {
       flex: 1,
       backgroundColor: c.surface,
@@ -292,14 +417,18 @@ const makeStyles = (c: ThemeColors) =>
       gap: spacing.sm,
       paddingHorizontal: spacing.md,
     },
-    // The line takes its text's width (ellipsized when long); the lane after it takes the rest.
-    line: { ...type.body, fontSize: type.size.md, flexShrink: 1 },
+    // The lead (icon and words) takes its text's width, ellipsized when long; the lane after it takes the rest.
+    lead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
+    line: { ...type.body, fontSize: type.size.md, flexShrink: 1, fontVariant: ['tabular-nums'] },
+    more: { ...type.body, fontSize: type.size.md, color: c.textMuted, fontVariant: ['tabular-nums'] },
     lane: { flex: 1, alignSelf: 'stretch' },
+    // Read by a screen reader only: the live region that says the lead. Drawn nowhere.
+    spoken: { position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' },
     // Its bottom padding keeps the rail below the last buttons, never across them.
     content: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: RAIL },
     item: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderTopWidth: 1, borderTopColor: c.border },
-    title: { ...type.bodyStrong, fontSize: type.size.md },
-    body: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: 2 },
+    title: { ...type.bodyStrong, fontSize: type.size.md, fontVariant: ['tabular-nums'] },
+    body: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: 2, fontVariant: ['tabular-nums'] },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
     track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: RAIL, backgroundColor: c.surfaceRaised }, // design-exception: the rail is a 2 dp line
     fill: { height: RAIL }, // design-exception: the rail is a 2 dp line

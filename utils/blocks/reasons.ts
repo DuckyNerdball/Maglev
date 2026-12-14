@@ -163,6 +163,14 @@ export function visibleBlocks(blocks: readonly ActiveBlock[], ctx: { hasUnfinish
 }
 
 /**
+ * The holds as the message bar lists them: with no network at all ("offline") a Wi-Fi only hold says nothing more, so
+ * the two are one item, "No internet connection", and never two lines joined. With a network, Wi-Fi only stays.
+ */
+export function mergeNetworkBlocks(blocks: readonly ActiveBlock[]): readonly ActiveBlock[] {
+  return blocks.some((b) => b.tag === 'offline') ? blocks.filter((b) => b.tag !== 'wifi_only') : blocks;
+}
+
+/**
  * The number on "+N more": entries after the first. A seed-only hold (`seed_metered`) holds no download,
  * so it is left out of the count while a download-holding entry is shown. It still appears in the sheet.
  */

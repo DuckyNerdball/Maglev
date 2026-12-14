@@ -812,7 +812,7 @@ export default function TransfersScreen() {
         </View>
       ) : null}
 
-      <MessageBar shown={bar.shown} items={bar.items} rail={bar.rail} arrival={arrival} onDismiss={bar.dismiss} />
+      <MessageBar shown={bar.shown} items={bar.items} lead={bar.lead} rail={bar.rail} arrival={arrival} onDismiss={bar.dismiss} />
 
       {/* Off by default (Settings → Appearance → Speed totals); Pause all / Resume all also live in the notification. */}
       {settings.appearance.showSpeedTotals && !noTransfers ? (
