@@ -92,6 +92,8 @@ export type BrowserDownloadRequestEvent = {
   name: string | null;
   userAgent: string;
   referer: string | null;
+  /** The address was typed or opened by Maglev with no Referer: the tab's previous page asked for nothing, so no Referer goes with the file. */
+  noReferer?: boolean;
   /** The page built this file itself (a blob or data link): `url` is a one-off address on this phone for the finished copy. */
   handed?: boolean;
   /** The file is an installer or script, so the save sheet warns. Set for page-built files only. */

@@ -93,6 +93,12 @@ check('a direct file gets Referer, cookies and User-Agent but no Origin; a strea
   );
   assert.strictEqual(fallbackRef.Referer, 'https://site.test/dl');
   assert.strictEqual(fallbackRef.RetryOrigin, 'https://site.test');
+  // A typed address sent no Referer: the page the tab showed before must not stand in for one (anti-hotlink hosts 302 to HTML).
+  const typed = await buildDownloadHeaders(
+    { url: 'https://cdn.test/app.apk', pageUrl: 'https://other.test/', referer: null, noReferer: true, userAgent: 'UA/1' },
+    async () => null,
+  );
+  assert.deepStrictEqual(typed, { 'User-Agent': 'UA/1' });
 });
 
 check('the TS options type carries Origin and Cookies', () => {

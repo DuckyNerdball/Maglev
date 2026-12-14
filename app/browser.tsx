@@ -1006,6 +1006,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         size: e.size,
         mime: e.mime,
         pageUrl: e.referer || d.page?.url || '',
+        ...(e.noReferer ? { noReferer: true } : {}),
         // The page's title names the file only when the page is the file itself, not a page that links to it.
         pageTitle: isSameUrl(e.url, d.page?.url) ? d.page?.title ?? '' : '',
         userAgent: e.userAgent || d.page?.userAgent || '',

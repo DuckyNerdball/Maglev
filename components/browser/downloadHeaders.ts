@@ -9,6 +9,8 @@ export interface HeaderTarget {
   pageUrl: string;
   userAgent: string;
   referer?: string | null;
+  /** The browser's own request carried no Referer (a typed address): send none, so a hotlink check sees what it saw. */
+  noReferer?: boolean;
 }
 
 export interface HeaderMap {
@@ -67,7 +69,7 @@ export async function buildDownloadHeaders(
   // A direct link opened in its own tab has pageUrl (and WebView's referer) equal to url itself;
   // never send a file as its own Referer, since anti-hotlink servers redirect self-referers to an HTML page.
   const candidate = t.referer && !isSameLink(t.url, t.referer) ? t.referer : t.pageUrl;
-  const referer = candidate && !isSameLink(t.url, candidate) ? candidate : '';
+  const referer = !t.noReferer && candidate && !isSameLink(t.url, candidate) ? candidate : '';
   if (referer) {
     headers.Referer = referer;
     const origin = originOf(referer);

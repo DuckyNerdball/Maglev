@@ -184,6 +184,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private var firstReferrer: String? = null
     /** The first load has gone out with the referrer: the next load of any kind, and the end of this one, drop it. */
     private var referrerSent = false
+    /**
+     * The main-frame load in flight was started by Maglev itself (a typed or opened address) and no page link or script
+     * has navigated since. A download that ends such a load had only [loadReferer] as its Referer, never the page the
+     * tab was showing before: sending that one makes anti-hotlink hosts answer with an HTML page.
+     */
+    private var typedLoad = false
+    private var loadReferer: String? = null
 
     // 24.10. Main thread only.
     private var active = true
@@ -527,7 +534,10 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         navigationUrl = url
         val headers = linkedMapOf<String, String>()
         if (globalPrivacyControl) headers += "Sec-GPC" to "1"
-        referrerFor(url)?.let { headers += "Referer" to it }
+        val sentReferer = referrerFor(url)
+        typedLoad = true
+        loadReferer = sentReferer
+        sentReferer?.let { headers += "Referer" to it }
         if (headers.isEmpty()) webView.loadUrl(url) else webView.loadUrl(url, headers)
     }
 
@@ -1792,7 +1802,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                 "size" to size?.toDouble(),
                 "name" to name,
                 "userAgent" to (userAgent ?: webView.settings.userAgentString),
-                "referer" to (webView.url ?: curUrl).ifEmpty { null },
+                // A typed address sends no Referer, and the page the tab shows is not the one that asked for the file.
+                "referer" to if (typedLoad) loadReferer else (webView.url ?: curUrl).ifEmpty { null },
+                "noReferer" to (typedLoad && loadReferer == null),
             ),
         )
         // Leave referer null here (pageUrl already covers it) so a later network hit's iframe Referer wins merge.
@@ -2241,6 +2253,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             mainRequestUrl = uri.toString()
             // A link the user tapped (or a navigation with a gesture) is theirs; a script's jump is not.
             if (!request.isRedirect) {
+                typedLoad = false
                 pendingUserNav = request.hasGesture() || (recentTap() && entryTapUses++ == 0)
                 if (pendingUserNav) vouchCarry = true // the new document inherits the tap vouch
             }
