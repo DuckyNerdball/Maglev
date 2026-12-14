@@ -51,10 +51,12 @@ function ResultRow({ entry }: { entry: SettingEntry }) {
   const subtitle = entry.section ? `${entry.pageTitle} · ${entry.section}` : entry.pageTitle;
   const open = () => {
     Keyboard.dismiss();
-    router.push({
-      pathname: (entry.route ?? `/settings/${entry.page}`) as never,
-      params: { focus: entry.id },
-    });
+    // A route may carry its own query (for example /stats?sheet=ticket). Router params replace the pathname's query,
+    // so split it out and send both, or the screen never sees the query.
+    const [pathname, query = ''] = (entry.route ?? `/settings/${entry.page}`).split('?');
+    const params: Record<string, string> = Object.fromEntries(new URLSearchParams(query));
+    params.focus = entry.id;
+    router.push({ pathname: pathname as never, params });
   };
   useEffect(() => {
     if (pending && ready) {
