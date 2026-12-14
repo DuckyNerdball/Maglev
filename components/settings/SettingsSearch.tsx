@@ -50,13 +50,12 @@ function ResultRow({ entry }: { entry: SettingEntry }) {
   const [pending, setPending] = useState(false);
   const subtitle = entry.section ? `${entry.pageTitle} · ${entry.section}` : entry.pageTitle;
   const open = () => {
-    Keyboard.dismiss();
     // A route may carry its own query (for example /stats?sheet=ticket). Router params replace the pathname's query,
     // so split it out and send both, or the screen never sees the query.
     const [pathname, query = ''] = (entry.route ?? `/settings/${entry.page}`).split('?');
-    const params: Record<string, string> = Object.fromEntries(new URLSearchParams(query));
-    params.focus = entry.id;
-    router.push({ pathname: pathname as never, params });
+    const routeParams = Object.fromEntries(new URLSearchParams(query));
+    Keyboard.dismiss();
+    router.push({ pathname: pathname as never, params: { ...routeParams, focus: entry.id } });
   };
   useEffect(() => {
     if (pending && ready) {
