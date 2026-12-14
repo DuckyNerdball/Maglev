@@ -275,6 +275,11 @@ impl Downloads {
             }
             _ => {}
         }
+        // Whatever leaves the wait for a link (a pause, an error, a removal path) ends what the wait was about.
+        if before == State::NeedsLink && next != State::NeedsLink {
+            rec.page_on_resume = false;
+            rec.unproven_whole = false;
+        }
         if next == State::Downloading && before != State::Downloading {
             live.bps = 0;
         }

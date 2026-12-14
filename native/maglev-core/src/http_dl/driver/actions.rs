@@ -276,7 +276,7 @@ impl Downloads {
         // does: only when that link sent the file whole with nothing to prove it and is saved whole
         // (`starts_over_in_place`). Any other wait is refused as before: its bytes stay, and a new link is the way on.
         if s == State::NeedsLink && self.update(id, |r, _| starts_over_in_place(r)).unwrap_or(false) {
-            return self.start_over_with(id, None).map(|_| Admitted::GO);
+            return self.start_over_with(id, None, None).map(|_| Admitted::GO);
         }
         let State::Error(e) = s else {
             return Err(EngineError::new(ErrorCode::InvalidState, "Only a failed download can be retried"));
@@ -436,12 +436,13 @@ impl Downloads {
     /// server that can't continue, or a record that never knew its size and ETag changes nothing and answers
     /// `FILE_CHANGED`; the app then offers "Start over with this link", which is `options.restart`. A link read from
     /// another video than the one a `NeedsLink` download holds bytes of (`another_video`) is `FILE_CHANGED` too, and
-    /// changes nothing. A `NeedsLink` download that holds bytes can start over too, and pasting the same link again
-    /// starts it over when that link sent the file whole with nothing to prove it (`unproven_whole`).
+    /// changes nothing. Only a paused download starts over through a pasted link (`options.restart`): a `NeedsLink` one
+    /// refuses it with `INVALID_STATE`. Pasting the same link again starts a `NeedsLink` download over when that link
+    /// sent the file whole with nothing to prove it (`unproven_whole`).
     pub async fn refresh_url(self: &Arc<Self>, id: &str, url: &str, options_json: &str) -> Result<(), EngineError> {
         let opts = parse_options(options_json)?;
         let (clean, auth) = parse_http_url(url)?;
-        let (state, size, validator, is_stream, old_url, old_lan, old_pinned, other_video, held, unproven) = self
+        let (state, size, validator, is_stream, old_url, old_lan, old_pinned, other_video, unproven) = self
             .update(id, |r, _| {
                 let other = r.held > 0 && another_video(r, &opts);
                 (
@@ -453,15 +454,11 @@ impl Downloads {
                     r.allow_lan,
                     r.lan_pinned.clone(),
                     other,
-                    r.held,
                     r.unproven_whole,
                 )
             })
             .ok_or_else(EngineError::not_found)?;
         let paused = matches!(state, State::Paused(_));
-        // A wait for a new link that holds bytes can start over too: a link may never be able to prove those bytes
-        // (it sends the file whole with nothing to compare), and Start over is then the only way on.
-        let waits_with_bytes = state == State::NeedsLink && held > 0;
         if state != State::NeedsLink && !paused {
             let msg = if matches!(state, State::Downloading | State::Queued | State::Resolving) {
                 "Pause the download first, then give it a new link"
@@ -470,7 +467,7 @@ impl Downloads {
             };
             return Err(EngineError::new(ErrorCode::InvalidState, msg));
         }
-        if opts.restart && !paused && !waits_with_bytes {
+        if opts.restart && !paused {
             return Err(EngineError::new(ErrorCode::InvalidState, "Only a paused download can start over with a new link"));
         }
         if opts.restart && is_stream {
@@ -524,7 +521,8 @@ impl Downloads {
             if same && unproven && clean.as_str() == old_url {
                 // The same link that sent the file whole with nothing to prove it: resuming would only meet the same
                 // answer and wait again, so it starts over from 0 on it. A link that sent a real page keeps the bytes.
-                return self.start_over(id, &bind, &reply);
+                // Checked again under the lock that deletes the bytes: the wait must still hold this same link, unproven.
+                return self.start_over_with(id, Some((&bind, &reply)), Some(clean.as_str()));
             }
             // The link and the step under one lock, and only while it still waits: a Start over or a Remove that came
             // while the link was probed has moved it on, and this link must not re-point what runs now.
@@ -603,13 +601,20 @@ impl Downloads {
     /// happens under one lock and only while the download is still paused (or still waiting for a link with bytes
     /// held), so no transfer is writing and a Resume can't slip in between.
     pub(super) fn start_over(self: &Arc<Self>, id: &str, bind: &NewLinkBind<'_>, reply: &ProbeReply) -> Result<(), EngineError> {
-        self.start_over_with(id, Some((bind, reply)))
+        self.start_over_with(id, Some((bind, reply)), None)
     }
 
     /// Start over, with a new link and what its probe found, or on the link the download has (`None`: Start over on
-    /// a download waiting for a new link, whose bytes no link can prove). Allowed while paused, or while waiting for a
-    /// link with bytes held; the probe that follows reads the file's facts again.
-    fn start_over_with(self: &Arc<Self>, id: &str, link: Option<(&NewLinkBind<'_>, &ProbeReply)>) -> Result<(), EngineError> {
+    /// a download waiting for a new link, whose bytes no link can prove). A new link is taken while paused, or, with
+    /// `same_link` set, by a wait for a link that holds bytes and still has that very link marked `unproven_whole`
+    /// (all checked under the deleting lock; a wait that moved on meanwhile is `INVALID_STATE`). The probe that
+    /// follows reads the file's facts again.
+    fn start_over_with(
+        self: &Arc<Self>,
+        id: &str,
+        link: Option<(&NewLinkBind<'_>, &ProbeReply)>,
+        same_link: Option<&str>,
+    ) -> Result<(), EngineError> {
         // A user pause is lifted by Start over; a rule that holds the download still holds it.
         let tag = top_block(&self.blocked_for(id)).cloned();
         let ev = match tag.as_deref() {
@@ -619,12 +624,15 @@ impl Downloads {
         let mut moved_on = false;
         let in_place = link.is_none();
         let stepped = self.dispatch_if(id, tag.as_deref(), None, |rec, live| {
-            // With a new link (already probed): paused, or waiting for a link with bytes held. On the link it has: only
-            // what `starts_over_in_place` allows, checked again here, since the bytes go in this same step.
+            // With a new link (already probed): paused, or the same-link case of a wait with bytes held that is still
+            // unproven on that link. On the link it has: only what `starts_over_in_place` allows. Checked here, since
+            // the bytes go in this same step.
             let may = if in_place {
                 starts_over_in_place(rec)
+            } else if let Some(u) = same_link {
+                rec.state == State::NeedsLink && rec.held > 0 && rec.unproven_whole && rec.url == u
             } else {
-                matches!(rec.state, State::Paused(_)) || (rec.state == State::NeedsLink && rec.held > 0)
+                matches!(rec.state, State::Paused(_))
             };
             if !may {
                 return None;

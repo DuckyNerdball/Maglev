@@ -1175,7 +1175,7 @@ export interface DownloadOptions {
   /** 1 to 12 chunks of a stream (or of a joined pair) fetched at once. Left out, the engine uses the Video stream chunks setting Kotlin was last given (6 before the first push). */
   streamChunks?: number;
   /**
-   * `refreshDownloadUrl` only: "Start over with this link" on a paused download. The old bytes are deleted and it
+   * `refreshDownloadUrl` only: "Start over with this link" on a paused download (a `needs_link` one refuses it). The old bytes are deleted and it
    * downloads from 0 on the new link, whatever file it points at.
    */
   restart?: boolean;

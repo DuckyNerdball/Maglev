@@ -562,7 +562,7 @@ async fn a_device_the_user_allowed_stays_allowed_for_a_new_link_to_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn start_over_is_for_a_paused_download_or_one_waiting_for_a_link_with_bytes() {
+async fn start_over_through_a_pasted_link_is_for_a_paused_download_only() {
     let (dir, port) = (tmp("restart-nl"), serve().await);
     let d = build(&dir, &[]);
     // A stream never starts over (its segments are proven one by one): it takes a fresh link, and nothing changes.
@@ -580,13 +580,12 @@ async fn start_over_is_for_a_paused_download_or_one_waiting_for_a_link_with_byte
     let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), r#"{"restart":true}"#).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidState);
     assert_eq!(rec(&d).state, State::NeedsLink);
-    // With bytes held it starts over on the new link: the old bytes go and the new file downloads whole.
+    // With bytes held it is refused too: only a paused download starts over through a pasted link, and the bytes stay.
     put(&d, &dir, port, State::NeedsLink);
-    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), r#"{"restart":true}"#).await.unwrap();
-    assert!(!part_path(&dir, "a.bin").exists());
-    let r = wait_for(&d, State::Finished).await;
-    assert_eq!(r.name, "other.bin");
-    assert_eq!(std::fs::metadata(dir.join("other.bin")).unwrap().len(), (LEN + 7) as u64);
+    let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), r#"{"restart":true}"#).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidState);
+    assert_eq!(rec(&d).state, State::NeedsLink);
+    assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

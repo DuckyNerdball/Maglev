@@ -37,7 +37,7 @@ use tokio::task::{AbortHandle, Id, JoinSet};
 
 use super::*;
 use crate::boost;
-use crate::http_dl::rules::{is_page, parse_content_range, parse_retry_after, resume_met_a_page, shown_speed, validator_matches, SPEED_QUIET};
+use crate::http_dl::rules::{is_page, parse_content_range, parse_retry_after, not_a_file, resume_met_a_page, shown_speed, validator_matches, SPEED_QUIET};
 use crate::http_dl::sidecar::{contiguous_prefix, held_of, Segment};
 
 /// Below this size a download is never split.
@@ -168,6 +168,12 @@ pub(super) fn judge_part(status: u16, h: &Headers, start: u64, end: u64, total: 
     // the bytes that are contiguous from the start.
     let stored = (!validator.is_empty()).then_some(validator);
     if resume_met_a_page(status, h, start, Some(total), stored) {
+        // A 200 that looks like the file but can't prove it is the same one (a server that ignores `Range`) is no
+        // page: splitting stops and one connection takes over, as it always did. Waiting for a link here could end in
+        // a Link expired loop with no way out. Real pages, text and JSON still wait for a new link.
+        if status == 200 && !is_page(h.content_type.as_deref()) && !not_a_file(h.content_type.as_deref()) {
+            return PartReply::Fallback;
+        }
         return PartReply::Page;
     }
     match status {
@@ -1423,12 +1429,12 @@ mod tests {
             assert_eq!(judge_part(s, &file, 0, 9, 10, "v"), PartReply::Fallback, "{s}");
         }
         // A 200 ends the split when it is the whole file again, or plainly another file (another ETag). One that
-        // can't tell is a link that ran out: every part waits for a new link.
+        // can't tell is file-looking, so one connection takes over (a page, text or JSON waits for a new link).
         let whole = Headers { content_length: Some(10), etag: Some("v".into()), ..file.clone() };
         assert_eq!(judge_part(200, &whole, 0, 9, 10, "v"), PartReply::Fallback);
         let other = Headers { etag: Some("w".into()), ..file.clone() };
         assert_eq!(judge_part(200, &other, 0, 9, 10, "v"), PartReply::Fallback);
-        assert_eq!(judge_part(200, &file, 0, 9, 10, "v"), PartReply::Page);
+        assert_eq!(judge_part(200, &file, 0, 9, 10, "v"), PartReply::Fallback);
         for s in [408u16, 500, 502, 504] {
             assert!(matches!(judge_part(s, &h, 0, 9, 10, "v"), PartReply::Retry { .. }), "{s}");
         }
