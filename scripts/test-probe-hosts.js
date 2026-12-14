@@ -22,6 +22,7 @@ async function main() {
     'http://sub.example.co.uk/file',
     'https://8.8.8.8/x.mp4',
     'https://user:pw@cdn.test/x.mp4',
+    'http://[2606:4700::1111]/x',
   ];
   for (const url of allowed) {
     check(`probes ${url}`, isProbeable(url) === true);
@@ -51,6 +52,8 @@ async function main() {
     'http://169.254.169.254/x',
     'http://100.64.0.1/x',
     'http://0.0.0.0/x',
+    'http://224.0.0.1/x',
+    'http://%31%32%37.0.0.1/x',
     'http://[::1]/x',
     'http://[::ffff:127.0.0.1]/x',
     'ftp://cdn.test/x.mp4',
