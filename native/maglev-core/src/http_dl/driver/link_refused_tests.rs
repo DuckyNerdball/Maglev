@@ -274,9 +274,11 @@ async fn browser_cookies_alone_do_not_make_a_403_a_sign_in() {
 // ---- a link that dies in the middle of the file ----
 
 /// What the flaky server does: the first full GET sends `CUT` bytes and drops the connection, and from then on
-/// every request answers 404 until `alive` is set again. `ranges` logs the Range header of each GET.
+/// every request answers 404 (or, with `page` set, a web page sent as 200) until `dead` is cleared. `ranges` logs
+/// the Range header of each GET.
 struct Flaky {
     dead: std::sync::atomic::AtomicBool,
+    page: std::sync::atomic::AtomicBool,
     cut_armed: std::sync::atomic::AtomicBool,
     ranges: std::sync::Mutex<Vec<String>>,
 }
@@ -303,6 +305,18 @@ async fn flaky_answer(mut sock: TcpStream, st: Arc<Flaky>) -> std::io::Result<()
         k.trim().eq_ignore_ascii_case("range").then(|| v.trim().to_string())
     });
     if st.dead.load(SeqCst) {
+        if st.page.load(SeqCst) {
+            st.ranges.lock().unwrap().push(range.clone().unwrap_or_default());
+            // A sign-in page, the way a host answers once the link has run out: 200 whatever the Range asked.
+            let html = b"<html><body>Sign in to continue</body></html>";
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n",
+                html.len()
+            );
+            sock.write_all(head.as_bytes()).await?;
+            sock.write_all(html).await?;
+            return sock.shutdown().await;
+        }
         sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await?;
         return sock.shutdown().await;
     }
@@ -345,6 +359,7 @@ async fn flaky_answer(mut sock: TcpStream, st: Arc<Flaky>) -> std::io::Result<()
 async fn serve_flaky() -> (u16, Arc<Flaky>) {
     let st = Arc::new(Flaky {
         dead: std::sync::atomic::AtomicBool::new(false),
+        page: std::sync::atomic::AtomicBool::new(false),
         cut_armed: std::sync::atomic::AtomicBool::new(true),
         ranges: std::sync::Mutex::new(Vec::new()),
     });
@@ -401,6 +416,34 @@ async fn a_download_that_is_not_a_secret_link_stays_failed_on_a_404() {
     let id = d.add(&format!("http://127.0.0.1:{port}/a.bin"), r#"{"segments":1}"#).unwrap().id;
     wait_state(&d, "error").await;
     assert!(!d.expire_link(&id));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resume_answered_with_a_web_page_keeps_its_bytes_and_waits_for_a_new_link() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let dir = tmpdir("page-on-resume");
+    let (port, st) = serve_flaky().await;
+    st.page.store(true, SeqCst);
+    let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
+    let url = format!("http://127.0.0.1:{port}/a.bin");
+    let id = d.add(&url, r#"{"segments":1}"#).unwrap().id;
+    // The connection drops after CUT bytes and the resume gets a page: never the whole file again, never deleted.
+    let snap = wait_state(&d, "needs_link").await;
+    assert_eq!(snap["error"]["code"], "LINK_EXPIRED");
+    let held = snap["downloaded"].as_u64().unwrap() as usize;
+    assert!(held > 0 && held <= CUT, "held {held}");
+    let want: Vec<u8> = (0..FILE_LEN).map(|i| (i % 251) as u8).collect();
+    let part = std::fs::read(part_path(&dir, "a.bin")).unwrap();
+    assert_eq!(&part[..held], &want[..held]);
+    assert_eq!(st.ranges.lock().unwrap().last().cloned().unwrap(), format!("bytes={held}-"));
+
+    // A new link to the same file goes on from the bytes held.
+    st.dead.store(false, SeqCst);
+    d.refresh_url(&id, &format!("{url}?fresh=1"), "{}").await.unwrap();
+    wait_state(&d, "finished").await;
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), want);
+    assert_eq!(st.ranges.lock().unwrap().last().cloned().unwrap(), format!("bytes={held}-"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

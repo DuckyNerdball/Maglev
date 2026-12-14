@@ -232,6 +232,10 @@ pub fn judge_response(status: u16, h: &Headers, held: u64, total: Option<u64>, r
 /// Judges the response to a GET against what the probe taught us (`total` and `validator` as stored).
 /// A page instead of the file is `NotAFile`; a fresh 200 whose length or validator differs from the probe is a
 /// changed file. A header the GET does not send cannot be compared and is let through.
+///
+/// A 200 to a resume empties the part file and starts over, so it is taken only when it can still be the same file:
+/// a length or validator that differs from the stored one is a changed file instead, and the bytes held stay until
+/// the user picks Start over. A server that ignores `Range` and sends the same file again still starts over.
 pub fn judge_get(
     status: u16,
     h: &Headers,
@@ -243,24 +247,34 @@ pub fn judge_get(
     let reply = judge_response(status, h, held, total, ranged);
     let offset = match &reply {
         Reply::Body { offset, .. } => *offset,
+        Reply::Event(Event::Got200OnResume) if !may_be_same_file(h, total, validator) => {
+            return Reply::Event(Event::ValidatorChanged);
+        }
         _ => return reply,
     };
     if is_html(h.content_type.as_deref()) {
         return Reply::Event(Event::NotAFile);
     }
-    if offset == 0 {
-        if let (Some(a), Some(b)) = (total, h.content_length) {
-            if a != b {
-                return Reply::Event(Event::ValidatorChanged);
-            }
-        }
-        if let (Some(a), Some(b)) = (validator, pick_validator(h.etag.as_deref(), h.last_modified.as_deref())) {
-            if a != b {
-                return Reply::Event(Event::ValidatorChanged);
-            }
-        }
+    if offset == 0 && !may_be_same_file(h, total, validator) {
+        return Reply::Event(Event::ValidatorChanged);
     }
     reply
+}
+
+/// A whole-file answer still matches the stored size and validator. A header the answer does not send, or a value
+/// never stored, cannot be compared and counts as a match.
+fn may_be_same_file(h: &Headers, total: Option<u64>, validator: Option<&str>) -> bool {
+    if let (Some(a), Some(b)) = (total, h.content_length) {
+        if a != b {
+            return false;
+        }
+    }
+    if let (Some(a), Some(b)) = (validator, pick_validator(h.etag.as_deref(), h.last_modified.as_deref())) {
+        if a != b {
+            return false;
+        }
+    }
+    true
 }
 
 /// A record with no validator has no `If-Range` to say "still the same file", so the 206 to its plain `Range` must
@@ -1067,6 +1081,23 @@ mod tests {
         );
         assert_eq!(judge_get(200, &h(), 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
         assert_eq!(judge_get(404, &h(), 0, None, None, false), Reply::Event(Event::HttpFatal));
+    }
+
+    #[test]
+    fn a_200_to_a_resume_starts_over_only_for_the_same_file() {
+        // The same length and validator: a server that ignores Range sent the whole file again.
+        let same = Headers { content_length: Some(5000), etag: Some("\"v\"".into()), ..h() };
+        assert_eq!(judge_get(200, &same, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
+        // Another length or validator is another file: the bytes held are kept for Start over.
+        let longer = Headers { content_length: Some(6000), ..h() };
+        assert_eq!(judge_get(200, &longer, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::ValidatorChanged));
+        let other = Headers { etag: Some("\"v2\"".into()), ..h() };
+        assert_eq!(judge_get(200, &other, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::ValidatorChanged));
+        let lm = Headers { last_modified: Some("Tue, 02 Jan 2024 00:00:00 GMT".into()), ..h() };
+        assert_eq!(
+            judge_get(200, &lm, 1000, None, Some("Mon, 01 Jan 2024 00:00:00 GMT"), true),
+            Reply::Event(Event::ValidatorChanged)
+        );
     }
 
     // ---- overrun and free space ----

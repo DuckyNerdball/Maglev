@@ -151,6 +151,8 @@ pub enum Event {
     UserResume,
     /// A retryable failure. `attempts` is the number of retries already made.
     Transient { attempts: u32 },
+    /// A 200 to a resume that can still be the same file (its length and validator match what was stored, and it is
+    /// not a web page): the server ignores `Range`, so the file is written again from 0.
     Got200OnResume,
     ValidatorChanged,
     /// The last look at a link with no ETag or date found other bytes than the ones on disk.
@@ -581,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn a_200_on_resume_restarts_from_zero() {
+    fn a_200_on_resume_of_the_same_file_restarts_from_zero() {
         assert_eq!(
             step(S::Downloading, E::Got200OnResume),
             (

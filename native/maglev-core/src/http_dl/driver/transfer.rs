@@ -369,6 +369,16 @@ impl Downloads {
                     return;
                 }
             }
+            // A resume answered with a web page (as 200 or as 206) means the link now leads to a page: a sign in, an
+            // address that ran out, a block. Its bytes stay and the download waits for a new link (Change link, Find
+            // it on the page). This comes before `judge_get`, which would take a page sent as 200 for the whole file
+            // again and empty the part file. A split download that meets a page falls back to one connection with
+            // its contiguous bytes held, so it lands here too. No status is kept, so the wait reads as an expired link.
+            if held > 0 && ranged && matches!(status, 200 | 206) && super::segments::is_html(&headers) {
+                self.update(&id, |r, _| r.status = None);
+                self.dispatch(&id, Event::Auth);
+                return;
+            }
             let reply = if bare_changed {
                 Reply::Event(Event::ValidatorChanged)
             } else {
@@ -462,8 +472,9 @@ impl Downloads {
                 }
                 Reply::Event(ev) => {
                     let (state, effects) = self.dispatch(&id, ev);
-                    if ev == Event::NotAFile {
-                        // A page is never saved: drop the part file.
+                    if ev == Event::NotAFile && held == 0 {
+                        // A page is never saved: drop the part file. Bytes of the file written before the page came
+                        // stay, so a new link can go on from them.
                         self.update(&id, |rec, _| delete_partial(rec));
                     }
                     if effects.contains(&Effect::TruncatePart) {
