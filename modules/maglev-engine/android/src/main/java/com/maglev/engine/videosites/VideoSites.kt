@@ -195,9 +195,11 @@ object VideoSites {
     const val CURRENT = "current"
     const val UPDATE_FAILED = "failed"
 
-    /** What the Settings line and the debug log say about the last check (`result` in the status file). */
+    /** Why a release was marked bad (`badKind`): its test run ended in an error, or ran out of time. */
     const val KIND_ERROR = "error"
     const val KIND_TIMEOUT = "timeout"
+
+    /** What the Settings line and the debug log say about the last check (`result` in the status file). */
     const val RESULT_UPDATED = "updated"
     const val RESULT_CURRENT = "current"
     const val RESULT_FAILED = "failed"
@@ -239,14 +241,18 @@ object VideoSites {
                 return UpdateResult(CURRENT, versionLabel(context))
             }
             val status = YtDlpInstall.readStatus(context)
-            if (latest.sha256 == status.optString("badSha", "")) {
-                if (!manual) {
-                    // This release already failed its test run here. Keep the copy that works until a newer one is out.
-                    // The reason from that run stays, so Settings still says why.
-                    note(context, RESULT_ROLLED_BACK, status.optString("badReason", "").ifEmpty { null }, checked = true, kind = status.optString("badKind", "").ifEmpty { null })
-                    return UpdateResult(UPDATE_FAILED, versionLabel(context))
-                }
+            val markedBad = latest.sha256 == status.optString("badSha", "")
+            val badKind = status.optString("badKind", "")
+            // A timeout may be a busy phone, not a bad release: it gets one more automatic try. A mark with no count
+            // (written before counting) had one try. An error skips at once.
+            val retryTimeout = badKind == KIND_TIMEOUT && status.optInt("badTries", 1) < 2
+            if (markedBad && !manual && !retryTimeout) {
+                // This release already failed its test run here. Keep the copy that works until a newer one is out.
+                // The reason from that run stays, so Settings still says why. Nothing was attempted, so "checked" doesn't move.
+                note(context, RESULT_ROLLED_BACK, status.optString("badReason", "").ifEmpty { null }, checked = false, kind = badKind.ifEmpty { null })
+                return UpdateResult(UPDATE_FAILED, versionLabel(context))
             }
+            val priorTries = if (markedBad) status.optInt("badTries", 1) else 0
             val tmp = YtDlpInstall.downloadFile(context)
             val got = YtDlpRelease.download(latest.tag, tmp)
             if (got != latest.sha256) {
@@ -263,18 +269,24 @@ object VideoSites {
             val install = YtDlpInstall.install(context, version)
             when (install.outcome) {
                 YtDlpInstall.Outcome.INSTALLED -> {
-                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256).remove("badSha").remove("badReason").remove("badKind") }
+                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256).remove("badSha").remove("badReason").remove("badKind").remove("badTries") }
                     Log.i(TAG, "yt-dlp ${version ?: latest.tag} installed and ran")
                     note(context, RESULT_UPDATED, null, checked = true)
                     UpdateResult(UPDATED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.ROLLED_BACK -> {
-                    // Every failed run marks the release, a timeout too: the run holds the swap lock for up to a minute,
-                    // so the background check must not repeat it. Check now is the way to try again.
+                    // Every failed run marks the release. The run holds the swap lock for up to a minute, so a timeout is
+                    // retried automatically once, an error not at all; after that only Check now tries again.
                     val kind = if (install.timedOut) KIND_TIMEOUT else KIND_ERROR
                     val reason = "yt-dlp ${version ?: latest.tag}: ${install.reason ?: "didn't run"}"
-                    YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256).put("badReason", reason).put("badKind", kind) }
+                    YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256).put("badReason", reason).put("badKind", kind).put("badTries", priorTries + 1) }
                     note(context, RESULT_ROLLED_BACK, reason, checked = true, kind = kind)
+                    UpdateResult(UPDATE_FAILED, versionLabel(context))
+                }
+                YtDlpInstall.Outcome.STOPPED -> {
+                    // The old copy is back and the release isn't marked: the run ended for a reason that isn't its fault.
+                    tmp.delete()
+                    note(context, RESULT_FAILED, "The test run was stopped before it finished. It tries again later.", checked = true)
                     UpdateResult(UPDATE_FAILED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.BUSY -> {

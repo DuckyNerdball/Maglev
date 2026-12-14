@@ -72,8 +72,8 @@ object VideoSitesUpdater {
 
 /**
  * Runs [VideoSites.update] off the main thread. A try that failed on the way (no network, GitHub down) is retried
- * twice, then left to tomorrow. A release that failed its test run (an error or a timeout) is recorded with its reason
- * as `badSha` and skipped here until a newer one is out; only Check now tries it again. A network rule that forbids
+ * twice, then left to tomorrow. A release that failed its test run is recorded with its reason as `badSha` and skipped
+ * here until a newer one is out, except that a timeout gets one more automatic try; only Check now tries it again after that. A network rule that forbids
  * the download is not retried either: trying again an hour later would give the same answer.
  */
 class VideoSitesUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

@@ -95,7 +95,8 @@ object YtDlpInstall {
         }
     }
 
-    enum class Outcome { INSTALLED, ROLLED_BACK, BUSY, FAILED }
+    /** [STOPPED]: the run ended for a reason that isn't the release's (cancelled from outside, process couldn't start); the old copy is back. */
+    enum class Outcome { INSTALLED, ROLLED_BACK, STOPPED, BUSY, FAILED }
 
     /**
      * What [install] did. [reason] is a short plain account of why a test run failed (exit code, the last stderr lines,
@@ -104,7 +105,7 @@ object YtDlpInstall {
      */
     class InstallResult(val outcome: Outcome, val reason: String? = null, val timedOut: Boolean = false)
 
-    private class TestRun(val ok: Boolean, val reason: String? = null, val timedOut: Boolean = false)
+    private class TestRun(val ok: Boolean, val reason: String? = null, val timedOut: Boolean = false, val blameless: Boolean = false)
 
     /**
      * Puts the checked download ([downloadFile]) in place of the copy in use and runs it once. While this runs no read
@@ -146,7 +147,7 @@ object YtDlpInstall {
             return try {
                 if (prev.isFile) Os.rename(prev.path, current.path) else current.delete()
                 Log.w(TAG, "the new yt-dlp failed its test run; the previous one is back")
-                InstallResult(Outcome.ROLLED_BACK, test.reason, test.timedOut)
+                if (test.blameless) InstallResult(Outcome.STOPPED, test.reason) else InstallResult(Outcome.ROLLED_BACK, test.reason, test.timedOut)
             } catch (t: Throwable) {
                 Log.w(TAG, "couldn't put the previous yt-dlp back: ${t.javaClass.simpleName}")
                 InstallResult(Outcome.FAILED)
@@ -183,10 +184,11 @@ object YtDlpInstall {
         } catch (t: Throwable) {
             when {
                 timedOut.get() -> TestRun(false, "didn't finish in ${TEST_RUN_MS / 1000} s", timedOut = true)
-                // A cancel that wasn't ours (the library closing, a shutdown) says nothing about this release.
-                t is YoutubeDL.CanceledException -> TestRun(false, "the run was stopped after ${took()}")
+                // Not the release's fault, so it must not mark it bad: a cancel that wasn't ours (the library closing,
+                // a shutdown), or the process failing to start or running out of memory.
+                t is YoutubeDL.CanceledException -> TestRun(false, "the run was stopped after ${took()}", blameless = true)
                 t is YoutubeDLException -> TestRun(false, reasonOf("failed after ${took()}", t.message))
-                else -> TestRun(false, reasonOf("${t.javaClass.simpleName} after ${took()}", t.message))
+                else -> TestRun(false, reasonOf("${t.javaClass.simpleName} after ${took()}", t.message), blameless = true)
             }
         } finally {
             stop.cancel(false)
@@ -252,8 +254,8 @@ object YtDlpInstall {
      * What the updater last did, kept in `no_backup` next to the file it describes, so a backup restore can't pair a
      * record from one phone with a file from another. Fields: `installedSha` (the copy this updater put in place and
      * saw run), `checkedAt` (epoch ms the last check reached GitHub), `result`, `error`, `badSha` (a release that failed
-     * its test run, with `badReason` and `badKind` ("error" or "timeout") beside it; skipped by the background check until a
-     * newer one is out, tried again by Check now).
+     * its test run, with `badReason`, `badKind` ("error" or "timeout") and `badTries` beside it; skipped by the background
+     * check until a newer one is out, except that a timeout gets one automatic retry; Check now always tries again).
      */
     @Synchronized
     fun readStatus(context: Context): JSONObject = try {
