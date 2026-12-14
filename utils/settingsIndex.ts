@@ -196,6 +196,8 @@ const ALL_SETTINGS: SettingEntry[] = [
       "help",
       "how to",
       "guide",
+      "guides",
+      "how-to guides",
       "tutorial",
       "learn",
       "what can maglev do",
