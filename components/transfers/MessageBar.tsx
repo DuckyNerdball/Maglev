@@ -107,6 +107,9 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   const keysNow = useRef<string[]>([]);
   keysNow.current = view.items.map((i) => i.key);
 
+  // The key of the message a swipe just flew off the line: its words are already out of sight, so nothing waits for
+  // them to fade (the next line shows at once, the bar starts folding at once).
+  const flown = useRef<string | null>(null);
   const height = useSharedValue(0);
   const fade = useSharedValue(0);
   const leadFade = useSharedValue(1);
@@ -126,6 +129,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
       // Undo brings the bar back where it was, not off the side it flew to, with its words.
       tx.value = 0;
       oldGone.value = 0;
+      flown.current = null;
       return;
     }
     const timer = setTimeout(() => setOpen(false), OPEN_FORGET_MS);
@@ -182,7 +186,11 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
     const leaving = !shown && wasShown.current;
     wasShown.current = shown;
     if (reduce) height.value = target;
-    else if (leaving) height.value = withDelay(motion.duration.exit, withTiming(0, GROW));
+    else if (leaving) {
+      // The words fade out first, unless a swipe already took them away.
+      const wait = flown.current !== null && flown.current === lineKeyRef.current ? 0 : motion.duration.exit;
+      height.value = withDelay(wait, withTiming(0, GROW));
+    }
     else if (appearing || shown) height.value = withTiming(target, GROW);
   }, [shown, barH, reduce, height]);
   useEffect(() => {
@@ -225,8 +233,19 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   useEffect(() => {
     const was = lineWasShown.current;
     lineWasShown.current = shown;
+    if (flown.current !== null && flown.current !== lineKey) flown.current = null;
     if (want === lineKey) {
       if (!reduce) leadFade.value = withTiming(1, FADE_IN);
+      return;
+    }
+    if (flown.current === lineKey && shown && was) {
+      // A swipe hid the words on the line: nothing is left to fade out, so the next lead takes the line now and
+      // fades in as the card comes back, with no blank wait in between. The hidden words stay out of sight (oldGone)
+      // until the line names the new lead, and the fade starts from 0 so they never flash.
+      flown.current = null;
+      setLineKey(want);
+      leadFade.value = 0;
+      leadFade.value = reduce ? 1 : withTiming(1, FADE_IN);
       return;
     }
     if (reduce || lineKey === null || !shown || !was) {
@@ -298,7 +317,10 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
       // The old words stay out of sight while the line on screen still shows what flew off, even when a lead (storage
       // full, say) took over during the fly-off and is cross-fading in: the hidden words must not flash back first. The
       // line naming something else clears it (the effect below).
-      if (lineKeyRef.current === key) oldGone.value = 1;
+      if (lineKeyRef.current === key) {
+        oldGone.value = 1;
+        flown.current = key;
+      }
       hideKey(key, heldAtLift.current);
     }
     setFlung((n) => n + 1);
@@ -308,6 +330,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
     if (wantRef.current === swiped.current) {
       // The line still names the same message: nothing was hidden for good (something reviving came at that moment).
       oldGone.value = 0;
+      flown.current = null;
       tx.value = reduce ? 0 : withTiming(0, GROW);
     } else {
       tx.value = 0;
@@ -334,9 +357,10 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
     [widthSV],
   );
 
-  // The folded bar swipes when its line shows something a swipe can hide (never mid cross-fade, since swipeKey is null
-  // while lineKey !== want); open, each row swipes on its own instead.
-  const canSwipe = !open && swipeKey !== null;
+  // The folded bar's pan is on whenever the bar is folded, even over a line nothing can hide (or mid cross-fade, when
+  // swipeKey is null): a sideways drag there must be taken by the pan, or the release counts as a tap on the head and
+  // opens the bar. Such a line just doesn't follow the finger (see onUpdate). Open, each row swipes on its own instead.
+  const canSwipe = !open;
 
   // After a screen reader hides one open row, its focus goes to the bar's head rather than getting lost. When that row
   // was the last and the bar folds away, the head is hidden too, so focus is left where the screen reader puts it.
@@ -363,7 +387,8 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
         .activeOffsetX([-12, 12])
         .failOffsetY([-8, 8])
         .onUpdate((e) => {
-          tx.value = e.translationX;
+          // A line that can't be hidden stays put under the finger.
+          if (swipeKeySV.value !== null) tx.value = e.translationX;
         })
         .onEnd((_e, success) => {
           const w = widthSV.value;
