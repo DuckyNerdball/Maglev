@@ -92,12 +92,14 @@ object PlaylistQueue {
     )
     /** The codes that say an entry needs your account: Try these with my account runs them again. */
     private val NEEDS_ACCOUNT = setOf(VideoSites.NEEDS_LOGIN, SIGN_MISSING)
+    /** The biggest track number a tag holds (MP4's `trkn` keeps it in 16 bits). */
+    private const val MAX_TRACK = 65535
     /** `photo`: every entry is one photo of a post (its link carries its place, `img_index`), saved full size as it is. */
     private val QUALITIES = setOf("best", "2160p", "1440p", "1080p", "720p", "480p", "360p", "audio", "photo")
 
     /**
      * `videoQueueStart`: writes the queue to disk (synced) before it answers, then starts it. [spec] is
-     * `{title, pageUrl, quality, audio?, folder?, signIn?, usedSite?, useAccount?, noSite?, entries: [{id, title, url, kind?: photo|video}]}` with only the picked
+     * `{title, pageUrl, quality, audio?, folder?, signIn?, usedSite?, useAccount?, noSite?, entries: [{id, title, url, kind?: photo|video, number?, trackNumber?, totalTracks?}]}` with only the picked
      * entries. `signIn` is `auto` or `off` and is kept with the queue. `useAccount` (Choose videos' "Use my account for these
      * N videos") writes a grant for this queue and `usedSite` before the queue is written (`YouStart(yes)`); without a
      * `usedSite` it is refused and nothing is written.
@@ -131,6 +133,13 @@ object PlaylistQueue {
             (e["kind"] as? String)?.takeIf { it == "photo" || it == "video" }?.let { entry.put("kind", it) }
             // The position in the playlist as the screen wrote it ("01"): the file is named "01 - Title". Digits only.
             (e["number"] as? String)?.takeIf { Regex("^[0-9]{1,6}$").matches(it) }?.let { entry.put("number", it) }
+            // The entry's place in the whole album or playlist and that list's size, written into a song's tags as its
+            // track number whatever the numbering setting says. The size is kept only with a place it can hold.
+            val track = (e["trackNumber"] as? Number)?.toInt()?.takeIf { it in 1..MAX_TRACK }
+            if (track != null) {
+                entry.put("trackNumber", track)
+                (e["totalTracks"] as? Number)?.toInt()?.takeIf { it in track..MAX_TRACK }?.let { entry.put("totalTracks", it) }
+            }
             arr.put(entry)
         }
         if (arr.length() == 0) return Json.failure("INVALID_ARGUMENT", "Pick at least one video.")
@@ -833,6 +842,25 @@ object PlaylistQueue {
     private fun folderOf(q: JSONObject): String? = q.optString("folder").ifEmpty { null }
 
     /**
+     * The track number and size a song's tags get from its place in the list it was picked from, added after the read's own
+     * tags. The read's own track number always wins: a song whose read has one keeps it and its album (no place, no size
+     * from here). Only a read with no track number takes the song's place in the playlist or album instead, and then the
+     * size is added only when the read has no album either, since the list's size is the size of that album only when the
+     * list is the album: with no album the queue's own title is the album, so the album and the track agree.
+     */
+    private fun trackExtra(q: JSONObject, info: VideoSiteInfo.Info, e: JSONObject): Map<String, Any?> {
+        if (info.trackNumber != null) return emptyMap()
+        val track = e.optInt("trackNumber", 0).takeIf { it in 1..MAX_TRACK } ?: return emptyMap()
+        val out = LinkedHashMap<String, Any?>()
+        out["audioTrack"] = track
+        if (info.album.isNullOrBlank()) {
+            VideoSiteInfo.cleanTitle(q.optString("title")).takeIf { it.isNotEmpty() }?.let { out["audioAlbum"] = it }
+            e.optInt("totalTracks", 0).takeIf { it in track..MAX_TRACK }?.let { out["audioTrackTotal"] = it }
+        }
+        return out
+    }
+
+    /**
      * What a playlist queue adds to every download's options: its folder, and the entry's number as a name prefix. An entry of
      * a post's photos and videos (All) carries a kind and is named by a title that already ends with its place in the post,
      * so it gets the folder only: a number in front would count it twice.
@@ -1165,7 +1193,7 @@ object PlaylistQueue {
                 // The hold is read from the copy loaded under the lock, so a Start all that landed meanwhile is seen.
                 val add = extra + holdOf(fresh)
                 if (audio != null) {
-                    AudioAdd.add(info, audio, url, folder, cover, tag, add, hidden)
+                    AudioAdd.add(info, audio, url, folder, cover, tag, add + trackExtra(q, info, e), hidden)
                 } else {
                     val row = option!!
                     if (row.stream != null) VideoStreams.add(info, row, url, folder, add, batch = tag, noSite = hidden) else EngineHost.addDownload(row.video.url, VideoSiteInfo.addOptions(info, row, url, folder, tag, named = named, noSite = hidden) + add)
@@ -1311,6 +1339,9 @@ object PlaylistQueue {
                     // What an All queue's entry is (photo or video), so a Try again sends it back the same way.
                     "kind" to (if (e.has("kind")) e.optString("kind") else null),
                     "number" to (if (e.has("number")) e.optString("number") else null),
+                    // Sent back on a Try again, so a song saved again keeps its track number.
+                    "trackNumber" to (if (e.has("trackNumber")) e.optInt("trackNumber") else null),
+                    "totalTracks" to (if (e.has("totalTracks")) e.optInt("totalTracks") else null),
                     "result" to e.optString("result"),
                     "code" to (if (e.has("code")) e.optString("code") else null),
                     "site" to (if (e.has("site")) e.optString("site") else null),

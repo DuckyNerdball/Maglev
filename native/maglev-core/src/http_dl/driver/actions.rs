@@ -138,6 +138,11 @@ impl Downloads {
                     cover_path: opts.audio_cover_path.clone().unwrap_or_default(),
                     album: clip_text(opts.audio_album.as_deref(), 200),
                     track: opts.audio_track.unwrap_or(0).min(u16::MAX as u32),
+                    // A size smaller than the place is wrong, and a size with no place says nothing: both are dropped.
+                    track_total: match opts.audio_track.unwrap_or(0) {
+                        0 => 0,
+                        t => opts.audio_track_total.filter(|n| *n >= t).unwrap_or(0).min(u16::MAX as u32),
+                    },
                     as_is: opts.audio_as_is,
                 }),
                 timing: Timing::new(),

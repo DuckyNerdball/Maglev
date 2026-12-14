@@ -3052,7 +3052,7 @@ object EngineHost {
                             if (opus) {
                                 val r = OpusRoute.convert(
                                     c, job.id, src, o,
-                                    OpusRoute.Spec(spec.title, spec.artist, cover, lyrics),
+                                    OpusRoute.Spec(spec.title, spec.artist, cover, lyrics, spec.album, spec.track, spec.trackTotal),
                                     isCancelled = { !stillWanted() },
                                     onProgress = { p -> NativeCore.nativeMuxProgress(job.id, p) },
                                 )
@@ -3061,7 +3061,7 @@ object EngineHost {
                             } else {
                                 val r = Mp3Route.convert(
                                     c, job.id, src, o,
-                                    Mp3Converter.Spec(spec.kbps, spec.title, spec.artist, cover, lyrics),
+                                    Mp3Converter.Spec(spec.kbps, spec.title, spec.artist, cover, lyrics, spec.album, spec.track, spec.trackTotal),
                                     isCancelled = { !stillWanted() },
                                     onProgress = { p -> NativeCore.nativeMuxProgress(job.id, p) },
                                 )
@@ -3097,7 +3097,7 @@ object EngineHost {
         )
         val r = M4aRoute.convert(
             c, id, src, o,
-            M4aRoute.Spec(spec.title, spec.artist, spec.album, spec.track, cover, com.maglev.engine.videosites.LyricsStaging.forEmbed(c, id)),
+            M4aRoute.Spec(spec.title, spec.artist, spec.album, spec.track, cover, com.maglev.engine.videosites.LyricsStaging.forEmbed(c, id), spec.trackTotal),
             spec.asIs,
             isCancelled = { !muxTracker.isWaiting(id) },
             onProgress = { p -> NativeCore.nativeMuxProgress(id, p) },

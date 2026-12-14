@@ -135,16 +135,41 @@ pub fn packet_samples(packet: &[u8]) -> Result<u64, OpusError> {
     Ok(total)
 }
 
-/// The vendor, title, artist, lyrics and cover as an OpusTags packet (RFC 7845 section 5.2). Empty fields are left out;
-/// a cover over [`MAX_COVER_BYTES`] or lyrics over [`MAX_LYRICS_BYTES`] are dropped. The lyrics go in a `LYRICS`
-/// comment, the field music players read for an Ogg file, as plain text (Kotlin strips LRC timestamps).
-pub fn opus_tags(title: &str, artist: &str, lyrics: &str, cover: &[u8], cover_mime: &str) -> Vec<u8> {
+/// The words an OpusTags packet carries. Empty text and a track of 0 are left out.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SongTags<'a> {
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub album: &'a str,
+    /// The song's place on its album or in its playlist, 0 for none.
+    pub track: u32,
+    /// How many songs the album or playlist holds, 0 for unknown. Only written with a track.
+    pub track_total: u32,
+    /// The song's words as plain text (Kotlin strips LRC timestamps), empty for none.
+    pub lyrics: &'a str,
+}
+
+/// The vendor, title, artist, album, track number, lyrics and cover as an OpusTags packet (RFC 7845 section 5.2), with
+/// the Vorbis comment names players read (`ALBUM`, `TRACKNUMBER`, `TRACKTOTAL`). Empty fields are left out; a cover
+/// over [`MAX_COVER_BYTES`] or lyrics over [`MAX_LYRICS_BYTES`] are dropped. The lyrics go in a `LYRICS` comment, the
+/// field music players read for an Ogg file.
+pub fn opus_tags(tags: &SongTags, cover: &[u8], cover_mime: &str) -> Vec<u8> {
+    let SongTags { title, artist, album, track, track_total, lyrics } = *tags;
     let mut comments: Vec<String> = Vec::new();
     if !title.is_empty() {
         comments.push(format!("TITLE={title}"));
     }
     if !artist.is_empty() {
         comments.push(format!("ARTIST={artist}"));
+    }
+    if !album.is_empty() {
+        comments.push(format!("ALBUM={album}"));
+    }
+    if track > 0 {
+        comments.push(format!("TRACKNUMBER={track}"));
+        if track_total > 0 {
+            comments.push(format!("TRACKTOTAL={track_total}"));
+        }
     }
     if !lyrics.is_empty() && lyrics.len() <= MAX_LYRICS_BYTES {
         comments.push(format!("LYRICS={lyrics}"));
@@ -213,9 +238,7 @@ impl<W: Write> OggOpusWriter<W> {
         out: W,
         serial: u32,
         head: &[u8],
-        title: &str,
-        artist: &str,
-        lyrics: &str,
+        tags: &SongTags,
         cover: &[u8],
         cover_mime: &str,
     ) -> Result<Self, OpusError> {
@@ -227,8 +250,8 @@ impl<W: Write> OggOpusWriter<W> {
         let mut w = OggOpusWriter { out, serial, sequence: 0, granule: 0, pending: Pending::new(), continued: false, held: None };
         w.add_packet(head, 0, 0)?;
         w.flush_page()?;
-        let tags = opus_tags(title, artist, lyrics, cover, cover_mime);
-        w.add_packet(&tags, 0, 0)?;
+        let packet = opus_tags(tags, cover, cover_mime);
+        w.add_packet(&packet, 0, 0)?;
         // Audio starts on a fresh page.
         w.flush_page()?;
         Ok(w)
@@ -347,10 +370,10 @@ pub struct OpusFile {
 
 impl OpusFile {
     /// Creates `path` (which must not exist) and writes the header pages.
-    pub fn create(path: &Path, head: &[u8], title: &str, artist: &str, lyrics: &str, cover: &[u8], cover_mime: &str) -> Result<Self, OpusError> {
+    pub fn create(path: &Path, head: &[u8], tags: &SongTags, cover: &[u8], cover_mime: &str) -> Result<Self, OpusError> {
         let file = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| io_error(&e))?;
         let out = BufWriter::with_capacity(64 * 1024, file);
-        let inner = OggOpusWriter::new(out, new_serial(), head, title, artist, lyrics, cover, cover_mime)?;
+        let inner = OggOpusWriter::new(out, new_serial(), head, tags, cover, cover_mime)?;
         Ok(OpusFile { inner })
     }
 
@@ -443,8 +466,12 @@ mod tests {
         out
     }
 
+    fn text<'a>(title: &'a str, artist: &'a str, lyrics: &'a str) -> SongTags<'a> {
+        SongTags { title, artist, lyrics, ..Default::default() }
+    }
+
     fn write_all(h: &[u8], title: &str, artist: &str, cover: &[u8], pkts: &[Vec<u8>]) -> Vec<u8> {
-        let mut w = OggOpusWriter::new(Vec::new(), 0x1234_5678, h, title, artist, "", cover, "image/jpeg").unwrap();
+        let mut w = OggOpusWriter::new(Vec::new(), 0x1234_5678, h, &text(title, artist, ""), cover, "image/jpeg").unwrap();
         for p in pkts {
             w.write_packet(p).unwrap();
         }
@@ -511,7 +538,7 @@ mod tests {
     }
 
     fn lacing(len: usize) -> Vec<u8> {
-        let mut w = OggOpusWriter::new(Vec::new(), 1, &head(2, 312), "", "", "", &[], "").unwrap();
+        let mut w = OggOpusWriter::new(Vec::new(), 1, &head(2, 312), &SongTags::default(), &[], "").unwrap();
         w.write_packet(&packet(len, 7)).unwrap();
         let pages = parse_pages(&w.finish().unwrap());
         // Page 0 is the head, page 1 the tags, the audio page is the last one.
@@ -529,7 +556,7 @@ mod tests {
 
     #[test]
     fn rejects_a_bad_head() {
-        let mk = |h: &[u8]| OggOpusWriter::new(Vec::new(), 1, h, "", "", "", &[], "").err();
+        let mk = |h: &[u8]| OggOpusWriter::new(Vec::new(), 1, h, &SongTags::default(), &[], "").err();
         assert_eq!(mk(&[]), Some(OpusError::Head));
         assert_eq!(mk(&head(0, 0)), Some(OpusError::Head));
         let mut bad_magic = head(2, 0);
@@ -544,7 +571,7 @@ mod tests {
 
     #[test]
     fn tags_without_a_cover() {
-        let t = opus_tags("Song", "", "", &[], "");
+        let t = opus_tags(&text("Song", "", ""), &[], "");
         let mut e = b"OpusTags".to_vec();
         e.extend_from_slice(&6u32.to_le_bytes());
         e.extend_from_slice(b"Maglev");
@@ -553,25 +580,39 @@ mod tests {
         e.extend_from_slice(b"TITLE=Song");
         assert_eq!(t, e);
         // Both fields, in this order.
-        let both = opus_tags("Song", "Band", "", &[], "");
+        let both = opus_tags(&text("Song", "Band", ""), &[], "");
         assert!(both.ends_with(b"\x0b\0\0\0ARTIST=Band"));
         assert_eq!(u32::from_le_bytes(both[18..22].try_into().unwrap()), 2);
     }
 
     #[test]
+    fn album_and_track_come_after_the_artist_and_the_total_needs_a_track() {
+        let t = opus_tags(&SongTags { title: "Song", artist: "Band", album: "Récord", track: 4, track_total: 10, lyrics: "" }, &[], "");
+        assert_eq!(u32::from_le_bytes(t[18..22].try_into().unwrap()), 5);
+        let mut want = Vec::new();
+        for c in ["ALBUM=Récord", "TRACKNUMBER=4", "TRACKTOTAL=10"] {
+            want.extend_from_slice(&(c.len() as u32).to_le_bytes());
+            want.extend_from_slice(c.as_bytes());
+        }
+        assert!(t.ends_with(&want));
+        // A total without a track says nothing.
+        assert_eq!(opus_tags(&SongTags { track_total: 9, ..text("Song", "", "") }, &[], ""), opus_tags(&text("Song", "", ""), &[], ""));
+    }
+
+    #[test]
     fn lyrics_are_a_lyrics_comment_after_the_artist_and_too_long_lyrics_are_left_out() {
         let words = "One\nTwo";
-        let t = opus_tags("Song", "Band", words, &[], "");
+        let t = opus_tags(&text("Song", "Band", words), &[], "");
         let want = format!("LYRICS={words}");
         assert!(t.ends_with(&[&(want.len() as u32).to_le_bytes()[..], want.as_bytes()].concat()));
         assert_eq!(u32::from_le_bytes(t[18..22].try_into().unwrap()), 3);
         let long = "a".repeat(MAX_LYRICS_BYTES + 1);
-        assert_eq!(opus_tags("Song", "", &long, &[], ""), opus_tags("Song", "", "", &[], ""));
+        assert_eq!(opus_tags(&text("Song", "", &long), &[], ""), opus_tags(&text("Song", "", ""), &[], ""));
     }
 
     #[test]
     fn tags_with_a_cover() {
-        let t = opus_tags("", "Band", "", &[1, 2, 3], "image/jpeg");
+        let t = opus_tags(&text("", "Band", ""), &[1, 2, 3], "image/jpeg");
         assert_eq!(u32::from_le_bytes(t[18..22].try_into().unwrap()), 2);
         let tail = String::from_utf8(t[22..].to_vec()).unwrap_or_default();
         assert!(tail.contains("ARTIST=Band"));
@@ -588,7 +629,7 @@ mod tests {
         assert!(t.windows(tag.len()).any(|w| w == tag.as_bytes()));
         // Too big a cover is dropped, not an error.
         let big = vec![0u8; MAX_COVER_BYTES + 1];
-        assert_eq!(u32::from_le_bytes(opus_tags("", "", "", &big, "image/jpeg")[18..22].try_into().unwrap()), 0);
+        assert_eq!(u32::from_le_bytes(opus_tags(&SongTags::default(), &big, "image/jpeg")[18..22].try_into().unwrap()), 0);
     }
 
     #[test]
@@ -613,7 +654,7 @@ mod tests {
         let all = packets(&pages);
         assert_eq!(all.len(), 2 + pkts.len());
         assert_eq!(all[0].0, h);
-        assert_eq!(all[1].0, opus_tags("Title", "Artist", "", &cover, "image/jpeg"));
+        assert_eq!(all[1].0, opus_tags(&text("Title", "Artist", ""), &cover, "image/jpeg"));
         for (i, p) in pkts.iter().enumerate() {
             assert_eq!(&all[2 + i].0, p);
         }
@@ -698,7 +739,7 @@ mod tests {
 
     #[test]
     fn a_bad_packet_is_refused() {
-        let mut w = OggOpusWriter::new(Vec::new(), 1, &head(2, 0), "", "", "", &[], "").unwrap();
+        let mut w = OggOpusWriter::new(Vec::new(), 1, &head(2, 0), &SongTags::default(), &[], "").unwrap();
         assert_eq!(w.write_packet(&[]), Err(OpusError::Packet));
     }
 
@@ -714,12 +755,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("maglev-opus-{}", new_serial()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.opus");
-        let mut f = OpusFile::create(&path, &head(2, 312), "T", "A", "", &[], "").unwrap();
+        let mut f = OpusFile::create(&path, &head(2, 312), &text("T", "A", ""), &[], "").unwrap();
         f.write(&packet(50, 3)).unwrap();
         f.finish().unwrap();
         let pages = parse_pages(&std::fs::read(&path).unwrap());
         assert_eq!(pages.len(), 3);
-        assert!(OpusFile::create(&path, &head(2, 312), "", "", "", &[], "").is_err());
+        assert!(OpusFile::create(&path, &head(2, 312), &SongTags::default(), &[], "").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

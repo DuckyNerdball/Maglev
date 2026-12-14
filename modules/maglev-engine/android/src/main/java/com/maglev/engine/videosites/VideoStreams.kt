@@ -143,10 +143,12 @@ internal object AudioAdd {
         // The converter implies the extraction, as the Download options screen sends it.
         base.remove("extractAudio")
         base["name"] = VideoSiteInfo.fileName(info, row).substringBeforeLast('.') + ".mp3"
-        val mp3 = LinkedHashMap<String, Any?>(extra)
+        val mp3 = LinkedHashMap<String, Any?>()
         mp3["audioFormat"] = "mp3"
         mp3["mp3Bitrate"] = AudioLadder.mp3Kbps(choice.prefs.mp3)
         mp3.putAll(AudioLadder.tagOptions(info, coverPath))
+        // The caller's options go last, as on the other routes (a playlist's track number is only sent when the read has none).
+        mp3.putAll(extra)
         return if (row.stream != null) VideoStreams.addStream(base + mp3, row.video.url, row.height, true)
         else EngineHost.addDownload(row.video.url, base + mp3)
     }

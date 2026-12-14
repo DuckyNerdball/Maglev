@@ -482,7 +482,7 @@ async fn m4a_download_waits_for_its_tags_with_album_and_track() {
     let dir = tmpdir("m4a_tags");
     let port = serve().await;
     let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
-    let opts = r#"{"segments":1,"audio_format":"m4a","name":"Song.mp4","audio_title":"T","audio_artist":"A","audio_album":"Al","audio_track":4,"headers":{"User-Agent":"PageUA/1","Referer":"https://page.test/v","Origin":"https://page.test","Cookies":[{"host":"127.0.0.1","cookie":"sid=abc"}]}}"#;
+    let opts = r#"{"segments":1,"audio_format":"m4a","name":"Song.mp4","audio_title":"T","audio_artist":"A","audio_album":"Al","audio_track":4,"audio_track_total":12,"headers":{"User-Agent":"PageUA/1","Referer":"https://page.test/v","Origin":"https://page.test","Cookies":[{"host":"127.0.0.1","cookie":"sid=abc"}]}}"#;
     d.add(&format!("http://127.0.0.1:{port}/a.mp4"), opts).unwrap();
     let snap = wait_state(&d, "verifying").await;
     assert_eq!(snap["name"], "Song.m4a");
@@ -491,6 +491,7 @@ async fn m4a_download_waits_for_its_tags_with_album_and_track() {
     assert_eq!(snap["audio_convert"]["format"], "m4a");
     assert_eq!(snap["audio_convert"]["album"], "Al");
     assert_eq!(snap["audio_convert"]["track"], 4);
+    assert_eq!(snap["audio_convert"]["track_total"], 12);
     assert_eq!(snap["audio_convert"]["as_is"], true);
     assert!(dir.join("Song.m4a.part").is_file());
 }
@@ -498,7 +499,7 @@ async fn m4a_download_waits_for_its_tags_with_album_and_track() {
 #[test]
 fn a_record_saved_before_m4a_tags_still_loads() {
     let old: AudioConvert = serde_json::from_str(r#"{"format":"opus","kbps":0,"title":"T","artist":"A","cover_path":""}"#).unwrap();
-    assert_eq!((old.album.as_str(), old.track, old.as_is), ("", 0, false));
+    assert_eq!((old.album.as_str(), old.track, old.track_total, old.as_is), ("", 0, 0, false));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

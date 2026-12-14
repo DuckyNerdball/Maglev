@@ -903,7 +903,7 @@ export interface DownloadSnapshot {
   /** A stream of one MPEG-TS track that the engine rewraps into the MP4 `<name>` once it is in. If that can't be done it finishes as a `.ts` instead, with no error. */
   remuxToMp4?: boolean;
   /** Set when the download's sound is converted after downloading: `mp3` (made again, `kbps` 0 is variable bit rate) or `opus` (the Opus sound rewrapped as it is, `kbps` 0). */
-  audioConvert?: { format: 'mp3' | 'opus' | 'm4a'; kbps: number; title: string; artist: string; coverPath: string; album?: string; track?: number; asIs?: boolean } | null;
+  audioConvert?: { format: 'mp3' | 'opus' | 'm4a'; kbps: number; title: string; artist: string; coverPath: string; album?: string; track?: number; trackTotal?: number; asIs?: boolean } | null;
   /** While `muxNeeded` and a sound conversion runs: how far it is, 0 to 1000 thousandths. `null` is unknown (show "Making MP3…" with no number); 1000 means the file is in place and the engine is taking it (show "Finishing"). */
   muxProgress?: number | null;
   /**
@@ -1192,9 +1192,11 @@ export interface DownloadOptions {
   /** Written into the MP3, Opus or M4A file as its title and artist (the song's artists, else the uploader), when not empty. */
   audioTitle?: string;
   audioArtist?: string;
-  /** Written into an M4A as its album and track number (1 to 65535), when given. */
+  /** Written into the MP3, Opus or M4A file as its album and track number (1 to 65535), when given. */
   audioAlbum?: string;
   audioTrack?: number;
+  /** How many songs the album or playlist holds, written with `audioTrack` ("3/12"). Dropped without a track or when smaller than it. */
+  audioTrackTotal?: number;
   /**
    * The site's own subtitle track (its language code) to try first as the song's lyrics, when the Lyrics setting is
    * on: one in the video's own language (`lyricsCaptionsOf`). Kotlin only; never sent to Rust.
@@ -1924,6 +1926,9 @@ export interface VideoQueueRequest {
     kind?: 'photo' | 'video';
     /** The entry's place in the playlist as digits ("01"): its file is named "01 - Title". */
     number?: string;
+    /** The entry's place in the whole album or playlist (1-based) and the list's size: a song's track number in its tags. */
+    trackNumber?: number;
+    totalTracks?: number;
   }[];
 }
 
@@ -1972,6 +1977,9 @@ export interface VideoQueueEntry {
   kind?: 'photo' | 'video' | null | LinkEntryKind;
   /** The playlist position ("01") the file name starts with, when the queue numbers its files. */
   number?: string | null;
+  /** The entry's place in the album or playlist and the list's size, sent back on a Try again so a song keeps its track number. */
+  trackNumber?: number | null;
+  totalTracks?: number | null;
   result: VideoQueueEntryResult;
   /** The read's error code, set with `failed`. */
   code?: string | null;

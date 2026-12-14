@@ -67,9 +67,19 @@ internal object Mp3Converter {
     /**
      * What to make: [kbps] 0 is variable bit rate (about 190 kbps on music), otherwise a constant rate of that many kbps (96, 128, 192, 256, 320). [cover]
      * is the picture as a JPEG already sized for a tag (see [prepareCover]), empty for none. [lyrics] are the song's words
-     * as plain text (no LRC timestamps: `USLT` is unsynced), empty for none.
+     * as plain text (no LRC timestamps: `USLT` is unsynced), empty for none. [album] is empty for none; [track] is the song's
+     * place on its album or in its playlist and [trackTotal] that list's size, each 0 when unknown.
      */
-    class Spec(val kbps: Int, val title: String, val artist: String, val cover: ByteArray, val lyrics: String = "")
+    class Spec(
+        val kbps: Int,
+        val title: String,
+        val artist: String,
+        val cover: ByteArray,
+        val lyrics: String = "",
+        val album: String = "",
+        val track: Int = 0,
+        val trackTotal: Int = 0,
+    )
 
     /** Decodes [source] and writes the MP3 to [dest]. Polls [isCancelled] between chunks; reports thousandths (-1 = unknown). */
     fun convert(source: File, dest: File, spec: Spec, isCancelled: () -> Boolean, onProgress: (Int) -> Unit) {
@@ -166,7 +176,7 @@ internal object Mp3Converter {
                             openRate = rate
                             openChannels = encoderChannels(channels)
                             openRawChannels = channels
-                            handle = NativeCore.nativeMp3Open(dest.path, rate, openChannels, spec.kbps, spec.title, spec.artist, spec.lyrics, spec.cover)
+                            handle = NativeCore.nativeMp3Open(dest.path, rate, openChannels, spec.kbps, spec.title, spec.artist, spec.album, spec.track, spec.trackTotal, spec.lyrics, spec.cover)
                             if (handle == NATIVE_OPEN_NO_SPACE) { handle = 0L; throw StreamMuxer.MuxException(STORAGE_FULL) }
                             if (handle <= 0L) { handle = 0L; throw StreamMuxer.MuxException(FAILED) }
                             // Whole frames per read, so a downmix never splits one.

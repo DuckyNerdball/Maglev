@@ -45,6 +45,8 @@ pub struct Mp4Tags {
     pub artist: String,
     pub album: String,
     pub track: u16,
+    /// How many songs the album or playlist holds, 0 for unknown. Only written with a track.
+    pub track_total: u16,
     /// The song's words as plain text (`©lyr` is unsynced; Kotlin strips LRC timestamps). Left out when longer than
     /// [`MAX_LYRICS`].
     pub lyrics: String,
@@ -294,6 +296,7 @@ fn new_items(tags: &Mp4Tags) -> (Vec<u8>, Vec<[u8; 4]>) {
         // Reserved, the track, the total (0: unknown), reserved.
         let mut p = [0u8; 8];
         p[2..4].copy_from_slice(&tags.track.to_be_bytes());
+        p[4..6].copy_from_slice(&tags.track_total.to_be_bytes());
         out.extend(item(b"trkn", 0, &p));
         written.push(*b"trkn");
     }
@@ -1050,6 +1053,15 @@ mod tests {
         assert!(item_of(&out, &ALB).is_none());
         assert!(item_of(&out, b"trkn").is_none());
         media_intact(&out);
+    }
+
+    #[test]
+    fn trkn_carries_the_total_when_known() {
+        let out = tag(&song(true, false, &[]), &Mp4Tags { track: 3, track_total: 12, ..tags() }, true).unwrap();
+        assert_eq!(item_of(&out, b"trkn"), Some((0, vec![0, 0, 0, 3, 0, 12, 0, 0])));
+        // A total without a track says nothing.
+        let out = tag(&song(true, false, &[]), &Mp4Tags { track: 0, track_total: 12, ..tags() }, true).unwrap();
+        assert!(item_of(&out, b"trkn").is_none());
     }
 
     #[test]
