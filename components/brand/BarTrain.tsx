@@ -1,22 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { PixelRatio, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
 import { useReduceMotion } from '../motion/useReduceMotion';
 import { MARK_BODY, MARK_LINES, MARK_RAILS } from './markPaths';
 
-/** The whole arrival: glide, dock, bounce and sparks all end inside it, and the bar holds the line no longer. */
+/** The whole arrival: the glide ends inside it and the train stands at the dock for the rest; the bar holds no longer. */
 export const TRAIN_MS = 1600;
-/** The glide from the left edge to just past the dock (the one overshoot). */
+/** The glide from the left edge to the dock, one ease-out run that stops there: no overshoot. */
 const GLIDE_MS = 760;
-/** Back from the overshoot to the dock. */
-const SETTLE_MS = 200;
-/** dp the train runs past the dock before it settles back. */
-const BOUNCE = 3;
-/** The sparks pop when the train first reaches the dock and are gone before the arrival ends. */
-const SPARK_MS = 600;
-/** The size of one spark pixel, in dp. */
-const SPARK = 2;
 
 /**
  * The brand mark drawn as pixels: each cell is 1 dp, read from the mark's own paths (markPaths.ts) on a 2-unit grid,
@@ -145,61 +137,38 @@ const TRAIN = sprite();
 export const TRAIN_W = TRAIN.w;
 export const TRAIN_H = TRAIN.h;
 
-/** Room above the train for the sparks to rise into. */
-const SPARK_ROOM = 16;
-/**
- * Where the sparks start: over the sloped nose, a few dp in from its tip and halfway up, which is open card, so a lime
- * spark is never drawn on the lime body where it can't be seen.
- */
-const SPARK_IN = 4;
-const SPARK_UP = Math.round(TRAIN_H / 2);
-/** Four sparks from the nose where it docks: where each ends up, in dp, never right of the dock's edge. */
-const SPARKS = [
-  { dx: -9, dy: -9 },
-  { dx: -4, dy: -14 },
-  { dx: 0, dy: -11 },
-  { dx: 2, dy: -6 },
-];
-
 /** Moves land on whole device pixels, so the pixel train never blurs between two of them. */
 const PX = PixelRatio.get();
 
 /**
  * The brand's maglev train, gliding along the message bar's rail when a batch has gone in. It rides inside a box the
  * bar gives it ([left], [right] and [bottom] are the bar's insets: its padding, the chevron, and the rail's height),
- * so it comes in clipped by the box's straight left edge, not by the card's round corner, sits on the rail, and docks
- * just left of the chevron with one small overshoot, then four lime sparks pop from its nose. With Remove animations
- * on it isn't drawn: the check and the full rail say it.
+ * so it comes in clipped by the box's straight left edge, not by the card's round corner, sits on the rail, and glides
+ * once to just left of the chevron, where it stops. With Remove animations on it isn't drawn: the check and the full
+ * rail say it.
  */
 export function BarTrain({ left, right, bottom }: { left: number; right: number; bottom: number }) {
   const reduce = useReduceMotion();
   const { colors } = useTheme();
   const [boxW, setBoxW] = useState(0);
   const x = useSharedValue(-TRAIN_W);
-  const sparks = useSharedValue(0);
-  const dock = Math.max(0, boxW - TRAIN_W - BOUNCE);
+  const dock = Math.max(0, boxW - TRAIN_W);
 
   useEffect(() => {
     if (reduce || boxW <= 0) return;
     x.value = -TRAIN_W;
-    sparks.value = 0;
-    // The owner-approved arrival: one glide with an overshoot and sparks, longer than motion.duration.max on purpose.
-    x.value = withSequence(
-      withTiming(dock + BOUNCE, { duration: GLIDE_MS, easing: Easing.out(Easing.cubic) }), // design-exception: the train's one glide
-      withTiming(dock, { duration: SETTLE_MS, easing: Easing.inOut(Easing.quad) }), // design-exception: the dock's bounce back
-    );
-    sparks.value = withDelay(GLIDE_MS, withTiming(1, { duration: SPARK_MS, easing: Easing.linear })); // design-exception: sparks pop and fade over 600 ms
-  }, [reduce, boxW, dock, x, sparks]);
+    // The owner-approved arrival: one plain glide, longer than motion.duration.max on purpose so the train reads.
+    x.value = withTiming(dock, { duration: GLIDE_MS, easing: Easing.out(Easing.cubic) }); // design-exception: the train's one glide
+  }, [reduce, boxW, dock, x]);
 
   const trainStyle = useAnimatedStyle(() => ({ transform: [{ translateX: Math.round(x.value * PX) / PX }] }));
 
   const onLayout = (e: LayoutChangeEvent) => setBoxW(Math.floor(e.nativeEvent.layout.width));
 
   if (reduce) return null;
-  const nose = dock + TRAIN_W - SPARK_IN;
   return (
     <View
-      style={[styles.box, { left, right, bottom, height: TRAIN_H + SPARK_ROOM }]}
+      style={[styles.box, { left, right, bottom, height: TRAIN_H }]}
       onLayout={onLayout}
       pointerEvents="none"
       importantForAccessibility="no-hide-descendants"
@@ -215,24 +184,8 @@ export function BarTrain({ left, right, bottom }: { left: number; right: number;
           ))}
         </Animated.View>
       ) : null}
-      {boxW > 0
-        ? SPARKS.map((s) => <Spark key={`${s.dx}:${s.dy}`} progress={sparks} left={nose} bottom={SPARK_UP} dx={s.dx} dy={s.dy} color={colors.accent} />)
-        : null}
     </View>
   );
-}
-
-/** One lime pixel: fully lit while it pops up, then it fades. Its steps are whole dp, like the train's pixels. */
-function Spark({ progress, left, bottom, dx, dy, color }: { progress: SharedValue<number>; left: number; bottom: number; dx: number; dy: number; color: string }) {
-  const style = useAnimatedStyle(() => {
-    const p = progress.value;
-    const rise = Easing.out(Easing.quad)(p);
-    return {
-      opacity: p <= 0 ? 0 : interpolate(p, [0, 0.55, 1], [1, 1, 0]),
-      transform: [{ translateX: Math.round(dx * rise) }, { translateY: Math.round(dy * rise) }],
-    };
-  });
-  return <Animated.View style={[styles.spark, { left, bottom, backgroundColor: color }, style]} />;
 }
 
 const styles = StyleSheet.create({
@@ -240,5 +193,4 @@ const styles = StyleSheet.create({
   box: { position: 'absolute', overflow: 'hidden' },
   train: { position: 'absolute', left: 0, bottom: 0 },
   cell: { position: 'absolute' },
-  spark: { position: 'absolute', width: SPARK, height: SPARK },
 });

@@ -2374,6 +2374,9 @@ export const transfersMenuCopy = {
   openFolder: 'Open download folder',
   openFolderBody: 'Shows your downloads in the Files app.',
   openFolderFailed: "Couldn't open the download folder. Open your Files app and look in Downloads.",
+  /** Shown while a message on the message bar is hidden: puts every hidden one back. */
+  showHidden: (n: number) => `Show hidden messages (${n})`,
+  showHiddenBody: 'Puts the messages you hid back on the bar.',
 } as const;
 
 // ---------------------------------------------------------------------------------------------
@@ -2478,7 +2481,8 @@ export const existingFile = {
 /** The message bar above Transfers: one line for what is not one download (see handbook/designs/message-bar.md). */
 export const messageBarCopy = {
   notices: {
-    hidden: 'Message bar hidden.',
+    /** After a swipe hid one message: its Undo brings back only that one. */
+    hidden: 'Message hidden.',
     /** Once, for someone who had blocked the old Problems channel: where those notices went. */
     needsYou: "Videos and links that couldn't be added now send a notification.",
     undoFailed: "Couldn't remove the links you added. Try again.",
@@ -2493,9 +2497,19 @@ export const messageBarCopy = {
   undo: 'Undo',
   tryAgain: 'Try again',
   openSettings: 'Open settings',
-  /** A batch's or playlist's line while it is being added (folded, each item's words joined). One link has no count. */
+  /** A batch's or playlist's line while it is being added (the folded bar's words when it leads). One link has no count. */
   adding: (done: number, total: number, noun: 'links' | 'videos' | null) =>
     total === 1 ? `Adding 1 ${noun === 'videos' ? 'video' : 'link'}` : `Adding ${done} of ${total}${noun ? ` ${noun}` : ''}`,
+  /**
+   * What a screen reader hears when links being added start to lead the bar: the batch's size and not how many are in
+   * yet, so it is said once per batch, and a new batch leading says it again.
+   */
+  addingAnnounce: (total: number, noun: 'links' | 'videos') =>
+    total === 1 ? (noun === 'videos' ? 'Adding 1 video' : 'Adding 1 link') : `Adding ${total} ${noun}`,
+  /** What a screen reader hears when Boost leads the bar, the same for every Boost state: its details are in the open bar. */
+  boostAnnounce: 'Boost',
+  /** The muted count after the lead's words: how many more items the bar holds. */
+  more: (n: number) => `+${n}`,
   /** The bar's line while the train docks. */
   arrived: (n: number, batch: boolean) => {
     const noun = batch ? 'link' : 'video';
@@ -2506,7 +2520,12 @@ export const messageBarCopy = {
   label: (n: number, line: string) => `Message bar, ${n} ${n === 1 ? 'item' : 'items'}. ${line}`,
   openHint: 'Shows the details.',
   foldHint: 'Hides the details.',
-  hide: 'Hide the message bar',
+  /** The screen reader's action on one open message. */
+  hideOne: 'Hide this message',
+  /** The screen reader's action on the folded bar: it hides the message its line names. */
+  hideLead: 'Hide the message on the bar',
+  /** The same action while the train plays: it ends the arrival's line ("All 8 links added"). */
+  hideArrival: (line: string) => `Hide "${line}"`,
 } as const;
 
 /** Rows in the Transfers list for links and videos that aren't transfers yet. */
