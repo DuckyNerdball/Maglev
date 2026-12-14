@@ -12,6 +12,7 @@ interface Props {
   onClose: () => void;
   state: TorrentState;
   onCopyMagnet: () => void;
+  onShareMagnet: () => void;
   onSaveTorrent: () => void;
   onSpeedLimit: () => void;
   onMove: () => void;
@@ -31,13 +32,14 @@ interface Props {
   returnFocusRef?: React.RefObject<any>;
 }
 
-/** Detail overflow: two quick actions (Share and Open folder are the page's own buttons), then the settings-like rows, then Fix problems. */
+/** Detail overflow: three quick actions (Open folder is the page's own button), then the settings-like rows, then Fix problems. */
 export function TorrentMoreSheet({
   visible,
   onClose,
   returnFocusRef,
   state,
   onCopyMagnet,
+  onShareMagnet,
   onSaveTorrent,
   onSpeedLimit,
   onMove,
@@ -55,6 +57,7 @@ export function TorrentMoreSheet({
     <Sheet visible={visible} onClose={onClose} title="Torrent options" returnFocusRef={returnFocusRef}>
       <IconActionRow
         actions={[
+          { key: 'share', icon: 'share', label: 'Share', onPress: onShareMagnet },
           { key: 'copy', icon: 'magnet', label: 'Copy link', onPress: onCopyMagnet },
           { key: 'delete', icon: 'trash', label: 'Delete', destructive: true, onPress: onDelete },
         ]}
