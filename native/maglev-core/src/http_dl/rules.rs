@@ -99,13 +99,29 @@ pub fn url_looks_like_file(url: &str) -> bool {
     )
 }
 
-fn is_html(content_type: Option<&str>) -> bool {
+/// A web page: HTML or XHTML. Never the file, whatever the link looks like (an HTML file download is rare).
+pub fn is_page(content_type: Option<&str>) -> bool {
     content_type
         .map(|c| {
             let c = c.trim().to_ascii_lowercase();
             c.starts_with("text/html") || c.starts_with("application/xhtml")
         })
         .unwrap_or(false)
+}
+
+/// An answer that does not look like file bytes: a page, any text, JSON (an API's `{"error": ...}`), or no type at
+/// all. Only used on an answer to a resume, where the probe already said what the file is: a host whose link ran
+/// out answers with one of these, often as 200 and often with no length or validator.
+pub fn not_a_file(content_type: Option<&str>) -> bool {
+    let Some(c) = content_type else {
+        return true;
+    };
+    let main = c.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    main.is_empty()
+        || is_page(Some(main.as_str()))
+        || main.starts_with("text/")
+        || main == "application/json"
+        || main.ends_with("+json")
 }
 
 /// An HLS or DASH playlist, by its type or by the end of the link's path.
@@ -123,7 +139,7 @@ pub fn classify_probe(status: u16, h: &Headers, url: &str) -> ProbeVerdict {
     match status {
         200 | 206 => {
             // A web page is never the file, whatever the URL looks like (an HTML file download is rare).
-            if is_html(h.content_type.as_deref()) {
+            if is_page(h.content_type.as_deref()) {
                 return ProbeVerdict::Html;
             }
             if is_playlist(h.content_type.as_deref(), url) {
@@ -245,17 +261,18 @@ pub fn judge_get(
     ranged: bool,
 ) -> Reply {
     let reply = judge_response(status, h, held, total, ranged);
+    // Writing from 0 over bytes already held needs proof that it is the same file; with nothing held, only a header
+    // that disagrees stops it.
+    let same_file = || if held > 0 { proves_same_file(h, total, validator) } else { may_be_same_file(h, total, validator) };
     let offset = match &reply {
         Reply::Body { offset, .. } => *offset,
-        Reply::Event(Event::Got200OnResume) if !may_be_same_file(h, total, validator) => {
-            return Reply::Event(Event::ValidatorChanged);
-        }
+        Reply::Event(Event::Got200OnResume) if !same_file() => return Reply::Event(Event::ValidatorChanged),
         _ => return reply,
     };
-    if is_html(h.content_type.as_deref()) {
+    if is_page(h.content_type.as_deref()) {
         return Reply::Event(Event::NotAFile);
     }
-    if offset == 0 && !may_be_same_file(h, total, validator) {
+    if offset == 0 && !same_file() {
         return Reply::Event(Event::ValidatorChanged);
     }
     reply
@@ -269,12 +286,52 @@ fn may_be_same_file(h: &Headers, total: Option<u64>, validator: Option<&str>) ->
             return false;
         }
     }
-    if let (Some(a), Some(b)) = (validator, pick_validator(h.etag.as_deref(), h.last_modified.as_deref())) {
-        if a != b {
-            return false;
-        }
+    validator.is_none_or(|v| validator_matches(h, v) != Some(false))
+}
+
+/// A whole-file answer proves it is the stored file: every value stored is sent back and equal. Starting over
+/// empties the part file, so a missing header is no proof (an expired link's chunked JSON or plain text error has no
+/// length and no ETag), and a record with nothing stored to compare has no proof either.
+fn proves_same_file(h: &Headers, total: Option<u64>, validator: Option<&str>) -> bool {
+    if total.is_none() && validator.is_none() {
+        return false;
     }
-    true
+    if total.is_some() && h.content_length != total {
+        return false;
+    }
+    validator.is_none_or(|v| validator_matches(h, v) == Some(true))
+}
+
+/// A stored validator is a strong ETag or a date (`pick_validator`). Each is compared with the header of its own
+/// kind: an ETag with the answer's ETag (a weak `W/` mark is dropped, since a CDN in front of the server adds it
+/// to the same tag), a date with `Last-Modified`. None when the answer does not send that header.
+pub(crate) fn validator_matches(h: &Headers, stored: &str) -> Option<bool> {
+    let stored = stored.trim();
+    let is_date = !stored.starts_with('"') && (stored.to_ascii_uppercase().ends_with("GMT") || stored.contains(", "));
+    let got = if is_date {
+        h.last_modified.as_deref().map(str::trim)
+    } else {
+        h.etag.as_deref().map(|e| {
+            let e = e.trim();
+            e.strip_prefix("W/").or_else(|| e.strip_prefix("w/")).unwrap_or(e)
+        })
+    };
+    got.filter(|g| !g.is_empty()).map(|g| g == stored)
+}
+
+/// A ranged request that holds bytes from `start` got something that is not the file. A page always counts. Text or
+/// JSON (and, on a 200, no type at all) counts unless the answer is plainly the file: a 200 that proves it is the
+/// stored file (a server that ignores `Range`), or a 206 whose `Content-Range` starts where we asked (a `.txt` or
+/// `.csv` file is text too).
+pub fn resume_met_a_page(status: u16, h: &Headers, start: u64, total: Option<u64>, validator: Option<&str>) -> bool {
+    let ct = h.content_type.as_deref();
+    let starts_at = || matches!(h.content_range.as_deref().and_then(parse_content_range), Some((Some(a), _, _)) if a == start);
+    match status {
+        200 => is_page(ct) || (not_a_file(ct) && !proves_same_file(h, total, validator)),
+        // A 206 with no type at all is left to the range checks, which keep the bytes when it does not fit.
+        206 => is_page(ct) || (ct.is_some() && not_a_file(ct) && !starts_at()),
+        _ => false,
+    }
 }
 
 /// A record with no validator has no `If-Range` to say "still the same file", so the 206 to its plain `Range` must
@@ -1079,7 +1136,8 @@ mod tests {
             judge_get(206, &ranged_206(1000, 5000), 1000, Some(5000), Some("\"v\""), true),
             Reply::Body { offset: 1000, total: Some(5000) }
         );
-        assert_eq!(judge_get(200, &h(), 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
+        let same = Headers { content_length: Some(5000), etag: Some("\"v\"".into()), ..h() };
+        assert_eq!(judge_get(200, &same, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
         assert_eq!(judge_get(404, &h(), 0, None, None, false), Reply::Event(Event::HttpFatal));
     }
 
@@ -1098,6 +1156,56 @@ mod tests {
             judge_get(200, &lm, 1000, None, Some("Mon, 01 Jan 2024 00:00:00 GMT"), true),
             Reply::Event(Event::ValidatorChanged)
         );
+        // No length and no validator (an expired link's chunked JSON, a plain text error): nothing proves the same
+        // file, so the bytes held stay.
+        assert_eq!(judge_get(200, &h(), 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::ValidatorChanged));
+        let length_only = Headers { content_length: Some(5000), ..h() };
+        assert_eq!(
+            judge_get(200, &length_only, 1000, Some(5000), Some("\"v\""), true),
+            Reply::Event(Event::ValidatorChanged)
+        );
+        // Nothing stored to compare is no proof either.
+        assert_eq!(judge_get(200, &same, 1000, None, None, true), Reply::Event(Event::ValidatorChanged));
+        // A whole-file answer to a chunk request (read unranged) over held bytes needs the same proof.
+        assert_eq!(judge_get(200, &h(), 1000, Some(5000), Some("\"v\""), false), Reply::Event(Event::ValidatorChanged));
+        assert_eq!(
+            judge_get(200, &same, 1000, Some(5000), Some("\"v\""), false),
+            Reply::Body { offset: 0, total: Some(5000) }
+        );
+    }
+
+    #[test]
+    fn validators_are_compared_by_kind() {
+        let date = "Mon, 01 Jan 2024 00:00:00 GMT";
+        // A CDN that marks the same tag weak is the same file.
+        let weak = Headers { etag: Some("W/\"v\"".into()), last_modified: Some("Tue, 02 Jan 2024 00:00:00 GMT".into()), ..h() };
+        assert_eq!(validator_matches(&weak, "\"v\""), Some(true));
+        // A stored date is held to Last-Modified, even when the answer now has an ETag too.
+        let both = Headers { etag: Some("\"new\"".into()), last_modified: Some(date.into()), ..h() };
+        assert_eq!(validator_matches(&both, date), Some(true));
+        // A header of the other kind cannot be compared.
+        let lm_only = Headers { last_modified: Some(date.into()), ..h() };
+        assert_eq!(validator_matches(&lm_only, "\"v\""), None);
+        let same = Headers { content_length: Some(5000), etag: Some("W/\"v\"".into()), ..h() };
+        assert_eq!(judge_get(200, &same, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
+    }
+
+    #[test]
+    fn a_resume_that_gets_anything_but_the_file_met_a_page() {
+        let ct = |t: Option<&str>| Headers { content_type: t.map(str::to_string), ..h() };
+        for t in [Some("text/html"), Some("application/xhtml+xml"), Some("text/plain"), Some("application/json"), None] {
+            assert!(resume_met_a_page(200, &ct(t), 1000, Some(5000), Some("\"v\"")), "{t:?}");
+        }
+        // A page is a page even as 206.
+        let page_206 = Headers { content_range: Some("bytes 1000-4999/5000".into()), ..ct(Some("text/html")) };
+        assert!(resume_met_a_page(206, &page_206, 1000, Some(5000), Some("\"v\"")));
+        // A text file's own range, and a whole file the server sent again, are the file.
+        let txt = Headers { content_range: Some("bytes 1000-4999/5000".into()), ..ct(Some("text/csv")) };
+        assert!(!resume_met_a_page(206, &txt, 1000, Some(5000), Some("\"v\"")));
+        let again = Headers { content_length: Some(5000), etag: Some("\"v\"".into()), ..ct(None) };
+        assert!(!resume_met_a_page(200, &again, 1000, Some(5000), Some("\"v\"")));
+        assert!(!resume_met_a_page(200, &ct(Some("application/octet-stream")), 1000, Some(5000), Some("\"v\"")));
+        assert!(!resume_met_a_page(404, &ct(Some("text/html")), 1000, Some(5000), Some("\"v\"")));
     }
 
     // ---- overrun and free space ----

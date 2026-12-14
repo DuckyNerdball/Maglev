@@ -266,10 +266,11 @@ impl Downloads {
                 });
             }
             State::NeedsLink => {
-                rec.error = Some(needs_link_info(rec.status, rec.needs_login, rec.link_login, rec.from_read));
+                rec.error = Some(needs_link_info(rec.status, rec.needs_login, rec.link_login, rec.from_read, rec.page_on_resume));
             }
             State::Downloading | State::Queued | State::Resolving | State::Verifying | State::Finished => {
                 rec.error = None;
+                rec.page_on_resume = false;
             }
             _ => {}
         }
@@ -286,6 +287,7 @@ impl Downloads {
                 Effect::Probe => {
                     rec.status = None;
                     rec.error = None;
+                    rec.page_on_resume = false;
                     let me = self.clone();
                     let id2 = id.to_string();
                     let jh = self.handle.spawn(async move { me.run_probe(id2).await });

@@ -151,8 +151,8 @@ pub enum Event {
     UserResume,
     /// A retryable failure. `attempts` is the number of retries already made.
     Transient { attempts: u32 },
-    /// A 200 to a resume that can still be the same file (its length and validator match what was stored, and it is
-    /// not a web page): the server ignores `Range`, so the file is written again from 0.
+    /// A 200 to a resume that proves it is the same file (it sends back the stored length and validator and they
+    /// match, and it is not a web page): the server ignores `Range`, so the file is written again from 0.
     Got200OnResume,
     ValidatorChanged,
     /// The last look at a link with no ETag or date found other bytes than the ones on disk.

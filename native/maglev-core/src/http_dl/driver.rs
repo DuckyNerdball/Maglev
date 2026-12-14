@@ -562,9 +562,12 @@ fn error_message(e: DlError, status: Option<u16>) -> String {
 /// `read_page`: the link came from a video-site read (`from_read`). Its signed query and the cookies the read set
 /// lived in memory only, so a restart that lost them is an expired link, not a sign in: nobody signed in, and the
 /// app reads the page again for a fresh link, which only `LINK_EXPIRED` and `LINK_REFUSED` trigger.
-fn needs_link_info(status: Option<u16>, needs_login: bool, link_login: bool, read_page: bool) -> DlErrInfo {
+///
+/// `page_on_resume`: the link answered a resume with a web page instead of the file. Nothing was lost to a restart,
+/// so a link that carried a cookie or a signed query has expired; it does not ask for a sign in.
+fn needs_link_info(status: Option<u16>, needs_login: bool, link_login: bool, read_page: bool, page_on_resume: bool) -> DlErrInfo {
     let refused = status == Some(403) && !link_login;
-    let lost = status.is_none() && needs_login;
+    let lost = status.is_none() && needs_login && !page_on_resume;
     let auth = status == Some(401) || (status == Some(403) && link_login) || (lost && !read_page);
     let (code, message) = if refused {
         ("LINK_REFUSED", REFUSED_COPY)

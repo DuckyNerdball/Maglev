@@ -16,7 +16,7 @@ Leaving the page, closing the browser or cancelling puts back what Update link p
 
 A link found in the browser carries the page's cookies, which are kept in memory only. When Android closes Maglev, a download on such a link waits for a new link on restart ("Sign in again"), with its bytes. A link from a video-site read (a signed link, often with the cookies the read set) waits the same way, but as an expired link the app fetches again from its page ("Link expired · Update"): the states are the same, only the words and the refresh differ. A pasted link without secrets stays paused or running as it was.
 
-A resume that gets a web page back instead of the file (a sign-in page, a link that ran out) waits for a new link with its bytes, as an expired link: the page is never written and the part file is never emptied or deleted. A server that answers a resume with the whole file starts over only while its size and ETag or date still match what was saved; otherwise it is `FILE_CHANGED` with the bytes kept until Start over. Both reuse `LinkExpires` and the existing `FILE_CHANGED` path, so the model gains no transition.
+A resume that gets anything but the file back (a sign-in page, an API's JSON error, plain text, a 200 with no type that doesn't prove it is the same file) waits for a new link with its bytes, as an expired link, also for a signed link: the answer is never written and the part file is never emptied or deleted. A split download keeps every part where it was and splits on after the new link. A server that answers a resume with the whole file starts over only when it sends back the saved size and ETag or date and they match; otherwise it is `FILE_CHANGED` with the bytes kept until Start over. Both reuse `LinkExpires` and the existing `FILE_CHANGED` path, so the model gains no transition.
 
 Check it:
 
@@ -99,7 +99,7 @@ stateDiagram-v2
 |---|---|
 | `Probe` | `native/maglev-core/src/http_dl/driver.rs` `do_probe`, from the `Probe` effect, or from `transfer` when the record has no name |
 | `ResumeWrite` | `driver.rs` `transfer`: `recheck_bare` before the first request and after every break or stall of a record with no validator (`run_parts` does it before a split layout goes on), and the strict total in `judge_get`; `finish_checked` reads the spread again at the end (`ChangedAtEnd`) |
-| `Write`, `LinkExpires` | `driver.rs` `transfer` (bytes) and the `Auth` event (`needs_link`), also sent by `driver/transfer.rs` when a resume holding bytes gets a web page back |
+| `Write`, `LinkExpires` | `driver.rs` `transfer` (bytes) and the `Auth` event (`needs_link`), also sent by `driver/transfer.rs` when a resume holding bytes, or a part of a split download, gets a web page back |
 | `RuleHolds`, `RuleClears` | governance: `GovBlock` and `GovClear` in `http_dl/machine.rs` |
 | `YouPause`, `YouResume` | `driver.rs` `pause`, `resume` |
 | `YouTapUpdateOnRunning` | `app/download/[id].tsx` `startUpdateLink`: pauses a downloading download and remembers to run it again (memory only) |

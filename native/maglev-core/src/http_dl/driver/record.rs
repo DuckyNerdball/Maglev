@@ -139,6 +139,11 @@ pub struct DlRecord {
     /// alone, since the add didn't make it on its own.
     #[serde(default)]
     pub kept_existing: bool,
+    /// The link answered a resume with a web page (or anything but the file) while bytes were held, so the download
+    /// waits for a new link as an expired link, not as a sign in. Not saved: on a restart the saved `LINK_EXPIRED`
+    /// error keeps it. Cleared when the download starts again.
+    #[serde(skip)]
+    pub page_on_resume: bool,
 }
 
 impl Default for DlRecord {
@@ -200,6 +205,7 @@ impl Default for DlRecord {
             existing: None,
             adopted: false,
             kept_existing: false,
+            page_on_resume: false,
         }
     }
 }

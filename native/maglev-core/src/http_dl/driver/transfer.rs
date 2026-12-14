@@ -259,6 +259,16 @@ impl Downloads {
             match self.run_parts(&id, &client, segs, fresh, &host, may_refresh).await {
                 PartsEnd::Done | PartsEnd::Stop => return,
                 PartsEnd::Fallback => break,
+                // A part got a web page: the link now leads to a page. The split layout stays on disk, so a new link
+                // goes on from every part's own offset. No status is kept, so the wait reads as an expired link.
+                PartsEnd::Page => {
+                    self.update(&id, |r, _| {
+                        r.status = None;
+                        r.page_on_resume = true;
+                    });
+                    self.dispatch(&id, Event::Auth);
+                    return;
+                }
                 PartsEnd::Expired => {
                     // The parts were refused at the file address: read the share link again and split on from the
                     // saved layout. A run that moved bytes first may do this again next time, and does not count
@@ -362,20 +372,33 @@ impl Downloads {
                     });
                     continue;
                 }
-                if held > 0 && (status == 200 || super::segments::is_html(&headers)) {
+                if held > 0 && (status == 200 || crate::http_dl::rules::is_page(headers.content_type.as_deref())) {
                     // A page again (sent as 200 or as 206), from an address read just now: the bytes held stay, and
                     // the download ends on a page Maglev can't read (Retry reads the share link again).
                     self.dispatch(&id, Event::ShareRefused(DlError::ShareChanged));
                     return;
                 }
             }
-            // A resume answered with a web page (as 200 or as 206) means the link now leads to a page: a sign in, an
-            // address that ran out, a block. Its bytes stay and the download waits for a new link (Change link, Find
-            // it on the page). This comes before `judge_get`, which would take a page sent as 200 for the whole file
-            // again and empty the part file. A split download that meets a page falls back to one connection with
-            // its contiguous bytes held, so it lands here too. No status is kept, so the wait reads as an expired link.
-            if held > 0 && ranged && matches!(status, 200 | 206) && super::segments::is_html(&headers) {
-                self.update(&id, |r, _| r.status = None);
+            // A resume answered with anything but the file (a page, text, JSON, or a 200 with no type that doesn't
+            // prove it is the same file) means the link now leads to a page: a sign in, an address that ran out, a
+            // block, an API's error. Its bytes stay and the download waits for a new link (Change link, Find it on the
+            // page). This comes before `judge_get`, which could take such a 200 for the whole file again and empty the
+            // part file. No status is kept and `page_on_resume` is set, so the wait reads as an expired link even for
+            // a link whose secret query would otherwise ask for a sign in.
+            if held > 0
+                && ranged
+                && crate::http_dl::rules::resume_met_a_page(status, &headers, held, total, validator.as_deref())
+            {
+                if share && !read_again {
+                    // A share link's file address answering like this has usually run out: read the share link again.
+                    read_again = true;
+                    self.update(&id, |_, l| l.direct = None);
+                    continue;
+                }
+                self.update(&id, |r, _| {
+                    r.status = None;
+                    r.page_on_resume = true;
+                });
                 self.dispatch(&id, Event::Auth);
                 return;
             }
@@ -472,9 +495,10 @@ impl Downloads {
                 }
                 Reply::Event(ev) => {
                     let (state, effects) = self.dispatch(&id, ev);
-                    if ev == Event::NotAFile && held == 0 {
+                    if ev == Event::NotAFile && (held == 0 || !ranged) {
                         // A page is never saved: drop the part file. Bytes of the file written before the page came
-                        // stay, so a new link can go on from them.
+                        // stay, so a new link can go on from them; a request that asked for no range was going to
+                        // write from 0 anyway.
                         self.update(&id, |rec, _| delete_partial(rec));
                     }
                     if effects.contains(&Effect::TruncatePart) {
