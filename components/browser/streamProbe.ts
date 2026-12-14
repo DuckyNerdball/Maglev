@@ -73,6 +73,8 @@ export async function probeStreamWithAgents(
   // Every candidate was refused. One page read, with the one UA the app can name for sure.
   // The referer is the player frame, or only its origin when the playlist is on another site; then the native read
   // goes to the tab's page (passed as `referer`) and its iframes instead of the origin's home page.
+  // A typed playlist has no page behind it: the tab's page is an unrelated earlier one, so there is nothing to read.
+  if (t.noReferer) return failed;
   const frameUrl = t.referer || t.pageUrl;
   const ua = t.settingsUa || agents[agents.length - 1] || '';
   if (!frameUrl || !ua) return failed;

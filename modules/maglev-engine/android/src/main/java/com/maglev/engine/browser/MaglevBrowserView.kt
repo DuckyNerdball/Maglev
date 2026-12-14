@@ -1826,7 +1826,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         // A typed file keeps its no-Referer flag on the tray item, so a later tray download sends none either.
         val ua = (userAgent ?: webView.settings.userAgentString).ifEmpty { null }
         val c = FoundClassifier.classifyPage(norm) ?: Classified(kindFromMime(cleanMime), FoundClassifier.extensionOf(norm), null, false)
-        val item = FoundClassifier.item(norm, c, "download", curUrl, curTitle, mime = cleanMime, size = size, userAgent = ua, noReferer = noReferer)
+        val item = FoundClassifier.item(norm, c, "download", curUrl, curTitle, mime = cleanMime, size = size, referer = typedReferer, userAgent = ua, noReferer = noReferer)
         if (item != null && tracker.add(item)) scheduleFlush()
     }
 
@@ -2445,10 +2445,11 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             docUrl = url
             // A new top-level load starts a new document; a server redirect hop continues the current load.
             if (!redirectInFlight) loadedOnce = false
+            // A load that reaches a page is no longer a typed file: its later downloads carry the page as Referer.
+            // WebView reports one page start per committed page, after any server redirects, so clear it on every
+            // commit. A load that turns into a download never commits a page, so the typed-file case keeps its flag.
+            clearTypedLoad()
             if (!redirectInFlight) {
-                // A load that reaches a page is no longer a typed file: its later downloads carry the page as Referer.
-                // A load that turns into a download never gets here, so the typed-file case keeps its flag.
-                clearTypedLoad()
                 navigationUrl = url
                 // The old document's blobs are gone with it; a copy in flight can't finish.
                 fileJobs.abortAll()
