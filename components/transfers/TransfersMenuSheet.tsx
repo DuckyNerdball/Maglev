@@ -18,6 +18,9 @@ export interface TransfersMenuSheetProps {
   /** The list has at least one row to start a selection on. */
   canSelect: boolean;
   finishedCount: number;
+  /** Messages on the message bar that a swipe hid: while there are any, a row puts them all back. */
+  hiddenMessages: number;
+  onShowHidden: () => void;
   onPauseAll: () => void;
   onResumeAll: () => void;
   onSelect: () => void;
@@ -28,7 +31,7 @@ export interface TransfersMenuSheetProps {
 
 /**
  * The Transfers header menu. Pause all and Resume all show only when they would do something, so the menu never
- * offers a dead row for them; Select and Clear finished stay put (dimmed when empty) so their place does not jump.
+ * offers a dead row for them, and the same for Show hidden messages; Select and Clear finished stay put (dimmed when empty) so their place does not jump.
  * Stop Maglev sits last behind a rule because it is the one row that ends everything.
  */
 export function TransfersMenuSheet(p: TransfersMenuSheetProps) {
@@ -56,6 +59,15 @@ export function TransfersMenuSheet(p: TransfersMenuSheetProps) {
         disabled={p.finishedCount === 0}
         onPress={run(p.onClearFinished)}
       />
+      {p.hiddenMessages > 0 ? (
+        <ListRow
+          icon="bell"
+          title={copy.showHidden(p.hiddenMessages)}
+          subtitle={copy.showHiddenBody}
+          accessibilityLabel={copy.showHidden(p.hiddenMessages)}
+          onPress={run(p.onShowHidden)}
+        />
+      ) : null}
       <ListRow icon="folder" title={copy.openFolder} subtitle={copy.openFolderBody} accessibilityLabel={copy.openFolder} onPress={run(p.onOpenFolder)} />
       <View style={styles.rule} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
       <StopMaglevRow onPress={run(p.onStop)} />

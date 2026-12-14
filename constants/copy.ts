@@ -2358,6 +2358,9 @@ export const transfersMenuCopy = {
   openFolder: 'Open download folder',
   openFolderBody: 'Shows your downloads in the Files app.',
   openFolderFailed: "Couldn't open the download folder. Open your Files app and look in Downloads.",
+  /** Shown while a message on the message bar is swiped away: puts every hidden one back. */
+  showHidden: (n: number) => `Show hidden messages (${n})`,
+  showHiddenBody: 'Puts the messages you swiped away back on the bar.',
 } as const;
 
 // ---------------------------------------------------------------------------------------------
@@ -2462,7 +2465,8 @@ export const existingFile = {
 /** The message bar above Transfers: one line for what is not one download (see handbook/designs/message-bar.md). */
 export const messageBarCopy = {
   notices: {
-    hidden: 'Message bar hidden.',
+    /** After a swipe hid one message: its Undo brings back only that one. */
+    hidden: 'Message hidden.',
     /** Once, for someone who had blocked the old Problems channel: where those notices went. */
     needsYou: "Videos and links that couldn't be added now send a notification.",
     undoFailed: "Couldn't remove the links you added. Try again.",
@@ -2500,7 +2504,10 @@ export const messageBarCopy = {
   label: (n: number, line: string) => `Message bar, ${n} ${n === 1 ? 'item' : 'items'}. ${line}`,
   openHint: 'Shows the details.',
   foldHint: 'Hides the details.',
-  hide: 'Hide the message bar',
+  /** The screen reader's action on one open message. */
+  dismissOne: 'Dismiss this message',
+  /** The screen reader's action on the folded bar: it dismisses the message it names. */
+  dismissLead: 'Dismiss the first message',
 } as const;
 
 /** Rows in the Transfers list for links and videos that aren't transfers yet. */

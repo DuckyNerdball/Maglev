@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useIsFocused } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
@@ -22,7 +22,9 @@ import { OPEN_FORGET_MS, hideable, type MessageItem, type MessageTone } from './
  *   open, fold, a new set of items: the height moves (GROW), new items fade in together (FADE_IN)
  *   content that grew: the height moves at once (GROW); content that shrank: after SHRINK_AFTER_MS, in GROW
  *   the chevron turns in TURN; the rail fades in FADE_IN and its fill moves in GROW
- *   a swipe follows the finger; short of a third it goes back in GROW, past it it flies off in GROW
+ *   a swipe follows the finger; short of a third it goes back in GROW, past it it flies off in GROW. On the folded bar
+ *   it takes the lead: the card comes back in place at once and the next lead's words fade in (FADE_IN). On the open
+ *   bar each row swipes on its own, and the rows after it move up with the height (GROW)
  */
 const EASE = Easing.out(Easing.cubic);
 const GROW = { duration: motion.duration.base, easing: EASE };
@@ -38,7 +40,7 @@ const CHEVRON = 20;
 const RAIL = 2;
 /** The opened items scroll inside this share of the screen's height, so the transfers below never get pushed off. */
 const OPEN_MAX_SHARE = 0.4;
-/** Past this share of the bar's width a swipe hides it; short of it the bar goes back. */
+/** Past this share of the width a swipe hides the message; short of it the card or row goes back. */
 const DISMISS_SHARE = 1 / 3;
 /** An open bar shrinks only after its content has stayed smaller this long, so live words never make it pump. */
 const SHRINK_AFTER_MS = 400;
@@ -50,7 +52,7 @@ export interface Arrival {
 }
 
 export interface MessageBarProps {
-  /** Shown while something holds and the bar wasn't swiped away from all of it, or while the train plays. */
+  /** Shown while something holds that a swipe hasn't hidden, or while the train plays. */
   shown: boolean;
   items: readonly MessageItem[];
   /** The one item the folded bar names (useMessageBar's lead). */
@@ -58,8 +60,10 @@ export interface MessageBarProps {
   /** 0 to 1 while links are being added (the rail), null otherwise. */
   rail: number | null;
   arrival: Arrival | null;
-  /** The swipe went past a third: the screen hides [keys], what the bar held when the finger lifted, and offers Undo. */
-  onDismiss: (keys: readonly string[]) => void;
+  /** A swipe went past a third: the screen hides the one message [key] and offers Undo for it. */
+  onDismiss: (key: string) => void;
+  /** A swipe on the arrival's line: the train ends there. */
+  onDismissArrival: () => void;
 }
 
 /** What the folded line draws: the lead item's icon, words and colour, or the arrival's. */
@@ -72,10 +76,11 @@ interface Line {
 
 /**
  * One line above the Transfers list for the things that are not one download. Folded, it names one item (the lead)
- * and how many more it holds. Tap to open it in place, tap again to fold it, swipe it sideways to hide it. Its height
+ * and how many more it holds. Tap to open it in place, tap again to fold it. Swipe it sideways to hide the message it
+ * names; open, swipe one message's row to hide that one. Its height
  * animates and the card fills it, so the list below moves with the card's edge, with no gap, instead of jumping.
  */
-export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: MessageBarProps) {
+export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDismissArrival }: MessageBarProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const reduce = useReduceMotion();
@@ -94,20 +99,16 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
   // The arrival takes the line (and the train and the lime rail) except from storage full or low space, which leads at
   // once, train or not.
   const trainLine = arriving && view.lead?.kind !== 'danger';
-  // With only items a swipe never hides (storage full, links being added), there is nothing to swipe or to hide.
-  const canHide = view.items.some(hideable);
-  // The keys on the bar now, read when a swipe ends: what it hides is what the person saw, not what came during the
-  // fly-off.
+  // The keys on the bar now: the open bar's set, which its height follows.
   const keysNow = useRef<string[]>([]);
   keysNow.current = view.items.map((i) => i.key);
-  const swiped = useRef<string[]>([]);
-  const snapshot = useCallback(() => {
-    swiped.current = keysNow.current;
-  }, []);
 
   const height = useSharedValue(0);
   const fade = useSharedValue(0);
   const leadFade = useSharedValue(1);
+  // 1 from a swipe on the folded bar until its line names something else: the hidden message's words never flash back
+  // while the card returns to its place.
+  const oldGone = useSharedValue(0);
   const tx = useSharedValue(0);
   const turn = useSharedValue(0);
   const railW = useSharedValue(0);
@@ -118,13 +119,14 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
   // gone OPEN_FORGET_MS, or when Transfers loses focus.
   useEffect(() => {
     if (shown) {
-      // Undo brings the bar back where it was, not off the side it flew to.
+      // Undo brings the bar back where it was, not off the side it flew to, with its words.
       tx.value = 0;
+      oldGone.value = 0;
       return;
     }
     const timer = setTimeout(() => setOpen(false), OPEN_FORGET_MS);
     return () => clearTimeout(timer);
-  }, [shown, tx]);
+  }, [shown, tx, oldGone]);
   useEffect(() => {
     if (!focused) setOpen(false);
   }, [focused]);
@@ -183,19 +185,6 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
     if (reduce) fade.value = shown ? 1 : 0;
     else fade.value = withTiming(shown ? 1 : 0, shown ? FADE_IN : FADE_OUT);
   }, [shown, reduce, fade]);
-
-  // A swipe that hid nothing for good (something new came at the same moment) leaves the bar shown: the card goes
-  // back instead of staying off the side with its height still taken.
-  const [flung, setFlung] = useState(0);
-  const dismissNow = useCallback(() => {
-    onDismiss(swiped.current);
-    setFlung((n) => n + 1);
-  }, [onDismiss]);
-  useEffect(() => {
-    if (flung && shown) tx.value = reduce ? 0 : withTiming(0, GROW);
-    // Only a finished swipe asks; a change of shown is handled above.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flung]);
 
   useEffect(() => {
     turn.value = reduce ? (open ? 1 : 0) : withTiming(open ? 1 : 0, TURN);
@@ -260,6 +249,52 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
   // is one more: the batch it stands for has already left the items (settleItems).
   const others = trainLine ? view.items.length : Math.max(0, view.items.length - 1);
 
+  /*
+   * A swipe on the folded bar hides the message its line names: the lead when a swipe can hide it, or the arrival's
+   * line, which ends the train. The key is read when the finger lifts, so a lead that took over during the fly-off is
+   * never the one hidden. The card then comes back in place at once while the next lead's words fade in; with nothing
+   * left the bar folds away and the card stays off the side until the bar is back.
+   */
+  const swipeKey: string | null = trainLine ? want : view.lead && hideable(view.lead) ? view.lead.key : null;
+  const swipeKeyRef = useRef(swipeKey);
+  swipeKeyRef.current = swipeKey;
+  const swiped = useRef<string | null>(null);
+  const snapshot = useCallback(() => {
+    swiped.current = swipeKeyRef.current;
+  }, []);
+  const hideKey = useCallback(
+    (key: string) => {
+      if (key.startsWith('arrival:')) onDismissArrival();
+      else onDismiss(key);
+    },
+    [onDismiss, onDismissArrival],
+  );
+  const [flung, setFlung] = useState(0);
+  const dismissNow = useCallback(() => {
+    const key = swiped.current;
+    if (key !== null) {
+      oldGone.value = 1;
+      hideKey(key);
+    }
+    setFlung((n) => n + 1);
+  }, [hideKey, oldGone]);
+  useEffect(() => {
+    if (!flung || !shown) return;
+    if (wantRef.current === swiped.current) {
+      // The line still names the same message: nothing was hidden for good (something reviving came at that moment).
+      oldGone.value = 0;
+      tx.value = reduce ? 0 : withTiming(0, GROW);
+    } else {
+      tx.value = 0;
+    }
+    // Only a finished swipe asks; a change of shown is handled above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flung]);
+  // The line naming something else, or the hidden message back as the lead (Undo), shows its words again.
+  useEffect(() => {
+    if (lineKey !== swiped.current || want === swiped.current) oldGone.value = 0;
+  }, [lineKey, want, oldGone]);
+
   const onLaneLayout = useCallback((e: LayoutChangeEvent) => {
     const { x, width: w } = e.nativeEvent.layout;
     setLane((l) => (l.x === x && l.w === w ? l : { x, w }));
@@ -272,12 +307,12 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
     [widthSV],
   );
 
-  // While the train plays the bar can't be swiped: it holds only the arrival, so a swipe would hide nothing and leave
-  // the card off the side until the train ends. The same with nothing hideable on it.
+  // The folded bar swipes when its line names something a swipe can hide; open, each row swipes on its own instead.
+  const canSwipe = !open && swipeKey !== null;
   const pan = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(!arriving && canHide)
+        .enabled(canSwipe)
         .activeOffsetX([-12, 12])
         .failOffsetY([-8, 8])
         .onUpdate((e) => {
@@ -302,7 +337,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
             tx.value = reduce ? 0 : withTiming(0, GROW);
           }
         }),
-    [reduce, dismissNow, snapshot, tx, widthSV, arriving, canHide],
+    [reduce, dismissNow, snapshot, tx, widthSV, canSwipe],
   );
 
   const wrapStyle = useAnimatedStyle(() => ({ height: height.value }));
@@ -314,7 +349,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
     };
   });
   const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
-  const leadStyle = useAnimatedStyle(() => ({ opacity: leadFade.value }));
+  const leadStyle = useAnimatedStyle(() => ({ opacity: leadFade.value * (1 - oldGone.value) }));
   const chevronStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 180}deg` }] }));
   const railStyle = useAnimatedStyle(() => ({ width: railW.value }));
   const trackStyle = useAnimatedStyle(() => ({ opacity: railFade.value }));
@@ -367,9 +402,9 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
                   accessibilityLabel={label}
                   accessibilityHint={open ? copy.foldHint : copy.openHint}
                   accessibilityState={{ expanded: open }}
-                  accessibilityActions={arriving || !canHide ? [] : [{ name: 'dismiss', label: copy.hide }]}
+                  accessibilityActions={swipeKey === null ? [] : [{ name: 'dismiss', label: copy.dismissLead }]}
                   onAccessibilityAction={(e) => {
-                    if (e.nativeEvent.actionName === 'dismiss' && !arriving && canHide) onDismiss(keysNow.current);
+                    if (e.nativeEvent.actionName === 'dismiss' && swipeKey !== null) hideKey(swipeKey);
                   }}
                 >
                   <Animated.View style={[styles.lead, leadStyle]}>
@@ -389,17 +424,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
                 {open ? (
                   <ScrollView style={{ maxHeight: Math.round(windowH * OPEN_MAX_SHARE) }} nestedScrollEnabled>
                     {view.items.map((item) => (
-                      <Animated.View key={item.key} style={styles.item} entering={reduce ? undefined : FadeIn.duration(motion.duration.fast).easing(EASE)}>
-                        <Text style={[styles.title, { color: toneColor(item.tone) }]}>{item.title}</Text>
-                        {item.body ? <Text style={styles.body}>{item.body}</Text> : null}
-                        {item.actions.length ? (
-                          <View style={styles.actions}>
-                            {item.actions.map((a, at) => (
-                              <Button key={a.label} label={a.label} variant={at === 0 ? 'secondary' : 'ghost'} disabled={a.disabled} onPress={a.onPress} />
-                            ))}
-                          </View>
-                        ) : null}
-                      </Animated.View>
+                      <MessageRow key={item.key} item={item} color={toneColor(item.tone)} reduce={reduce} styles={styles} onDismiss={onDismiss} />
                     ))}
                   </ScrollView>
                 ) : null}
@@ -412,6 +437,98 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
         </GestureDetector>
       </View>
     </Animated.View>
+  );
+}
+
+/**
+ * One message of the open bar, with its title, line and buttons. One a swipe can hide follows the finger sideways and,
+ * past a third of its width, flies off and is hidden on its own; short of that it goes back. A vertical drag fails the
+ * swipe and scrolls the list. A screen reader gets "Dismiss this message" on its words instead.
+ */
+function MessageRow({
+  item,
+  color,
+  reduce,
+  styles,
+  onDismiss,
+}: {
+  item: MessageItem;
+  color: string;
+  reduce: boolean;
+  styles: ReturnType<typeof makeStyles>;
+  onDismiss: (key: string) => void;
+}) {
+  const canHide = hideable(item);
+  const tx = useSharedValue(0);
+  const w = useSharedValue(0);
+  const key = item.key;
+  // Hidden, the row leaves the list and unmounts; still here a moment later (something reviving came at that moment),
+  // it goes back in place.
+  const hide = useCallback(() => {
+    onDismiss(key);
+    tx.value = reduce ? 0 : withDelay(motion.duration.exit, withTiming(0, GROW));
+  }, [onDismiss, key, reduce, tx]);
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(canHide)
+        .activeOffsetX([-12, 12])
+        .failOffsetY([-8, 8])
+        .onUpdate((e) => {
+          tx.value = e.translationX;
+        })
+        .onEnd((_e, success) => {
+          const width = w.value;
+          if (success && width > 0 && Math.abs(tx.value) > width * DISMISS_SHARE) {
+            const away = Math.sign(tx.value) * width * 1.3;
+            if (reduce) {
+              tx.value = away;
+              scheduleOnRN(hide);
+            } else {
+              tx.value = withTiming(away, GROW, (done) => {
+                if (done) scheduleOnRN(hide);
+              });
+            }
+          } else {
+            tx.value = reduce ? 0 : withTiming(0, GROW);
+          }
+        }),
+    [canHide, reduce, hide, tx, w],
+  );
+  const rowStyle = useAnimatedStyle(() => {
+    const width = w.value || 1;
+    return { opacity: 1 - Math.min(Math.abs(tx.value) / width, 1) * 0.7, transform: [{ translateX: tx.value }] };
+  });
+  const onLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      w.value = e.nativeEvent.layout.width;
+    },
+    [w],
+  );
+  const spokenText = item.body ? item.title + '. ' + item.body : item.title;
+  return (
+    <GestureDetector gesture={pan}>
+      <Animated.View style={[styles.item, rowStyle]} onLayout={onLayout} entering={reduce ? undefined : FadeIn.duration(motion.duration.fast).easing(EASE)}>
+        <View
+          accessible
+          accessibilityLabel={spokenText}
+          accessibilityActions={canHide ? [{ name: 'dismiss', label: copy.dismissOne }] : []}
+          onAccessibilityAction={(e) => {
+            if (e.nativeEvent.actionName === 'dismiss' && canHide) onDismiss(key);
+          }}
+        >
+          <Text style={[styles.title, { color }]}>{item.title}</Text>
+          {item.body ? <Text style={styles.body}>{item.body}</Text> : null}
+        </View>
+        {item.actions.length ? (
+          <View style={styles.actions}>
+            {item.actions.map((a, at) => (
+              <Button key={a.label} label={a.label} variant={at === 0 ? 'secondary' : 'ghost'} disabled={a.disabled} onPress={a.onPress} />
+            ))}
+          </View>
+        ) : null}
+      </Animated.View>
+    </GestureDetector>
   );
 }
 

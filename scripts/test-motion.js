@@ -157,6 +157,16 @@ async function main() {
   check('message bar: with Remove animations on, the height is set at once', /if \(reduce\) height\.value = target;/.test(messageBar) && /entering=\{reduce \? undefined/.test(messageBar));
   check('message bar: the train runs only in the lane right of the text', /onLayout=\{onLaneLayout\}/.test(messageBar) && /<BarTrain[^>]*left=\{lane\.x\}/.test(messageBar));
   check('message bar: the hide Undo is kept, only an error takes its slot and it comes back after', /keep: true,\s*\},\s*UNDO_BASE_MS/.test(srcOf('components/transfers/useMessageBar.ts')) && /const held = noticeHold\.current != null/.test(srcOf('context/EngineContext.tsx')) && /cur\.next\.keep && next\.error/.test(srcOf('context/EngineContext.tsx')));
+  // One swipe hides one message: the folded bar's lead (or the arrival's line, which ends the train), or one row of the
+  // open bar, which a vertical drag still scrolls. Its Undo brings back only that message, and the Transfers menu
+  // shows every hidden one again.
+  const messageBarHook = srcOf('components/transfers/useMessageBar.ts');
+  check('message bar: a folded swipe hides only what its line names, and only while folded', /const swipeKey: string \| null = trainLine \? want : view\.lead && hideable\(view\.lead\) \? view\.lead\.key : null;/.test(messageBar) && /const canSwipe = !open && swipeKey !== null;/.test(messageBar) && /\.enabled\(canSwipe\)/.test(messageBar));
+  check('message bar: each open row swipes on its own and a vertical drag scrolls', /<MessageRow key=\{item\.key\}/.test(messageBar) && /function MessageRow\([\s\S]*\.enabled\(canHide\)\s*\.activeOffsetX\(\[-12, 12\]\)\s*\.failOffsetY\(\[-8, 8\]\)/.test(messageBar) && /import \{ Gesture, GestureDetector, ScrollView \} from 'react-native-gesture-handler';/.test(messageBar));
+  check('message bar: a screen reader dismisses one message, and the folded bar its lead', /label: copy\.dismissOne/.test(messageBar) && /label: copy\.dismissLead/.test(messageBar));
+  check('message bar: a swipe\'s Undo brings back only that message', /dismissAll\(before, \[key\]/.test(messageBarHook) && /undoDismiss\(getDismissed\(\), \[key\]\)/.test(messageBarHook));
+  check('message bar: the Transfers menu shows hidden messages while there are any', /hiddenMessages=\{bar\.hiddenCount\}/.test(srcOf('app/(tabs)/index.tsx')) && /p\.hiddenMessages > 0/.test(srcOf('components/transfers/TransfersMenuSheet.tsx')) && /setDismissed\(NOTHING_HIDDEN\)/.test(messageBarHook));
+  check('message bar: a swipe on the arrival ends the train', /onDismissArrival=\{dismissArrival\}/.test(srcOf('app/(tabs)/index.tsx')) && /if \(key\.startsWith\('arrival:'\)\) onDismissArrival\(\);/.test(messageBar));
 
   // The message bar's settle times and swipe rules are the model's (specs/message-bar/MessageBar.cfg): storage full
   // never waits, only the model's Delayed keys wait, the Pinned keys can't be swiped away and the Revivers bring back

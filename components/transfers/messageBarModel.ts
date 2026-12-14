@@ -139,7 +139,7 @@ export function nextLead(prev: LeadState, items: readonly MessageItem[], now: nu
 }
 
 /**
- * The bar shows while the train plays, or while any item holds that was not held when you swiped it away.
+ * The bar shows while the train plays, or while any item holds that a swipe hasn't hidden.
  */
 export function barShown(items: readonly MessageItem[], dismissed: ReadonlySet<string>, arriving: boolean): boolean {
   return arriving || items.some((i) => !dismissed.has(i.key));

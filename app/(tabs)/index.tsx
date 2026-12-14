@@ -309,6 +309,9 @@ export default function TransfersScreen() {
     },
     [showNotice],
   );
+  // A swipe on the arrival's line ends it there: the train stops and the bar shows what else holds, or folds. It gives
+  // no Undo of its own: the batch's "Added" toast already says it, and its Undo (of the batch) must keep its place.
+  const dismissArrival = useCallback(() => setArrival(null), []);
   useEffect(() => {
     if (!arrival) return;
     const timer = setTimeout(() => setArrival(null), ARRIVAL_HOLD_MS);
@@ -833,7 +836,7 @@ export default function TransfersScreen() {
         </View>
       ) : null}
 
-      <MessageBar shown={bar.shown} items={bar.items} lead={bar.lead} rail={bar.rail} arrival={arrival} onDismiss={bar.dismiss} />
+      <MessageBar shown={bar.shown} items={bar.items} lead={bar.lead} rail={bar.rail} arrival={arrival} onDismiss={bar.dismiss} onDismissArrival={dismissArrival} />
 
       {/* Off by default (Settings → Appearance → Speed totals); Pause all / Resume all also live in the notification. */}
       {settings.appearance.showSpeedTotals && !noTransfers ? (
@@ -953,6 +956,8 @@ export default function TransfersScreen() {
         canResume={anyPaused}
         canSelect={items.length > 0}
         finishedCount={finishedCount}
+        hiddenMessages={bar.hiddenCount}
+        onShowHidden={bar.showHidden}
         onPauseAll={() => void pauseAll()}
         onResumeAll={() => void resumeAll()}
         onSelect={selectFirstRow}

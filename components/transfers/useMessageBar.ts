@@ -11,6 +11,7 @@ import { useMinuteTick } from '../../utils/blocks/useMinuteTick';
 import { boostStripModel } from '../../utils/boost';
 import type { LowSpaceWarning } from './lowSpace';
 import {
+  NOTHING_HIDDEN,
   NO_LEAD,
   addingKey,
   barShown,
@@ -101,8 +102,12 @@ export interface MessageBarState {
   shown: boolean;
   /** The adding item is on screen right now (not swiped away): a batch ending now may play the train. */
   addingVisible: boolean;
-  /** Hides [keys] (what the bar held when the swipe ended), or everything hideable it holds now. */
-  dismiss: (keys?: readonly string[]) => void;
+  /** Hides the one message [key] (the folded bar's lead, or a row of the open bar) and offers Undo for it. */
+  dismiss: (key: string) => void;
+  /** How many messages the bar holds that a swipe hid: the Transfers menu offers to show them while there are any. */
+  hiddenCount: number;
+  /** Shows every message a swipe hid. */
+  showHidden: () => void;
 }
 
 /** One key per hold; no internet and Wi-Fi only share one, so a flip between them is the same item, not a new one. */
@@ -270,32 +275,27 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
 
   const itemsRef = useRef(items);
   itemsRef.current = items;
-  const dismiss = useCallback((swiped?: readonly string[]) => {
+  const dismiss = useCallback((key: string) => {
     const before = getDismissed();
-    // Only what the bar held when the finger lifted: an item that came during the fly-off is new and must show.
-    const at = swiped ? new Set(swiped) : null;
-    // A danger or adding item is never hidden (hideable), so a swipe with only those left hides nothing.
-    const held = itemsRef.current.map((i) => i.key).filter((k) => !at || at.has(k));
-    const hidden = itemsRef.current
-      .filter(hideable)
-      .map((i) => i.key)
-      .filter((k) => !before.keys.has(k) && (!at || at.has(k)));
-    // Nothing new to hide: no toast, so there is never an Undo that does nothing.
-    if (hidden.length === 0) return;
-    // The danger and adding items it leaves are noted too: only one no swipe saw brings back what it hid.
-    setDismissed(dismissAll(before, hidden, held));
-    // Something reviving that came during the fly-off (not in the swipe) brings everything back at once, as it would on
-    // the next change of items; then nothing stayed hidden and there is no Undo to offer.
+    const item = itemsRef.current.find((i) => i.key === key);
+    // A danger or adding item is never hidden (hideable), and one already hidden or gone has nothing to hide: no
+    // toast, so there is never an Undo that does nothing.
+    if (!item || !hideable(item) || before.keys.has(key)) return;
+    // Every key on the bar now is noted, the danger and adding items too: only one no swipe saw brings back what it hid.
+    setDismissed(dismissAll(before, [key], itemsRef.current.map((i) => i.key)));
+    // Something reviving that came during the fly-off brings everything back at once, as it would on the next change
+    // of items; then nothing stayed hidden and there is no Undo to offer.
     const after = nextDismissed(getDismissed(), itemsRef.current, clockNow());
     setDismissed(after);
-    if (!hidden.some((k) => after.keys.has(k))) return;
-    // Kept for the whole Undo window: a batch ending right after the swipe must not swap this toast for its own.
+    if (!after.keys.has(key)) return;
+    // Kept for the whole Undo window: a batch ending right after the swipe must not swap this toast for its own. A
+    // second swipe's toast takes its place, and its Undo brings back only that second message.
     showNotice(
       {
         message: copy.notices.hidden,
         actionLabel: copy.undo,
         onAction: () => {
-          setDismissed(undoDismiss(getDismissed(), hidden));
+          setDismissed(undoDismiss(getDismissed(), [key]));
           dismissNotice();
         },
         keep: true,
@@ -303,11 +303,14 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
       UNDO_BASE_MS,
     );
   }, [showNotice, dismissNotice]);
+  // The Transfers menu's Show hidden messages: every message a swipe hid is back.
+  const showHidden = useCallback(() => setDismissed(NOTHING_HIDDEN), []);
 
-  // What the bar draws: every item, except what a swipe hid while a danger item keeps the bar up on its own.
+  // What the bar draws: every item, except the messages a swipe hid.
   const drawn = useMemo(() => items.filter((i) => !dismissed.has(i.key)), [items, dismissed]);
   const addingVisible = drawn.some((i) => i.kind === 'adding');
   const lead = useLead(drawn);
+  const hiddenCount = items.length - drawn.length;
   return {
     items: drawn,
     lead,
@@ -315,5 +318,7 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
     shown: barShown(items, dismissed, p.arriving),
     addingVisible,
     dismiss,
+    hiddenCount,
+    showHidden,
   };
 }
