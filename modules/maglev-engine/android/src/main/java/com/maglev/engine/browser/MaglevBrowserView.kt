@@ -2274,10 +2274,10 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             }
             redirectInFlight = request.isRedirect
             redirectTarget = if (request.isRedirect) uri.toString() else null
-            if (request.isRedirect && typedLoad) typedUrls += typedKey(uri.toString())
             // A server redirect never reaches shouldInterceptRequest, so the page's current address is taken here too:
             // a certificate error on the redirect's target must still show the refusal.
             mainRequestUrl = uri.toString()
+            if (request.isRedirect && typedLoad) typedUrls += typedKey(uri.toString())
             // A link the user tapped (or a navigation with a gesture) is theirs; a script's jump is not.
             if (!request.isRedirect) {
                 clearTypedLoad()
