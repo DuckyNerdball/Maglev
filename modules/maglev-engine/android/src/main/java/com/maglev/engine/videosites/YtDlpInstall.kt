@@ -99,13 +99,12 @@ object YtDlpInstall {
 
     /**
      * What [install] did. [reason] is a short plain account of why a test run failed (exit code, the last stderr lines,
-     * time taken), already redacted. [permanent] is true only when the new copy itself is at fault (it exited with an
-     * error or printed the wrong version); a timeout or a killed run says nothing about the release, so a later
-     * check should try it again.
+     * time taken), already redacted. [timedOut] tells a run that took too long from one that ended in an error, so Settings
+     * can say which in plain words.
      */
-    class InstallResult(val outcome: Outcome, val reason: String? = null, val permanent: Boolean = false)
+    class InstallResult(val outcome: Outcome, val reason: String? = null, val timedOut: Boolean = false)
 
-    private class TestRun(val ok: Boolean, val reason: String? = null, val permanent: Boolean = false)
+    private class TestRun(val ok: Boolean, val reason: String? = null, val timedOut: Boolean = false)
 
     /**
      * Puts the checked download ([downloadFile]) in place of the copy in use and runs it once. While this runs no read
@@ -147,7 +146,7 @@ object YtDlpInstall {
             return try {
                 if (prev.isFile) Os.rename(prev.path, current.path) else current.delete()
                 Log.w(TAG, "the new yt-dlp failed its test run; the previous one is back")
-                InstallResult(Outcome.ROLLED_BACK, test.reason, test.permanent)
+                InstallResult(Outcome.ROLLED_BACK, test.reason, test.timedOut)
             } catch (t: Throwable) {
                 Log.w(TAG, "couldn't put the previous yt-dlp back: ${t.javaClass.simpleName}")
                 InstallResult(Outcome.FAILED)
@@ -160,7 +159,7 @@ object YtDlpInstall {
     /**
      * `yt-dlp --version` through the library, the same way a read runs it (same Python, same options). A run that takes
      * longer than [TEST_RUN_MS] is stopped with the library's `destroyProcessById`, which makes `execute` throw.
-     * The library puts stderr in the exception message when the exit code isn't 0, so that message is the reason.
+     * The library throws a [YoutubeDLException] holding stderr when the exit code isn't 0, so that message is the reason.
      * A failure is logged with its reason (redacted), because "didn't run" alone can't be fixed from a bug report.
      */
     private fun testRun(expectedVersion: String?): TestRun {
@@ -176,18 +175,17 @@ object YtDlpInstall {
             val out = YoutubeDL.execute(YoutubeDLRequest(emptyList<String>()).addOption("--version"), id, null)
             val first = out.out.trim().lineSequence().firstOrNull()?.trim().orEmpty()
             when {
-                out.exitCode != 0 -> TestRun(false, reasonOf("exit ${out.exitCode} after ${took()}", out.err), permanent = true)
-                first.isEmpty() -> TestRun(false, reasonOf("printed nothing after ${took()}", out.err), permanent = true)
+                first.isEmpty() -> TestRun(false, reasonOf("printed nothing after ${took()}", out.err))
                 expectedVersion != null && !first.startsWith(expectedVersion) ->
-                    TestRun(false, reasonOf("printed \"${first.take(40)}\", expected $expectedVersion, after ${took()}", out.err), permanent = true)
+                    TestRun(false, reasonOf("printed \"${first.take(40)}\", expected $expectedVersion, after ${took()}", out.err))
                 else -> TestRun(true)
             }
         } catch (t: Throwable) {
             when {
-                timedOut.get() -> TestRun(false, "didn't finish in ${TEST_RUN_MS / 1000} s")
+                timedOut.get() -> TestRun(false, "didn't finish in ${TEST_RUN_MS / 1000} s", timedOut = true)
                 // A cancel that wasn't ours (the library closing, a shutdown) says nothing about this release.
                 t is YoutubeDL.CanceledException -> TestRun(false, "the run was stopped after ${took()}")
-                t is YoutubeDLException -> TestRun(false, reasonOf("failed after ${took()}", t.message), permanent = true)
+                t is YoutubeDLException -> TestRun(false, reasonOf("failed after ${took()}", t.message))
                 else -> TestRun(false, reasonOf("${t.javaClass.simpleName} after ${took()}", t.message))
             }
         } finally {
@@ -254,7 +252,8 @@ object YtDlpInstall {
      * What the updater last did, kept in `no_backup` next to the file it describes, so a backup restore can't pair a
      * record from one phone with a file from another. Fields: `installedSha` (the copy this updater put in place and
      * saw run), `checkedAt` (epoch ms the last check reached GitHub), `result`, `error`, `badSha` (a release that failed
-     * its test run for real; skipped by the background check until a newer one is out, tried again by Check now).
+     * its test run, with `badReason` and `badKind` ("error" or "timeout") beside it; skipped by the background check until a
+     * newer one is out, tried again by Check now).
      */
     @Synchronized
     fun readStatus(context: Context): JSONObject = try {

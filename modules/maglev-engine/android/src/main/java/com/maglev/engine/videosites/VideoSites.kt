@@ -196,6 +196,8 @@ object VideoSites {
     const val UPDATE_FAILED = "failed"
 
     /** What the Settings line and the debug log say about the last check (`result` in the status file). */
+    const val KIND_ERROR = "error"
+    const val KIND_TIMEOUT = "timeout"
     const val RESULT_UPDATED = "updated"
     const val RESULT_CURRENT = "current"
     const val RESULT_FAILED = "failed"
@@ -216,7 +218,8 @@ object VideoSites {
      * [manual] is "Check now" or an Update button. It may use mobile data even with "Update on mobile data" off,
      * because the person asked for it now. Both kinds honour Wi-Fi only and VPN only, as every other download does.
      * A manual check also tries a release that failed its test run before: the cause may have been a bug that is fixed,
-     * and the person asking is the one who sees the reason if it fails again.
+     * and the person asking is the one who sees the reason if it fails again. The mark stays until a run passes, so a
+     * download that dies halfway doesn't hand the background check another go at it.
      */
     fun update(context: Context, manual: Boolean): UpdateResult = synchronized(updateLock) { updateLocked(context, manual) }
 
@@ -240,10 +243,9 @@ object VideoSites {
                 if (!manual) {
                     // This release already failed its test run here. Keep the copy that works until a newer one is out.
                     // The reason from that run stays, so Settings still says why.
-                    note(context, RESULT_ROLLED_BACK, status.optString("error", "").ifEmpty { null }, checked = true)
+                    note(context, RESULT_ROLLED_BACK, status.optString("badReason", "").ifEmpty { null }, checked = true, kind = status.optString("badKind", "").ifEmpty { null })
                     return UpdateResult(UPDATE_FAILED, versionLabel(context))
                 }
-                YtDlpInstall.writeStatus(context) { it.remove("badSha") }
             }
             val tmp = YtDlpInstall.downloadFile(context)
             val got = YtDlpRelease.download(latest.tag, tmp)
@@ -261,15 +263,18 @@ object VideoSites {
             val install = YtDlpInstall.install(context, version)
             when (install.outcome) {
                 YtDlpInstall.Outcome.INSTALLED -> {
-                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256).remove("badSha") }
+                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256).remove("badSha").remove("badReason").remove("badKind") }
                     Log.i(TAG, "yt-dlp ${version ?: latest.tag} installed and ran")
                     note(context, RESULT_UPDATED, null, checked = true)
                     UpdateResult(UPDATED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.ROLLED_BACK -> {
-                    // Only a run that really failed marks the release bad. A timeout or a killed run says nothing about it.
-                    if (install.permanent) YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256) }
-                    note(context, RESULT_ROLLED_BACK, "yt-dlp ${version ?: latest.tag}: ${install.reason ?: "didn't run"}", checked = true)
+                    // Every failed run marks the release, a timeout too: the run holds the swap lock for up to a minute,
+                    // so the background check must not repeat it. Check now is the way to try again.
+                    val kind = if (install.timedOut) KIND_TIMEOUT else KIND_ERROR
+                    val reason = "yt-dlp ${version ?: latest.tag}: ${install.reason ?: "didn't run"}"
+                    YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256).put("badReason", reason).put("badKind", kind) }
+                    note(context, RESULT_ROLLED_BACK, reason, checked = true, kind = kind)
                     UpdateResult(UPDATE_FAILED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.BUSY -> {
@@ -295,10 +300,11 @@ object VideoSites {
     }
 
     /** Records the outcome; [checked] moves "checked …" only when GitHub was reached. Never throws. */
-    private fun note(context: Context, result: String, error: String?, checked: Boolean) {
+    private fun note(context: Context, result: String, error: String?, checked: Boolean, kind: String? = null) {
         YtDlpInstall.writeStatus(context) {
             it.put("result", result)
             if (error == null) it.remove("error") else it.put("error", error)
+            if (error == null || kind == null) it.remove("errorKind") else it.put("errorKind", kind)
             if (checked) it.put("checkedAt", System.currentTimeMillis())
         }
         Log.i(TAG, "yt-dlp status: ${statusLine(context)}")
@@ -311,10 +317,10 @@ object VideoSites {
     fun statusLine(context: Context): String {
         val s = YtDlpInstall.readStatus(context)
         return "running=${versionLabel(context) ?: "built-in"} checked=${YtDlpInstall.runsCheckedDownload(context)} jsEngine=${JsEngine.file(context) != null} " +
-            "lastCheckAt=${s.optLong("checkedAt", 0L)} result=${s.optString("result", "none")} error=${s.optString("error", "")}"
+            "lastCheckAt=${s.optLong("checkedAt", 0L)} result=${s.optString("result", "none")} error=${s.optString("error", "")} badReason=${s.optString("badReason", "")}"
     }
 
-    /** `{ version, lastCheckAt, result, error, builtIn }` for Settings. */
+    /** `{ version, lastCheckAt, result, error, errorKind, builtIn }` for Settings; errorKind is "error" or "timeout" for a rolled-back run. */
     fun report(context: Context): Map<String, Any?> {
         val s = YtDlpInstall.readStatus(context)
         val last = s.optLong("checkedAt", 0L)
@@ -323,6 +329,7 @@ object VideoSites {
             "lastCheckAt" to (if (last > 0L) last.toDouble() else null),
             "result" to (if (s.has("result")) s.optString("result") else null),
             "error" to (if (s.has("error")) s.optString("error") else null),
+            "errorKind" to (if (s.has("errorKind")) s.optString("errorKind") else null),
             "builtIn" to !YtDlpInstall.runsCheckedDownload(context),
         )
     }

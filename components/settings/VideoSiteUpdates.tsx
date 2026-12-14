@@ -23,19 +23,15 @@ function readerNotice(status: string, rawVersion: string | null, report: VideoSi
   return n.failed;
 }
 
-/** A failed run's note can hold many stderr lines; Settings shows the first (what ran) and the last (the error), clipped. */
-function shortReason(error: string): string {
-  const lines = error.split('\n').map((l) => l.trim()).filter(Boolean);
-  const shown = lines.length > 2 ? [lines[0], lines[lines.length - 1]] : lines;
-  const text = shown.join('\n');
-  return text.length > 240 ? `${text.slice(0, 239)}…` : text;
-}
-
 /** The line under the reader row: why the last check didn't update, or that the built-in copy still runs. */
 function readerResult(report: VideoSitesReport | null): string | null {
   if (!report) return null;
   const r = videoSitesCopy.results;
-  if (report.result === 'rolledBack') return report.error ? `${r.rolledBack}\n${r.why(shortReason(report.error))}` : r.rolledBack;
+  // The run's own words (Python errors) stay in the debug log; Settings only says which kind of failure it was.
+  if (report.result === 'rolledBack') {
+    if (report.errorKind === 'timeout') return `${r.rolledBack}\n${r.rolledBackTimeout}`;
+    return report.error ? `${r.rolledBack}\n${r.rolledBackError}` : r.rolledBack;
+  }
   if (report.result === 'blocked') return r.blocked;
   if (report.result === 'failed') return r.failed(report.error);
   return report.builtIn ? videoSitesCopy.builtIn : null;
@@ -46,7 +42,7 @@ async function readReport(): Promise<VideoSitesReport> {
   const full = await getVideoSitesReport();
   if (full) return full;
   const r = await maglevEngine.videoSitesStatus();
-  return { version: r.version, lastCheckAt: r.lastCheckAt, result: null, error: null, builtIn: false };
+  return { version: r.version, lastCheckAt: r.lastCheckAt, result: null, error: null, errorKind: null, builtIn: false };
 }
 
 const VIDEO_SITES_CAPTION = "The part that reads video links from YouTube, X, Instagram and more. Experimental: some sites may fail. It downloads yt-dlp's newest release from GitHub in the background.";
