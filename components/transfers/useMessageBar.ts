@@ -295,8 +295,8 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
     setDismissed(after);
     if (!after.keys.has(key)) return;
     // Kept for the whole Undo window: a batch ending right after the swipe must not swap this toast for its own. A
-    // second swipe's toast takes its place, and its Undo brings back only that second message. A notice with an action
-    // that this toast replaces (a batch's "Added … Undo") comes back after it (showNotice).
+    // second swipe's toast takes its place, and its Undo brings back only that second message. While a notice with a
+    // live action is on screen (a removal's or a batch's Undo), this toast waits behind it instead (showNotice).
     showNotice(
       {
         message: copy.notices.hidden,

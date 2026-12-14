@@ -270,12 +270,18 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
         : lineHeld && lineItem && hideable(lineItem)
           ? lineKey
           : null;
-  const swipeKeyRef = useRef(swipeKey);
-  swipeKeyRef.current = swipeKey;
+  // Mirrored on the UI thread so the gesture's end reads the key there: a fling never flies off when nothing on the
+  // line can be hidden, and the key it hides is the one it saw, not whatever the JS side holds a moment later.
+  const swipeKeySV = useSharedValue<string | null>(swipeKey);
+  useEffect(() => {
+    swipeKeySV.value = swipeKey;
+  }, [swipeKey, swipeKeySV]);
+  const lineKeyRef = useRef(lineKey);
+  lineKeyRef.current = lineKey;
   const swiped = useRef<string | null>(null);
   const heldAtLift = useRef<readonly string[] | undefined>(undefined);
-  const snapshot = useCallback(() => {
-    swiped.current = swipeKeyRef.current;
+  const snapshot = useCallback((key: string) => {
+    swiped.current = key;
     heldAtLift.current = keysNow.current;
   }, []);
   const hideKey = useCallback(
@@ -289,9 +295,10 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   const dismissNow = useCallback(() => {
     const key = swiped.current;
     if (key !== null) {
-      // The old words stay out of sight only while the line still names what flew off; a lead (storage full, say) that
-      // took the line during the fly-off must show.
-      if (wantRef.current === key) oldGone.value = 1;
+      // The old words stay out of sight while the line on screen still shows what flew off, even when a lead (storage
+      // full, say) took over during the fly-off and is cross-fading in: the hidden words must not flash back first. The
+      // line naming something else clears it (the effect below).
+      if (lineKeyRef.current === key) oldGone.value = 1;
       hideKey(key, heldAtLift.current);
     }
     setFlung((n) => n + 1);
@@ -331,7 +338,10 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   // while lineKey !== want); open, each row swipes on its own instead.
   const canSwipe = !open && swipeKey !== null;
 
-  // After a screen reader hides one open row, its focus goes to the bar's head rather than getting lost.
+  // After a screen reader hides one open row, its focus goes to the bar's head rather than getting lost. When that row
+  // was the last and the bar folds away, the head is hidden too, so focus is left where the screen reader puts it.
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const headRef = useRef<React.ComponentRef<typeof Pressable>>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -340,6 +350,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   const focusHead = useCallback(() => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
     focusTimer.current = setTimeout(() => {
+      if (!shownRef.current) return;
       const tag = headRef.current ? findNodeHandle(headRef.current) : null;
       if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
     }, motion.duration.base);
@@ -356,10 +367,12 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
         })
         .onEnd((_e, success) => {
           const w = widthSV.value;
-          // A cancelled gesture (the pan turned off under the finger) goes back and hides nothing.
-          if (success && w > 0 && Math.abs(tx.value) > w * DISMISS_SHARE) {
+          const key = swipeKeySV.value;
+          // A cancelled gesture (the pan turned off under the finger), or a line nothing can hide by now, goes back and
+          // hides nothing.
+          if (success && key !== null && w > 0 && Math.abs(tx.value) > w * DISMISS_SHARE) {
             // Read before the fly-off, so the swipe hides only what was on the bar when the finger lifted.
-            scheduleOnRN(snapshot);
+            scheduleOnRN(snapshot, key);
             const away = Math.sign(tx.value) * w * 1.3;
             if (reduce) {
               tx.value = away;
@@ -373,7 +386,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
             tx.value = reduce ? 0 : withTiming(0, GROW);
           }
         }),
-    [reduce, dismissNow, snapshot, tx, widthSV, canSwipe],
+    [reduce, dismissNow, snapshot, tx, widthSV, swipeKeySV, canSwipe],
   );
 
   const wrapStyle = useAnimatedStyle(() => ({ height: height.value }));
