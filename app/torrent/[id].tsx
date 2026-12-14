@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { FlatList, Linking, Share, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
@@ -8,6 +8,7 @@ import { useEngineActions, useTapView } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { formatProgressPercent, formatSpeed } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
+import { formatBytes } from '../../constants/format';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PixelIcon } from '../../components/PixelIcon';
 import { SubtitleSheet } from '../../components/subtitles/SubtitleSheet';
@@ -21,7 +22,7 @@ import { useSubtitleAvailability } from '../../components/subtitles/useSubtitleE
 import { fileEntryMode, torrentEntryMode, torrentTarget, type SubtitleTarget } from '../../components/subtitles/flow';
 import { OPEN_FOLDER_FAILED_TEXT } from '../../utils/downloadCopy';
 import { friendlyPath } from '../../components/settings/SettingsParts';
-import { Banner, Button, Dialog, EDGES_NO_BOTTOM, EmptyBlock, IconButton, ListRow, LongName, PressableScale, ProgressBar, Screen, SegmentedControl, TextField } from '../../components/ui';
+import { Banner, Button, Dialog, EDGES_NO_BOTTOM, EmptyBlock, IconButton, ListRow, LongName, PressableScale, ProgressBar, Screen, SegmentedControl } from '../../components/ui';
 import { SpeedChart } from '../../components/SpeedChart';
 import { PiecesMatrix } from '../../components/PiecesMatrix';
 import { StateBadge } from '../../components/detail/StateBadge';
@@ -70,8 +71,12 @@ import { MoveSheet } from '../../components/detail/MoveSheet';
 import { useTorrentDetail } from '../../components/detail/useTorrentDetail';
 import { buildMagnet, clockTime, isStreamable, limitText, moveFailure } from '../../components/detail/torrentLabels';
 import { actionsFor, type ErrorAction } from '../../components/detail/errorActions';
-import { addTorrentFilterCopy, banners, empty, existingFilesCopy, notices, playCopy, sortByTypeCopy, trackerListCopy } from '../../constants/copy';
-import { deselectVisibleFiles, filterTorrentFiles, selectVisibleFiles, visibleSelectionFlags } from '../../components/add/fileFilter';
+import { addTorrentFilterCopy, banners, empty, folderViewCopy, existingFilesCopy, notices, playCopy, sortByTypeCopy, trackerListCopy } from '../../constants/copy';
+import { FolderRow, folderDoneLine, folderSpoken } from '../../components/files/FolderRow';
+import { UpRow } from '../../components/files/UpRow';
+import { FilesBar } from '../../components/files/FilesBar';
+import { useFileBrowser } from '../../components/files/useFileBrowser';
+import { dirName, setFiles, tickState, tickTotals, tickedProgress, toggleFiles, type FileRow } from '../../utils/fileTree';
 import { friendlySavePath, rootFolderLeaf } from '../../utils/sortDestination';
 import { pickPlayFile, playVisible } from '../../components/detail/play';
 import { playFile } from '../../components/detail/playActions';
@@ -79,6 +84,8 @@ import { playFile } from '../../components/detail/playActions';
 type Tab = 'files' | 'peers' | 'trackers' | 'pieces';
 
 /** The Remove files and File health machines say success or warning; both warnings are failures. */
+/** Stands in for "nothing selected" where a selection may be null. */
+const NO_SELECTION: ReadonlySet<number> = new Set();
 const EFFECT_HAPTIC = { success: 'done', warning: 'fail' } as const;
 
 /**
@@ -155,8 +162,6 @@ export default function TorrentDetailScreen() {
   const [prioTarget, setPrioTarget] = useState<number[] | null>(null);
   const [prioError, setPrioError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Set<number> | null>(null);
-  const [fileQuery, setFileQuery] = useState('');
-  const deferredFileQuery = useDeferredValue(fileQuery);
   const [limitOpen, setLimitOpen] = useState(false);
   const [limitPending, setLimitPending] = useState<TorrentLimits | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -469,19 +474,24 @@ export default function TorrentDetailScreen() {
     () => (detail ? detail.files.map((f) => (f.index in pending ? { ...f, priority: pending[f.index], included: pending[f.index] !== 'skip' } : f)) : []),
     [detail, pending],
   );
-  const visibleFiles = useMemo(() => filterTorrentFiles(files, deferredFileQuery), [files, deferredFileQuery]);
-  const hasFileQuery = deferredFileQuery.trim().length > 0;
-  // What is ticked is always on screen: First, Normal, Skip and Remove act on the selection, so a file the filter
-  // hides must not stay ticked, or Remove could delete a file the user can no longer see.
+  // Folders, search, Show chip and sort of the Files tab. Android back goes up a folder while that tab is open.
+  const browser = useFileBrowser(files, tab === 'files');
+  // The files that are wanted (not skipped): what a folder's size, count and progress are worked out from.
+  const includedSet = useMemo(() => new Set(files.filter((f) => f.included).map((f) => f.index)), [files]);
+  // A selection survives moving between folders. What a search or Show chip hides must not stay selected, or Remove
+  // could delete a file the user can no longer see.
+  const matchedFiles = browser.view.matched;
+  const filtering = browser.filtering;
   useEffect(() => {
+    if (!filtering) return;
     setSelection((prev) => {
       if (!prev) return prev;
-      const shown = new Set(visibleFiles.map((f) => f.index));
+      const shown = new Set(matchedFiles.map((f) => f.index));
       if ([...prev].every((i) => shown.has(i))) return prev;
       const kept = new Set([...prev].filter((i) => shown.has(i)));
       return kept.size === 0 ? null : kept;
     });
-  }, [visibleFiles]);
+  }, [matchedFiles, filtering]);
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -1033,6 +1043,18 @@ export default function TorrentDetailScreen() {
 
   // Every included file is complete, so Open / Share / Open folder show.
   const includedFiles = files.filter((f) => f.included && f.length > 0);
+  // The bar over the file list: done of wanted for the whole torrent, or for the folder looked at.
+  const barFiles = browser.dir !== '' && !browser.filtering ? browser.view.visible : files;
+  const barProgress = tickedProgress(barFiles, includedSet);
+  const skippedCount = files.length - includedSet.size;
+  const filesBarTitle =
+    browser.dir !== '' && !browser.filtering
+      ? browser.dirLabel
+      : folderViewCopy.doneOf(formatBytes(barProgress.doneBytes), formatBytes(barProgress.wantBytes));
+  const filesBarSubtitle =
+    browser.dir !== '' && !browser.filtering
+      ? `${folderViewCopy.doneOf(formatBytes(barProgress.doneBytes), formatBytes(barProgress.wantBytes))} · ${folderViewCopy.files(barFiles.length)}`
+      : folderViewCopy.doneFilesOf(includedSet.size, files.length, skippedCount);
   const allDone = !moving && includedFiles.length > 0 && includedFiles.every((f) => f.progressBytes >= f.length);
   // Files deleted outside Maglev still read as complete until the banner's choice is made, and Open, Share and Open
   // folder would only fail. The file-health banner above is the way out.
@@ -1260,36 +1282,21 @@ export default function TorrentDetailScreen() {
       </View>
       {tab === 'files' && files.length > 1 ? (
         <View style={styles.filterBlock}>
-          <TextField
-            leadingIcon="search"
-            clearable
-            clearLabel={addTorrentFilterCopy.clear}
-            size="lg"
-            mono
-            value={fileQuery}
-            onChangeText={setFileQuery}
-            placeholder={addTorrentFilterCopy.placeholder}
-            returnKeyType="search"
-            accessibilityLabel={addTorrentFilterCopy.label}
-            testID="detail-file-filter"
+          <FilesBar
+            browser={browser}
+            boxState={tickState(browser.view.visible, selection ?? NO_SELECTION)}
+            onBox={() => {
+              haptic('select');
+              setSelection((prev) => {
+                const next = toggleFiles(prev ?? NO_SELECTION, browser.view.visible);
+                return next.size === 0 ? null : next;
+              });
+            }}
+            title={filesBarTitle}
+            subtitle={filesBarSubtitle}
+            canSearch
+            searchTestID="detail-file-filter"
           />
-          {hasFileQuery ? (
-            <View style={styles.filterRow}>
-              <Text style={styles.muted}>
-                {visibleFiles.length} {visibleFiles.length === 1 ? addTorrentFilterCopy.match : addTorrentFilterCopy.matches}
-              </Text>
-              <Button
-                label={addTorrentFilterCopy.selectThese}
-                variant="ghost"
-                disabled={visibleFiles.length === 0 || visibleSelectionFlags(selection ?? new Set(), visibleFiles).allVisibleSelected}
-                accessibilityLabel={addTorrentFilterCopy.selectAllMatching}
-                onPress={() => {
-                  haptic('select');
-                  setSelection((prev) => selectVisibleFiles(prev ?? new Set(), visibleFiles));
-                }}
-              />
-            </View>
-          ) : null}
         </View>
       ) : null}
       {tab === 'trackers' ? (
@@ -1308,13 +1315,13 @@ export default function TorrentDetailScreen() {
   );
 
   const emptyFor = (): React.ReactElement | null => {
-    if (tab === 'files' && hasFileQuery && files.length > 0)
+    if (tab === 'files' && browser.filtering && files.length > 0)
       return (
         <EmptyBlock
           icon="search"
           title={empty.detail.noMatchingFiles.title}
           body={empty.detail.noMatchingFiles.body}
-          secondary={{ label: addTorrentFilterCopy.clearButton, onPress: () => setFileQuery('') }}
+          secondary={{ label: addTorrentFilterCopy.clearButton, onPress: browser.clearFilter }}
         />
       );
     if (tab === 'files')
@@ -1328,7 +1335,7 @@ export default function TorrentDetailScreen() {
     return null;
   };
 
-  const data: readonly unknown[] = tab === 'files' ? visibleFiles : tab === 'peers' ? detail.peers : tab === 'trackers' ? trackers : [];
+  const data: readonly unknown[] = tab === 'files' ? browser.view.rows : tab === 'peers' ? detail.peers : tab === 'trackers' ? trackers : [];
   // Peers and trackers can repeat (one address on two ports lists twice; a tracker can be added twice). Each row's key is
   // its address or URL plus how many times that value appeared earlier in the list: stable, never the render index.
   const rowKeys = new Map<unknown, string>();
@@ -1346,27 +1353,66 @@ export default function TorrentDetailScreen() {
     <Screen onBack={goBack} actions={headerActions} edges={EDGES_NO_BOTTOM}>
       <FlatList
         data={data}
-        keyExtractor={(item) => (tab === 'files' ? String((item as DetailFile).index) : (rowKeys.get(item) ?? String(item)))}
+        keyExtractor={(item) => (tab === 'files' ? (item as FileRow<DetailFile>).key : (rowKeys.get(item) ?? String(item)))}
         renderItem={({ item, index }) => {
-          if (tab === 'files')
+          if (tab === 'files') {
+            const row = item as FileRow<DetailFile>;
+            if (row.kind === 'up') return <UpRow parentName={dirName(row.parent)} onPress={browser.goUp} />;
+            if (row.kind === 'folder') {
+              const node = row.node;
+              const wanted = tickTotals(node.all, includedSet);
+              const prog = tickedProgress(node.all, includedSet);
+              const { line } = folderDoneLine(node.bytes, wanted, node.all.length);
+              const pct = Math.floor(prog.fraction * 100);
+              const lead = wanted.count === 0 ? undefined : prog.allDone ? folderViewCopy.done : `${pct}%`;
+              const picked = selection ? tickState(node.all, selection) : tickState(node.all, includedSet);
+              return (
+                <FolderRow
+                  name={node.name}
+                  line={line}
+                  lead={lead}
+                  leadDone={prog.allDone}
+                  state={picked}
+                  skipped={wanted.count === 0}
+                  showBox={!!selection}
+                  selected={!!selection && picked === 'all'}
+                  progress={wanted.count === 0 ? undefined : prog.fraction}
+                  paused={snap.state === 'PAUSED'}
+                  onToggle={() =>
+                    setSelection((prev) => {
+                      const next = toggleFiles(prev ?? NO_SELECTION, node.all);
+                      return next.size === 0 ? null : next;
+                    })
+                  }
+                  onPress={() => browser.enter(node.path)}
+                  onLongPress={() => {
+                    haptic('select');
+                    setSelection((prev) => prev ?? new Set(node.all.map((f) => f.index)));
+                  }}
+                  accessibilityLabel={folderSpoken(node.name, node.all.length, wanted.count, wanted.count > 0 ? lead?.replace('%', ' percent') : undefined)}
+                  boxLabel={folderViewCopy.selectFolder(node.name)}
+                  arrivalIndex={filesArriving ? index : undefined}
+                />
+              );
+            }
+            const file = row.file;
             return (
               <ArrivalSlide index={filesArriving ? index : undefined}>
               <FileListRow
-                file={item as DetailFile}
+                file={file}
+                label={row.label}
                 selecting={!!selection}
-                selected={!!selection?.has((item as DetailFile).index)}
+                selected={!!selection?.has(file.index)}
                 paused={snap.state === 'PAUSED'}
-                missing={missingSet.has((item as DetailFile).index)}
-                hasActions={
-                  (item as DetailFile).length > 0 &&
-                  ((item as DetailFile).progressBytes >= (item as DetailFile).length || isStreamable((item as DetailFile).path))
-                }
+                missing={missingSet.has(file.index)}
+                hasActions={file.length > 0 && (file.progressBytes >= file.length || isStreamable(file.path))}
                 onPress={handleFilePress}
                 onLongPress={handleFileLongPress}
                 onOpenActions={setFileSheet}
               />
               </ArrivalSlide>
             );
+          }
           if (tab === 'peers') return <PeerRow peer={item as never} />;
           return <TrackerRow tracker={item as never} onRemove={moving ? undefined : (t) => sendTrk({ type: 'ASK_REMOVE', url: t.url })} />;
         }}
@@ -1403,19 +1449,21 @@ export default function TorrentDetailScreen() {
             <IconButton icon="close" accessibilityLabel="Stop selecting" onPress={() => setSelection(null)} />
             <Text style={styles.selectCount}>{selection.size} selected</Text>
             {(() => {
-              // With a filter, Select all and Select none act on the files that match, like on Add torrent.
-              const allShown = visibleSelectionFlags(selection, visibleFiles).allVisibleSelected;
+              // Select all acts on what is on screen: this folder and everything in it, or the files a search matches.
+              const allShown = tickState(browser.view.visible, selection) === 'all';
               return (
                 <Button
                   label={allShown ? 'Select none' : 'Select all'}
                   variant="ghost"
                   accessibilityLabel={
-                    hasFileQuery
+                    browser.filtering
                       ? allShown ? addTorrentFilterCopy.deselectAllMatching : addTorrentFilterCopy.selectAllMatching
-                      : allShown ? addTorrentFilterCopy.deselectAll : addTorrentFilterCopy.selectAll
+                      : browser.dirLabel
+                        ? allShown ? folderViewCopy.deselectAllIn(browser.dirLabel) : folderViewCopy.selectAllIn(browser.dirLabel)
+                        : allShown ? addTorrentFilterCopy.deselectAll : addTorrentFilterCopy.selectAll
                   }
                   onPress={() => {
-                    const next = allShown ? deselectVisibleFiles(selection, visibleFiles) : selectVisibleFiles(selection, visibleFiles);
+                    const next = setFiles(selection, browser.view.visible, !allShown);
                     setSelection(next.size === 0 ? null : next);
                   }}
                 />
