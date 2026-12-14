@@ -215,10 +215,11 @@ object VideoSites {
      *
      * [manual] is "Check now" or an Update button. It may use mobile data even with "Update on mobile data" off,
      * because the person asked for it now. Both kinds honour Wi-Fi only and VPN only, as every other download does.
+     * A manual check also tries a release that failed its test run before: the cause may have been a bug that is fixed,
+     * and the person asking is the one who sees the reason if it fails again.
      */
     fun update(context: Context, manual: Boolean): UpdateResult = synchronized(updateLock) { updateLocked(context, manual) }
 
-    @Suppress("UNUSED_PARAMETER")
     private fun updateLocked(context: Context, manual: Boolean): UpdateResult {
         return try {
             ensureInit(context)
@@ -234,10 +235,15 @@ object VideoSites {
                 note(context, RESULT_CURRENT, null, checked = true)
                 return UpdateResult(CURRENT, versionLabel(context))
             }
-            if (latest.sha256 == YtDlpInstall.readStatus(context).optString("badSha", "")) {
-                // This release already failed its test run here. Keep the copy that works until a newer one is out.
-                note(context, RESULT_ROLLED_BACK, null, checked = true)
-                return UpdateResult(UPDATE_FAILED, versionLabel(context))
+            val status = YtDlpInstall.readStatus(context)
+            if (latest.sha256 == status.optString("badSha", "")) {
+                if (!manual) {
+                    // This release already failed its test run here. Keep the copy that works until a newer one is out.
+                    // The reason from that run stays, so Settings still says why.
+                    note(context, RESULT_ROLLED_BACK, status.optString("error", "").ifEmpty { null }, checked = true)
+                    return UpdateResult(UPDATE_FAILED, versionLabel(context))
+                }
+                YtDlpInstall.writeStatus(context) { it.remove("badSha") }
             }
             val tmp = YtDlpInstall.downloadFile(context)
             val got = YtDlpRelease.download(latest.tag, tmp)
@@ -252,7 +258,8 @@ object VideoSites {
             } catch (t: Throwable) {
                 null
             }
-            when (YtDlpInstall.install(context, version)) {
+            val install = YtDlpInstall.install(context, version)
+            when (install.outcome) {
                 YtDlpInstall.Outcome.INSTALLED -> {
                     YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256).remove("badSha") }
                     Log.i(TAG, "yt-dlp ${version ?: latest.tag} installed and ran")
@@ -260,8 +267,9 @@ object VideoSites {
                     UpdateResult(UPDATED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.ROLLED_BACK -> {
-                    YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256) }
-                    note(context, RESULT_ROLLED_BACK, "yt-dlp ${version ?: latest.tag} didn't run on this phone.", checked = true)
+                    // Only a run that really failed marks the release bad. A timeout or a killed run says nothing about it.
+                    if (install.permanent) YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256) }
+                    note(context, RESULT_ROLLED_BACK, "yt-dlp ${version ?: latest.tag}: ${install.reason ?: "didn't run"}", checked = true)
                     UpdateResult(UPDATE_FAILED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.BUSY -> {
