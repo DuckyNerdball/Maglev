@@ -20,6 +20,7 @@ import { OPEN_FORGET_MS, hideable, type MessageItem, type MessageTone } from './
  *   hide: the words fade out (FADE_OUT), then the height goes to 0 (GROW)
  *   a new lead: its words cross-fade in place (FADE_OUT, then FADE_IN), the height stays
  *   open, fold, a new set of items: the height moves (GROW), new items fade in together (FADE_IN)
+ *   content that grew: the height moves at once (GROW); content that shrank: after SHRINK_AFTER_MS, in GROW
  *   the chevron turns in TURN; the rail fades in FADE_IN and its fill moves in GROW
  *   a swipe follows the finger; short of a third it goes back in GROW, past it it flies off in GROW
  */
@@ -39,6 +40,8 @@ const RAIL = 2;
 const OPEN_MAX_SHARE = 0.4;
 /** Past this share of the bar's width a swipe hides it; short of it the bar goes back. */
 const DISMISS_SHARE = 1 / 3;
+/** An open bar shrinks only after its content has stayed smaller this long, so live words never make it pump. */
+const SHRINK_AFTER_MS = 400;
 
 export interface Arrival {
   /** A new id plays the train again. */
@@ -88,6 +91,9 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
   if (shown) last.current = { items, lead, arrival, rail };
   const view = last.current;
   const arriving = !!view.arrival;
+  // The arrival takes the line (and the train and the lime rail) except from storage full or low space, which leads at
+  // once, train or not.
+  const trainLine = arriving && view.lead?.kind !== 'danger';
   // With only items a swipe never hides (storage full, links being added), there is nothing to swipe or to hide.
   const canHide = view.items.some(hideable);
   // The keys on the bar now, read when a swipe ends: what it hides is what the person saw, not what came during the
@@ -124,28 +130,43 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
   }, [focused]);
 
   /*
-   * The height the bar settles at. An open bar changes height only when its set of items changes (or it opens or
-   * folds), never because words inside an item changed: Boost's live speed must not make the list below twitch. The
-   * one exception is words that wrapped onto a new line, which would otherwise be cut off: the bar then grows.
-   * After a change of set, the first measure taken for the new set is its height, larger or smaller and however late
-   * it comes (no time window, which a slow layout could miss and leave a folded bar at its open height); after that
-   * only growth is taken until the set changes again.
+   * The height the bar settles at. An open bar grows at once when its content grows (words that wrapped onto a new
+   * line would otherwise be cut off), but shrinks only once the content has stayed smaller for SHRINK_AFTER_MS: Boost's
+   * live speed changing width must not make the list below pump, while a body line or an Undo row that left must not
+   * leave blank space either. A change of set (open, fold, items added or gone) takes its first measure at once,
+   * larger or smaller and however late it comes. Each measure carries the signature of the content it measured, bound
+   * into onLayout at render, so a late layout event is never credited to the set that replaced it. When the set
+   * changes but the content keeps its size, onLayout stays silent; the wait then takes the last measure, which is
+   * still true.
    */
   const sig = open ? 'open\n' + keysNow.current.join('\n') : 'folded';
-  const sigRef = useRef(sig);
-  sigRef.current = sig;
   const [measured, setMeasured] = useState({ h: 0, sig: '' });
-  const onLayout = useCallback((e: LayoutChangeEvent) => setMeasured({ h: e.nativeEvent.layout.height, sig: sigRef.current }), []);
+  const onLayout = useCallback((e: LayoutChangeEvent) => setMeasured({ h: e.nativeEvent.layout.height, sig }), [sig]);
+  const latest = useRef(measured);
+  latest.current = measured;
   const applied = useRef({ h: 0, sig: '', pending: true });
   const [barH, setBarH] = useState(0);
   useEffect(() => {
     if (sig !== applied.current.sig) applied.current = { h: applied.current.h, sig, pending: true };
     const a = applied.current;
-    if (measured.sig !== sig) return;
-    if (a.pending || measured.h > a.h) {
-      applied.current = { h: measured.h, sig, pending: false };
-      setBarH(measured.h);
+    const take = (h: number) => {
+      applied.current = { h, sig, pending: false };
+      setBarH(h);
+    };
+    if (measured.sig === sig && (a.pending || measured.h > a.h)) {
+      take(measured.h);
+      return;
     }
+    if (!a.pending && measured.h >= a.h) return;
+    // Smaller content, or a new set with no measure of its own yet: wait, then take the latest measure. A new measure
+    // restarts the wait (this effect runs again), so only a size that held for the whole wait is taken.
+    const timer = setTimeout(() => {
+      const now = applied.current;
+      if (now.sig !== sig) return;
+      const m = latest.current;
+      if (now.pending || m.h < now.h) take(m.h);
+    }, SHRINK_AFTER_MS);
+    return () => clearTimeout(timer);
   }, [sig, measured]);
 
   const wasShown = useRef(false);
@@ -181,7 +202,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
   }, [open, reduce, turn]);
 
   // The rail: its fill moves once per poll (the counts change only then), and it fades in and out with the adding.
-  const fill = arriving ? 1 : view.rail;
+  const fill = trainLine ? 1 : view.rail;
   const lastFill = useRef(0);
   if (fill !== null) lastFill.current = fill;
   useEffect(() => {
@@ -195,7 +216,6 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
    * height and the "+N" stay. A change of words inside the same lead (its count) draws at once. The arrival takes the
    * line while the train plays, except from storage full or low space: that leads at once, train or not.
    */
-  const trainLine = arriving && view.lead?.kind !== 'danger';
   const want: string | null = trainLine ? 'arrival:' + (view.arrival as Arrival).id : view.lead?.key ?? null;
   const wantRef = useRef(want);
   wantRef.current = want;
@@ -329,7 +349,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
               edge and docks before the chevron, so it never covers the check or the words. A lane too short for it
               shows no train; the check and the full rail say it.
             */}
-            {arriving && lane.w >= TRAIN_W + spacing.md && width > 0 ? (
+            {trainLine && lane.w >= TRAIN_W + spacing.md && width > 0 ? (
               <BarTrain key={(view.arrival as Arrival).id} left={lane.x} right={Math.max(0, width - BORDER * 2 - lane.x - lane.w)} bottom={RAIL} />
             ) : null}
             {/*
@@ -386,7 +406,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss }: Mes
               </Animated.View>
             </View>
             <Animated.View style={[styles.track, trackStyle]} pointerEvents="none">
-              <Animated.View style={[styles.fill, { backgroundColor: arriving ? colors.accent : colors.download }, railStyle]} />
+              <Animated.View style={[styles.fill, { backgroundColor: trainLine ? colors.accent : colors.download }, railStyle]} />
             </Animated.View>
           </Animated.View>
         </GestureDetector>
