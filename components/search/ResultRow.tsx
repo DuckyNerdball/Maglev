@@ -6,6 +6,7 @@ import { formatBytes } from '../../constants/format';
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
 import { MEDIA_WORD, mediaKind, type MediaKind } from '../../utils/search/mediaType';
 import { IconButton, LoadingDots } from '../ui';
+import { haptic } from '../../constants/haptics';
 import { useSearchPrefs } from '../../utils/prefs/search';
 import { isLowShare, sharingBadge } from './sharing';
 
@@ -25,7 +26,7 @@ export interface ResultRowProps {
   added: boolean;
   busy?: boolean;
   onAdd: () => void;
-  /** Tapping the row opens the preview. */
+  /** Tapping or holding the row opens the preview, which has Add, Share, Copy and Open in browser. */
   onOpen: () => void;
   /** Set only for TV and anime episodes or season packs. */
   onFollow?: () => void;
@@ -61,6 +62,11 @@ function ResultRowImpl({ name, category, sizeBytes, seeders, leechers, age, via,
       <Pressable
         style={styles.main}
         onPress={onOpen}
+        onLongPress={() => {
+          haptic('select');
+          onOpen();
+        }}
+        accessibilityHint="Press and hold for the same details"
         onPressIn={() => setPressed(true)}
         onPressOut={() => setPressed(false)}
         accessibilityRole="button"
