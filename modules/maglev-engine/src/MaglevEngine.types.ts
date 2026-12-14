@@ -317,6 +317,10 @@ export type EngineErrorCode =
   | 'COOKIES_FILE_JSON'
   | 'COOKIES_FILE_NOT_NETSCAPE'
   | 'COOKIES_FILE_EMPTY'
+  /** Reading a bookmarks ZIP (`readZipEntryText`). */
+  | 'ZIP_UNREADABLE'
+  | 'ZIP_ENTRY_NOT_FOUND'
+  | 'ZIP_ENTRY_TOO_BIG'
   /** The page has video, but none Maglev can save (TS decides this one). */
   | 'SITE_NO_FORMAT'
   /** The read failed while the yt-dlp that came with the app still runs: Update now. */
@@ -1437,6 +1441,12 @@ export interface MaglevEngineApi {
   exportDebugLog(): Promise<EngineResult<{ uri: string }>>;
   /** Opens the system share sheet for a uri `exportDebugLog` returned. */
   shareDebugLog(uri: string): Promise<EngineResult>;
+  /**
+   * Reads one .html or .htm entry of a ZIP whose path contains `nameContains` (ignoring case), as UTF-8 text, for Safari's
+   * bookmarks export. `uri` is a file:// or content:// address. Errors: `ZIP_UNREADABLE`, `ZIP_ENTRY_NOT_FOUND`, `ZIP_ENTRY_TOO_BIG`.
+   * The mock engine answers `UNSUPPORTED`.
+   */
+  readZipEntryText(uri: string, nameContains: string, maxBytes: number): Promise<EngineResult<{ name: string; text: string }>>;
   /**
    * Applies the restart-required settings now: stops the session (resume data saved, link
    * downloads checkpointed), starts it again from the saved config, and puts transfers back as they were (a paused one

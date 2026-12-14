@@ -938,6 +938,11 @@ export class MaglevMockEngine implements MaglevEngineApi {
     return ok();
   }
 
+  /** Reading a ZIP needs the phone's file system: the mock has none and never invents a file's content. */
+  public async readZipEntryText(_uri: string, _nameContains: string, _maxBytes: number): Promise<EngineResult<{ name: string; text: string }>> {
+    return { ok: false, code: 'UNSUPPORTED', debugMessage: 'Reading a ZIP is not available in this build.' };
+  }
+
   /** Restart: the simulated session "restarts" and now matches the saved config. INVALID_STATE while one runs. */
   public async restartEngine(): Promise<EngineResult> {
     if (this.restartRunning) return fail('INVALID_STATE', 'The downloader is already restarting.');

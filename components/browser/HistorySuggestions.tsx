@@ -11,7 +11,7 @@ import { useBookmarks, filterBookmarks, normalizeUrl } from '../../utils/browser
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
 import { IconButton, PressableScale } from '../ui';
 import { animateTo, useCopied, useReduceMotion } from '../motion';
-import { MAX_IDLE_BOOKMARKS, mergeSuggestions } from './suggestionMerge';
+import { MAX_BOOKMARK_SUGGESTIONS, MAX_IDLE_BOOKMARKS, mergeSuggestions } from './suggestionMerge';
 
 /** Wait this long after the last keystroke before asking the store. */
 export const SUGGEST_DEBOUNCE_MS = 120;
@@ -74,7 +74,7 @@ export function HistorySuggestions({ text, skip, pageTitle, pageUrl, copied, onP
   const query = text.trim();
   const idle = query === '' || query === (skip ?? '').trim();
   const typed = !idle;
-  const matches = useMemo(() => (typed ? filterBookmarks(bookmarks, query) : bookmarks), [typed, bookmarks, query]);
+  const matches = useMemo(() => (typed ? filterBookmarks(bookmarks, query, MAX_BOOKMARK_SUGGESTIONS) : bookmarks), [typed, bookmarks, query]);
   const rows = useMemo(() => mergeSuggestions(matches, history, typed ? undefined : MAX_IDLE_BOOKMARKS), [matches, history, typed]);
 
   useEffect(() => {

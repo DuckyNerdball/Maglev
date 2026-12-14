@@ -46,6 +46,7 @@ import com.maglev.engine.videosites.signin.SignInStore
 import com.maglev.engine.videosites.signin.SignInTickets
 import com.maglev.engine.videosites.VideoSitesUpdater
 import com.maglev.engine.util.Json
+import com.maglev.engine.util.ZipEntryText
 import expo.modules.interfaces.permissions.PermissionsResponseListener
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
@@ -519,6 +520,12 @@ class MaglevEngineModule : Module() {
         // Debug log. Runs logcat and writes a file, so off the serialized engine thread.
         AsyncFunction("exportDebugLog") { promise: Promise ->
             io(promise) { EngineHost.exportDebugLog() }
+        }
+        AsyncFunction("readZipEntryText") { uri: String, nameContains: String, maxBytes: Double, promise: Promise ->
+            io(promise) {
+                val c = context ?: return@io Json.failure("ENGINE_UNAVAILABLE", "Module is not attached")
+                ZipEntryText.read(c, uri, nameContains, maxBytes.toLong())
+            }
         }
         AsyncFunction("shareDebugLog") { uri: String, promise: Promise ->
             io(promise) { EngineHost.shareDebugLog(uri) }

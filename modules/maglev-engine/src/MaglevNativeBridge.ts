@@ -659,6 +659,11 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public shareDebugLog(uri: string): Promise<EngineResult> {
     return this.route('shareDebugLog', uri);
   }
+  /** Pure file work in Kotlin: it neither needs the torrent engine nor waits for its start, so it skips route(). */
+  public readZipEntryText(uri: string, nameContains: string, maxBytes: number): Promise<EngineResult<{ name: string; text: string }>> {
+    if (NativeModule) return this.callNative('readZipEntryText', uri, nameContains, maxBytes);
+    return Promise.resolve(unavailable('Reading a ZIP is not available in this build.', 'UNSUPPORTED') as EngineResult<{ name: string; text: string }>);
+  }
   public restartEngine(): Promise<EngineResult> {
     return this.route('restartEngine');
   }

@@ -1177,6 +1177,22 @@ const ALL_SETTINGS: SettingEntry[] = [
     "Your pages",
   ),
   e(
+    "browser-import-bookmarks",
+    "Import bookmarks",
+    "browser",
+    "Browser",
+    ["import", "bookmarks", "chrome", "firefox", "safari", "brave", "edge", "html", "transfer", "move", "bookmarks.html", "favorites", "favourites", "zip"],
+    "Your pages",
+  ),
+  e(
+    "browser-export-bookmarks",
+    "Export bookmarks",
+    "browser",
+    "Browser",
+    ["export", "bookmarks", "backup", "save", "html", "transfer", "move", "chrome", "firefox", "safari", "favorites", "favourites"],
+    "Your pages",
+  ),
+  e(
     "browser-open-history",
     "History",
     "browser",
