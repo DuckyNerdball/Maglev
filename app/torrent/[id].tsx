@@ -76,6 +76,7 @@ import { addTorrentFilterCopy, banners, empty, folderViewCopy, existingFilesCopy
 import { FolderRow, folderDoneLine, folderSpoken } from '../../components/files/FolderRow';
 import { UpRow } from '../../components/files/UpRow';
 import { FilesBar } from '../../components/files/FilesBar';
+import { useKeyboardInset } from '../../components/assistant/useKeyboardInset';
 import { useFileBrowser } from '../../components/files/useFileBrowser';
 import { dirName, setFiles, tickState, tickTotals, tickedProgress, toggleFiles, type FileRow } from '../../utils/fileTree';
 import { friendlySavePath, rootFolderLeaf } from '../../utils/sortDestination';
@@ -177,6 +178,11 @@ export default function TorrentDetailScreen() {
   const [retryUntil, setRetryUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const insets = useSafeAreaInsets();
+  // Edge-to-edge Android does not resize for the keyboard, so pad the list by what it covers; the search field stays visible.
+  const { ref: kbRef, inset: kbInset } = useKeyboardInset();
+  const listRef = useRef<FlatList>(null);
+  const filterBlockY = useRef(0);
+  const revealBar = useCallback((y: number) => listRef.current?.scrollToOffset({ offset: filterBlockY.current + y, animated: false }), []);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showNotice = useCallback((n: Notice) => {
@@ -406,7 +412,14 @@ export default function TorrentDetailScreen() {
   // The shared flow clock says how long no data has arrived, the same record the card reads.
   const flow = useFlowClock(id ?? '', snap?.state === 'DOWNLOADING', snap?.downBps ?? 0);
   // The file list slides in as it arrives, like the one on Add a torrent.
-  const filesArriving = useArrival(tab === 'files' && (detail?.files.length ?? 0) > 0);
+  // Only the first time the tab shows: useArrival restarts whenever its input turns true again, so without the latch every
+  // return from Peers or Trackers replayed the staggered slide-in on the whole list.
+  const filesSeen = useRef(false);
+  const filesLeft = useRef(false);
+  const filesReady = tab === 'files' && (detail?.files.length ?? 0) > 0;
+  if (filesReady) filesSeen.current = true;
+  else if (tab !== 'files' && filesSeen.current) filesLeft.current = true;
+  const filesArriving = useArrival(filesReady && !filesLeft.current);
   // Same rule as the list card: bytes arriving and some peers on mobile data (Boost).
   const boosting = snap != null && torrentBoosting({ state: snap.state, downloadSpeedBytes: snap.downBps, peersMobile: snap.peersMobile });
   const peerTimeoutMins = useSettings().settings.bandwidth.peerTimeoutMins;
@@ -501,6 +514,8 @@ export default function TorrentDetailScreen() {
   const browser = useFileBrowser(structFiles, tab === 'files');
   // The files that are wanted (not skipped): what a folder's size, count and progress are worked out from.
   const includedSet = useMemo(() => new Set(structFiles.filter((f) => f.included).map((f) => f.index)), [structFiles]);
+  // A fresh array every render told the list its rows had changed on every tick, so all of them re-rendered each second.
+  const listExtra = useMemo(() => [selection, missingSet, fileByIndex], [selection, missingSet, fileByIndex]);
   // A selection survives moving between folders. What a search or Show chip hides must not stay selected, or Remove
   // could delete a file the user can no longer see.
   const matchedFiles = browser.view.matched;
@@ -1285,8 +1300,9 @@ export default function TorrentDetailScreen() {
         <SegmentedControl options={TABS} value={tab} onChange={setTab} accessibilityLabel="Detail section" />
       </View>
       {tab === 'files' && files.length > 1 ? (
-        <View style={styles.filterBlock}>
+        <View style={styles.filterBlock} onLayout={(e) => { filterBlockY.current = e.nativeEvent.layout.y; }}>
           <FilesBar
+            onReveal={revealBar}
             browser={browser}
             boxState={tickState(browser.view.visible, selection ?? NO_SELECTION)}
             onBox={() => {
@@ -1356,7 +1372,9 @@ export default function TorrentDetailScreen() {
 
   return (
     <Screen onBack={goBack} actions={headerActions} edges={EDGES_NO_BOTTOM}>
+      <View ref={kbRef} style={[styles.listWrap, { paddingBottom: kbInset }]}>
       <FlatList
+        ref={listRef}
         data={data}
         keyExtractor={(item) => (tab === 'files' ? (item as FileRow<DetailFile>).key : (rowKeys.get(item) ?? String(item)))}
         renderItem={({ item, index }) => {
@@ -1439,11 +1457,16 @@ export default function TorrentDetailScreen() {
         }
         // The last rows end above the system navigation: this screen pads the bottom itself (Screen skips that edge here).
         contentContainerStyle={[styles.content, { paddingBottom: spacing.xxxl + insets.bottom }]}
-        initialNumToRender={12}
+        // One list serves every tab, so after a swap it only renders what its old, small window allowed and fills the rest in
+        // small timed batches. A bigger first screen and batch lets Files appear whole instead of popping in row by row.
+        initialNumToRender={16}
+        maxToRenderPerBatch={16}
+        updateCellsBatchingPeriod={30}
         windowSize={7}
         keyboardShouldPersistTaps="handled"
-        extraData={[selection, missingSet, fileByIndex]}
+        extraData={listExtra}
       />
+      </View>
 
       {/* Outside the list so it is on screen wherever the list is scrolled: a result of a tap in the selection bar
           (a refusal, "Freed 2 GB") would otherwise land in the header, far above the files. */}
@@ -1714,6 +1737,7 @@ const makeStyles = (c: ThemeColors) =>
     limitRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     limitText: { ...type.mono, fontSize: type.size.xs, color: c.textMuted },
     tabs: { marginBottom: spacing.md },
+    listWrap: { flex: 1 },
     filterBlock: { marginBottom: spacing.md, gap: spacing.sm },
     filterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, paddingHorizontal: spacing.xxxl },
