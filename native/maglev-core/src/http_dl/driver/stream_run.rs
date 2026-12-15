@@ -1749,4 +1749,114 @@ mod tests {
         boost_reset();
         let _ = std::fs::remove_dir_all(&d);
     }
+
+    fn restored_parts_record(id: &str, folder: &Path, state: State) -> DlRecord {
+        DlRecord {
+            id: id.into(),
+            url: "https://x.test/video.mp4".into(),
+            name: "Video 1080p.mp4".into(),
+            folder: folder.to_string_lossy().into_owned(),
+            state,
+            from_read: true,
+            stream: Some(StreamRec {
+                kind: crate::http_dl::stream::StreamKind::Parts,
+                variant_id: "v1".into(),
+                audio_id: None,
+                segments_done: 0,
+                segments_total: 0,
+                chunks: 6,
+            }),
+            ..DlRecord::default()
+        }
+    }
+
+    async fn wait_for_probe_end(m: &Arc<Downloads>, id: &str) -> Value {
+        let t0 = Instant::now();
+        loop {
+            let snap = m
+                .snapshots()
+                .into_iter()
+                .find(|s| s["id"] == id)
+                .unwrap_or(Value::Null);
+            let st = snap["state"].as_str().unwrap_or("");
+            if st != "resolving" && !st.is_empty() {
+                return snap;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(10), "timed out waiting for probe: {snap}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    async fn serve_status(status: u16) -> u16 {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let _ = sock.read(&mut buf).await;
+                    let reason = if status == 404 { "Not Found" } else { "Gone" };
+                    let resp = format!("HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn restored_parts_download_enters_needs_link_on_redownload_and_retry() {
+        let d = dir("parts-probe-410");
+        let finished = restored_parts_record("dl_done", &d, State::Finished);
+        let failed = restored_parts_record("dl_err", &d, State::Error(DlError::Network));
+        let file = StoreFile { version: 1, downloads: vec![finished, failed] };
+        std::fs::write(d.join(STORE_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
+        let m = Downloads::build(tokio::runtime::Handle::current(), None, &d, &d, None, vec![]);
+
+        // After a restart `live.two_files` is `None`. Calling `retry` on a finished download invokes `redownload`.
+        m.retry("dl_done").unwrap();
+        let snap_done = wait_for_probe_end(&m, "dl_done").await;
+        assert_eq!(m.state_of("dl_done"), Some(State::NeedsLink));
+        assert_eq!(snap_done["state"], "needs_link");
+        assert_eq!(snap_done["error"]["code"], "LINK_EXPIRED");
+        assert_eq!(snap_done["error"]["http_status"], 410);
+
+        // Calling `retry` on an errored parts download also probes and enters `NeedsLink` with `LINK_EXPIRED`.
+        m.retry("dl_err").unwrap();
+        let snap_err = wait_for_probe_end(&m, "dl_err").await;
+        assert_eq!(m.state_of("dl_err"), Some(State::NeedsLink));
+        assert_eq!(snap_err["state"], "needs_link");
+        assert_eq!(snap_err["error"]["code"], "LINK_EXPIRED");
+        assert_eq!(snap_err["error"]["http_status"], 410);
+
+        m.shutdown();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn non_stream_probe_404_and_410_still_enter_http_status_error() {
+        let d = dir("plain-probe-404-410");
+        let port_404 = serve_status(404).await;
+        let port_410 = serve_status(410).await;
+        let m = Downloads::build(tokio::runtime::Handle::current(), None, &d, &d, None, vec![]);
+
+        let id_404 = m.add(&format!("http://127.0.0.1:{port_404}/file404.bin"), "{}").unwrap().id;
+        let snap_404 = wait_for_probe_end(&m, &id_404).await;
+        assert_eq!(m.state_of(&id_404), Some(State::Error(DlError::HttpStatus)));
+        assert_eq!(snap_404["state"], "error");
+        assert_eq!(snap_404["error"]["code"], "HTTP_STATUS");
+        assert_eq!(snap_404["error"]["http_status"], 404);
+
+        let id_410 = m.add(&format!("http://127.0.0.1:{port_410}/file410.bin"), "{}").unwrap().id;
+        let snap_410 = wait_for_probe_end(&m, &id_410).await;
+        assert_eq!(m.state_of(&id_410), Some(State::Error(DlError::HttpStatus)));
+        assert_eq!(snap_410["state"], "error");
+        assert_eq!(snap_410["error"]["code"], "HTTP_STATUS");
+        assert_eq!(snap_410["error"]["http_status"], 410);
+
+        m.shutdown();
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
