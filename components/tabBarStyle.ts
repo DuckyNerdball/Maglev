@@ -12,11 +12,9 @@ export function useTabBarStyle(): ViewStyle {
   return useMemo(
     () => ({
       backgroundColor: colors.bg,
-      // No top line: the bar is told apart from the screen by its own surface, and the navigator's default hairline
-      // and Android elevation shadow are switched off so neither comes back.
+      // No top line: the navigator's default hairline is switched off. The design rules forbid shadow and elevation
+      // keys, so none is set and none can come back.
       borderTopWidth: 0,
-      elevation: 0,
-      shadowOpacity: 0,
       height: TAB_BAR_HEIGHT + insets.bottom,
       paddingBottom: insets.bottom,
       paddingTop: 0,
