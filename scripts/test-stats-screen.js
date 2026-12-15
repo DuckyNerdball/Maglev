@@ -338,7 +338,7 @@ async function main() {
     check('sections switch with no slide under Remove animations', /m\.disabled/.test(scr2) && /slide\.value/.test(scr2));
     check('Stats off keeps the bar and shows Turn on stats', /C\.off\.turnOn/.test(scr2));
     const ids = read('utils/settingsIndex.ts');
-    check('Settings search finds Forget stats and the year ticket', /"stats-forget"/.test(ids) && /\/stats\?sheet=privacy/.test(ids) && /"stats-year-ticket"/.test(ids) && /\/stats\?section=records/.test(ids));
+    check('Settings search finds Forget stats and the year ticket', /"stats-forget"/.test(ids) && /\/stats\?sheet=menu/.test(ids) && /"stats-year-ticket"/.test(ids) && /\/stats\?section=records/.test(ids));
     check('the year ticket is offered in December and January only', (() => {
       const w = (y, m, d) => TK.ticketWindow(Date.UTC(y, m, d, 12), 0);
       return w(2026, 11, 1).offered && w(2026, 11, 1).year === 2026 && w(2027, 0, 31).offered && w(2027, 0, 31).year === 2026 && !w(2027, 1, 1).offered && !w(2026, 10, 30).offered && w(2027, 1, 1).year === 2027;

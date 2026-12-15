@@ -3,10 +3,10 @@
  * stored and for how long), and the confirm that does the forgetting. Forgetting never touches downloaded files or the
  * transfer list.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { statsCopy as C, notices } from '../../constants/copy';
-import { ThemeColors, spacing, type } from '../../constants/theme';
+import { ThemeColors, motion, spacing, type } from '../../constants/theme';
 import { useEngineActions } from '../../context/EngineContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Button, ButtonPair, ListRow, Sheet, Toggle } from '../ui';
@@ -26,10 +26,14 @@ export function StatsMenuSheet({ visible, onClose, returnFocusRef, onOpenKeeps, 
 }) {
   const p = C.privacy;
   const keep = useStatsPrefs().keepStats;
-  // Each row closes the menu first, so the sheet it opens is the only one on screen.
+  // Each row closes the menu first and opens its sheet once the menu has slid away: two modals swapping in one tick can
+  // flash or drop the second on Android.
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const then = (fn: () => void) => () => {
     onClose();
-    fn();
+    clearTimeout(timer.current);
+    timer.current = setTimeout(fn, motion.duration.base + 40);
   };
   return (
     <Sheet visible={visible} onClose={onClose} title={C.menu.title} returnFocusRef={returnFocusRef}>

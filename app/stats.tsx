@@ -127,12 +127,16 @@ function StatsBody() {
   const [ticket, setTicket] = useState(askTicket);
   // True while the year card was asked for by a link, not by a tap on Stats.
   const askedByLink = useRef(askTicket);
+  const ticketOpen = useRef(askTicket);
   // A link or a Settings search result can arrive while Stats is already open: open the sheet it asks for, then clear the
   // param so a re-render or coming back to this screen does not open it again.
   useEffect(() => {
     if (params.sheet === 'ticket') {
-      askedByLink.current = true;
+      // Only a link that opens the card counts: with it already open there is nothing to fall back from.
+      if (!ticketOpen.current) askedByLink.current = true;
       setTicket(true);
+    } else if (params.sheet === 'menu') {
+      setMenu(true);
     } else if (params.sheet === 'privacy') {
       setPrivacy(true);
     } else {
@@ -153,6 +157,7 @@ function StatsBody() {
   // request, so the sheet cannot appear later (a new finish, a new day) that nobody asked for.
   // Records says when the card arrives, so a link that finds nothing to share lands there instead of on a dead end.
   useEffect(() => {
+    ticketOpen.current = ticket;
     if (ticket && loaded != null && !offer.ready) {
       setTicket(false);
       if (askedByLink.current) pickSection('records');

@@ -3227,7 +3227,7 @@ const ALL_SETTINGS: SettingEntry[] = [
     "stats",
     "Stats",
     ["forget stats", "delete stats", "clear stats", "stats history", "privacy", "what stats keeps"],
-    "App", { route: "/stats?sheet=privacy" },
+    "App", { route: "/stats?sheet=menu" },
   ),
   e(
     "stats-year-ticket",
@@ -3253,7 +3253,7 @@ const ALL_SETTINGS: SettingEntry[] = [
     "stats",
     "Stats",
     ["turn off stats", "stop stats", "disable stats", "stats off", "turn on stats", "record", "tracking", "privacy", "history"],
-    "App", { route: "/stats?sheet=privacy" },
+    "App", { route: "/stats?sheet=menu" },
   ),
   e(
     "settings-stop-maglev",
