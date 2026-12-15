@@ -138,7 +138,6 @@ export default function UpdatesSettings() {
   const lists = useListsState();
   const [listPrefs] = useListPrefs();
   const filterStatus = useFilterStatus();
-  const listsChecking = sourcesBusy(lists) || adBusy(lists);
 
   // The filter lists' "Updated" line: the newest list in use, from native's status (it moves only when one goes live).
   const newestFilters = newestUpdate(filterStatus);
@@ -318,8 +317,8 @@ export default function UpdatesSettings() {
             <Button
               label={listsCopy.checkNow}
               variant="secondary"
-              loading={listsChecking}
-              onPress={() => void checkListsNow()}
+              loading={adBusy(lists)}
+              onPress={() => void checkListsNow('ad')}
               accessibilityLabel={`${listsCopy.checkNow}: ${listsCopy.adList.title}`}
             />
           }
@@ -331,8 +330,8 @@ export default function UpdatesSettings() {
             <Button
               label={listsCopy.checkNow}
               variant="secondary"
-              loading={listsChecking}
-              onPress={() => void checkListsNow()}
+              loading={sourcesBusy(lists)}
+              onPress={() => void checkListsNow('sources')}
               accessibilityLabel={`${listsCopy.checkNow}: ${listsCopy.sources.title}`}
             />
           }
