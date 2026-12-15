@@ -101,6 +101,20 @@ check('effective_config answers restart_pending and blocklist', /pub struct Effe
 check('restart_pending compares the session config with the saved one', /self\.session_config\.restart_required\(&config\)/.test(engine));
 check('blocklist status has off / on / unreadable', /enum BlocklistState \{\s*(\/\/\/[^\n]*\n\s*)*Off,[\s\S]*?On,[\s\S]*?Unreadable,/.test(config));
 
+console.log('Speed screen banner and restartReasons parity');
+const speed = read('app/settings/speed.tsx');
+const banner = read('components/settings/NetworkRestartBanner.tsx');
+const toNative = read('modules/maglev-engine/src/toNativeConfig.ts');
+check('speed.tsx uses useNetworkStatus and renders NetworkRestartBanner',
+  /useNetworkStatus\(\)/.test(speed) && /<NetworkRestartBanner\b/.test(speed));
+check('useNetworkStatus changeKey watches settings.network and maxConnectionsPerTorrent (not all of bandwidth)',
+  /const changeKey = JSON\.stringify\(\[settings\.network,\s*settings\.bandwidth\.maxConnectionsPerTorrent\]\)/.test(banner));
+const rustRestartFields = [...body(config, /pub fn restart_required\(/).matchAll(/self\.(\w+)\s*!=\s*new\.\1/g)].map((m) => m[1]).sort();
+const tsRestartFields = [...body(toNative, /export function restartReasons\(/).matchAll(/prev\.(\w+)\s*!==\s*next\.\1/g)].map((m) => m[1]).sort();
+check('TS restartReasons matches every field in Rust NativeConfig::restart_required',
+  rustRestartFields.length === 8 && JSON.stringify(rustRestartFields) === JSON.stringify(tsRestartFields),
+  `rust=${rustRestartFields.join(',')} ts=${tsRestartFields.join(',')}`);
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
   process.exit(1);
