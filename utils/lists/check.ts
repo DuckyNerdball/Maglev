@@ -182,7 +182,10 @@ export async function runListCheck(d: ListDeps, opts: { manual: boolean; part?: 
   const doAd = part !== 'sources';
   // A single-list check leaves the other list's last result on screen and the 24 h gate alone, so the daily
   // automatic check still covers the half nobody tapped.
+  // Each part marks itself busy before the first await, so a second tap during the network wait is refused
+  // and the button spins at once. 'both' marks the ad half later, once the sources half is done.
   if (doSources) d.dispatch({ type: 'start', keepAd: !doAd });
+  else d.dispatch({ type: 'adStart' });
   const before = d.lastChecked ? d.lastChecked() : null;
   if (part === 'both') d.markChecked(d.now());
   const net = await d.net();
@@ -204,7 +207,7 @@ export async function runListCheck(d: ListDeps, opts: { manual: boolean; part?: 
   }
   if (!doAd) return true;
   if (adListAllowed(net, d.rules(), opts.manual)) {
-    d.dispatch({ type: 'adStart' });
+    if (doSources) d.dispatch({ type: 'adStart' });
     let outcome: AdUpdateOutcome;
     try {
       outcome = await d.updateAdList(true, opts.manual);
