@@ -170,6 +170,10 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   const latest = useRef(measured);
   latest.current = measured;
   const applied = useRef({ h: 0, sig: '', pending: true });
+  // The folded line's height from its last measure: a fold back to the same line lays out the same size, so onLayout
+  // stays silent and the shrink wait below would hold an empty card for SHRINK_AFTER_MS before the height moved.
+  const foldedH = useRef(0);
+  if (measured.sig === 'folded') foldedH.current = measured.h;
   const [barH, setBarH] = useState(0);
   useEffect(() => {
     if (sig !== applied.current.sig) applied.current = { h: applied.current.h, sig, pending: true };
@@ -178,6 +182,10 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
       applied.current = { h, sig, pending: false };
       setBarH(h);
     };
+    if (sig === 'folded' && a.pending && measured.sig !== sig && foldedH.current > 0) {
+      take(foldedH.current);
+      return;
+    }
     if (measured.sig === sig && a.pending) {
       // A later measure of the same set restarts this wait, so the height animates once, to where the set settles.
       // With Remove animations on there is nothing to coalesce: the height jumps either way.
