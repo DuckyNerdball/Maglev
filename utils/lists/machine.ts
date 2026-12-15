@@ -43,8 +43,8 @@ export type SourcesResult = Extract<SourcesState, { kind: 'applied' | 'unchanged
 export type AdResult = Extract<AdState, { kind: 'updated' | 'notModified' | 'skipped' | 'failed' }>;
 
 export type ListsEvent =
-  /** A check begins: the sources half moves to Checking. Ignored while a half is working. */
-  | { type: 'start' }
+  /** A check begins: the sources half moves to Checking. Ignored while a half is working. `keepAd` leaves the ad list's last result in place (a sources-only check). */
+  | { type: 'start'; keepAd?: boolean }
   /** The file and its signature arrived. */
   | { type: 'fetched' }
   | { type: 'sourcesResult'; result: SourcesResult }
@@ -60,7 +60,7 @@ export function reduce(state: ListsState, e: ListsEvent): ListsState {
   switch (e.type) {
     case 'start':
       if (busy(state)) return state;
-      return { sources: { kind: 'checking' }, ad: { kind: 'idle' } };
+      return { sources: { kind: 'checking' }, ad: e.keepAd ? state.ad : { kind: 'idle' } };
     case 'fetched':
       return state.sources.kind === 'checking' ? { ...state, sources: { kind: 'verifying' } } : state;
     case 'sourcesResult':

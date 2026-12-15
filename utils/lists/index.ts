@@ -12,7 +12,7 @@ import { PROVIDERS } from '../search/aggregate.ts';
 import { SUBTITLE_PROVIDERS } from '../subtitles/providers/index.ts';
 import { getListPrefs, updateListPrefs } from '../prefs/lists.ts';
 import { autoCheckDue, busy, initialState, reduce, type ListsEvent, type ListsNet, type ListsState } from './machine.ts';
-import { countChangedSources, runListCheck, adResultOf, type AdUpdateOutcome, type ListDeps, type TextFetch } from './check.ts';
+import { countChangedSources, runListCheck, adResultOf, type AdUpdateOutcome, type ListCheckPart, type ListDeps, type TextFetch } from './check.ts';
 import { setAppliedFile } from './store.ts';
 import { configureListWork } from './native.ts';
 import { startFilters, updateFiltersNow } from '../filters/index.ts';
@@ -124,9 +124,9 @@ const deps = (): ListDeps => ({
   lastChecked: () => getListPrefs().lastListCheckAt,
 });
 
-/** "Check now": both lists, ignoring the 24 h gate. A metered link is allowed; the network rules still apply. */
-export async function checkListsNow(): Promise<boolean> {
-  return runListCheck(deps(), { manual: true });
+/** "Check now": one list or both, ignoring the 24 h gate. A metered link is allowed; the network rules still apply. */
+export async function checkListsNow(part: ListCheckPart = 'both'): Promise<boolean> {
+  return runListCheck(deps(), { manual: true, part });
 }
 
 async function onActive(): Promise<void> {

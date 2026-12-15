@@ -3,7 +3,7 @@ import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-nat
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { maglevEngine } from 'maglev-engine';
-import { ThemeColors, radius, spacing, type } from '../../constants/theme';
+import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
 import { Button, ButtonPair, Dialog, ListRow, RadioCard, SectionHeader, Sheet, Toggle } from '../../components/ui';
 import { Caption, Card, SettingsPage } from '../../components/settings/SettingsParts';
@@ -138,7 +138,6 @@ export default function UpdatesSettings() {
   const lists = useListsState();
   const [listPrefs] = useListPrefs();
   const filterStatus = useFilterStatus();
-  const listsChecking = sourcesBusy(lists) || adBusy(lists);
 
   // The filter lists' "Updated" line: the newest list in use, from native's status (it moves only when one goes live).
   const newestFilters = newestUpdate(filterStatus);
@@ -243,7 +242,7 @@ export default function UpdatesSettings() {
             <ListRow title={updateCopy.updatesRow.title} subtitle={__DEV__ ? updateCopy.foreign.devBuild : updateCopy.foreign.body} />
             {__DEV__ ? null : (
               <View style={s.block}>
-                <Button label={updateCopy.foreign.button} variant="secondary" onPress={() => void Linking.openURL(RELEASES_PAGE_URL)} />
+                <Button label={updateCopy.foreign.button} variant="secondary" icon="github" onPress={() => void Linking.openURL(RELEASES_PAGE_URL)} />
               </View>
             )}
           </>
@@ -315,26 +314,33 @@ export default function UpdatesSettings() {
           title={listsCopy.adList.title}
           subtitle={lines(adLine, adResult(lists.ad))}
           accessory={
-            <Button
-              label={listsCopy.checkNow}
-              variant="secondary"
-              loading={listsChecking}
-              onPress={() => void checkListsNow()}
-              accessibilityLabel={`${listsCopy.checkNow}: ${listsCopy.adList.title}`}
-            />
+            <View style={s.checkNow}>
+              <Button
+                fullWidth
+                // Dots only while it checks: the row's own line already says Checking, and the label would wrap beside the dots.
+                label={adBusy(lists) ? '' : listsCopy.checkNow}
+                variant="secondary"
+                loading={adBusy(lists)}
+                onPress={() => void checkListsNow('ad')}
+                accessibilityLabel={`${listsCopy.checkNow}: ${listsCopy.adList.title}`}
+              />
+            </View>
           }
         />
         <ListRow
           title={listsCopy.sources.title}
           subtitle={lines(sourcesLine, sourcesResult(lists.sources))}
           accessory={
-            <Button
-              label={listsCopy.checkNow}
-              variant="secondary"
-              loading={listsChecking}
-              onPress={() => void checkListsNow()}
-              accessibilityLabel={`${listsCopy.checkNow}: ${listsCopy.sources.title}`}
-            />
+            <View style={s.checkNow}>
+              <Button
+                fullWidth
+                label={sourcesBusy(lists) ? '' : listsCopy.checkNow}
+                variant="secondary"
+                loading={sourcesBusy(lists)}
+                onPress={() => void checkListsNow('sources')}
+                accessibilityLabel={`${listsCopy.checkNow}: ${listsCopy.sources.title}`}
+              />
+            </View>
           }
         />
       </Card>
@@ -511,6 +517,8 @@ function UpdateCard({ state, notes, onClose }: { state: UpdateState; notes: stri
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
+    // A fixed width, so the button keeps its size (and the row text its width) while it shows the loading dots.
+    checkNow: { width: touch.min * 3 },
     block: { padding: spacing.lg, gap: spacing.sm },
     label: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     versionEnd: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
