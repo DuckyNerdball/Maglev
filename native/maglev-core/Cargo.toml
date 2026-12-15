@@ -20,7 +20,10 @@ futures = { version = "0.3", default-features = false, features = ["std"] }
 jni = { version = "0.21", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-parking_lot = "0.13"
+# Stay on 0.12: parking_lot_core 0.10 (pulled in by parking_lot 0.13) tries the futex_time64 syscall first on
+# 32-bit ARM and expects ENOSYS when the kernel lacks it. Android 7 to 10 instead kill the app through seccomp
+# (SIGSYS, "disallowed arm system call 422"), so the armeabi-v7a build crashed at launch on those phones.
+parking_lot = "0.12"
 bytes = "1"
 tracing = "0.1"
 # URL downloads. Same major as the reqwest librqbit pulls in, so cargo
