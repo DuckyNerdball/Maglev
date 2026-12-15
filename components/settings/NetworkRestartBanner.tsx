@@ -28,7 +28,7 @@ export function useNetworkStatus() {
     }, [refresh]),
   );
   // A change is applied a moment after it is saved, so ask again once it has settled.
-  const changeKey = JSON.stringify(settings.network);
+  const changeKey = JSON.stringify([settings.network, settings.bandwidth.maxConnectionsPerTorrent]);
   useEffect(() => {
     const t = setTimeout(() => void refresh(), 700);
     return () => clearTimeout(t);
