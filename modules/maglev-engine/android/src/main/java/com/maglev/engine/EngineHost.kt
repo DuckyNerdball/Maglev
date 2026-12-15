@@ -142,7 +142,10 @@ object EngineHost {
     private const val INIT_GIVE_UP_MS = 10 * 60_000L
     /** Poll period while something is busy, and the floor for any poll. */
     private const val BUSY_POLL_MS = 1000L
-    /** Poll period while nothing downloads, resolves, checks, streams or seeds. pollNow() wakes the loop at once. */
+    /**
+     * Poll period while nothing downloads, resolves, checks, streams or seeds, and in the background while only idle
+     * seeding or a waiting queue is left (see pollFast). pollNow() wakes the loop at once.
+     */
     private const val IDLE_POLL_MS = 5000L
     /** With the app out of sight, telemetry goes to JS at most this often. Coming back emits at once. */
     private const val BACKGROUND_EMIT_MS = 5000L
@@ -186,6 +189,8 @@ object EngineHost {
     @Volatile private var forceEmit = false
     @Volatile private var lastEmitAt = 0L
     @Volatile private var lastPollAt = 0L
+    /** When upload last ran fast (elapsedRealtime), 0 before that; picks the poll period like the service's locks. */
+    @Volatile private var lastFastUpAt = 0L
     private val prevFinished = HashMap<String, Boolean>()
     /** Rows that last poll had failed writing to the folder; see [noteFolderErrors]. Touched only under the poll lock. */
     private val folderErrorIds = HashSet<String>()
@@ -855,11 +860,23 @@ object EngineHost {
                     }
                 }
                 scheduleTick()
-                val period = if (lastSummary?.let { it.busy == 0 } == true) IDLE_POLL_MS else BUSY_POLL_MS
+                val period = if (pollFast(lastSummary)) BUSY_POLL_MS else IDLE_POLL_MS
                 val wait = (period - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(100)
                 withTimeoutOrNull(wait) { pollWake.receive() }
             }
         }
+    }
+
+    /**
+     * The 1 s poll is for moving bytes and for a screen showing them. In the background, idle seeding (or a queue that
+     * only waits) reads every 5 s, by the same test that lets the service's locks go: each poll asks Rust for every row
+     * as JSON, and a torrent seeding at 0 B/s overnight would otherwise do that every second. pollNow() still wakes the
+     * loop at once on an add or a resume.
+     */
+    private fun pollFast(s: TransferSummary?): Boolean {
+        if (s == null || s.busy == 0) return false
+        if (appInForeground) return true
+        return MaglevTorrentService.wantsLocks(s, lastFastUpAt, SystemClock.elapsedRealtime())
     }
 
     /** Re-evaluates the schedule once a minute while the engine runs, because alarms can be late. */
@@ -927,6 +944,7 @@ object EngineHost {
         val summary = summarize(transfers, res["streaming"] == true)
             .copy(pausedByAll = DownloadNoticeModel.pausedByAllCount(items, pausedByAll()))
         lastSummary = summary
+        if (summary.upBps > MaglevTorrentService.UPLOAD_LOCK_BPS) lastFastUpAt = SystemClock.elapsedRealtime()
         refreshTile(summary)
         val nowMs = SystemClock.elapsedRealtime()
         if (emitter != null && (appInForeground || forceEmit || nowMs - lastEmitAt >= BACKGROUND_EMIT_MS)) {

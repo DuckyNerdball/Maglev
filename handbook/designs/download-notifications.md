@@ -157,7 +157,7 @@ All notification words go in a new `DownloadNoticeText` object next to `Notifica
 
 ## Where the numbers come from
 
-A new pure function, `DownloadNoticeModel.build(...)`, replaces `summarize()` as the source for every notification (the service-lock and restart decisions keep reading `TransferSummary`, which does not change). It runs on every poll (1 s) from `pollLocked()`, after `detectCompletions` and `detectDownloadCompletions`, and it takes:
+A new pure function, `DownloadNoticeModel.build(...)`, replaces `summarize()` as the source for every notification (the service-lock and restart decisions keep reading `TransferSummary`, which does not change). It runs on every poll (1 s while bytes move, 5 s when idle) from `pollLocked()`, after `detectCompletions` and `detectDownloadCompletions`, and it takes:
 
 - `torrents` and `downloads` from `nativeListTorrents()`, with their ids. Link downloads keep their id here (prefix `d:`), torrents get `t:`. These are the **keys** used everywhere below.
 - The reading video jobs: `VideoWork` jobs in `waiting` or `reading`. A job in `adding` is left out: it is about to appear as a `d:` download, and counting both would count it twice. Read from a copy kept in memory and refreshed when `VideoWork` writes (it already keeps `busyCache`); never read from disk on every poll.
