@@ -1053,7 +1053,26 @@ impl MaglevEngine {
                 self.refuse_folder_change_if_debrid_owns(&id)?;
                 let picked = picked_dir(dir)?;
                 let current = h.output_folder().to_path_buf();
-                let only: Option<HashSet<usize>> = h.only_files().map(|o| o.into_iter().collect());
+                let (is_mismatch, mismatch) = {
+                    let meta = self.meta.lock();
+                    match meta.get(&id).filter(|m| m.health.as_deref() == Some(HEALTH_FILES_MISMATCH)) {
+                        Some(m) => (true, m.mismatch.clone()),
+                        None => (false, Vec::new()),
+                    }
+                };
+                let mut only: Option<HashSet<usize>> = h.only_files().map(|o| o.into_iter().collect());
+                let mut restored_only: Option<Vec<usize>> = None;
+                if is_mismatch && !mismatch.is_empty() {
+                    let set = self.valid_file_set(&h, &mismatch)?;
+                    if let Some(ref mut o) = only {
+                        if !set.is_subset(o) {
+                            o.extend(set.iter().copied());
+                            let mut sorted: Vec<usize> = o.iter().copied().collect();
+                            sorted.sort_unstable();
+                            restored_only = Some(sorted);
+                        }
+                    }
+                }
                 let (file_count, rel) = h
                     .with_metadata(|md| {
                         let rel: Vec<String> = md
@@ -1069,6 +1088,12 @@ impl MaglevEngine {
                 let name = h.name().unwrap_or_default();
                 let target = choose_torrent_dir(&picked, &name, file_count, &rel, &|p| p.exists());
                 if target == current {
+                    if is_mismatch {
+                        return Err(EngineError::new(
+                            ErrorCode::Permission,
+                            "That folder holds the old files. Pick a different folder.",
+                        ));
+                    }
                     // The same folder helps only once the files are back; otherwise the choice stays open.
                     let stats = h.stats();
                     let still_gone = self
@@ -1081,7 +1106,7 @@ impl MaglevEngine {
                             "Those files still aren't in that folder.",
                         ));
                     }
-                    self.run(DELETE_TIMEOUT, self.recheck_async(&id, hash, &h, None, false))??;
+                    self.run(DELETE_TIMEOUT, self.recheck_async(&id, hash, &h, None, None, false))??;
                 } else {
                     // Checked like an add: never write into an earlier install's files or a folder Maglev
                     // can't write, so the torrent is never left without a folder.
@@ -1095,15 +1120,32 @@ impl MaglevEngine {
                     // pieces already there are kept. The old files stay where they are.
                     self.run(
                         DELETE_TIMEOUT,
-                        self.recheck_async(&id, hash, &h, Some(target.to_string_lossy().into_owned()), false),
+                        self.recheck_async(
+                            &id,
+                            hash,
+                            &h,
+                            Some(target.to_string_lossy().into_owned()),
+                            restored_only,
+                            false,
+                        ),
                     )??;
                     let old = current.to_string_lossy().into_owned();
-                    self.meta.lock().update(&id, |m| m.old_folder = Some(old));
+                    self.meta.lock().update(&id, |m| {
+                        m.old_folder = Some(old);
+                        m.health = None;
+                        m.mismatch.clear();
+                        m.kept_aside.clear();
+                        m.ready = None;
+                        if m.paused_by.as_deref() == Some(HEALTH_FILES_MISMATCH) {
+                            m.paused_by = None;
+                            m.queued = true;
+                        }
+                    });
                 }
                 self.set_meta_health(&id, None);
             }
             "recheck" => {
-                self.run(DELETE_TIMEOUT, self.recheck_async(&id, hash, &h, None, true))??;
+                self.run(DELETE_TIMEOUT, self.recheck_async(&id, hash, &h, None, None, true))??;
                 self.set_meta_health(&id, None);
             }
             // The answer to `files_mismatch`: files that were there and match nothing. Skip them leaves them exactly

@@ -247,7 +247,7 @@ fn rules_apply_promptly_to_other_torrents_while_a_move_runs() {
     );
     // Every path that takes the tick lock and then touches the handle checks for the move after the lock.
     // The file scan's recheck (files came back) is one of them.
-    assert!(busy(engine.run(OP_TIMEOUT, engine.recheck_async(&mid, mhash, &mh, None, false)).unwrap()));
+    assert!(busy(engine.run(OP_TIMEOUT, engine.recheck_async(&mid, mhash, &mh, None, None, false)).unwrap()));
     assert!(busy(engine.run(OP_TIMEOUT, engine.restart_peer_sources(&mid, &mh)).unwrap()));
     assert!(busy(
         engine
@@ -1811,6 +1811,164 @@ fn a_ticked_file_with_files_gone_needs_a_choice() {
         assert!(!m.queued);
     }
     assert!(!is_running(rq_state(&h.stats())));
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// One file of one piece (16 KiB), named `one.bin`.
+fn single_file_torrent(piece: &[u8]) -> Vec<u8> {
+    let mut t = b"d4:infod6:lengthi16384e4:name7:one.bin12:piece lengthi16384e6:pieces20:".to_vec();
+    t.extend_from_slice(&sha1_of(piece));
+    t.extend_from_slice(b"ee");
+    t
+}
+
+#[test]
+fn new_folder_after_single_file_takeover_mismatch_restores_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let (engine, base) = debrid_test_engine("mismatch-folder-single");
+    let right = vec![1u8; 16_384];
+    let theirs = vec![9u8; 16_384];
+    let dl = base.join("dl");
+    std::fs::create_dir_all(&dl).unwrap();
+    std::fs::write(dl.join("one.bin"), &theirs).unwrap();
+    std::fs::set_permissions(dl.join("one.bin"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    let tpath = base.join("one.torrent");
+    std::fs::write(&tpath, single_file_torrent(&right)).unwrap();
+    let opts = serde_json::json!({ "output_folder": dl.to_string_lossy(), "sort": false }).to_string();
+    let added = engine.add_torrent(&tpath.to_string_lossy(), &opts).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while engine.meta.lock().get(&added.id).and_then(|m| m.health.clone()).as_deref() != Some(HEALTH_FILES_FOREIGN) {
+        assert!(Instant::now() < deadline, "never held");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let id = added.id;
+    let (_, hash) = MaglevEngine::parse_id(&id).unwrap();
+    assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 0, different: 1 });
+    wait_added(&engine, hash).expect("added after take-over");
+    engine.set_transfers_allowed(true, STARTUP_HOLD).unwrap();
+    engine.meta.lock().update(&id, |m| {
+        m.paused_by = Some(HEALTH_FILES_MISMATCH.to_string());
+        m.kept_aside = vec!["one (1).bin".into()];
+    });
+    assert_eq!(engine.find(hash).unwrap().only_files(), Some(vec![]));
+
+    // Same folder is refused without touching the old file or clearing the tag.
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", dl.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+    assert_eq!(engine.meta.lock().get(&id).unwrap().health.as_deref(), Some(HEALTH_FILES_MISMATCH));
+    assert_eq!(std::fs::read(dl.join("one.bin")).unwrap(), theirs);
+
+    // A target folder with a foreign or longer file for the restored index fails cleanly before deleting the handle.
+    let foreign_dir = base.join("foreign");
+    std::fs::create_dir_all(&foreign_dir).unwrap();
+    std::fs::write(foreign_dir.join("one.bin"), &theirs).unwrap();
+    std::fs::set_permissions(foreign_dir.join("one.bin"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", foreign_dir.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+    let longer_dir = base.join("longer");
+    std::fs::create_dir_all(&longer_dir).unwrap();
+    std::fs::write(longer_dir.join("one.bin"), vec![7u8; 20_000]).unwrap();
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", longer_dir.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+    assert_eq!(engine.find(hash).unwrap().output_folder(), dl.as_path());
+    assert_eq!(engine.meta.lock().get(&id).unwrap().health.as_deref(), Some(HEALTH_FILES_MISMATCH));
+
+    // A clean new folder restores index 0 and clears mismatch metadata and pause state.
+    let fresh = base.join("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    engine.resolve_files(&id, "folder", "[]", fresh.to_str().unwrap()).unwrap();
+    let h = engine.find(hash).expect("re-added at fresh folder");
+    assert_eq!(h.output_folder(), fresh.as_path());
+    assert_eq!(h.only_files(), Some(vec![0]), "mismatched file is restored");
+    let m = engine.meta.lock().get(&id).cloned().unwrap();
+    assert_eq!(m.health, None);
+    assert!(m.mismatch.is_empty());
+    assert!(m.kept_aside.is_empty());
+    assert_eq!(m.ready, None);
+    assert_eq!(m.paused_by, None);
+    assert_eq!(std::fs::read(dl.join("one.bin")).unwrap(), theirs, "old foreign file untouched");
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn new_folder_after_multi_file_takeover_mismatch_preserves_skipped_files_and_user_pause() {
+    use std::os::unix::fs::PermissionsExt;
+    let (engine, base) = debrid_test_engine("mismatch-folder-multi");
+    let pieces: [Vec<u8>; 3] = std::array::from_fn(|n| vec![n as u8 + 1; 16_384]);
+    let theirs = vec![9u8; 16_384];
+    let dl = base.join("dl");
+    let dir = dl.join("Show");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (f, bytes) in [("a.bin", vec![1u8; 16_384]), ("b.bin", theirs.clone())] {
+        std::fs::write(dir.join(f), bytes).unwrap();
+        std::fs::set_permissions(dir.join(f), std::fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    let tpath = base.join("s.torrent");
+    std::fs::write(&tpath, three_file_torrent(&pieces)).unwrap();
+    // User skipped c.bin (index 2) at add time.
+    let opts = serde_json::json!({
+        "output_folder": dl.to_string_lossy(),
+        "sort": false,
+        "only_files": [0, 1],
+    })
+    .to_string();
+    let added = engine.add_torrent(&tpath.to_string_lossy(), &opts).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while engine.meta.lock().get(&added.id).and_then(|m| m.health.clone()).as_deref() != Some(HEALTH_FILES_FOREIGN) {
+        assert!(Instant::now() < deadline, "never held");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let id = added.id;
+    let (_, hash) = MaglevEngine::parse_id(&id).unwrap();
+    assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 1, different: 1 });
+    wait_added(&engine, hash).expect("added after take-over");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let m = engine.meta.lock().get(&id).cloned().unwrap();
+        if m.gate.is_empty() && m.health.as_deref() == Some(HEALTH_FILES_MISMATCH) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "gate never judged");
+        let _ = engine.run(OP_TIMEOUT, engine.tick());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(engine.find(hash).unwrap().only_files(), Some(vec![0]));
+    engine.meta.lock().update(&id, |m| {
+        m.paused_by = Some(PAUSED_BY_USER.to_string());
+        m.kept_aside = vec!["a (1).bin".into()];
+    });
+
+    // Picking either the parent or the torrent folder itself is rejected while files_mismatch is active.
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", dl.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", dir.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+
+    let fresh = base.join("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    engine.resolve_files(&id, "folder", "[]", fresh.to_str().unwrap()).unwrap();
+    let h = engine.find(hash).expect("re-added at fresh folder");
+    assert_eq!(h.output_folder(), fresh.join("Show").as_path());
+    assert_eq!(h.only_files(), Some(vec![0, 1]), "mismatched b.bin restored and user-skipped c.bin stays excluded");
+    let m = engine.meta.lock().get(&id).cloned().unwrap();
+    assert_eq!(m.health, None);
+    assert!(m.mismatch.is_empty());
+    assert!(m.kept_aside.is_empty());
+    assert_eq!(m.ready, None);
+    assert_eq!(m.paused_by.as_deref(), Some(PAUSED_BY_USER), "user pause stays");
+    assert_eq!(std::fs::read(dir.join("b.bin")).unwrap(), theirs, "old foreign file untouched");
     let _ = engine.shutdown();
     let _ = std::fs::remove_dir_all(&base);
 }
