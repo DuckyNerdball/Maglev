@@ -72,7 +72,12 @@ object FeedParser {
                                 "infohash" -> infoHash = attr(p, "value")
                             }
                         }
-                        "magneturl" -> magnetAttr = text(p).also { depth-- }.trim()
+                        "magneturl", "magneturi" -> {
+                            val value = text(p).also { depth-- }.trim()
+                            if (isMagnet(value) && (magnetAttr == null || !isMagnet(magnetAttr))) {
+                                magnetAttr = value
+                            }
+                        }
                         "infohash" -> infoHash = text(p).also { depth-- }.trim()
                     }
                 }
