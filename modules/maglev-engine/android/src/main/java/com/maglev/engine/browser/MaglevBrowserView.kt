@@ -2350,7 +2350,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             // `$removeparam`: a GET navigation to a page with blocking on loads the address without the tracking parameters.
             // Only the main frame: a WebView can't send a subresource anywhere else. Nothing waits here, this is the UI thread.
             val rewritten = if ((scheme == "http" || scheme == "https") && (request.method ?: "GET").equals("GET", ignoreCase = true) && blockingOn(uri.host)) {
-                FilterStore.rewriteUrl(rawUrl, rawUrl)
+                val url = rawUrl
+                val clean = FilterStore.rewriteUrl(url, url)
+                clean
             } else {
                 null
             }
