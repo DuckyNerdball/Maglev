@@ -242,7 +242,7 @@ export default function UpdatesSettings() {
             <ListRow title={updateCopy.updatesRow.title} subtitle={__DEV__ ? updateCopy.foreign.devBuild : updateCopy.foreign.body} />
             {__DEV__ ? null : (
               <View style={s.block}>
-                <Button label={updateCopy.foreign.button} variant="secondary" onPress={() => void Linking.openURL(RELEASES_PAGE_URL)} />
+                <Button label={updateCopy.foreign.button} variant="secondary" icon="github" onPress={() => void Linking.openURL(RELEASES_PAGE_URL)} />
               </View>
             )}
           </>

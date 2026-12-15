@@ -104,7 +104,7 @@ export default function AboutSettings() {
             icon="clock"
             onPress={() => router.push('/settings/whats-new' as Href)}
           />
-          <ListRow title={updateCopy.report.title} subtitle={updateCopy.report.subtitle} icon="external" onPress={() => void openBugReport().catch(failedOpen)} />
+          <ListRow title={updateCopy.report.title} subtitle={updateCopy.report.subtitle} icon="github" onPress={() => void openBugReport().catch(failedOpen)} />
           <ListRow
             title={aboutExtrasCopy.debugLog.title}
             subtitle={aboutExtrasCopy.debugLog.subtitle}
