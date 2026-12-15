@@ -196,9 +196,9 @@ const makeBarStyles = (c: ThemeColors) =>
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    tools: { gap: spacing.sm, paddingLeft: spacing.md },
+    tools: { gap: spacing.sm },
     verdictActions: { flexDirection: 'row', flexWrap: 'wrap' },
-    staging: { gap: spacing.xs, paddingRight: spacing.sm },
+    staging: { gap: spacing.xs },
     stagingRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
     stagingLabel: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     stagingValue: { ...type.mono, fontSize: type.size.sm, color: c.text },

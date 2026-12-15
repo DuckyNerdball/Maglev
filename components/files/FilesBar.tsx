@@ -132,8 +132,9 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     // No fill, border or radius: the bar sits on the screen. Its left inset is a file card's border plus padding, so the
-    // title lines up with the file names below (the box takes the place of a row's checkbox, the spacer that of its glyph).
-    bar: { paddingLeft: 1 + spacing.sm, gap: spacing.xs },
+    // title lines up with the file names below (the box takes the place of a row's checkbox, the spacer that of its glyph). The right inset matches, and the
+    // children (room bar, tools) sit inside the same insets.
+    bar: { paddingHorizontal: 1 + spacing.sm, gap: spacing.xs },
     head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 },
     body: { flex: 1, justifyContent: 'center', gap: 2 },
     title: { ...type.mono, fontSize: type.size.md, color: c.text },
