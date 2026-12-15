@@ -1,15 +1,13 @@
-import React from 'react';
-import { Platform, View } from 'react-native';
+import React, { useState } from 'react';
+import { Platform } from 'react-native';
 import { Stack } from 'expo-router';
-import { maglevEngine, type DownloadNoticeMode } from 'maglev-engine';
+import { maglevEngine } from 'maglev-engine';
 import { useMaglevEngine } from '../../context/EngineContext';
 import { useSettings } from '../../context/SettingsContext';
-import { ListRow, RadioCard, Toggle } from '../../components/ui';
+import { ListRow, Toggle } from '../../components/ui';
 import { Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
-import { FocusAnchor, rowKey } from '../../components/settings/settingsFocus';
-import { NotificationPreview } from '../../components/settings/NotificationPreview';
-import { notificationsCopy as copy, notificationPreviewCopy as previewCopy } from '../../constants/copy';
-import { spacing } from '../../constants/theme';
+import { NotificationsSheet } from '../../components/settings/NotificationsSheet';
+import { notificationsCopy as copy } from '../../constants/copy';
 
 /** Live Updates (promoted notifications) exist from Android 16 (API 36). */
 const LIVE_UPDATES_API = 36;
@@ -21,35 +19,23 @@ export default function NotificationSettings() {
   const { settings, updateSettings } = useSettings();
   const notices = settings.notifications;
   const setNotices = (p: Partial<typeof notices>) => updateSettings((prev) => ({ notifications: { ...prev.notifications, ...p } }));
-  const mode = (downloads: DownloadNoticeMode) => () => setNotices({ downloads });
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   return (
     <SettingsPage title="Notifications">
       <Stack.Screen options={{ headerShown: false }} />
       {Platform.OS === 'android' ? (
         <Section title={copy.downloadsTitle}>
-          <FocusAnchor anchorKey={rowKey(copy.downloadsTitle)}>
-            <View accessibilityRole="radiogroup" accessibilityLabel={copy.downloadsTitle} style={{ gap: spacing.sm }}>
-              <RadioCard
-                icon="bell"
-                title={copy.summaryTitle}
-                description={copy.summaryBody}
-                selected={notices.downloads !== 'each'}
-                onPress={mode('summary')}
-                accessibilityLabel={`${copy.summaryTitle}. ${copy.summaryBody} ${notices.bigOwn ? previewCopy.spokenSummaryBig : previewCopy.spokenSummary}`}
-                preview={<NotificationPreview kind="summary" bigOwn={notices.bigOwn} />}
-              />
-              <RadioCard
-                icon="copy"
-                title={copy.eachTitle}
-                description={copy.eachBody}
-                selected={notices.downloads === 'each'}
-                onPress={mode('each')}
-                accessibilityLabel={`${copy.eachTitle}. ${copy.eachBody} ${previewCopy.spokenEach}`}
-                preview={<NotificationPreview kind="each" />}
-              />
-            </View>
-          </FocusAnchor>
+          <Card>
+            <ListRow
+              title={copy.downloadsTitle}
+              value={notices.downloads === 'each' ? copy.eachTitle : copy.summaryTitle}
+              onPress={() => setPickerOpen(true)}
+              accessibilityLabel={`${copy.downloadsTitle}, ${notices.downloads === 'each' ? copy.eachTitle : copy.summaryTitle}`}
+              accessibilityHint="Opens the choice with previews"
+              testID="download-notices-row"
+            />
+          </Card>
           {notices.downloads !== 'each' ? (
             <Card>
               <ListRow
@@ -82,6 +68,14 @@ export default function NotificationSettings() {
           />
         </Card>
       ) : null}
+      {/* Tapping a card saves at once and the sheet stays open. */}
+      <NotificationsSheet
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        value={notices.downloads === 'each' ? 'each' : 'summary'}
+        bigOwn={notices.bigOwn}
+        onChange={(downloads) => setNotices({ downloads })}
+      />
     </SettingsPage>
   );
 }

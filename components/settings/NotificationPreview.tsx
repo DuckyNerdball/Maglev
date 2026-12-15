@@ -12,9 +12,10 @@ type File = (typeof copy.files)[number];
 /**
  * A small drawn notification shade labelled "Example": the app mark, the real notification words and a bar. Static on purpose
  * (nothing moves, so it needs no reduce-motion branch) and hidden from screen readers; the card around it
- * carries the words. `bigOwn` adds one separate big download under the summary.
+ * carries the words. `bigOwn` adds one separate big download under the summary. `compact` fits half a sheet: no
+ * action buttons and at most two file rows, so the cut-down shade still shows the shape of each choice.
  */
-export function NotificationPreview({ kind, bigOwn = false }: { kind: NotificationPreviewKind; bigOwn?: boolean }) {
+export function NotificationPreview({ kind, bigOwn = false, compact = false }: { kind: NotificationPreviewKind; bigOwn?: boolean; compact?: boolean }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
 
@@ -37,12 +38,12 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
           <View style={[s.fill, { width: `${pct}%` }]} />
         </View>
       ) : null}
-      {rows.map((r) => (
+      {(compact ? rows.slice(0, 2) : rows).map((r) => (
         <Text key={r.file} style={s.text} numberOfLines={1}>
           {r.file} · {r.pct}%
         </Text>
       ))}
-      {actions.length ? (
+      {actions.length && !compact ? (
         <View style={s.actions}>
           {actions.map((a) => (
             <Text key={a} style={s.action}>
@@ -66,7 +67,7 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
         {notice(copy.eachSummaryTitle, copy.eachSummaryText)}
         {child(first)}
         {child(second)}
-        {child(third)}
+        {compact ? null : child(third)}
       </>
     );
   } else if (bigOwn) {
