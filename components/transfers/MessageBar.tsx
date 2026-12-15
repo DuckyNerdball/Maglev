@@ -19,7 +19,12 @@ import { OPEN_FORGET_MS, hideable, type MessageItem, type MessageTone } from './
  *   show: the height grows (GROW) while the words fade in (FADE_IN)
  *   hide: the words fade out (FADE_OUT), then the height goes to 0 (GROW)
  *   a new lead: its words cross-fade in place (FADE_OUT, then FADE_IN), the height stays
- *   open, fold, a new set of items: the height moves (GROW), new items fade in together (FADE_IN)
+ *   open: the height grows (GROW) and the items fade in together (FADE_IN), timed to land with it; they are drawn
+ *   at full size from the start but the card clips them, so nothing spills while it grows
+ *   fold: the items fade out (FADE_OUT) while still drawn, then the height goes to the folded line (GROW); they leave
+ *   the tree only once it lands. The last row swiped away, or the arrival ending, is the hide above
+ *   a new set of items: the height moves once (GROW), to the size the new set settles at (SET_SETTLE_MS); items
+ *   that come while the bar is open fade in on their own (FADE_IN)
  *   content that grew: the height moves at once (GROW); content that shrank: after SHRINK_AFTER_MS, in GROW
  *   the chevron turns in TURN; the rail fades in FADE_IN and its fill moves in GROW
  *   a swipe follows the finger; short of a third it goes back in GROW, past it it flies off in GROW. On the folded bar
@@ -33,6 +38,7 @@ const FADE_IN = { duration: motion.duration.fast, easing: EASE };
 const FADE_OUT = { duration: motion.duration.exit, easing: EASE };
 const TURN = { duration: motion.duration.focus, easing: EASE };
 const ROW_MOVE = LinearTransition.duration(motion.duration.base).easing(EASE);
+const ROW_IN = FadeIn.duration(motion.duration.fast).easing(EASE);
 /** Space above and below the card, and its hairline: the animated height is the content's plus these. */
 const PAD_TOP = spacing.sm;
 const PAD_BOTTOM = spacing.xs;
@@ -46,6 +52,12 @@ const OPEN_MAX_SHARE = 0.4;
 const DISMISS_SHARE = 1 / 3;
 /** An open bar shrinks only after its content has stayed smaller this long, so live words never make it pump. */
 const SHRINK_AFTER_MS = 400;
+/**
+ * A new set (open, fold, items added or gone) takes the size it settles at within this long, not its first measure:
+ * rows whose buttons size themselves report a second, taller layout a frame later, and animating to the first one
+ * would make the card move twice for one change.
+ */
+const SET_SETTLE_MS = 32;
 
 export interface Arrival {
   /** A new id plays the train again. */
@@ -166,7 +178,19 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
       applied.current = { h, sig, pending: false };
       setBarH(h);
     };
-    if (measured.sig === sig && (a.pending || measured.h > a.h)) {
+    if (measured.sig === sig && a.pending) {
+      // A later measure of the same set restarts this wait, so the height animates once, to where the set settles.
+      // With Remove animations on there is nothing to coalesce: the height jumps either way.
+      if (reduce) {
+        take(measured.h);
+        return;
+      }
+      const timer = setTimeout(() => {
+        if (applied.current.sig === sig && applied.current.pending) take(latest.current.h);
+      }, SET_SETTLE_MS);
+      return () => clearTimeout(timer);
+    }
+    if (measured.sig === sig && measured.h > a.h) {
       take(measured.h);
       return;
     }
@@ -180,7 +204,51 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
       if (now.pending || m.h < now.h) take(m.h);
     }, SHRINK_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [sig, measured]);
+  }, [sig, measured, reduce]);
+
+  /*
+   * The open rows stay drawn through a fold: they fade out first and leave the tree only once the height has reached
+   * the folded line (endFold), so the card never shrinks around nothing. While folding they are laid out under the
+   * head out of the content's flow, so the content measures the folded line at once and the height has its target.
+   * A tap that opens the bar again mid-fold keeps them: the height animation it starts cancels the one whose end would
+   * have removed them, and the fold count no longer matches.
+   */
+  const [rowsUp, setRowsUp] = useState(false);
+  const rowsMounted = open || rowsUp;
+  const folding = rowsUp && !open;
+  const rowsFade = useSharedValue(0);
+  const foldGen = useRef(0);
+  const foldAt = useRef(0);
+  const openRef = useRef(open);
+  openRef.current = open;
+  // Read at render by the rows: false on the render that mounts them with the open (they fade in with the bar, not
+  // each on its own), true after, so a row that arrives while the bar is open fades in by itself.
+  const rowsLive = useRef(false);
+  useEffect(() => {
+    rowsLive.current = rowsMounted;
+  }, [rowsMounted]);
+  const endFold = useCallback((gen: number) => {
+    if (gen === foldGen.current && !openRef.current) setRowsUp(false);
+  }, []);
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
+  useEffect(() => {
+    foldGen.current += 1;
+    if (open) {
+      setRowsUp(true);
+      // Timed to land with the height (after the set settles), so the rows show as the room for them opens.
+      rowsFade.value = reduce ? 1 : withDelay(SET_SETTLE_MS + GROW.duration - FADE_IN.duration, withTiming(1, FADE_IN));
+      return;
+    }
+    foldAt.current = Date.now();
+    // A hidden bar, or one with Remove animations on, has nothing to show: the rows go at once.
+    if (reduce || !shownNow.current) {
+      rowsFade.value = 0;
+      setRowsUp(false);
+      return;
+    }
+    rowsFade.value = withTiming(0, FADE_OUT);
+  }, [open, reduce, rowsFade]);
 
   const wasShown = useRef(false);
   useEffect(() => {
@@ -188,14 +256,31 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
     const appearing = shown && !wasShown.current;
     const leaving = !shown && wasShown.current;
     wasShown.current = shown;
+    const gen = foldGen.current;
     if (reduce) height.value = target;
     else if (leaving) {
-      // The words fade out first, unless a swipe already took them away.
+      // The words fade out first, unless a swipe already took them away; then the height goes to 0 in GROW, the same
+      // fade-then-shrink as a fold, whether the arrival ended or the last open row was swiped away. The old content
+      // stays drawn (view) until it lands.
       const wait = flown.current !== null && flown.current === lineKeyRef.current ? 0 : motion.duration.exit;
-      height.value = withDelay(wait, withTiming(0, GROW));
-    }
-    else if (appearing || shown) height.value = withTiming(target, GROW);
-  }, [shown, barH, reduce, height]);
+      height.value = withDelay(
+        wait,
+        withTiming(0, GROW, (done) => {
+          if (done) scheduleOnRN(endFold, gen);
+        }),
+      );
+    } else if (shown && folding) {
+      // The rows fade out (FADE_OUT from the tap) before the height moves; a measure that comes later in the fold
+      // keeps that start rather than waiting again.
+      const wait = Math.max(0, motion.duration.exit - (Date.now() - foldAt.current));
+      height.value = withDelay(
+        wait,
+        withTiming(target, GROW, (done) => {
+          if (done) scheduleOnRN(endFold, gen);
+        }),
+      );
+    } else if (appearing || shown) height.value = withTiming(target, GROW);
+  }, [shown, barH, reduce, height, folding, endFold]);
   useEffect(() => {
     if (reduce) fade.value = shown ? 1 : 0;
     else fade.value = withTiming(shown ? 1 : 0, shown ? FADE_IN : FADE_OUT);
@@ -444,6 +529,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
     const w = widthSV.value || 1;
     return { opacity: fade.value * (1 - Math.min(Math.abs(tx.value) / w, 1) * 0.7) };
   });
+  const rowsStyle = useAnimatedStyle(() => ({ opacity: rowsFade.value }));
   const leadStyle = useAnimatedStyle(() => ({ opacity: leadFade.value * (1 - oldGone.value) }));
   const chevronStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 180}deg` }] }));
   const railStyle = useAnimatedStyle(() => ({ width: railW.value }));
@@ -538,21 +624,34 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
                     </Animated.View>
                   ) : null}
                 </Pressable>
-                {open ? (
-                  <ScrollView style={{ maxHeight: Math.round(windowH * OPEN_MAX_SHARE) }} nestedScrollEnabled>
-                    {view.items.map((item) => (
-                      <MessageRow
-                        key={item.key}
-                        item={item}
-                        color={toneColor(item.tone)}
-                        reduce={reduce}
-                        styles={styles}
-                        onDismiss={onDismiss}
-                        keysAt={keysAt}
-                        onHiddenBySpeech={focusHead}
-                      />
-                    ))}
-                  </ScrollView>
+                {/*
+                  Folding, the rows stay where they were but out of the content's flow (under the head), so the content
+                  measures the folded line while the card's clip hides them as it shrinks. They take no touches and a
+                  screen reader never finds them then.
+                */}
+                {rowsMounted ? (
+                  <Animated.View
+                    style={[folding ? styles.rowsFolding : null, rowsStyle]}
+                    pointerEvents={folding ? 'none' : 'auto'}
+                    importantForAccessibility={folding ? 'no-hide-descendants' : 'auto'}
+                    accessibilityElementsHidden={folding}
+                  >
+                    <ScrollView style={{ maxHeight: Math.round(windowH * OPEN_MAX_SHARE) }} nestedScrollEnabled>
+                      {view.items.map((item) => (
+                        <MessageRow
+                          key={item.key}
+                          item={item}
+                          color={toneColor(item.tone)}
+                          reduce={reduce}
+                          arrives={rowsLive.current}
+                          styles={styles}
+                          onDismiss={onDismiss}
+                          keysAt={keysAt}
+                          onHiddenBySpeech={focusHead}
+                        />
+                      ))}
+                    </ScrollView>
+                  </Animated.View>
                 ) : null}
               </Animated.View>
             </View>
@@ -576,6 +675,7 @@ function MessageRow({
   item,
   color,
   reduce,
+  arrives,
   styles,
   onDismiss,
   keysAt,
@@ -584,6 +684,8 @@ function MessageRow({
   item: MessageItem;
   color: string;
   reduce: boolean;
+  /** Mounted while the bar is already open: it fades in on its own. Rows mounted with the open fade in with the bar. */
+  arrives: boolean;
   styles: ReturnType<typeof makeStyles>;
   onDismiss: (key: string, held?: readonly string[]) => void;
   /** What the bar holds now, read when the finger lifts. */
@@ -660,7 +762,7 @@ function MessageRow({
       <Animated.View
         style={[styles.item, rowStyle]}
         onLayout={onLayout}
-        entering={reduce ? undefined : FadeIn.duration(motion.duration.fast).easing(EASE)}
+        entering={reduce ? undefined : arrives ? ROW_IN : undefined}
         layout={reduce ? undefined : ROW_MOVE}
       >
         <View
@@ -731,6 +833,8 @@ const makeStyles = (c: ThemeColors) =>
     spoken: { position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' },
     // Its bottom padding keeps the rail below the last buttons, never across them.
     content: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: RAIL },
+    // Just under the head, out of the content's flow, while the bar folds.
+    rowsFolding: { position: 'absolute', top: '100%', left: 0, right: 0 },
     item: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderTopWidth: 1, borderTopColor: c.border },
     title: { ...type.bodyStrong, fontSize: type.size.md, fontVariant: ['tabular-nums'] },
     body: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: 2, fontVariant: ['tabular-nums'] },
