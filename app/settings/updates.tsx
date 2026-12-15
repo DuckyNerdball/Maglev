@@ -317,7 +317,8 @@ export default function UpdatesSettings() {
             <View style={s.checkNow}>
               <Button
                 fullWidth
-                label={listsCopy.checkNow}
+                // Dots only while it checks: the row's own line already says Checking, and the label would wrap beside the dots.
+                label={adBusy(lists) ? '' : listsCopy.checkNow}
                 variant="secondary"
                 loading={adBusy(lists)}
                 onPress={() => void checkListsNow('ad')}
@@ -333,7 +334,7 @@ export default function UpdatesSettings() {
             <View style={s.checkNow}>
               <Button
                 fullWidth
-                label={listsCopy.checkNow}
+                label={sourcesBusy(lists) ? '' : listsCopy.checkNow}
                 variant="secondary"
                 loading={sourcesBusy(lists)}
                 onPress={() => void checkListsNow('sources')}
