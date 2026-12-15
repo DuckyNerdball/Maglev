@@ -1149,8 +1149,6 @@ export const statsCopy = {
     /** The hour goes where the bar is, so it can be bold. */
     departs: 'Usually departs at |.',
     tagline: 'downloads almost any link',
-    /** Settings → App: the row that opens the card while it is offered. */
-    settingsRow: 'Share year card',
   },
   board: {
     title: 'Nerd details', button: 'Departure board', sub: 'Raw numbers for this range',
@@ -1162,7 +1160,8 @@ export const statsCopy = {
     downloading: 'Downloading', avgWait: 'Average wait to finish', kept: 'Records kept',
   },
   tabsLabel: 'Range', prev: (k: string) => `Previous ${k}`, next: (k: string) => `Next ${k}`,
-  footer: 'Stats stay on this phone.', privacyLink: 'Privacy',
+  footer: 'Stats stay on this phone.',
+  menu: { title: 'Stats options', label: 'More options', shareCard: 'Share year card', keepsLabel: 'What Stats keeps' },
   privacy: {
     title: 'What Stats keeps',
     rows: { title: 'One row per finished download', keep: '1 year', what: 'Size, time, Wi-Fi and mobile bytes, retries, kind, file name, where it came from, site name (host only), format, length.' },

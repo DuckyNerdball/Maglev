@@ -3237,8 +3237,8 @@ const ALL_SETTINGS: SettingEntry[] = [
     ["year in review", "wrapped", "ticket", "year card", "share stats"],
     "App", { route: "/stats?section=records" },
   ),
-  // The row shows only from 1 December to 31 January with Keep stats on. Out of season the link lands on Stats → Records, which
-  // says when the card arrives (or that stats are off), so the result is never a dead end.
+  // Stats opens the card while it is offered (1 December to 31 January, Keep stats on). Out of season the link lands on
+  // Stats → Records, which says when the card arrives (or that stats are off), so the result is never a dead end.
   e(
     "stats-share-card",
     "Share year card",

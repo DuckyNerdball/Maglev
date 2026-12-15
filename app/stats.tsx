@@ -21,7 +21,7 @@ import { SavedSection } from '../components/stats/SavedSection';
 import { SpeedSection } from '../components/stats/SpeedSection';
 import { BlockerSection } from '../components/stats/BlockerSection';
 import { RecordsSection } from '../components/stats/RecordsSection';
-import { PrivacySheets } from '../components/stats/PrivacySheets';
+import { PrivacySheets, StatsMenuSheet } from '../components/stats/PrivacySheets';
 import { TicketSheet, useTicketOffer } from '../components/stats/YearTicket';
 import { getLiveCounts, getStatsStore, subscribeLive } from '../utils/stats';
 import type { LiveCounts } from '../utils/stats/recorder';
@@ -107,7 +107,7 @@ const isSection = (v: unknown): v is SectionKey => typeof v === 'string' && (SEC
 function StatsBody() {
   const router = useRouter();
   const params = useLocalSearchParams<{ section?: string; sheet?: string }>();
-  // Settings → Share year card opens the card sheet over Records.
+  // A link or a Settings search result can ask for the year card; it opens over whatever section is showing.
   const askTicket = params.sheet === 'ticket';
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -119,15 +119,19 @@ function StatsBody() {
   // The screen opens on Week and Overview; neither is remembered after it closes. A route may ask for a section or a sheet.
   const [view, setView] = useState<View_>(() => ({ kind: 'week', range: rangeOf('week', today0) }));
   const [shown, setShown] = useState<View_>(view);
-  const [section, setSection] = useState<SectionKey>(() => (isSection(params.section) ? params.section : askTicket ? 'records' : 'overview'));
+  const [section, setSection] = useState<SectionKey>(() => (isSection(params.section) ? params.section : 'overview'));
+  const [menu, setMenu] = useState(false);
+  const moreRef = useRef<any>(null);
   const [privacy, setPrivacy] = useState(params.sheet === 'privacy');
   const [forget, setForget] = useState(false);
   const [ticket, setTicket] = useState(askTicket);
+  // True while the year card was asked for by a link, not by a tap on Stats.
+  const askedByLink = useRef(askTicket);
   // A link or a Settings search result can arrive while Stats is already open: open the sheet it asks for, then clear the
   // param so a re-render or coming back to this screen does not open it again.
   useEffect(() => {
     if (params.sheet === 'ticket') {
-      setSection('records');
+      askedByLink.current = true;
       setTicket(true);
     } else if (params.sheet === 'privacy') {
       setPrivacy(true);
@@ -147,9 +151,14 @@ function StatsBody() {
   const offer = useTicketOffer(slice.dailyAll, now);
   // A deep link may ask for the sheet before the year's days are in. Once they are and there is nothing to share, drop the
   // request, so the sheet cannot appear later (a new finish, a new day) that nobody asked for.
+  // Records says when the card arrives, so a link that finds nothing to share lands there instead of on a dead end.
   useEffect(() => {
-    if (ticket && loaded != null && !offer.ready) setTicket(false);
-  }, [ticket, loaded, offer.ready]);
+    if (ticket && loaded != null && !offer.ready) {
+      setTicket(false);
+      if (askedByLink.current) pickSection('records');
+    }
+    if (!ticket) askedByLink.current = false;
+  }, [ticket, loaded, offer.ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // `view` follows the controls at once; `shown` is what the sections draw, swapped mid cross-fade.
   const pending = useRef<View_>(view);
@@ -234,7 +243,12 @@ function StatsBody() {
       title={C.title}
       onBack={() => router.back()}
       edges={['top', 'left', 'right', 'bottom']}
-      actions={offer.ready && !off ? <IconButton icon="share" accessibilityLabel={C.year.shareLabel} onPress={() => setTicket(true)} /> : undefined}
+      actions={
+        <>
+          {offer.ready && !off ? <IconButton icon="share" accessibilityLabel={C.year.shareLabel} onPress={() => setTicket(true)} /> : null}
+          <IconButton icon="more" accessibilityLabel={C.menu.label} pressableRef={moreRef} onPress={() => setMenu(true)} />
+        </>
+      }
     >
       <Stack.Screen options={{ headerShown: false }} />
       <ScrollView
@@ -303,15 +317,18 @@ function StatsBody() {
 
         <Animated.View style={[fadeStyle, slideStyle]}>{body}</Animated.View>
 
-        <View style={s.footRow}>
-          <Text style={s.foot}>{C.footer}</Text>
-          <PressableScale onPress={() => setPrivacy(true)} accessibilityRole="link" accessibilityLabel={C.privacyLink} style={s.link}>
-            <Text style={s.linkText}>{C.privacyLink}</Text>
-          </PressableScale>
-        </View>
+        <Text style={s.foot}>{C.footer}</Text>
       </ScrollView>
 
-      <PrivacySheets privacy={privacy} onClosePrivacy={() => setPrivacy(false)} onOpenForget={() => setForget(true)} forget={forget} onCloseForget={() => setForget(false)} />
+      <StatsMenuSheet
+        visible={menu}
+        onClose={() => setMenu(false)}
+        returnFocusRef={moreRef}
+        onOpenKeeps={() => setPrivacy(true)}
+        onOpenForget={() => setForget(true)}
+        onShare={offer.ready && !off ? () => setTicket(true) : undefined}
+      />
+      <PrivacySheets privacy={privacy} onClosePrivacy={() => setPrivacy(false)} forget={forget} onCloseForget={() => setForget(false)} />
       {/* Asked for from Settings, the sheet waits for the year's days; with nothing to share, Records says so instead. */}
       <TicketSheet visible={ticket && offer.ready && !off} onClose={() => setTicket(false)} now={now} />
     </Screen>
@@ -344,10 +361,7 @@ const makeStyles = (c: ThemeColors) =>
     offCard: { marginTop: spacing.xxl, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 14, padding: spacing.lg, gap: spacing.md },
     emptyTitle: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     offText: { ...type.body, fontSize: type.size.base, lineHeight: 20, color: c.textMuted },
-    footRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: spacing.lg, paddingHorizontal: spacing.xs },
-    foot: { ...type.body, fontSize: type.size.sm, color: c.textFaint, flex: 1 },
-    link: { minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
-    linkText: { ...type.body, fontSize: type.size.md, color: c.text, textDecorationLine: 'underline' },
+    foot: { ...type.body, fontSize: type.size.sm, color: c.textFaint, paddingTop: spacing.lg, paddingHorizontal: spacing.xs },
   });
 
 export { ErrorBoundary } from '../components/ErrorScreen';

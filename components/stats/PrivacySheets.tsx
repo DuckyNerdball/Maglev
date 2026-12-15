@@ -1,38 +1,79 @@
 /**
- * The two Stats privacy sheets: What Stats keeps (what is stored, for how long, and the Forget history button) and the
- * confirm that does the forgetting. Forgetting never touches downloaded files or the transfer list.
+ * The Stats sheets: the ⋮ menu (Keep stats, What Stats keeps, Share year card, Forget history), What Stats keeps (what is
+ * stored and for how long), and the confirm that does the forgetting. Forgetting never touches downloaded files or the
+ * transfer list.
  */
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { statsCopy as C, notices } from '../../constants/copy';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { useEngineActions } from '../../context/EngineContext';
+import { useTheme } from '../../context/ThemeContext';
 import { Button, ButtonPair, ListRow, Sheet, Toggle } from '../ui';
-import { useStatsStyles } from './cards';
+import { PixelIcon } from '../PixelIcon';
 import { forgetHistory } from '../../utils/stats';
 import { setStatsPrefs, useStatsPrefs } from '../../utils/stats/prefs';
 
-export function PrivacySheets({ privacy, onClosePrivacy, onOpenForget, forget, onCloseForget }: {
+/** The ⋮ menu. Share year card is left out unless the card is offered. */
+export function StatsMenuSheet({ visible, onClose, returnFocusRef, onOpenKeeps, onOpenForget, onShare }: {
+  visible: boolean;
+  onClose: () => void;
+  returnFocusRef?: React.RefObject<any>;
+  onOpenKeeps: () => void;
+  onOpenForget: () => void;
+  /** Only given while the year card is offered. */
+  onShare?: () => void;
+}) {
+  const p = C.privacy;
+  const keep = useStatsPrefs().keepStats;
+  // Each row closes the menu first, so the sheet it opens is the only one on screen.
+  const then = (fn: () => void) => () => {
+    onClose();
+    fn();
+  };
+  return (
+    <Sheet visible={visible} onClose={onClose} title={C.menu.title} returnFocusRef={returnFocusRef}>
+      {/* Off, the recorder writes nothing and forgets its baseline; what is already kept stays until Forget history. */}
+      <ListRow
+        title={p.keep}
+        subtitle={keep ? p.keepOn : p.keepOff}
+        icon="clock"
+        accessory={<Toggle value={keep} onValueChange={(v) => setStatsPrefs({ keepStats: v })} accessibilityLabel={p.keep} />}
+      />
+      {onShare ? <ListRow title={C.menu.shareCard} icon="share" onPress={then(onShare)} /> : null}
+      <ListRow title={C.menu.keepsLabel} icon="shield" onPress={then(onOpenKeeps)} />
+      <ListRow title={p.forget} icon="trash" destructive onPress={then(onOpenForget)} />
+    </Sheet>
+  );
+}
+
+export function PrivacySheets({ privacy, onClosePrivacy, forget, onCloseForget }: {
   privacy: boolean;
   onClosePrivacy: () => void;
-  onOpenForget: () => void;
   forget: boolean;
   onCloseForget: () => void;
 }) {
-  const { s, colors } = useStatsStyles();
+  const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { showNotice } = useEngineActions();
   const [busy, setBusy] = useState(false);
-  const keep = useStatsPrefs().keepStats;
-  const setKeep = (v: boolean) => setStatsPrefs({ keepStats: v });
   const p = C.privacy;
-  const row = (r: { title: string; keep: string; what: string }) => (
-    <View key={r.title} style={[styles.row, { borderTopColor: colors.border }]} accessible accessibilityLabel={`${r.title}. ${r.keep}. ${r.what}`}>
-      <View style={styles.rowTop}>
-        <Text style={[styles.rowTitle, { color: colors.text }]}>{r.title}</Text>
-        <Text style={s.cap}>{r.keep}</Text>
+  // Name on the left, how long it is kept on the right in one column; what it holds sits under the name.
+  const kept = (r: { title: string; keep: string; what: string }) => (
+    <View key={r.title} style={styles.item} accessible accessibilityLabel={`${r.title}. ${r.keep}. ${r.what}`}>
+      <View style={styles.itemTop}>
+        <Text style={styles.itemTitle}>{r.title}</Text>
+        <Text style={styles.itemKeep}>{r.keep}</Text>
       </View>
-      <Text style={s.cap}>{r.what}</Text>
+      <Text style={styles.itemWhat}>{r.what}</Text>
+    </View>
+  );
+  const note = (icon: 'file' | 'lock' | 'storage', text: string) => (
+    <View key={icon} style={styles.note} accessible accessibilityLabel={text}>
+      <View style={styles.noteIcon}>
+        <PixelIcon name={icon} size={16} color={colors.textMuted} />
+      </View>
+      <Text style={styles.noteText}>{text}</Text>
     </View>
   );
   const doForget = async () => {
@@ -51,35 +92,22 @@ export function PrivacySheets({ privacy, onClosePrivacy, onOpenForget, forget, o
   return (
     <>
       <Sheet visible={privacy} onClose={onClosePrivacy} title={p.title}>
-        {/* Off, the recorder writes nothing and forgets its baseline; what is already kept stays until Forget history. */}
-        <ListRow
-          title={p.keep}
-          subtitle={keep ? p.keepOn : p.keepOff}
-          accessory={<Toggle value={keep} onValueChange={setKeep} accessibilityLabel={p.keep} />}
-        />
-        {row(p.rows)}
-        {row(p.days)}
-        {row(p.months)}
-        <Text style={[s.cap, styles.note]}>{p.names}</Text>
-        <Text style={[s.cap, styles.note]}>{p.never}</Text>
-        <Text style={[s.cap, styles.note]}>{p.backup}</Text>
+        <View style={styles.list}>
+          {kept(p.rows)}
+          {kept(p.days)}
+          {kept(p.months)}
+        </View>
+        <View style={styles.notes}>
+          {note('file', p.names)}
+          {note('lock', p.never)}
+          {note('storage', p.backup)}
+        </View>
         <View style={styles.actions}>
-          <ButtonPair>
-            <Button
-              label={p.forget}
-              variant="danger"
-              fullWidth
-              onPress={() => {
-                onClosePrivacy();
-                onOpenForget();
-              }}
-            />
-            <Button label={p.close} variant="ghost" fullWidth onPress={onClosePrivacy} />
-          </ButtonPair>
+          <Button label={p.close} variant="secondary" fullWidth onPress={onClosePrivacy} />
         </View>
       </Sheet>
       <Sheet visible={forget} onClose={onCloseForget} title={C.forget.title}>
-        <Text style={s.cap}>{C.forget.body}</Text>
+        <Text style={styles.itemWhat}>{C.forget.body}</Text>
         <View style={styles.actions}>
           <ButtonPair>
             <Button label={C.forget.confirm} variant="dangerFilled" fullWidth disabled={busy} onPress={doForget} />
@@ -91,11 +119,19 @@ export function PrivacySheets({ privacy, onClosePrivacy, onOpenForget, forget, o
   );
 }
 
-const makeStyles = (_c: ThemeColors) =>
+const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-  row: { gap: 2, paddingVertical: spacing.md, borderTopWidth: 1 },
-  rowTop: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
-  rowTitle: { ...type.bodyStrong, fontSize: type.size.base, flex: 1 },
-  note: { marginTop: spacing.sm },
-  actions: { gap: spacing.sm, paddingTop: spacing.lg },
+    list: { gap: spacing.lg, paddingTop: spacing.xs },
+    item: { gap: spacing.xs },
+    itemTop: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.md },
+    itemTitle: { ...type.bodyStrong, fontSize: type.size.base, color: c.text, flex: 1 },
+    // Right-aligned and never wrapped, so the keep times line up down the sheet.
+    itemKeep: { ...type.body, fontSize: type.size.md, color: c.textMuted, fontVariant: ['tabular-nums'], textAlign: 'right', flexShrink: 0 },
+    itemWhat: { ...type.body, fontSize: type.size.md, lineHeight: 18, color: c.textMuted },
+    notes: { gap: spacing.md, paddingTop: spacing.xl },
+    note: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+    // The icon box is as tall as the first text line, so the glyph sits on it instead of floating above.
+    noteIcon: { height: 18, justifyContent: 'center' },
+    noteText: { ...type.body, fontSize: type.size.md, lineHeight: 18, color: c.textMuted, flex: 1 },
+    actions: { paddingTop: spacing.xl },
   });
