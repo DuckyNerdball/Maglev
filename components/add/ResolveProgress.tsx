@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import { maglevEngine, type ResolveActivity } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
+import { useForegroundPoll } from '../../utils/useForegroundPoll';
+import { sameFields } from '../transfers/snapshots';
 import { Button, ProgressBar } from '../ui';
 import { PixelIcon } from '../PixelIcon';
 
@@ -26,36 +29,49 @@ function clock(ms: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
+type ActivitySnapshot = Pick<ResolveActivity, 'peersFound' | 'dht'>;
+
 /** Resolving block of the Add screen. Polls what the engine can see, never guesses. */
 export function ResolveProgress({ infoHash, starting, onStartNow, onCancel, sortNote }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const [activity, setActivity] = useState<ResolveActivity | null | undefined>(undefined);
+  const focused = useIsFocused();
+  const [activity, setActivity] = useState<ActivitySnapshot | null | undefined>(undefined);
   const [elapsed, setElapsed] = useState(0);
+  const startedAtRef = useRef(Date.now());
 
   useEffect(() => {
-    const startedAt = Date.now();
-    const clockTimer = setInterval(() => setElapsed(Date.now() - startedAt), POLL_MS);
-    let alive = true;
-    const poll = () => {
-      if (!infoHash) return;
-      maglevEngine
-        .getResolveActivity(infoHash)
-        .then((res) => {
-          if (alive) setActivity(res.ok ? res : null);
-        })
-        .catch(() => {
-          if (alive) setActivity(null);
-        });
-    };
-    poll();
-    const pollTimer = infoHash ? setInterval(poll, POLL_MS) : null;
-    return () => {
-      alive = false;
-      clearInterval(clockTimer);
-      if (pollTimer) clearInterval(pollTimer);
-    };
+    startedAtRef.current = Date.now();
+    setElapsed(0);
+    setActivity(undefined);
   }, [infoHash]);
+
+  const updateClock = useCallback(() => {
+    setElapsed(Date.now() - startedAtRef.current);
+  }, []);
+
+  const pollActivity = useCallback(
+    async (isAlive: () => boolean) => {
+      if (!infoHash) return;
+      try {
+        const res = await maglevEngine.getResolveActivity(infoHash);
+        if (!isAlive()) return;
+        const next: ActivitySnapshot | null = res.ok ? { peersFound: res.peersFound, dht: res.dht } : null;
+        setActivity((prev) => {
+          if (prev === next) return prev;
+          if (prev && next && sameFields(prev, next)) return prev;
+          return next;
+        });
+      } catch {
+        if (!isAlive()) return;
+        setActivity((prev) => (prev === null ? prev : null));
+      }
+    },
+    [infoHash],
+  );
+
+  useForegroundPoll(updateClock, { enabled: focused, intervalMs: POLL_MS, resetKey: infoHash });
+  useForegroundPoll(pollActivity, { enabled: focused && !!infoHash, intervalMs: POLL_MS, resetKey: infoHash });
 
   let line: string | null = null;
   if (infoHash && activity !== undefined) {

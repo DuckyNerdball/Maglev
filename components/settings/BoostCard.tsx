@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import { maglevEngine, type BoostSettings, type BoostStatus } from 'maglev-engine';
 import { useSettings } from '../../context/SettingsContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -8,6 +9,8 @@ import { formatDecimalBytes } from '../../constants/format';
 import { networkCopy } from '../../constants/copy';
 import { boostBlockedReason, ordinalDay } from '../../utils/boost';
 import { getBoostIntroSeen, markBoostIntroSeen } from '../../utils/prefs/boostIntro';
+import { useForegroundPoll } from '../../utils/useForegroundPoll';
+import { sameFields } from '../transfers/snapshots';
 import { Button, ListRow, Sheet, Toggle } from '../ui';
 import { Caption, Card, ChipGroup, InputSheet, parseIntIn } from './SettingsParts';
 import { BoostLimitPicker } from './BoostLimitPicker';
@@ -33,14 +36,18 @@ export function BoostCard() {
   const setBoost = (patch: Partial<BoostSettings>) =>
     updateSettings((prev) => ({ network: { ...prev.network, boost: { ...prev.network.boost, ...patch } } }));
 
-  // What Boost used comes from the engine; it is read while the card is open and Boost is on.
-  const read = () => void maglevEngine.getBoostStatus().then(setStatus, () => {});
-  useEffect(() => {
-    if (!b.enabled) return;
-    read();
-    const id = setInterval(read, USED_POLL_MS);
-    return () => clearInterval(id);
-  }, [b.enabled]);
+  const focused = useIsFocused();
+  // What Boost used comes from the engine; it is read while the card is open, focused, foregrounded, and Boost is on.
+  const read = useCallback(async (isAlive: () => boolean = () => true) => {
+    try {
+      const next = await maglevEngine.getBoostStatus();
+      if (!isAlive()) return;
+      setStatus((prev) => (prev && sameFields(prev, next) ? prev : next));
+    } catch {
+      // Keep last known status on transient read failure.
+    }
+  }, []);
+  useForegroundPoll(read, { enabled: b.enabled && focused, intervalMs: USED_POLL_MS });
 
   const blocked = boostBlockedReason(n);
   const month = b.period === 'month';
@@ -93,7 +100,7 @@ export function BoostCard() {
                 label={c.reset}
                 variant="ghost"
                 onPress={() => {
-                  void maglevEngine.resetBoostCount().then(read, read);
+                  void maglevEngine.resetBoostCount().then(() => read(), () => read());
                 }}
               />
             </View>
