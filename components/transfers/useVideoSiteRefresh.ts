@@ -6,7 +6,7 @@ import { useSettings } from '../../context/SettingsContext';
 import { useUpdatePrefs } from '../../utils/prefs/update';
 import { buildVideoSiteInfo, engineHeaders, partsOption, postLink } from '../../utils/videoSites';
 import { isVideoSiteUrl } from '../../utils/videoSites';
-import { isPhotoName, noteRefreshFailed, noteRefreshWorked, pickSameOption, pickSamePhoto, shouldRefresh } from '../../utils/videoSiteRefresh';
+import { isPhotoName, noteRefreshFailed, noteRefreshWorked, optionMatchesDownloadKind, pickSameOption, pickSamePhoto, shouldRefresh } from '../../utils/videoSiteRefresh';
 
 type RefreshUrl = (id: string, url: string, options?: import('maglev-engine').DownloadOptions) => Promise<EngineResult>;
 
@@ -75,10 +75,10 @@ async function readAgain(d: DownloadSnapshot, refreshDownloadUrl: RefreshUrl, up
       return offer(refreshDownloadUrl, d.id, photo.url, { pageUrl, fromRead: true, ...videoOf(info) });
     }
     // The size and the playlist mark pick the same sound file when the site offers several in one codec.
-    const option = pickSameOption(info, d.name, d.size, Boolean(d.stream));
-    // The row must be the same kind as the download: a playlist row for a stream download, a file row for a file one,
-    // since the engine reads the new link as the kind it already saved.
-    if (!option || Boolean(option.stream) !== Boolean(d.stream)) return READ_FAILED;
+    const option = pickSameOption(info, d.name, d.size, Boolean(d.stream && d.stream.kind !== 'parts'));
+    // The row must be the same kind as the download: a playlist row for a playlist stream, a joined video+audio row
+    // for a parts download, or a file row for a single file, since the engine reads the new link as the kind it saved.
+    if (!option || !optionMatchesDownloadKind(d, option)) return READ_FAILED;
     if (option.stream) {
       // A stream download keeps its quality, sound track and audio choice in the engine; it only needs the new
       // playlist. Same segment count goes on from the next missing segment, otherwise the engine starts it over.
