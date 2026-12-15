@@ -50,11 +50,11 @@ async function main() {
   check('exports PartsSection', /export function PartsSection\(\s*\)/.test(parts));
   check('takes no props', /PartsSection\(\s*\)\s*\{/.test(parts));
   check('uses the Parts per download label', parts.includes('label="Parts per download"'));
-  check('uses ChipGroup from SettingsParts', /ChipGroup/.test(parts) && /from '\.\/SettingsParts'/.test(parts));
-  check('offers the PART_CHOICES values (1, 2, 4, 8, 16, 32)', /PART_CHOICES\.map/.test(parts) && /PART_CHOICES/.test(read('utils/prefs/linkDownloads.ts')));
+  check('uses SliderSetting', /SliderSetting/.test(parts) && /from '\.\/SliderSetting'/.test(parts));
+  check('offers the PART_CHOICES values (1, 2, 4, 8, 16, 32)', /stops=\{PART_CHOICES\}/.test(parts) && /PART_CHOICES/.test(read('utils/prefs/linkDownloads.ts')));
   check('caption is the agreed copy', parts.includes('More parts can be faster. Some servers refuse many at once, and Maglev then uses one.'));
-  check('caption is passed to ChipGroup', /caption=/.test(parts));
-  check('writes through the pref hook updater', /useLinkDownloadPrefs\(\)/.test(parts) && /update\(\{ downloadParts: v \}\)/.test(parts));
+  check('caption is passed to the slider', /caption=/.test(parts));
+  check('writes through the pref hook updater', /useLinkDownloadPrefs\(\)/.test(parts) && /update\(\{ downloadParts: v as DownloadParts \}\)/.test(parts));
   check('no hex colours outside constants', !/#[0-9a-fA-F]{3,8}\b/.test(parts));
 
   console.log('add-download');
@@ -113,8 +113,8 @@ async function main() {
   check('update with a bad chunk count is coerced to 6', (P.updateLinkDownloadPrefs({ streamChunks: 5 }), P.getLinkDownloadPrefs().streamChunks === 6));
   check('changing chunks leaves parts alone', (P.updateLinkDownloadPrefs({ downloadParts: 32, streamChunks: 9 }), P.getLinkDownloadPrefs().downloadParts === 32 && P.getLinkDownloadPrefs().streamChunks === 9));
   P.updateLinkDownloadPrefs({ downloadParts: 8, streamChunks: 6 });
-  check('PartsSection offers the chunk choices with a plain label and caption', /STREAM_CHUNK_CHOICES\.map/.test(parts) && parts.includes('label="Video stream chunks at once"') && /update\(\{ streamChunks: v \}\)/.test(parts) && /uses more memory/.test(parts));
-  check('both chip groups keep 44 dp targets', (parts.match(/minChipWidth=\{44\}/g) || []).length === 2);
+  check('PartsSection offers the chunk choices with a plain label and caption', /stops=\{STREAM_CHUNK_CHOICES\}/.test(parts) && parts.includes('label="Video stream chunks at once"') && /update\(\{ streamChunks: v as StreamChunks \}\)/.test(parts) && /uses more memory/.test(parts));
+  check('both settings are sliders', (parts.match(/<SliderSetting/g) || []).length === 2);
   check('the chunk setting is pushed to Kotlin', /setStreamChunks\(p\.streamChunks\)/.test(read('context/SettingsContext.tsx')));
   check('Kotlin gives streams and joined pairs the chunk setting', /containsKey\("stream"\) \|\| opts\.containsKey\("parts"\)[\s\S]{0,160}QuickSharePrefs\.streamChunks\(c\)/.test(host));
   check('Kotlin reads 6 before the app has pushed one and takes 1 to 12', /DEFAULT_STREAM_CHUNKS = 6/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/share/QuickSharePrefs.kt')) && /STREAM_CHUNKS_RANGE = 1\.\.12/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/share/QuickSharePrefs.kt')));
