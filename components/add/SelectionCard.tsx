@@ -32,6 +32,8 @@ interface Props {
   onCheckAgain?: () => Promise<void>;
   /** The file sizes are not known (a debrid list without them): the bar counts files instead of bytes. */
   sizesKnown?: boolean;
+  /** Passed to the bar: scroll the list so the search field stays in view. */
+  onReveal?: (barY: number) => void;
 }
 
 /**
@@ -54,6 +56,7 @@ export function SelectionCard({
   onBiggestFirst,
   onCheckAgain,
   sizesKnown = true,
+  onReveal,
 }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -84,6 +87,8 @@ export function SelectionCard({
       subtitleTone={verdict?.tone === 'ok' ? 'muted' : verdict?.tone}
       canSearch={fileCount > 1}
       searchTestID="add-torrent-file-filter"
+      style={styles.bar}
+      onReveal={onReveal}
     >
       <View style={styles.tools}>
         {admission && bar ? (
@@ -196,6 +201,7 @@ const makeBarStyles = (c: ThemeColors) =>
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
+    bar: { marginBottom: spacing.sm },
     tools: { gap: spacing.sm },
     verdictActions: { flexDirection: 'row', flexWrap: 'wrap' },
     staging: { gap: spacing.xs },

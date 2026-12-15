@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, touch, type } from '../../constants/theme';
 import { addTorrentFilterCopy, folderViewCopy as copy } from '../../constants/copy';
@@ -25,13 +25,21 @@ interface Props {
   showBox?: boolean;
   /** The screen's own tools under the bar: the room-left bar, Biggest first, Check again. */
   children?: React.ReactNode;
+  /** Extra style for the bar's outer view (a screen's own spacing under it). */
+  style?: StyleProp<ViewStyle>;
+  /**
+   * Called with the bar's y inside its parent when search opens and as the query changes. The screen scrolls its list so
+   * the bar stays at the top: the keyboard then never covers the field, and a list that shrinks under the typing cannot
+   * pull the bar off screen.
+   */
+  onReveal?: (barY: number) => void;
 }
 
 /**
  * The summary bar over a file list, on the screen background so it reads as a control and not as one more file: a box that ticks what is visible, how much is picked, and the search and sort
  * buttons. It replaces the All and None buttons, the filter box and the extension chips.
  */
-export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTone = 'muted', canSearch, searchTestID, showBox = true, children }: Props) {
+export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTone = 'muted', canSearch, searchTestID, showBox = true, children, style, onReveal }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { view, filtering } = browser;
@@ -56,9 +64,16 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
     const t = setTimeout(() => fieldRef.current?.focus(), 60);
     return () => clearTimeout(t);
   }, [searching]);
+  const barY = useRef(0);
+  useEffect(() => {
+    if (!searching || !onReveal) return undefined;
+    // After the keyboard and the shrunken list have laid out.
+    const t = setTimeout(() => onReveal(barY.current), 80);
+    return () => clearTimeout(t);
+  }, [searching, browser.query, browser.view.rows.length, onReveal]);
 
   return (
-    <View style={styles.bar}>
+    <View style={[styles.bar, style]} onLayout={(e) => { barY.current = e.nativeEvent.layout.y; }}>
       <View style={styles.head}>
         {showBox ? (
           <Checkbox
@@ -74,8 +89,6 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
           <View style={styles.field}>
             <TextField
               leadingIcon="search"
-              clearable
-              clearLabel={addTorrentFilterCopy.clear}
               size="lg"
               mono
               ref={fieldRef}
@@ -88,7 +101,7 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
             />
           </View>
         ) : (
-          <View style={styles.body}>
+          <View style={[styles.body, showBox && styles.bodyAfterBox]}>
             <Text style={styles.title}>{title}</Text>
             {subtitle ? <Text style={[styles.sub, { color: toneColor }]}>{subtitle}</Text> : null}
           </View>
@@ -131,12 +144,14 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    // No fill, border or radius: the bar sits on the screen. Its left inset is a file card's border plus padding, so the
+    // No fill, border or radius: the bar sits on the screen. Its left inset is a folder card's border plus padding (the box sits over the row boxes below), so the
     // title lines up with the file names below (the box takes the place of a row's checkbox, the spacer that of its glyph). The right inset matches, and the
     // children (room bar, tools) sit inside the same insets.
-    bar: { paddingHorizontal: 1 + spacing.sm, gap: spacing.xs },
+    bar: { paddingHorizontal: 1 + spacing.xs, gap: spacing.xs },
     head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 },
     body: { flex: 1, justifyContent: 'center', gap: 2 },
+    // Folder rows and Add torrent rows put a 20 dp icon between the box and the name.
+    bodyAfterBox: { paddingLeft: 20 },
     title: { ...type.mono, fontSize: type.size.md, color: c.text },
     sub: { ...type.body, fontSize: type.size.sm },
     field: { flex: 1, justifyContent: 'center' },

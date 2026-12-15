@@ -91,6 +91,8 @@ export default function AddTorrentScreen() {
   const insets = useSafeAreaInsets();
   // Edge-to-edge Android does not resize for the keyboard, so lift the action bar by what the keyboard covers.
   const { ref: kbRef, inset: kbInset } = useKeyboardInset();
+  const listRef = useRef<FlatList>(null);
+  const revealBar = useCallback((y: number) => listRef.current?.scrollToOffset({ offset: y, animated: false }), []);
   const params = useLocalSearchParams<{ source?: string; uri?: string; magnet?: string; risky?: string; multiple?: string; from?: string }>();
   const { telemetry, downloads, defaultStoragePath, storageStatus, startDownload, addTorrent, showNotice, onMeteredNetwork, restartEngine } = useMaglevEngine();
   const { settings } = useSettings();
@@ -969,6 +971,7 @@ export default function AddTorrentScreen() {
           sizesKnown={!(debridOn && !sizesKnown)}
           onBiggestFirst={biggestFirst}
           onCheckAgain={recheckSpace}
+          onReveal={revealBar}
         />
         {debridOn && !sizesKnown ? <Text style={styles.meta}>{debridCopy.sizeUnknown(debridName)}</Text> : null}
       </View>
@@ -1003,6 +1006,7 @@ export default function AddTorrentScreen() {
       <Screen title="Add torrent" onBack={close} edges={EDGES_NO_BOTTOM}>
         <View ref={kbRef} style={{ flex: 1, paddingBottom: kbInset }}>
         <FlatList
+          ref={listRef}
           data={browser.view.rows}
           keyExtractor={(row) => row.key}
           renderItem={({ item: row, index }) => {
