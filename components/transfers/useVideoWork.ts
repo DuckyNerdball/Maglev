@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { useIsFocused } from 'expo-router';
 import { maglevEngine, type VideoJob, type VideoQueue } from 'maglev-engine';
 import { linkBatchCopy, messageBarCopy, signInCopy } from '../../constants/copy';
 import { useEngineActions } from '../../context/EngineContext';
@@ -7,7 +7,9 @@ import { addedCount, retryableEntries } from '../../utils/videoPlaylist';
 import { UNDO_BASE_MS, batchUndoWindowMs } from '../../utils/undoWindow';
 import { refreshBatchUndoTimeout } from '../../utils/batchUndoNative';
 import { markSeenQueues, seenQueues } from '../../utils/prefs/seenQueues';
+import { useForegroundPoll } from '../../utils/useForegroundPoll';
 import { ABSENCE_GRACE_MS } from './messageBarModel';
+import { sameFields, shareRows } from './snapshots';
 
 const POLL_MS = 4000;
 /** While a batch or playlist is adding or being undone: the bar's count follows each link, not every fourth second. */
@@ -110,6 +112,12 @@ export interface VideoWork {
   stopAccount: (id: string) => Promise<void>;
 }
 
+function sameVideoQueue(a: VideoQueue, b: VideoQueue): boolean {
+  const { entries: ea, ...ra } = a;
+  const { entries: eb, ...rb } = b;
+  return sameFields(ra, rb) && ea.length === eb.length && ea.every((e, i) => sameFields(e, eb[i]));
+}
+
 /**
  * Playlist queues, link batches and shared-video jobs, read every few seconds while Transfers is in front. The lists
  * come from the native side, so on a build without it (an error from the bridge) there is nothing.
@@ -120,6 +128,7 @@ export interface VideoWork {
  * Such a queue never becomes a row. [othersAdding] is true while another batch or playlist is still on the bar.
  */
 export function useVideoWork(onAllAdded: (q: VideoQueue, sawItAdding: boolean, endedInView: boolean, othersAdding: boolean) => void): VideoWork {
+  const focused = useIsFocused();
   const [queues, setQueues] = useState<VideoQueue[]>([]);
   const [jobs, setJobs] = useState<VideoJob[]>([]);
   const [retryRefused, setRetryRefused] = useState<Record<string, boolean>>({});
@@ -161,8 +170,8 @@ export function useVideoWork(onAllAdded: (q: VideoQueue, sawItAdding: boolean, e
       if (now - failingSince.current > FAILED_READS_CLEAR_MS) {
         live.current = new Set();
         busyQueues.current = false;
-        setQueues([]);
-        setJobs([]);
+        setQueues((prev) => (prev.length ? [] : prev));
+        setJobs((prev) => (prev.length ? [] : prev));
       }
       return;
     }
@@ -196,27 +205,20 @@ export function useVideoWork(onAllAdded: (q: VideoQueue, sawItAdding: boolean, e
     // It is no failure: forget it (which also takes its notice down), so its red line never stays across restarts.
     const stale = res.jobs.filter((j) => j.state === 'failed' && j.code === 'DUPLICATE');
     for (const j of stale) void maglevEngine.videoWorkDismiss(j.id);
-    setQueues(res.queues);
-    setJobs(stale.length ? res.jobs.filter((j) => !stale.includes(j)) : res.jobs);
+    const nextJobs = stale.length ? res.jobs.filter((j) => !stale.includes(j)) : res.jobs;
+    setQueues((prev) => shareRows(prev, res.queues, sameVideoQueue) as VideoQueue[]);
+    setJobs((prev) => shareRows(prev, nextJobs) as VideoJob[]);
   }, [showNotice]);
 
-  useFocusEffect(
-    useCallback(() => {
-      let alive = true;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      focus.current = { n: focus.current.n + 1, on: true };
-      const tick = async () => {
-        await load();
-        if (alive) timer = setTimeout(() => void tick(), busyQueues.current ? BUSY_POLL_MS : POLL_MS);
-      };
-      void tick();
-      return () => {
-        alive = false;
-        focus.current = { ...focus.current, on: false };
-        if (timer) clearTimeout(timer);
-      };
-    }, [load]),
-  );
+  useEffect(() => {
+    if (focused) focus.current = { n: focus.current.n + 1, on: true };
+    else focus.current = { ...focus.current, on: false };
+  }, [focused]);
+
+  useForegroundPoll(load, {
+    enabled: focused,
+    intervalMs: () => (busyQueues.current ? BUSY_POLL_MS : POLL_MS),
+  });
 
   const dismiss = useCallback(
     async (id: string) => {

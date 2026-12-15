@@ -32,11 +32,12 @@ import { TeachingEmptyState } from '../../components/transfers/TeachingEmptyStat
 import { FILTERS, TransferFilter, countByFilter, debridMatchesFilter, downloadMatchesFilter, finishedTransfers, isHeldByFiles, magnetHash, matchesFilter, mergeTransfers, sortTorrents, splitDebridChildren, type DebridRow, type TransferItem } from '../../components/transfers/model';
 import { Button, EmptyBlock, IconButton, TextField } from '../../components/ui/index';
 import { ProgressMotionContext, type ProgressMotion } from '../../components/ui/ProgressBar';
-import { steadyResolvingSecs } from '../../components/transfers/snapshots';
+import { sameFields, steadyResolvingSecs } from '../../components/transfers/snapshots';
 import { lowSpaceWarning, usableFreeOf, type LowSpaceWarning } from '../../components/transfers/lowSpace';
 import { clockNow } from '../../components/transfers/messageBarModel';
 import { guardReserveOf } from '../../components/transfers/freeSpace';
 import { SPACE_RECHECK_MS } from '../../utils/useDownloadAdmission';
+import { useForegroundPoll } from '../../utils/useForegroundPoll';
 import { MessageBar, type Arrival } from '../../components/transfers/MessageBar';
 import { useMessageBar } from '../../components/transfers/useMessageBar';
 import { batchCanUndo, useVideoWork } from '../../components/transfers/useVideoWork';
@@ -220,7 +221,8 @@ export default function TransfersScreen() {
   const [clearOpen, setClearOpen] = useState(false);
 
   const all = telemetry.torrents;
-  const cruising = focused && (all.some((t) => t.state === 'DOWNLOADING') || downloads.some((d) => d.state === 'downloading'));
+  const hasDownloading = all.some((t) => t.state === 'DOWNLOADING') || downloads.some((d) => d.state === 'downloading');
+  const cruising = focused && hasDownloading;
   // Link downloads obey the same filters and name filter as torrents, and share one sorted list with them.
   const shownDownloads = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -345,7 +347,8 @@ export default function TransfersScreen() {
   // moment, so the numbers agree with each other (and the text changes every 30 s, not every tick).
   // Read again when the unfinished set changes. Free space never read shows nothing; a failed read keeps the last one.
   const [lowSpace, setLowSpace] = useState<LowSpaceWarning | null>(null);
-  const bannerShown = lowSpace !== null;
+  const bannerShownRef = useRef(false);
+  bannerShownRef.current = lowSpace !== null;
   // Link downloads count too: see pendingNeedOf for which states and sizes.
   const allRef = useRef(all);
   allRef.current = all;
@@ -358,11 +361,19 @@ export default function TransfersScreen() {
       [...all.filter((t) => !t.finished).map((t) => t.id), ...downloads.filter((d) => d.state !== 'finished').map((d) => `d:${d.id}`)].join(','),
     [all, downloads],
   );
+  const unfinishedKeyRef = useRef(unfinishedKey);
+  unfinishedKeyRef.current = unfinishedKey;
+
   useEffect(() => {
-    if (!focused) return;
-    let alive = true;
-    const read = () => {
-      if (AppState.currentState === 'background') return;
+    if (!unfinishedKey) {
+      lastFree.current = null;
+      bannerShownRef.current = false;
+      setLowSpace((cur) => (cur === null ? cur : null));
+    }
+  }, [unfinishedKey]);
+
+  const readFreeSpace = useCallback(
+    async (isAlive: () => boolean) => {
       /*
        * A read that failed, or gave no free space, works on with the last good reading: clearing the warning for one
        * read would make the storage item leave and come back, and with it the bar. The warning is still worked out
@@ -371,6 +382,7 @@ export default function TransfersScreen() {
        * in a row or once it is a minute old: then the warning goes, as free space is unknown.
        */
       const apply = (good: { free: number; reserve: number } | null) => {
+        if (!isAlive() || !unfinishedKeyRef.current) return;
         const at = clockNow();
         const prev = lastFree.current;
         if (good) lastFree.current = { ...good, at, fails: 0 };
@@ -379,32 +391,33 @@ export default function TransfersScreen() {
           lastFree.current = fails >= FREE_SPACE_MAX_FAILS || at - prev.at >= FREE_SPACE_STALE_MS ? null : { ...prev, fails };
         }
         const l = lastFree.current;
-        setLowSpace(l ? lowSpaceWarning(l.free, allRef.current, downloadsRef.current, l.reserve) : null);
-      };
-      void getFreeSpace()
-        .then((res) => {
-          if (!alive) return;
-          if (!res.ok) return apply(null);
-          const free = usableFreeOf(res);
-          // The line named is the storage guard's own reserve, from the total of the volume the guard reads.
-          apply(free === null ? null : { free, reserve: guardReserveOf(res) });
-        })
-        .catch(() => {
-          if (alive) apply(null);
+        const next = l ? lowSpaceWarning(l.free, allRef.current, downloadsRef.current, l.reserve) : null;
+        bannerShownRef.current = next !== null;
+        setLowSpace((cur) => {
+          if (cur === next) return cur;
+          if (cur && next && sameFields(cur, next)) return cur;
+          return next;
         });
-    };
-    read();
-    const timer = setInterval(read, bannerShown ? FREE_SPACE_BANNER_EVERY_MS : FREE_SPACE_EVERY_MS);
-    // Coming back to the app reads at once: the interval doesn't run while it is in the background.
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') read();
-    });
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      sub.remove();
-    };
-  }, [focused, unfinishedKey, getFreeSpace, bannerShown]);
+      };
+      try {
+        const res = await getFreeSpace();
+        if (!isAlive() || !unfinishedKeyRef.current) return;
+        if (!res.ok) return apply(null);
+        const free = usableFreeOf(res);
+        // The line named is the storage guard's own reserve, from the total of the volume the guard reads.
+        apply(free === null ? null : { free, reserve: guardReserveOf(res) });
+      } catch {
+        apply(null);
+      }
+    },
+    [getFreeSpace],
+  );
+
+  useForegroundPoll(readFreeSpace, {
+    enabled: focused && unfinishedKey.length > 0,
+    intervalMs: () => (bannerShownRef.current ? FREE_SPACE_BANNER_EVERY_MS : FREE_SPACE_EVERY_MS),
+    resetKey: unfinishedKey,
+  });
 
   const clipboardIsNew = useMemo(() => {
     if (!clipboardMagnet || isDismissedClip(clipboardMagnet)) return false;
@@ -665,6 +678,7 @@ export default function TransfersScreen() {
     blocks: activeBlocks,
     hasTransfers: !noTransfers,
     hasUnfinished,
+    hasDownloading,
     hasSeedEligible,
     lowSpace,
     onFreeSpace,

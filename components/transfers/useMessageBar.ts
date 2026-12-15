@@ -81,6 +81,7 @@ export interface MessageBarInputs {
   /** Only transfers that aren't finished are held by rules, low space or Boost; with none, those items say nothing. */
   hasTransfers: boolean;
   hasUnfinished: boolean;
+  hasDownloading: boolean;
   hasSeedEligible: boolean;
   lowSpace: LowSpaceWarning | null;
   onFreeSpace: () => void;
@@ -128,12 +129,12 @@ function blockKey(tag: string): string {
 export function useMessageBar(p: MessageBarInputs): MessageBarState {
   // Each input on its own, so the items below are rebuilt when one of them changes, not on every render of the screen
   // (the inputs object is new each time).
-  const { lowSpace, hasTransfers, hasUnfinished, hasSeedEligible, onFreeSpace, oneConnection, clip, onAddClip, onDismissClip, blocks } = p;
+  const { lowSpace, hasTransfers, hasUnfinished, hasDownloading, hasSeedEligible, onFreeSpace, oneConnection, clip, onAddClip, onDismissClip, blocks } = p;
   const { stop, stopAccount, undo } = p.work;
   const router = useRouter();
   const { settings } = useSettings();
   const { showNotice, dismissNotice } = useEngineActions();
-  const [boost, readBoost] = useBoostStatus(settings.network.boost.enabled);
+  const [boost, readBoost] = useBoostStatus(settings.network.boost.enabled && hasDownloading);
   // No internet and Wi-Fi only are one item: with no network at all the bar says that, never both joined.
   const shownBlocks = useMemo(
     () => (hasTransfers ? visibleBlocks(mergeNetworkBlocks(blocks), { hasUnfinished, hasSeedEligible }) : []),

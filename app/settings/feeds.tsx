@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { Stack, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, StyleSheet, Text, View } from 'react-native';
+import { Stack, useIsFocused, useRouter } from 'expo-router';
 import { maglevEngine } from 'maglev-engine';
 import type { FeedAutomationStatus, FeedRule } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
@@ -8,8 +8,10 @@ import { ThemeColors, spacing, type } from '../../constants/theme';
 import { Button, ListRow, SectionHeader, Toggle } from '../../components/ui';
 import { Caption, Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
 import { RuleEditorSheet } from '../../components/feeds/RuleEditorSheet';
+import { sameFields } from '../../components/transfers/snapshots';
 import { Feed, FeedItem, fetchFeed, loadFeeds, relativeTime } from '../../utils/feeds';
 import { INTERVALS, newFeedRule, updateFeedAutomation, useFeedAutomation } from '../../utils/prefs/feedAutomation';
+import { useForegroundPoll } from '../../utils/useForegroundPoll';
 
 const STATUS_REFRESH_MS = 20_000;
 /** Let the push transition finish before reading storage or calling native (InteractionManager is gone from RN 0.88). */
@@ -22,6 +24,7 @@ function ruleSubtitle(r: FeedRule, feeds: Feed[]): string {
 
 export default function AutoDownloadSettings() {
   const router = useRouter();
+  const focused = useIsFocused();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [auto] = useFeedAutomation();
@@ -55,29 +58,53 @@ export default function AutoDownloadSettings() {
     };
   }, [feeds]);
 
-  const refresh = useCallback(async () => {
+  const checkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
+
+  const refresh = useCallback(async (isAlive: () => boolean = () => true) => {
     try {
-      setStatus(await maglevEngine.getFeedAutomationStatus());
+      const next = await maglevEngine.getFeedAutomationStatus();
+      if (!isAlive()) return;
+      setStatus((prev) => (prev && sameFields(prev, next) ? prev : next));
     } catch {
-      setStatus(null);
+      if (!isAlive()) return;
+      setStatus((prev) => (prev === null ? prev : null));
     }
   }, []);
 
+  useForegroundPoll(refresh, {
+    enabled: focused,
+    intervalMs: STATUS_REFRESH_MS,
+    initialDelayMs: SETTLE_MS,
+  });
+
   useEffect(() => {
-    const first = setTimeout(() => void refresh(), SETTLE_MS);
-    const timer = setInterval(() => void refresh(), STATUS_REFRESH_MS);
+    if (!focused && checkTimerRef.current !== null) {
+      clearTimeout(checkTimerRef.current);
+      checkTimerRef.current = null;
+    }
+  }, [focused]);
+
+  useEffect(() => {
     return () => {
-      clearTimeout(first);
-      clearInterval(timer);
+      if (checkTimerRef.current !== null) {
+        clearTimeout(checkTimerRef.current);
+        checkTimerRef.current = null;
+      }
     };
-  }, [refresh]);
+  }, []);
 
   const checkNow = async () => {
     setChecking(true);
     try {
       await maglevEngine.runFeedCheckNow();
       // The check runs in the background; look again once it has had time to start.
-      setTimeout(() => void refresh(), 2500);
+      if (checkTimerRef.current !== null) clearTimeout(checkTimerRef.current);
+      checkTimerRef.current = setTimeout(() => {
+        checkTimerRef.current = null;
+        if (focusedRef.current && AppState.currentState === 'active') void refresh();
+      }, 2500);
     } catch {
       // Status below keeps showing the last known state.
     } finally {
