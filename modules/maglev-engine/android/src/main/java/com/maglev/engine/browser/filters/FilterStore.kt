@@ -254,48 +254,47 @@ object FilterStore {
         loadResources(c)
         val gen = readCurrent(root)
         root.listFiles()?.forEach { if (it.isDirectory && it.name.startsWith("gen-") && it != gen?.dir) it.deleteRecursively() }
-        if (gen != null) {
-            val target = synchronized(lock) { enabled intersect gen.have }
-            // engine.bin is loaded only when it was built from exactly the lists switched on now.
-            if (gen.engine == target && gen.engineFile.isFile) {
-                var loaded = false
-                // The model's Load is one step: the check that nothing else started and the load itself are under one
-                // lock, so Rust never holds an engine that Kotlin doesn't know about.
-                synchronized(lock) {
-                    if (active == null && job == "idle") {
-                        val r = JSONObject(NativeCore.nativeFiltersLoad(gen.engineFile.path, -1))
-                        if (r.optBoolean("ok")) {
-                            active = gen
-                            engineSerial++
-                            writeTries(c, 0)
-                            afterLiveLocked()
-                            lock.notifyAll()
-                            loaded = true
-                        } else {
-                            Log.i(TAG, "engine.bin not usable (${r.optString("code")}), compiling the stored texts")
-                        }
-                    }
-                }
-                if (loaded) {
-                    Log.i(TAG, "engine loaded: ${gen.engine.size} lists")
-                    emit()
-                    return
-                }
-            }
-        }
+        val hasEngineFile = gen != null && gen.engineFile.isFile
+        var loaded = false
+        var unusableCode: String? = null
+        // The model's Load is one step: checking the switches, verifying nothing else started, loading engine.bin,
+        // or falling back to a compile are all under one lock, so Rust never holds an engine that Kotlin doesn't
+        // know about and a concurrent switch cannot slip in between check and load.
         synchronized(lock) {
             // A page that waited a whole budget may already have started the APK's texts.
             if (active != null || job != "idle") return
-            val tries = readTries(c)
-            if (gen == null || tries >= MAX_TRIES) {
-                // First launch has only the APK's texts; after two starts that never finished compiling, the stored
-                // texts are left alone and the APK's are used.
-                if (gen == null) writeTries(c, minOf(tries + 1, MAX_TRIES))
-                startCompileLocked("start", floor = true)
-            } else {
-                writeTries(c, tries + 1)
-                startCompileLocked("start", floor = false, base = gen)
+            // engine.bin is loaded only when it was built from exactly the lists switched on now.
+            if (gen != null && hasEngineFile && gen.engine == (enabled intersect gen.have)) {
+                val r = JSONObject(NativeCore.nativeFiltersLoad(gen.engineFile.path, -1))
+                if (r.optBoolean("ok")) {
+                    active = gen
+                    engineSerial++
+                    writeTries(c, 0)
+                    afterLiveLocked()
+                    lock.notifyAll()
+                    loaded = true
+                } else {
+                    unusableCode = r.optString("code")
+                }
             }
+            if (!loaded) {
+                val tries = readTries(c)
+                if (gen == null || tries >= MAX_TRIES) {
+                    // First launch has only the APK's texts; after two starts that never finished compiling, the stored
+                    // texts are left alone and the APK's are used.
+                    if (gen == null) writeTries(c, minOf(tries + 1, MAX_TRIES))
+                    startCompileLocked("start", floor = true)
+                } else {
+                    writeTries(c, tries + 1)
+                    startCompileLocked("start", floor = false, base = gen)
+                }
+            }
+        }
+        if (unusableCode != null) {
+            Log.i(TAG, "engine.bin not usable ($unusableCode), compiling the stored texts")
+        }
+        if (loaded && gen != null) {
+            Log.i(TAG, "engine loaded: ${gen.engine.size} lists")
         }
         emit()
     }
@@ -793,9 +792,13 @@ object FilterStore {
         }
     }
 
-    /** After an engine went live: a list switched on that isn't on the phone is fetched, else nothing runs. */
+    /** After an engine went live: rebuild if the switches moved ahead of it, fetch any missing lists, else go idle. */
     private fun afterLiveLocked() {
         val a = active ?: return
+        if (a.engine != (enabled intersect a.have)) {
+            startCompileLocked("rebuild", floor = false, base = a)
+            return
+        }
         // A list that already failed to download waits for the daily update instead of being fetched at every start.
         // A list only the APK carries whose copy in use differs from the APK's (the app was updated) is taken again now.
         val outdated = enabled.filter { id ->
