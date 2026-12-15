@@ -175,6 +175,7 @@ fn included_bytes(h: &Handle20) -> u64 {
 /// `Some(vec![])` and "only padding files" both count; `None` means every file, so it never does.
 pub(crate) fn nothing_selected(h: &Handle20) -> bool {
     let Some(only) = h.only_files() else { return false };
+    let only: HashSet<usize> = only.into_iter().collect();
     h.with_metadata(|md| {
         !md.file_infos
             .iter()

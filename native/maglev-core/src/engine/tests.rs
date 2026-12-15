@@ -1417,6 +1417,159 @@ fn a_torrent_with_every_file_removed_stays_empty_and_stopped_after_a_restart() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// Builds a valid multi-file `.torrent` with optional BEP 47 padding entries (`attr: "p"`).
+fn multi_file_torrent_with_padding(name: &str, entries: &[(&str, u64, bool)], piece_length: u64) -> Vec<u8> {
+    let mut t = b"d4:infod5:filesl".to_vec();
+    let mut total_bytes: u64 = 0;
+    for &(fname, len, padding) in entries {
+        total_bytes += len;
+        if padding {
+            t.extend_from_slice(
+                format!("d4:attr1:p6:lengthi{len}e4:pathl4:.pad{}:{fname}ee", fname.len()).as_bytes(),
+            );
+        } else {
+            t.extend_from_slice(
+                format!("d6:lengthi{len}e4:pathl{}:{fname}ee", fname.len()).as_bytes(),
+            );
+        }
+    }
+    let piece_count = total_bytes.div_ceil(piece_length) as usize;
+    let pieces_len = piece_count * 20;
+    t.extend_from_slice(
+        format!("e4:name{}:{name}12:piece lengthi{piece_length}e6:pieces{pieces_len}:", name.len())
+            .as_bytes(),
+    );
+    t.resize(t.len() + pieces_len, 0u8);
+    t.extend_from_slice(b"ee");
+    t
+}
+
+#[test]
+fn file_selection_helpers_and_detail_handle_all_partial_empty_and_padding_only() {
+    let (engine, base) = debrid_test_engine("file-selection-modes");
+    let dl = base.join("dl");
+    let entries = [
+        ("a.bin", 16_384, false),
+        ("16384", 16_384, true),
+        ("b.bin", 16_384, false),
+        ("16384", 16_384, true),
+        ("c.bin", 16_384, false),
+    ];
+    let tpath = base.join("padded.torrent");
+    std::fs::write(&tpath, multi_file_torrent_with_padding("Padded", &entries, 16_384)).unwrap();
+    let opts = serde_json::json!({
+        "output_folder": dl.to_string_lossy(),
+        "sort": false,
+        "paused": true,
+    })
+    .to_string();
+    let added = engine.add_torrent(&tpath.to_string_lossy(), &opts).unwrap();
+    let (_, hash) = MaglevEngine::parse_id(&added.id).unwrap();
+    let h = wait_added(&engine, hash).expect("added");
+    engine.run(Duration::from_secs(20), h.wait_until_initialized()).unwrap().unwrap();
+
+    // Place data on disk for a.bin and b.bin, and remove preallocated c.bin so it is absent.
+    let dir = h.output_folder().to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.bin"), vec![1u8; 1234]).unwrap();
+    std::fs::write(dir.join("b.bin"), vec![2u8; 5678]).unwrap();
+    let _ = std::fs::remove_file(dir.join("c.bin"));
+
+    // 1. All included (only_files == None)
+    assert_eq!(h.only_files(), None);
+    assert!(!nothing_selected(&h));
+    assert_eq!(gate::included_file_count(&h), 3);
+    let d_all = engine.detail(&added.id).unwrap();
+    let summary = |d: &Detail| -> Vec<(u32, bool, u64)> {
+        d.files.iter().map(|f| (f.index, f.included, f.on_disk_bytes)).collect()
+    };
+    assert_eq!(summary(&d_all), vec![(0, true, 0), (2, true, 0), (4, true, 0)]);
+
+    // 2. Partial selection (only index 0 included; index 2 and 4 skipped)
+    engine
+        .run(OP_TIMEOUT, engine.session.update_only_files(&h, &HashSet::from([0])))
+        .unwrap()
+        .unwrap();
+    assert!(!nothing_selected(&h));
+    assert_eq!(gate::included_file_count(&h), 1);
+    let d_partial = engine.detail(&added.id).unwrap();
+    assert_eq!(summary(&d_partial), vec![(0, true, 0), (2, false, 5678), (4, false, 0)]);
+
+    // 3. Empty selection (only_files == Some([]))
+    engine
+        .run(OP_TIMEOUT, engine.session.update_only_files(&h, &HashSet::new()))
+        .unwrap()
+        .unwrap();
+    assert!(nothing_selected(&h));
+    assert_eq!(gate::included_file_count(&h), 0);
+    let d_empty = engine.detail(&added.id).unwrap();
+    assert_eq!(summary(&d_empty), vec![(0, false, 1234), (2, false, 5678), (4, false, 0)]);
+
+    // 4. Padding-only selection (only padding indices 1 and 3 selected)
+    engine
+        .run(OP_TIMEOUT, engine.session.update_only_files(&h, &HashSet::from([1, 3])))
+        .unwrap()
+        .unwrap();
+    assert!(nothing_selected(&h));
+    assert_eq!(gate::included_file_count(&h), 0);
+    let d_pad = engine.detail(&added.id).unwrap();
+    assert_eq!(summary(&d_pad), vec![(0, false, 1234), (2, false, 5678), (4, false, 0)]);
+
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn detail_scales_linearly_on_many_file_torrent() {
+    let (engine, base) = debrid_test_engine("detail-scaling");
+    let dl = base.join("dl");
+    let file_count = 4_000usize;
+    let names: Vec<String> = (0..file_count).map(|i| format!("f{i:05}.bin")).collect();
+    let entries: Vec<(&str, u64, bool)> = names.iter().map(|n| (n.as_str(), 16_384, false)).collect();
+    let tpath = base.join("many.torrent");
+    std::fs::write(&tpath, multi_file_torrent_with_padding("Many", &entries, 1_048_576)).unwrap();
+
+    let only_second_half: Vec<u32> = (file_count as u32 / 2..file_count as u32).collect();
+    let opts = serde_json::json!({
+        "output_folder": dl.to_string_lossy(),
+        "sort": false,
+        "paused": true,
+        "only_files": only_second_half,
+    })
+    .to_string();
+    let added = engine.add_torrent(&tpath.to_string_lossy(), &opts).unwrap();
+    let (_, hash) = MaglevEngine::parse_id(&added.id).unwrap();
+    let h = wait_added(&engine, hash).expect("added");
+    engine.run(Duration::from_secs(20), h.wait_until_initialized()).unwrap().unwrap();
+
+    // Warm up once, then measure detail, nothing_selected, and included_file_count.
+    let _ = engine.detail(&added.id).unwrap();
+
+    let t0 = Instant::now();
+    let d = engine.detail(&added.id).unwrap();
+    let detail_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let t1 = Instant::now();
+    let none_sel = nothing_selected(&h);
+    let nothing_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+    let t2 = Instant::now();
+    let count = gate::included_file_count(&h);
+    let count_ms = t2.elapsed().as_secs_f64() * 1000.0;
+
+    eprintln!(
+        "[bench {file_count} files] detail={detail_ms:.2}ms nothing_selected={nothing_ms:.2}ms included_file_count={count_ms:.2}ms"
+    );
+
+    assert_eq!(d.files.len(), file_count);
+    assert_eq!(d.files.iter().filter(|f| f.included).count(), file_count / 2);
+    assert!(!none_sel);
+    assert_eq!(count as usize, file_count / 2);
+
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn ticking_a_file_back_on_in_a_finished_torrent_asks_the_trackers_again() {
     assert!(trackers::reopened(true, false), "finished, now has a file to fetch");
