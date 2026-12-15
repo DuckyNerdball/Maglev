@@ -7,19 +7,21 @@ import { MaglevMark } from '../brand/MaglevMark';
 
 export type NotificationPreviewKind = 'summary' | 'each';
 
+type CompactFile = (typeof copy.compact.files)[number];
+
 type File = (typeof copy.files)[number];
 
 /**
  * A small drawn notification shade labelled "Example": the app mark, the real notification words and a bar. Static on purpose
  * (nothing moves, so it needs no reduce-motion branch) and hidden from screen readers; the card around it
- * carries the words. `bigOwn` adds one separate big download under the summary. `compact` fits half a sheet: no
- * action buttons and at most two file rows, so the cut-down shade still shows the shape of each choice.
+ * carries the words. `bigOwn` adds one separate big download under the summary. `compact` fits half a sheet with
+ * shorter sample words and no action buttons; both choices come out about the same height and nothing is cut off.
  */
 export function NotificationPreview({ kind, bigOwn = false, compact = false }: { kind: NotificationPreviewKind; bigOwn?: boolean; compact?: boolean }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
 
-  const notice = (title: string, text: string, pct?: number, actions: readonly string[] = [], rows: readonly File[] = []) => (
+  const notice = (title: string, text: string, pct?: number, actions: readonly string[] = [], rows: readonly { file: string; pct: number }[] = []) => (
     <View style={s.notice} key={title}>
       <View style={s.head}>
         <MaglevMark height={9} />
@@ -38,7 +40,7 @@ export function NotificationPreview({ kind, bigOwn = false, compact = false }: {
           <View style={[s.fill, { width: `${pct}%` }]} />
         </View>
       ) : null}
-      {(compact ? rows.slice(0, 2) : rows).map((r) => (
+      {rows.map((r) => (
         <Text key={r.file} style={s.text} numberOfLines={1}>
           {r.file} · {r.pct}%
         </Text>
@@ -56,18 +58,40 @@ export function NotificationPreview({ kind, bigOwn = false, compact = false }: {
   );
   const child = (f: File) => notice(f.file, f.text, f.pct, [copy.pause, copy.cancel]);
   // The bar is the mean of the rows under it, so the two never disagree.
-  const avg = (rows: readonly File[]) => Math.round(rows.reduce((n, r) => n + r.pct, 0) / rows.length);
+  const avg = (rows: readonly { pct: number }[]) => Math.round(rows.reduce((n, r) => n + r.pct, 0) / rows.length);
   const summaryActions = [copy.pauseAll, copy.openMaglev];
+  // Half-width variant: a name and a percent per line, short enough to never need an ellipsis.
+  const small = (f: CompactFile) => notice(f.file, `${f.pct}%`, f.pct);
+  const smallRows = (rows: readonly CompactFile[]) => rows.map((r) => ({ file: r.file, pct: r.pct }));
+  const cf = copy.compact.files;
   const [first, second, third] = copy.files;
 
   let body: React.ReactNode;
-  if (kind === 'each') {
+  if (compact) {
+    if (kind === 'each') {
+      body = (
+        <>
+          {notice(copy.compact.summaryTitle, copy.compact.eachText)}
+          {small(cf[0])}
+        </>
+      );
+    } else if (bigOwn) {
+      body = (
+        <>
+          {notice(copy.compact.bigSummaryTitle, '', avg(smallRows([cf[0], cf[1]])), [], smallRows([cf[0], cf[1]]))}
+          {small(cf[2])}
+        </>
+      );
+    } else {
+      body = notice(copy.compact.summaryTitle, '', avg(smallRows(cf)), [], smallRows(cf));
+    }
+  } else if (kind === 'each') {
     body = (
       <>
         {notice(copy.eachSummaryTitle, copy.eachSummaryText)}
         {child(first)}
         {child(second)}
-        {compact ? null : child(third)}
+        {child(third)}
       </>
     );
   } else if (bigOwn) {
@@ -91,7 +115,7 @@ export function NotificationPreview({ kind, bigOwn = false, compact = false }: {
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    shade: { gap: spacing.xs + 2, padding: spacing.sm, borderRadius: radius.md, backgroundColor: c.bg, borderWidth: 1, borderColor: c.border },
+    shade: { flex: 1, gap: spacing.xs + 2, padding: spacing.sm, borderRadius: radius.md, backgroundColor: c.bg, borderWidth: 1, borderColor: c.border },
     notice: { gap: 2, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
     head: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
     app: { ...type.body, fontSize: type.size.sm, color: c.textFaint },

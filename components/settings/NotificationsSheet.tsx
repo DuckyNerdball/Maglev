@@ -52,11 +52,11 @@ export function NotificationsSheet({ visible, onClose, value, bigOwn, onChange }
               >
                 <NotificationPreview kind={o.value === 'each' ? 'each' : 'summary'} bigOwn={o.value === 'summary' && bigOwn} compact />
                 <View style={s.titleRow}>
-                  <PixelIcon name={o.icon} size={16} color={selected ? colors.accentText : colors.textMuted} />
-                  <Text style={s.name} numberOfLines={1}>
+                  {/* The check replaces the icon, so a selected card never loses title width. */}
+                  <PixelIcon name={selected ? 'check' : o.icon} size={16} color={selected ? colors.accentText : colors.textMuted} />
+                  <Text style={s.name} numberOfLines={2}>
                     {o.name}
                   </Text>
-                  {selected ? <PixelIcon name="check" size={16} color={colors.accentText} /> : null}
                 </View>
                 <Text style={s.desc}>{o.text}</Text>
               </PressableScale>
@@ -74,7 +74,7 @@ const makeStyles = (c: ThemeColors) =>
     cards: { flexDirection: 'row', gap: spacing.sm + 2, alignItems: 'stretch' },
     cardOuter: { flex: 1, minWidth: 0 },
     card: { flex: 1, borderRadius: radius.lg, padding: spacing.sm, borderWidth: 1, backgroundColor: c.surface, gap: spacing.sm },
-    titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 24 },
+    titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, minHeight: 24 },
     name: { ...type.bodyStrong, flex: 1, fontSize: type.size.base, color: c.text },
     desc: { ...type.body, fontSize: type.size.md, lineHeight: 18, color: c.textMuted },
   });

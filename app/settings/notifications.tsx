@@ -5,7 +5,7 @@ import { maglevEngine } from 'maglev-engine';
 import { useMaglevEngine } from '../../context/EngineContext';
 import { useSettings } from '../../context/SettingsContext';
 import { ListRow, Toggle } from '../../components/ui';
-import { Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
+import { Card, SettingsPage } from '../../components/settings/SettingsParts';
 import { NotificationsSheet } from '../../components/settings/NotificationsSheet';
 import { notificationsCopy as copy } from '../../constants/copy';
 
@@ -25,7 +25,7 @@ export default function NotificationSettings() {
     <SettingsPage title="Notifications">
       <Stack.Screen options={{ headerShown: false }} />
       {Platform.OS === 'android' ? (
-        <Section title={copy.downloadsTitle}>
+        <>
           <Card>
             <ListRow
               title={copy.downloadsTitle}
@@ -45,7 +45,7 @@ export default function NotificationSettings() {
               />
             </Card>
           ) : null}
-        </Section>
+        </>
       ) : null}
       {Platform.OS === 'android' ? (
         <Card>
