@@ -471,9 +471,43 @@ function activeSecsIn(daily: readonly DailyRow[], records: readonly StatsRecord[
   return total;
 }
 
-/** Seconds spent downloading in a range, as `activeSecsIn`, plus the folded months' own seconds. */
+/** Seconds spent downloading in a range, as `activeSecsIn`; folded months use the larger of the month's daily live seconds and the folded monthly total. */
 export function activeSecsOf(daily: readonly DailyRow[], records: readonly StatsRecord[], r: StatsRange, monthly: readonly MonthlyRow[] = [], tz?: number): number {
-  return activeSecsIn(daily, records, r, tz) + monthly.reduce((s, m) => s + m.activeSecs, 0);
+  if (monthly.length === 0) return activeSecsIn(daily, records, r, tz);
+  const foldedMonthly = new Map<string, number>();
+  for (const m of monthly) {
+    const v = Number(m.activeSecs);
+    foldedMonthly.set(m.month, (foldedMonthly.get(m.month) ?? 0) + (Number.isFinite(v) && v > 0 ? v : 0));
+  }
+  const stored = new Map<number, number>();
+  const foldedDaily = new Map<string, number>();
+  for (const d of daily) {
+    const n = dayNumber(d.day);
+    const v = Number(d.activeSecs);
+    if (!rangeHolds(r, n) || !Number.isFinite(v) || v <= 0) continue;
+    const month = monthOfDay(d.day);
+    if (foldedMonthly.has(month)) foldedDaily.set(month, (foldedDaily.get(month) ?? 0) + v);
+    else stored.set(n, (stored.get(n) ?? 0) + v);
+  }
+  const finished = new Map<number, number>();
+  const foldedFinished = new Map<string, number>();
+  for (const x of recordsIn(records, r, tz)) {
+    const v = Number.isFinite(x.activeSecs) && x.activeSecs > 0 ? x.activeSecs : 0;
+    const day = dayKey(x.finishedAt * 1000, tz);
+    const month = monthOfDay(day);
+    if (foldedMonthly.has(month)) {
+      if (v > 0) foldedFinished.set(month, (foldedFinished.get(month) ?? 0) + v);
+    } else {
+      const n = dayNumber(day);
+      finished.set(n, (finished.get(n) ?? 0) + v);
+    }
+  }
+  let total = 0;
+  for (const n of new Set([...stored.keys(), ...finished.keys()])) total += Math.max(stored.get(n) ?? 0, finished.get(n) ?? 0);
+  for (const [month, monthlySecs] of foldedMonthly) {
+    total += Math.max(foldedDaily.get(month) ?? 0, monthlySecs + (foldedFinished.get(month) ?? 0));
+  }
+  return total;
 }
 
 /** Finished items per local hour inside the range, and the hour most finished in (null with none). */
