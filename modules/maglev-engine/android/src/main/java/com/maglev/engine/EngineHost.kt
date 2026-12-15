@@ -142,7 +142,10 @@ object EngineHost {
     private const val INIT_GIVE_UP_MS = 10 * 60_000L
     /** Poll period while something is busy, and the floor for any poll. */
     private const val BUSY_POLL_MS = 1000L
-    /** Poll period while nothing downloads, resolves, checks, streams or seeds. pollNow() wakes the loop at once. */
+    /**
+     * Poll period while nothing downloads, resolves, checks, streams or seeds, and in the background while only idle
+     * seeding or a waiting queue is left (see pollFast). pollNow() wakes the loop at once.
+     */
     private const val IDLE_POLL_MS = 5000L
     /** With the app out of sight, telemetry goes to JS at most this often. Coming back emits at once. */
     private const val BACKGROUND_EMIT_MS = 5000L
