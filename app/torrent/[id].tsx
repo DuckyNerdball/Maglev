@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { FlatList, Linking, Share, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { maglevEngine, type DetailFile, type FilePriority, type TorrentLimits } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
@@ -144,6 +144,7 @@ export default function TorrentDetailScreen() {
 
   const [tab, setTab] = useState<Tab>('files');
   const { detail, pieces, status, error, tick, retry } = useTorrentDetail(id, tab === 'pieces');
+  const focused = useIsFocused();
 
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<any>(null);
@@ -365,11 +366,18 @@ export default function TorrentDetailScreen() {
 
   // Tick once a second while the "Find more peers" cool-down is showing (in the menu, or on "Ask trackers again").
   useEffect(() => {
-    if (retryUntil <= Date.now()) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    // Ticks only while the cool-down runs and this screen is in front, and stops itself when the cool-down ends.
+    if (!retryUntil || !focused) return undefined;
+    const current = Date.now();
+    setNow(current);
+    if (retryUntil <= current) return undefined;
+    const t = setInterval(() => {
+      const ts = Date.now();
+      setNow(ts);
+      if (ts >= retryUntil) clearInterval(t);
+    }, 1000);
     return () => clearInterval(t);
-  }, [retryUntil]);
+  }, [retryUntil, focused]);
   const retryInSecs = Math.max(0, Math.ceil((retryUntil - now) / 1000));
 
   // Drop optimistic priorities once the engine reports the same value.

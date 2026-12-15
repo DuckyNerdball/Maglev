@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import type { StatusOpts } from './model';
 import { QUIET_MS, feedFlow, flowHold, lastDataAgoMs, quietMs, type FlowRecord } from './flowClock';
 import { holdSpeed, shouldShortenAmount, type LineLayout, type SpeedHoldState } from './speedHold';
@@ -46,14 +47,16 @@ export function useStatusOpts(
  * Returns what the status functions and the "why" block read.
  */
 export function useFlowClock(id: string, downloading: boolean, speedBytes: number): { speedHold: boolean; quietMs: number; lastDataAgoMs: number | null; record: FlowRecord } {
+  const focused = useIsFocused();
   const now = Date.now();
   const record = feedFlow(id, { downloading, speedBytes }, now);
   const [, tick] = useState(0);
   const idle = downloading && !(speedBytes > 0);
   useEffect(() => {
-    if (!idle) return undefined;
+    // Under another screen nothing shows the quiet time; the stale rule puts it right on return.
+    if (!idle || !focused) return undefined;
     const h = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(h);
-  }, [idle]);
+  }, [idle, focused]);
   return { speedHold: flowHold(record, now), quietMs: quietMs(record, now), lastDataAgoMs: lastDataAgoMs(record, now), record };
 }
