@@ -238,7 +238,7 @@ object EngineHost {
     private val batchDoneKeys = ConcurrentHashMap.newKeySet<String>()
     /** The batch-done notice showing now and its Open action, so a removed item can be taken out of its counts. */
     private var batchDoneShown: Pair<DownloadBatch.Done, PendingIntent?>? = null
-    /** Guards [batchDoneShown] and [batchDoneKeys]: the poll thread posts a new notice while a removal corrects the old one. */
+    /** Guards [batchDoneShown], [batchDoneKeys] and [finishOpen] handoff: the poll thread posts a new notice while a removal or SAF copy updates it. */
     private val batchDoneLock = Any()
     /** Memory copy of [KEY_PAUSED_BY_ALL]; null until first read. */
     @Volatile private var pausedByAllKeys: Set<String>? = null
@@ -1520,22 +1520,22 @@ object EngineHost {
 
     /** Hands a finished batch to the poster, with the file's Open action when exactly one file was saved. */
     private fun deliverBatchDone(done: DownloadBatch.Done) {
-        val open = if (done.saved.size == 1) finishOpen[done.saved[0].key] else null
         // While Transfers is on screen its rows turn Done in front of the person: "N saved" would say it twice. A batch
         // that also stopped or paused something is still posted, since those counts are news the rows don't sum up.
         if (done.stopped == 0 && done.paused == 0 && ctx?.let { NoticeGate.screenShows(it) } == true) {
-            done.saved.forEach { finishOpen.remove(it.key) }
+            synchronized(batchDoneLock) { done.saved.forEach { finishOpen.remove(it.key) } }
             return
         }
-        // One lock for read, update and post, so a late correction of the old notice can't land after this newer one.
+        // One lock for read, update and post, so a late correction of the old notice or a SAF Open refresh can't race with this newer one.
         synchronized(batchDoneLock) {
+            val open = if (done.saved.size == 1) finishOpen[done.saved[0].key] else null
             // The new notice replaces the old one in place, so only its own items can take it away.
             batchDoneKeys.clear()
             batchDoneKeys.addAll(done.saved.map { it.key })
             batchDoneShown = done to open
             NoticePoster.postBatchDone(done, open)
+            done.saved.forEach { finishOpen.remove(it.key) }
         }
-        done.saved.forEach { finishOpen.remove(it.key) }
     }
 
     /**
@@ -3432,10 +3432,10 @@ object EngineHost {
         }
 
     /** Notification and media scan on the edge to `finished`. The first poll after a restart never notifies. */
-    /** The "Open" action of a finished download's notice: its staged path, else the copy Maglev made in the user's folder. */
+    /** The "Open" action of a finished download's notice: the copy Maglev made in the user's folder, else its staged path. */
     private fun openActionFor(c: Context, id: String, name: String, folder: String?, sortedInto: String?) = try {
-        val uri = (if (folder != null) viewUri(c, folder, name, DL_PREFIX + id, sortedInto) else null)
-            ?: StorageManager.copiedUri(c, DL_PREFIX + id)?.let { Uri.parse(it) }
+        val uri = StorageManager.copiedUri(c, DL_PREFIX + id)?.let { Uri.parse(it) }
+            ?: if (folder != null) viewUri(c, folder, name, DL_PREFIX + id, sortedInto) else null
         if (uri != null) Notifications.openFileAction(c, id, uri, SafStorageManager.intentMimeFor(name)) else null
     } catch (t: Throwable) { Log.w(TAG, "open action failed", t); null }
 
@@ -3721,7 +3721,30 @@ object EngineHost {
                 StorageManager.markSortFallback(c, key)
                 forceEmit = true
             }
-            if (copyFailedAt.remove(key) != null) Notifications.cancel(c, Notifications.copyFailedId(key.removePrefix(DL_PREFIX)))
+            val downloadId = key.removePrefix(DL_PREFIX)
+            val noticeKey = DownloadNoticeModel.keyOfDownload(downloadId)
+            val safOpen = try {
+                Notifications.openFileAction(c, downloadId, created, SafStorageManager.intentMimeFor(target))
+            } catch (t: Throwable) {
+                Log.w(TAG, "open action failed", t)
+                null
+            }
+            if (safOpen != null) {
+                synchronized(batchDoneLock) {
+                    if (noticeBatch.hasSaved(noticeKey) || finishOpen.containsKey(noticeKey)) {
+                        finishOpen[noticeKey] = safOpen
+                    } else {
+                        val shown = batchDoneShown
+                        if (shown != null && shown.first.saved.size == 1 && shown.first.saved[0].key == noticeKey) {
+                            batchDoneShown = shown.first to safOpen
+                            if (NoticePoster.isShowing(Notifications.ID_BATCH_DONE)) {
+                                NoticePoster.postBatchDone(shown.first, safOpen, quiet = true)
+                            }
+                        }
+                    }
+                }
+            }
+            if (copyFailedAt.remove(key) != null) Notifications.cancel(c, Notifications.copyFailedId(downloadId))
             lastCopyError = null
             val treePath = SafStorageManager.treeToPosixPath(tree)
             if (treePath != null && mediaScanned.add(key)) {
