@@ -131,6 +131,17 @@ export default function UpdatesSettings() {
   const note = useCheckNote();
   const appVersion = Constants.expoConfig?.version ?? '—';
   const { update, managedCheck, info, newerManaged, hasUpdate } = useHasUpdate();
+  // The sheet stays open on failures that dropped the find so the user sees why it failed and can act.
+  const cardInfo = update.kind !== 'done' ? updateInfoOf(update) : null;
+  useEffect(() => {
+    if (cardOpen && cardInfo === null) setCardOpen(false);
+  }, [cardOpen, cardInfo]);
+  const closeCard = () => {
+    if ((update.kind === 'downloadFailed' || update.kind === 'installFailed') && dropsFind(update.code)) {
+      dismissFailure();
+    }
+    setCardOpen(false);
+  };
   const [prefs, setPrefs] = useUpdatePrefs();
   const managedBy = getManagedBy();
   // Signed with another key: no check, no modes, only the way to the release build. A debug build just says so.
@@ -345,11 +356,11 @@ export default function UpdatesSettings() {
         />
       </Card>
       <Sheet
-        visible={cardOpen && info !== null}
-        onClose={() => setCardOpen(false)}
-        title={info ? updateCopy.card.title(info.version) : ''}
+        visible={cardOpen && cardInfo !== null}
+        onClose={closeCard}
+        title={cardInfo ? updateCopy.card.title(cardInfo.version) : ''}
       >
-        {info ? <UpdateCard state={update} notes={info.notes} onClose={() => setCardOpen(false)} /> : null}
+        {cardInfo ? <UpdateCard state={update} notes={cardInfo.notes} onClose={() => setCardOpen(false)} /> : null}
       </Sheet>
       <Dialog
         visible={unsignedAsk}
