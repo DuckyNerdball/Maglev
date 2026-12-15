@@ -1375,6 +1375,95 @@ fn continue_without_access_changes_nothing() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+// An error after `m.takeover` is persisted (such as journal persistence failing) clears `m.takeover`, leaves the
+// torrent in its held choice state (not stuck in Checking), and lets a subsequent retry succeed.
+#[test]
+fn take_over_error_clears_checking_state_and_allows_retry() {
+    struct BlockJournalOnOpen {
+        jpath: std::path::PathBuf,
+    }
+    impl ProviderIo for BlockJournalOnOpen {
+        fn open(&mut self, path: &str) -> Option<std::fs::File> {
+            // Creating a directory at the journal file path after the initial empty save makes `save(&journal)` fail
+            // once `m.takeover` has been persisted.
+            std::fs::create_dir_all(&self.jpath).unwrap();
+            std::fs::File::open(path).ok()
+        }
+        fn delete(&mut self, path: &str) -> bool {
+            std::fs::remove_file(path).is_ok()
+        }
+    }
+    let (engine, base, id, dir) = add_over_foreign("take-over-err-clear", &[("a.bin", vec![1u8; 16_384])]);
+    let jpath = crate::takeover::journal_path(&engine.session_dir, &id);
+    let mut io = BlockJournalOnOpen { jpath: jpath.clone() };
+    assert!(engine.take_over(&id, &mut io).is_err(), "journal save failure returns Err");
+    let snap = engine.detail(&id).unwrap().snapshot;
+    assert!(!snap.taking_over, "not stuck in taking_over");
+    assert_ne!(snap.state, TorrentState::Checking, "exited Checking state");
+    assert_eq!(snap.health.as_deref(), Some(HEALTH_FILES_FOREIGN), "still waits for a choice");
+    assert!(snap.take_over_failed.is_none(), "no TakeoverFailed modal state on internal Err");
+    assert!(engine.meta.lock().get(&id).unwrap().takeover.is_empty(), "persisted takeover list cleared");
+    assert!(!crate::takeover::temp_path(&dir.join("a.bin"), &crate::takeover::run_tag(&id)).exists());
+    // Unblock the journal path and verify a retry completes normally.
+    std::fs::remove_dir(&jpath).unwrap();
+    assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 1, different: 0 });
+    assert!(can_open_for_write(&dir.join("a.bin")));
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), vec![1u8; 16_384]);
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// If journal persistence fails after a provider delete, unswapped `Copied` temp files are dropped and `m.takeover` is
+// cleared, while the `Deleting`/`Gone` copy whose original was deleted stays intact for recovery on retry.
+#[test]
+fn take_over_error_after_delete_drops_unswapped_copies_and_keeps_gone_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    struct FreezeJournalOnDelete {
+        jdir: std::path::PathBuf,
+    }
+    impl ProviderIo for FreezeJournalOnDelete {
+        fn open(&mut self, path: &str) -> Option<std::fs::File> {
+            std::fs::File::open(path).ok()
+        }
+        fn delete(&mut self, path: &str) -> bool {
+            let ok = std::fs::remove_file(path).is_ok();
+            if ok && path.ends_with("a.bin") {
+                // Make the journal directory read-only so `save(&journal)` for `Step::Gone` fails while the on-disk
+                // journal retains `a.bin` at `Step::Deleting`.
+                std::fs::set_permissions(&self.jdir, std::fs::Permissions::from_mode(0o555)).unwrap();
+            }
+            ok
+        }
+    }
+    let a_bytes = vec![1u8; 16_384];
+    let b_bytes = vec![2u8; 16_384];
+    let (engine, base, id, dir) =
+        add_over_foreign("take-over-err-gone", &[("a.bin", a_bytes.clone()), ("b.bin", b_bytes.clone())]);
+    let jdir = crate::takeover::journal_dir(&engine.session_dir);
+    let tag = crate::takeover::run_tag(&id);
+    let mut io = FreezeJournalOnDelete { jdir: jdir.clone() };
+    let res = engine.take_over(&id, &mut io);
+    // Restore permissions right away so cleanup always succeeds even if an assertion fails.
+    std::fs::set_permissions(&jdir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(res.is_err(), "journal save after delete returns Err");
+    let snap = engine.detail(&id).unwrap().snapshot;
+    assert!(!snap.taking_over, "not stuck in taking_over");
+    assert_ne!(snap.state, TorrentState::Checking, "exited Checking state");
+    assert_eq!(snap.health.as_deref(), Some(HEALTH_FILES_FOREIGN), "still waits for a choice");
+    assert!(snap.take_over_failed.is_none());
+    assert!(crate::takeover::temp_path(&dir.join("a.bin"), &tag).exists(), "only copy of deleted a.bin kept");
+    assert!(!crate::takeover::temp_path(&dir.join("b.bin"), &tag).exists(), "unswapped copy of b.bin dropped");
+    assert_eq!(engine.take_overs_waiting(), vec![id.clone()], "saved journal keeps torrent eligible for recovery");
+    // Retry recovers a.bin from its preserved copy and swaps b.bin cleanly.
+    assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 1, different: 0 });
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), a_bytes, "a.bin bytes preserved");
+    assert_eq!(std::fs::read(dir.join("b.bin")).unwrap(), b_bytes, "b.bin bytes preserved");
+    assert!(can_open_for_write(&dir.join("a.bin")));
+    assert!(can_open_for_write(&dir.join("b.bin")));
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 // Removing every file of a torrent keeps it with nothing selected. Empty must stay empty across a restart
 // (a missing selection would mean "every file" and the torrent would download it all again), and the torrent
 // must stay stopped: not downloading, not finished, no seeding.
