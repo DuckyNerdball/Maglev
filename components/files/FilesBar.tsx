@@ -1,10 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
+import { ThemeColors, spacing, touch, type } from '../../constants/theme';
 import { addTorrentFilterCopy, folderViewCopy as copy } from '../../constants/copy';
 import type { TickState } from '../../utils/fileTree';
 import { Button, IconButton, TextField } from '../ui';
+import type { TextFieldRef } from '../ui/TextField';
 import { Checkbox } from '../detail/Checkbox';
 import type { FileBrowser } from './useFileBrowser';
 import { FilesSortSheet } from './FilesSortSheet';
@@ -27,7 +28,7 @@ interface Props {
 }
 
 /**
- * The summary card over a file list: a box that ticks what is visible, how much is picked, and the search and sort
+ * The summary bar over a file list, on the screen background so it reads as a control and not as one more file: a box that ticks what is visible, how much is picked, and the search and sort
  * buttons. It replaces the All and None buttons, the filter box and the extension chips.
  */
 export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTone = 'muted', canSearch, searchTestID, showBox = true, children }: Props) {
@@ -48,9 +49,16 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
     ? [hasQuery ? copy.matches(inFolder ? view.visible.length : view.matched.length) : null, kindWord ? copy.only(kindWord) : null].filter(Boolean).join(' · ')
     : null;
   const searching = canSearch && browser.searchOpen;
+  // autoFocus is unreliable inside a list header on Android, so focus once the field has mounted and the layout settled.
+  const fieldRef = useRef<TextFieldRef>(null);
+  useEffect(() => {
+    if (!searching) return undefined;
+    const t = setTimeout(() => fieldRef.current?.focus(), 60);
+    return () => clearTimeout(t);
+  }, [searching]);
 
   return (
-    <View style={styles.card}>
+    <View style={styles.bar}>
       <View style={styles.head}>
         {showBox ? (
           <Checkbox
@@ -60,7 +68,7 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
             accessibilityLabel={boxLabel}
           />
         ) : (
-          <View style={styles.boxSpacer} />
+          <View style={styles.glyphSpacer} />
         )}
         {searching ? (
           <View style={styles.field}>
@@ -70,7 +78,7 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
               clearLabel={addTorrentFilterCopy.clear}
               size="lg"
               mono
-              autoFocus
+              ref={fieldRef}
               value={browser.query}
               onChangeText={browser.setQuery}
               placeholder={addTorrentFilterCopy.placeholder}
@@ -88,8 +96,8 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
         {canSearch ? (
           <>
             <IconButton
-              icon="search"
-              selected={browser.searchOpen}
+              icon={searching ? 'close' : 'search'}
+              selected={searching}
               onPress={browser.toggleSearch}
               accessibilityLabel={browser.searchOpen ? copy.closeSearch : copy.search}
               testID={searchTestID ? `${searchTestID}-button` : undefined}
@@ -123,22 +131,16 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    card: {
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.lg,
-      paddingLeft: spacing.xs,
-      paddingRight: spacing.sm,
-      paddingBottom: spacing.sm,
-      gap: spacing.sm,
-    },
-    head: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    body: { flex: 1, paddingVertical: spacing.sm, gap: 2 },
+    // No fill, border or radius: the bar sits on the screen. Its left inset is a file card's border plus padding, so the
+    // title lines up with the file names below (the box takes the place of a row's checkbox, the spacer that of its glyph).
+    bar: { paddingLeft: 1 + spacing.sm, gap: spacing.xs },
+    head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 },
+    body: { flex: 1, justifyContent: 'center', gap: 2 },
     title: { ...type.mono, fontSize: type.size.md, color: c.text },
     sub: { ...type.body, fontSize: type.size.sm },
-    field: { flex: 1, paddingVertical: spacing.xs },
-    boxSpacer: { width: touch.min },
-    matchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingLeft: spacing.md },
+    field: { flex: 1, justifyContent: 'center' },
+    // Same width as the glyph column of a file row.
+    glyphSpacer: { width: 28 },
+    matchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     match: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, flexShrink: 1 },
   });
