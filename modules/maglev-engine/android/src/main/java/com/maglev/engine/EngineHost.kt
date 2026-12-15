@@ -1335,10 +1335,10 @@ object EngineHost {
     private fun viewUri(c: Context, folder: String, rel: String, key: String? = null, sortedInto: String? = null): Uri? {
         val f = File(folder, rel)
         if (f.exists()) {
-            return try {
-                FileProvider.getUriForFile(c, FileActions.authority(c), f)
+            // A path no provider root covers falls through to the folder lookup below instead of giving up.
+            try {
+                return FileProvider.getUriForFile(c, FileActions.authority(c), f)
             } catch (_: IllegalArgumentException) {
-                null
             }
         }
         // A copy is looked up in the folder it was saved in, which may not be the folder picked now.

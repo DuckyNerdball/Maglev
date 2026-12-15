@@ -19,10 +19,10 @@ object FileActions {
     private fun resolveUri(context: Context, outputFolder: String, relPath: String, altSafPath: String? = null, treeExact: Boolean = false, treeUri: String? = null): Uri? {
         val f = File(outputFolder, relPath)
         if (f.exists()) {
-            return try {
-                FileProvider.getUriForFile(context, authority(context), f)
+            // A path no provider root covers falls through to the picked folder instead of failing the open.
+            try {
+                return FileProvider.getUriForFile(context, authority(context), f)
             } catch (_: IllegalArgumentException) {
-                null
             }
         }
         // [treeUri] is the folder a copy was saved in, which may not be the one picked now.
