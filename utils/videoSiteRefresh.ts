@@ -64,6 +64,31 @@ export function pickSameOption(info: VideoSiteInfo, name: string, bytes?: number
   return plain.length === 1 ? plain[0] : null;
 }
 
+type RefreshKind = 'playlist' | 'parts' | 'file';
+
+function downloadRefreshKind(d: Pick<DownloadSnapshot, 'stream'>): RefreshKind {
+  if (!d.stream) return 'file';
+  return d.stream.kind === 'parts' ? 'parts' : 'playlist';
+}
+
+function optionRefreshKind(option: Pick<VideoSiteOption, 'stream' | 'audio'>): RefreshKind {
+  if (option.stream) return 'playlist';
+  if (option.audio) return 'parts';
+  return 'file';
+}
+
+/**
+ * True when a freshly read option has the same download kind as the saved download (`playlist` for HLS/DASH,
+ * `parts` for joined video+audio, or `file` for a single file). The engine reads a refreshed link as the kind it
+ * already saved, so cross-kind pairs must be rejected.
+ */
+export function optionMatchesDownloadKind(
+  d: Pick<DownloadSnapshot, 'stream'>,
+  option: Pick<VideoSiteOption, 'stream' | 'audio'>,
+): boolean {
+  return downloadRefreshKind(d) === optionRefreshKind(option);
+}
+
 /** True for a download saved as a photo (a post's photo on Photo): its name ends in a picture type. */
 export function isPhotoName(name: string): boolean {
   return /\.(jpe?g|png|webp|heic|heif|avif)$/i.test((name ?? '').trim());

@@ -699,6 +699,38 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('refreshDownloadUrl passes options through', /refreshDownloadUrl = useCallback\(\(id: string, url: string, options: DownloadOptions = \{\}\) => maglevEngine\.refreshDownloadUrl\(id, url, options\)/.test(read('context/EngineContext.tsx')));
   const hook = read('components/transfers/useVideoSiteRefresh.ts');
   check('hook: read the page, same quality, new links with parts; update only when asked', hook.includes('if (updateFirst) await maglevEngine.videoSitesUpdate()') && hook.includes('pickSameOption') && hook.includes('partsOption(option)') && hook.includes('offer(refreshDownloadUrl, d.id'));
+  {
+    const partsDl = { stream: { kind: 'parts', segmentsDone: 0, segmentsTotal: 2 } };
+    const hlsDl = { stream: { kind: 'hls', segmentsDone: 1, segmentsTotal: 10 } };
+    const dashDl = { stream: { kind: 'dash', segmentsDone: 1, segmentsTotal: 10 } };
+    const fileDlNull = { stream: null };
+    const fileDlUndef = {};
+    const partsOpt = { audio: { url: 'https://a.test/audio.m4a', headers: {} } };
+    const hlsOpt = { audio: null, stream: 'hls' };
+    const dashOpt = { audio: null, stream: 'dash' };
+    const fileOpt = { audio: null };
+    const ytJoined = R.pickSameOption(yt, `${yt.title} 1080p.mp4`) ?? R.pickSameOption(yt, `${yt.title} 720p.mp4`);
+    check('refresh kind: parts, playlist and file downloads accept only matching option kinds',
+      R.optionMatchesDownloadKind(partsDl, partsOpt)
+      && Boolean(ytJoined?.audio) && R.optionMatchesDownloadKind(partsDl, ytJoined)
+      && R.optionMatchesDownloadKind(hlsDl, hlsOpt)
+      && R.optionMatchesDownloadKind(dashDl, dashOpt)
+      && R.optionMatchesDownloadKind(hlsDl, dashOpt)
+      && R.optionMatchesDownloadKind(fileDlNull, fileOpt)
+      && R.optionMatchesDownloadKind(fileDlUndef, fileOpt));
+    check('refresh kind: cross-kind pairs (parts/file, parts/playlist, file/playlist) are rejected',
+      !R.optionMatchesDownloadKind(partsDl, fileOpt)
+      && !R.optionMatchesDownloadKind(partsDl, hlsOpt)
+      && !R.optionMatchesDownloadKind(hlsDl, partsOpt)
+      && !R.optionMatchesDownloadKind(hlsDl, fileOpt)
+      && !R.optionMatchesDownloadKind(fileDlNull, partsOpt)
+      && !R.optionMatchesDownloadKind(fileDlUndef, partsOpt)
+      && !R.optionMatchesDownloadKind(fileDlNull, hlsOpt)
+      && !R.optionMatchesDownloadKind(fileDlUndef, dashOpt));
+    check('refresh kind: hook uses three-way matcher and passes playlist-only stream flag to pickSameOption',
+      hook.includes("pickSameOption(info, d.name, d.size, Boolean(d.stream && d.stream.kind !== 'parts'))")
+      && hook.includes('!optionMatchesDownloadKind(d, option)'));
+  }
   check('hook is mounted once, in the root layout', read('app/_layout.tsx').includes('useVideoSiteRefresh()') && !read('app/(tabs)/_layout.tsx').includes('useVideoSiteRefresh'));
   const dset = read('app/settings/downloads.tsx');
   const uset = read('app/settings/updates.tsx');
@@ -828,7 +860,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   const engineSrc = read(`${ktDir}EngineHost.kt`);
   check('leftover temp files: Kotlin sweeps its own day-old .tmp files at start, and Rust does the same in its session folder', engineSrc.includes('SignInStore.sweepTmp(c)') && engineSrc.includes('VideoWork.sweepTmp(c)') && read(`${ktDir}util/StaleTmp.kt`).includes('DAY_MS') && readRustModule('native/maglev-core/src/engine.rs').includes('sweep_stale_tmp(&session_dir'));
   const refreshSrc = read('components/transfers/useVideoSiteRefresh.ts');
-  check('refresh: a playlist row refreshes a stream download with the new playlist, never a file one', refreshSrc.includes('Boolean(option.stream) !== Boolean(d.stream)') && /if \(option\.stream\) \{[^}]*offer\(refreshDownloadUrl, d\.id, option\.video\.url/.test(refreshSrc));
+  check('refresh: a playlist row refreshes a stream download with the new playlist, never a file one', refreshSrc.includes('!optionMatchesDownloadKind(d, option)') && /if \(option\.stream\) \{[^}]*offer\(refreshDownloadUrl, d\.id, option\.video\.url/.test(refreshSrc));
   const SC = V.buildVideoSiteInfo(fixture('soundcloud'));
   check('refresh: a stream-only audio download picks the Audio only playlist row again, whether saved as m4a or mp3', R.pickSameOption(SC, 'Song.m4a')?.stream !== undefined && R.pickSameOption(SC, 'Song.mp3')?.id === R.pickSameOption(SC, 'Song.m4a')?.id);
 
