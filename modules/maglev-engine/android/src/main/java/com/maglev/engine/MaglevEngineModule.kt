@@ -1481,7 +1481,12 @@ class MaglevEngineModule : Module() {
             return
         }
         if (isNotification) PermissionHelper.markNotificationsAsked(c)
-        perms.askForPermissions(PermissionsResponseListener { promise.resolve(PermissionHelper.status(c)) }, permission)
+        perms.askForPermissions(PermissionsResponseListener {
+            promise.resolve(PermissionHelper.status(c))
+            // Where the default folder points depends on storage access (Android 9 and older), so a grant must refresh the
+            // status the screens already hold, which was read before it.
+            if (!isNotification) EngineHost.scope.launch { EngineHost.emitStorageStatus(probeTypes = true) }
+        }, permission)
     }
 
     private fun startFolderPicker(promise: Promise, saveAsDefault: Boolean, initialPath: String? = null) {
