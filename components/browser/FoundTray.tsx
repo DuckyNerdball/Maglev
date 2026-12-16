@@ -234,7 +234,7 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
           <View style={[styles.chipRow, selecting && styles.hidden]} pointerEvents={selecting ? 'none' : 'auto'} accessibilityElementsHidden={selecting} importantForAccessibility={selecting ? 'no-hide-descendants' : 'auto'}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips} accessibilityRole="radiogroup">
               {visibleFilters(counts).map((f) => (
-                <Chip key={f} label={FILTER_LABEL[f]} count={counts[f]} selected={f === active} onPress={() => setChoice({ key: pageKey, filter: f })} />
+                <Chip key={f} role="radio" label={FILTER_LABEL[f]} count={counts[f]} selected={f === active} onPress={() => setChoice({ key: pageKey, filter: f })} />
               ))}
             </ScrollView>
             <PressableScale

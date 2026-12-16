@@ -65,6 +65,7 @@ export function ModelField({
         {preset.models.map((m) => (
           <Chip
             key={m.id}
+            role="radio"
             label={`${m.label} · ${m.free ? 'Free' : 'Paid'}`}
             selected={!other && m.id === value}
             disabled={!editable}
@@ -75,7 +76,7 @@ export function ModelField({
             testID={`assistant-model-${m.id}`}
           />
         ))}
-        <Chip label="Other…" selected={other} disabled={!editable} onPress={() => setOtherOpen(true)} testID="assistant-model-other" />
+        <Chip role="radio" label="Other…" selected={other} disabled={!editable} onPress={() => setOtherOpen(true)} testID="assistant-model-other" />
       </View>
       {other ? (
         <Field label="Model name" value={value} onChangeText={onChange} editable={editable} placeholder="Model name" testID="assistant-model" />

@@ -126,7 +126,7 @@ export function ChipGroup<T extends string | number>({
         {control ?? (
           <View style={s.chips}>
           {options.map((o) => {
-            const chip = <Chip key={String(o.value)} label={o.label} selected={o.value === value} onPress={() => onChange?.(o.value)} />;
+            const chip = <Chip key={String(o.value)} role="radio" label={o.label} selected={o.value === value} onPress={() => onChange?.(o.value)} />;
             // The wrapper sets the floor and the chip stretches to it.
             return minChipWidth ? (
               <View key={String(o.value)} style={{ minWidth: minChipWidth }}>
