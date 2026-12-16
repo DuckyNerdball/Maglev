@@ -4,7 +4,7 @@ import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } f
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
 import { haptic } from '../../constants/haptics';
-import { radius, spacing, touch, type, type ThemeColors } from '../../constants/theme';
+import { radius, touch, type, type ThemeColors } from '../../constants/theme';
 import { useMotion } from './useMotion';
 
 export interface StepSliderProps {
@@ -25,9 +25,11 @@ export interface StepSliderProps {
 
 const TRACK_H = 4;
 const THUMB = 20;
-const BUBBLE_H = 28;
-const BUBBLE_W = 88;
-const LABEL_H = 22;
+const BUBBLE_H = 24;
+const BUBBLE_W = 76;
+/** Gap between the thumb's top edge and the bubble floating over it. */
+const BUBBLE_GAP = 6;
+const LABEL_H = 14;
 /** Past this many stops the ticks would touch each other, so a long track draws none. */
 const MAX_TICKS = 12;
 
@@ -35,7 +37,7 @@ const MAX_TICKS = 12;
  * One thumb on one track, snapping firmly to evenly spaced stops, drawn like RangeSlider: the part of the track up to
  * the thumb is lime. While a finger is down the stop's value floats above the thumb, a light tick buzzes on every
  * stop change (it follows the Vibration setting) and the thumb glides between stops. With `stopLabels` each stop is
- * named under the track. The whole strip is the grab area, not just the thumb. Meant to sit under a label.
+ * named under the track. The whole 44 dp strip is the grab area, not just the thumb; stop labels sit inside it. Meant to sit under a label.
  */
 export function StepSlider({ steps, index, onChange, label, valueText, stopLabels }: StepSliderProps) {
   const { colors } = useTheme();
@@ -47,7 +49,10 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
   const inset = touch.min / 2;
   const trackW = Math.max(width - inset * 2, 0);
   const labelled = !!stopLabels && stopLabels.length === steps;
-  const height = BUBBLE_H + touch.min + (labelled ? LABEL_H : 0);
+  // The track sits high enough in the 44 dp strip that the stop labels fit under it inside the same strip, so
+  // naming the stops adds no height. The bubble floats above the strip while a finger is down and takes no room.
+  const trackCy = labelled ? 16 : touch.min / 2;
+  const height = touch.min;
 
   // Gesture callbacks run on the JS thread and read the latest values through a ref.
   const live = useRef({ index, last, trackW, inset, onChange });
@@ -116,13 +121,13 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
   });
 
   const x = (i: number) => inset + (i / last) * trackW;
-  const trackTop = BUBBLE_H + (touch.min - TRACK_H) / 2;
+  const trackTop = trackCy - TRACK_H / 2;
   const spacingPx = trackW / last;
   const labelW = Math.max(Math.min(spacingPx, 72), touch.min);
   return (
     <GestureDetector gesture={gesture}>
       <View style={[styles.root, { height }]} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}>
-        <Animated.View pointerEvents="none" style={[styles.bubble, bubbleStyle]}>
+        <Animated.View pointerEvents="none" style={[styles.bubble, { top: trackCy - THUMB / 2 - BUBBLE_GAP - BUBBLE_H }, bubbleStyle]}>
           <Text style={styles.bubbleText} numberOfLines={1}>
             {valueText(index)}
           </Text>
@@ -130,7 +135,7 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
         <View style={[styles.track, { top: trackTop, left: inset, width: trackW }]} />
         {labelled && steps <= MAX_TICKS
           ? Array.from({ length: steps }, (_, i) => (
-              <View key={i} style={[styles.tick, { left: x(i) - 1, top: trackTop + TRACK_H / 2 - 5 }]} />
+              <View key={i} style={[styles.tick, { left: x(i) - 1, top: trackCy - 5 }]} />
             ))
           : null}
         <Animated.View style={[styles.selected, { top: trackTop, left: inset }, fillStyle]} />
@@ -141,7 +146,7 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
           accessibilityValue={{ min: 0, max: last, now: index, text: valueText(index) }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={onAction}
-          style={[styles.hit, { top: BUBBLE_H }, hitStyle]}
+          style={[styles.hit, { top: trackCy - touch.min / 2 }, hitStyle]}
         >
           <Animated.View style={[styles.thumb, thumbStyle]} />
         </Animated.View>
@@ -151,7 +156,7 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
                 key={i}
                 importantForAccessibility="no"
                 numberOfLines={1}
-                style={[styles.stopLabel, { top: BUBBLE_H + touch.min, left: x(i) - labelW / 2, width: labelW }, i === index && styles.stopLabelOn]}
+                style={[styles.stopLabel, { top: trackCy + THUMB / 2 + 2, left: x(i) - labelW / 2, width: labelW }, i === index && styles.stopLabelOn]}
               >
                 {text}
               </Text>
@@ -164,7 +169,7 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    root: { justifyContent: 'flex-start' },
+    root: { justifyContent: 'flex-start', overflow: 'visible' },
     track: { position: 'absolute', height: TRACK_H, borderRadius: TRACK_H / 2, backgroundColor: c.border },
     tick: { position: 'absolute', width: 2, height: 10, borderRadius: 1, backgroundColor: c.textMuted, opacity: 0.6 },
     selected: { position: 'absolute', height: TRACK_H, borderRadius: TRACK_H / 2, backgroundColor: c.accent },
@@ -172,10 +177,10 @@ const makeStyles = (c: ThemeColors) =>
     thumb: { width: THUMB, height: THUMB, borderRadius: THUMB / 2, backgroundColor: c.accent, borderWidth: 2, borderColor: c.bg },
     bubble: {
       position: 'absolute',
-      top: 0,
       left: 0,
       width: BUBBLE_W,
-      height: BUBBLE_H - spacing.xs,
+      height: BUBBLE_H,
+      zIndex: 2,
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: radius.md,

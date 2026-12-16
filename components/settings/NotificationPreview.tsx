@@ -66,7 +66,6 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
         {notice(copy.eachSummaryTitle, copy.eachSummaryText)}
         {child(first)}
         {child(second)}
-        {child(third)}
       </>
     );
   } else if (bigOwn) {

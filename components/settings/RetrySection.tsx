@@ -11,8 +11,8 @@ const retryCopy = {
   keepSubtitle: 'Off: stop after 3 tries.',
   caption: 'Only for downloads that failed on a bad connection or a busy server.',
   custom: 'Custom',
-  typeSubtitle: 'Minutes to wait before trying again, 1 to 1440 (one day). 0 turns it off.',
-  typeError: 'Enter a whole number of minutes from 0 to 1440.',
+  typeSubtitle: 'Minutes to wait before trying again: 1 to 1440 (one day). 0 is Off.',
+  typeError: 'Pick 1 to 1440 minutes, or 0 for Off.',
 } as const;
 
 /** The slider's stops: 0 is Off, the rest are minutes to wait. A typed wait that is not a stop keeps its exact value. */

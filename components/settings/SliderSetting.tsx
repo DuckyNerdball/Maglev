@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
+import { ThemeColors, spacing, type } from '../../constants/theme';
 import { StepSlider } from '../ui';
 import { FocusAnchor, rowKey } from './settingsFocus';
 import { Caption, InputSheet } from './SettingsParts';
@@ -66,15 +66,16 @@ export function SliderSetting({
       <View style={s.group}>
         <View style={s.head}>
           <Text style={s.label}>{label}</Text>
-          {typing ? (
+          {typing && !customLabel ? (
             <Pressable
               onPress={() => setOpen(true)}
               accessibilityRole="button"
               accessibilityLabel={`${label}: ${text}`}
               accessibilityHint="Opens a field to type a value"
-              style={({ pressed }) => [s.value, pressed && s.valuePressed]}
+              hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.md, right: spacing.lg }}
+              style={({ pressed }) => pressed && s.valuePressed}
             >
-              <Text style={s.valueText}>{text}</Text>
+              <Text style={[s.valueText, s.valueTap]}>{text}</Text>
             </Pressable>
           ) : (
             <Text style={s.valueText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -96,7 +97,7 @@ export function SliderSetting({
             onPress={() => setOpen(true)}
             accessibilityRole="button"
             accessibilityLabel={`${customLabel} ${label.toLowerCase()}`}
-            hitSlop={{ top: 0, bottom: 0, left: spacing.md, right: spacing.md }}
+            hitSlop={{ top: spacing.sm, bottom: spacing.sm, left: spacing.md, right: spacing.md }}
             style={({ pressed }) => [s.custom, pressed && s.valuePressed]}
           >
             <Text style={s.customText}>{customLabel}</Text>
@@ -128,20 +129,12 @@ export function SliderSetting({
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    group: { padding: spacing.lg, gap: spacing.xs },
+    group: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: spacing.xs },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
     label: { ...type.bodyStrong, fontSize: type.size.base, color: c.text, flexShrink: 1 },
-    value: {
-      minHeight: touch.min,
-      minWidth: touch.min,
-      paddingHorizontal: spacing.md,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: radius.md,
-      backgroundColor: c.surfaceRaised,
-    },
     valuePressed: { opacity: 0.7 },
-    custom: { alignSelf: 'flex-end', minHeight: touch.min, justifyContent: 'center' },
+    custom: { alignSelf: 'flex-end', marginTop: -spacing.xs },
     customText: { ...type.bodyStrong, fontSize: type.size.md, color: c.accentText },
+    valueTap: { color: c.accentText },
     valueText: { ...type.mono, fontSize: type.size.base, color: c.text },
   });

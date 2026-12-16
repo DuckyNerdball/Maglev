@@ -1,16 +1,24 @@
-import React, { useState } from 'react';
-import { Platform } from 'react-native';
+import React from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
-import { maglevEngine } from 'maglev-engine';
+import { maglevEngine, type DownloadNoticeMode } from 'maglev-engine';
+import { spacing } from '../../constants/theme';
 import { useMaglevEngine } from '../../context/EngineContext';
 import { useSettings } from '../../context/SettingsContext';
-import { ListRow, Toggle } from '../../components/ui';
-import { Card, SettingsPage } from '../../components/settings/SettingsParts';
-import { NotificationsSheet } from '../../components/settings/NotificationsSheet';
+import { ListRow, SegmentedControl, Toggle } from '../../components/ui';
+import { Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
+import { NotificationPreview } from '../../components/settings/NotificationPreview';
 import { notificationsCopy as copy } from '../../constants/copy';
 
 /** Live Updates (promoted notifications) exist from Android 16 (API 36). */
 const LIVE_UPDATES_API = 36;
+
+const s = StyleSheet.create({ pick: { gap: spacing.md } });
+
+const CHOICES: readonly { value: DownloadNoticeMode; label: string }[] = [
+  { value: 'summary', label: copy.summaryTitle },
+  { value: 'each', label: copy.eachTitle },
+];
 
 export default function NotificationSettings() {
   const { permissionStatus, openLiveUpdateSettings } = useMaglevEngine();
@@ -19,7 +27,6 @@ export default function NotificationSettings() {
   const { settings, updateSettings } = useSettings();
   const notices = settings.notifications;
   const setNotices = (p: Partial<typeof notices>) => updateSettings((prev) => ({ notifications: { ...prev.notifications, ...p } }));
-  const [pickerOpen, setPickerOpen] = useState(false);
 
   return (
     <SettingsPage title="Notifications">
@@ -27,13 +34,21 @@ export default function NotificationSettings() {
       {Platform.OS === 'android' ? (
         <>
           <Card>
-            <ListRow
-              title={copy.downloadsTitle}
-              value={notices.downloads === 'each' ? copy.eachTitle : copy.summaryTitle}
-              onPress={() => setPickerOpen(true)}
-              accessibilityLabel={`${copy.downloadsTitle}, ${notices.downloads === 'each' ? copy.eachTitle : copy.summaryTitle}`}
-              accessibilityHint="Opens the choice with previews"
-              testID="download-notices-row"
+            <ChipGroup
+              label={copy.downloadsTitle}
+              caption={notices.downloads === 'each' ? copy.eachBody : copy.summaryBody}
+              control={
+                <View style={s.pick}>
+                  <NotificationPreview kind={notices.downloads === 'each' ? 'each' : 'summary'} bigOwn={notices.downloads !== 'each' && notices.bigOwn} />
+                  <SegmentedControl<DownloadNoticeMode>
+                    options={CHOICES}
+                    value={notices.downloads === 'each' ? 'each' : 'summary'}
+                    onChange={(downloads) => setNotices({ downloads })}
+                    accessibilityLabel={copy.downloadsTitle}
+                    testID="download-notices-choice"
+                  />
+                </View>
+              }
             />
           </Card>
           {notices.downloads !== 'each' ? (
@@ -68,14 +83,6 @@ export default function NotificationSettings() {
           />
         </Card>
       ) : null}
-      {/* Tapping a card saves at once and the sheet stays open. */}
-      <NotificationsSheet
-        visible={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        value={notices.downloads === 'each' ? 'each' : 'summary'}
-        bigOwn={notices.bigOwn}
-        onChange={(downloads) => setNotices({ downloads })}
-      />
     </SettingsPage>
   );
 }
