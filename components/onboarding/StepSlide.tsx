@@ -8,8 +8,8 @@ import { useReduceMotion } from '../motion/useReduceMotion';
 const TRAVEL = [24, 14, 6, 0];
 
 export interface StepSlideProps {
-  /** +1 when moving forward (new step comes in from the right), -1 when going back. */
-  direction: 1 | -1;
+  /** +1 when moving forward (new step comes in from the right), -1 when going back, 0 for a fade only. */
+  direction: 1 | -1 | 0;
   children: React.ReactNode;
 }
 
@@ -34,7 +34,9 @@ export function StepSlide({ direction, children }: StepSlideProps) {
 
   const style = useMemo(() => {
     const opacity = clock.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] });
-    if (reduce) return { opacity };
+    // The first step has nothing to slide in from: a sideways offset left on it would show as a
+    // step that is not centred, so it only fades.
+    if (reduce || direction === 0) return { opacity };
     const translateX = clock.interpolate({
       ...steppedRanges(
         TRAVEL.map((d) => d * direction),
