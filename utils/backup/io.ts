@@ -230,8 +230,7 @@ export function applyPref(key: PrefKey, value: unknown): void {
  * own, an SD card or a USB drive. `.` and `..` are refused too, since they can lead back out.
  */
 function onSharedStorage(path: string): boolean {
-  const p = path.replace(/^file:\/\//, '');
-  return /^\/(storage|sdcard)\//.test(p) && !p.split('/').some((s) => s === '.' || s === '..');
+  return /^\/(storage|sdcard)\//.test(path) && !path.split('/').some((s) => s === '.' || s === '..');
 }
 
 function folderExists(path: string): boolean {
