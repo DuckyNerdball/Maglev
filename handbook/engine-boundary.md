@@ -419,6 +419,7 @@ The optional `redirectAllowPairs: [string, string][]` prop lets an opted-in site
 | `onUpdateResult` | `{ok:true, status:'needs_user'|'installed'}` or `{ok:false, code, message}` | The install session ended. |
 | `onNetworkChanged` | `{connected, metered}` | The default network changed. Sent only while JS listens. Lands with PR #229. |
 | `onFilterStatus` | `FilterStatus` (see Browser filter lists) | The filter engine or a list changed state. |
+| `onWebViewChanged` | `{available: boolean}` | Once, when the first WebView check (`WebViewSupport.warmWhenIdle`, a moment after start) ends. JS treats `false` like a browser view's `onNoWebView`, so a screen that mounted before the check hides the browser; a later `recheckWebView` can bring it back. See [Phones without a WebView](#phones-without-a-webview). |
 
 Kotlin sends a few fields the TS types don't include yet: `serviceBlocked` on `onTelemetry` (telemetry), and `mode`, `uri`, `displayName` and `copyError` on `onStorageStatus` (storage status). `MaglevEngine.types.ts` is the reference, so read the Kotlin when you need these.
 
