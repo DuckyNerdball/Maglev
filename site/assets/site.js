@@ -11,10 +11,16 @@
     if (!src || !navigator.clipboard) return;
     btn.hidden = false;
     var label = btn.querySelector('span');
+    // The button's own text changes silently; a polite status region says the result aloud.
+    var status = document.createElement('div');
+    status.className = 'vh';
+    status.setAttribute('role', 'status');
+    btn.parentNode.appendChild(status);
     btn.addEventListener('click', function () {
       navigator.clipboard.writeText(src.textContent.trim()).then(
-        function () { label.textContent = 'Copied'; setTimeout(function () { label.textContent = 'Copy'; }, 2000); },
-        function () { label.textContent = 'Select and copy'; },
+        function () { label.textContent = 'Copied'; status.textContent = 'Copied to clipboard'; setTimeout(function () { label.textContent = 'Copy'; status.textContent = ''; }, 2000); },
+        // Emptied first: a status set to the text it already has is not read out again.
+        function () { label.textContent = 'Select and copy'; status.textContent = ''; setTimeout(function () { status.textContent = 'Could not copy. Select the text and copy it.'; }, 50); },
       );
     });
   });
