@@ -96,12 +96,9 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
     onUpdate: (e) => move(indexAt(e.x)),
     onFinalize: () => setActive(false),
   });
-  const tap = useTapGesture({
-    runOnJS: true,
-    onBegin: () => setActive(true),
-    onActivate: (e) => move(indexAt(e.x)),
-    onFinalize: () => setActive(false),
-  });
+  // No begin/finalize here: when the pan takes over a touch, the tap fails and its finalize would hide the bubble
+  // while the finger is still down. The pan's own begin and finalize cover both a tap and a drag.
+  const tap = useTapGesture({ runOnJS: true, onActivate: (e) => move(indexAt(e.x)) });
   const gesture = useExclusiveGestures(pan, tap);
 
   const onAction = (e: AccessibilityActionEvent) => {
