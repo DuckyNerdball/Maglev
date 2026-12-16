@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
@@ -89,9 +89,24 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
     return notice(copy.summaryTitle, '', avg(copy.files), summaryActions, rowsFor(copy.files));
   };
 
-  // Both choices are drawn on top of each other and cross-fade. One per download is always the taller one, so it stays
-  // in normal flow and sets the frame height; One summary sits absolutely over it, top-aligned. Switching never moves
-  // what is below, and nothing needs measuring.
+  // Both choices are drawn on top of each other and cross-fade. The frame hugs the chosen one: each layer reports its
+  // height, and the frame animates to it, so the content below glides instead of jumping and no blank band is left.
+  // Until both are measured, the chosen layer sits in normal flow and gives the frame its height.
+  const [heights, setHeights] = useState<{ each?: number; summary?: number }>({});
+  const measured = (k: NotificationPreviewKind) => (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    setHeights((prev) => (prev[k] !== undefined && Math.abs(prev[k]! - h) < 0.5 ? prev : { ...prev, [k]: h }));
+  };
+  const ready = heights.each !== undefined && heights.summary !== undefined;
+  const frame = useSharedValue(-1);
+  const target = ready ? heights[kind]! : -1;
+  useEffect(() => {
+    if (target < 0) return;
+    frame.value = frame.value < 0 || motion.disabled ? target : withTiming(target, { duration: motion.base, easing: motion.easing });
+  }, [target, motion, frame]);
+  const frameStyle = useAnimatedStyle(() => (frame.value < 0 ? {} : { height: frame.value }));
+  const layerPos = (k: NotificationPreviewKind) => (ready || kind !== k ? s.layer : null);
+
   const fade = useSharedValue(kind === 'each' ? 1 : 0);
   useEffect(() => {
     const to = kind === 'each' ? 1 : 0;
@@ -102,8 +117,14 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
 
   return (
     <View style={s.shade} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Animated.View style={[s.stack, eachFade]}>{bodyFor('each')}</Animated.View>
-      <Animated.View style={[s.stack, s.over, summaryFade]}>{bodyFor('summary')}</Animated.View>
+      <Animated.View style={[s.frame, frameStyle]}>
+        <Animated.View style={[s.stack, layerPos('each'), eachFade]} onLayout={measured('each')}>
+          {bodyFor('each')}
+        </Animated.View>
+        <Animated.View style={[s.stack, layerPos('summary'), summaryFade]} onLayout={measured('summary')}>
+          {bodyFor('summary')}
+        </Animated.View>
+      </Animated.View>
     </View>
   );
 }
@@ -111,7 +132,8 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     stack: { gap: spacing.xs + 2 },
-    over: { position: 'absolute', top: spacing.sm, left: spacing.sm, right: spacing.sm },
+    frame: { overflow: 'hidden' },
+    layer: { position: 'absolute', top: 0, left: 0, right: 0 },
     shade: { gap: spacing.xs + 2, padding: spacing.sm, borderRadius: radius.md, backgroundColor: c.bg, borderWidth: 1, borderColor: c.border },
     notice: { gap: 2, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
     head: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
