@@ -18,7 +18,7 @@ import { noteAddedFrom } from '../../utils/search/addedFrom';
 import { DEBRID_SERVICES, useDebridAccounts, usableServices } from '../../utils/debridAccounts';
 import { debridOn, effectiveDefault, peerReadAllowed, unusableDefault } from '../../utils/debridAdd';
 import { useTabPrefs } from '../../components/tabs/tabPrefsStore';
-import { openFeeds } from '../../components/tabs/openFeeds';
+import { useOpenFeeds } from '../../components/tabs/useOpenFeeds';
 import { SORT_LABEL, SortFilterSheet, type SortKey } from '../../components/search/SortFilterSheet';
 import { FollowSheet } from '../../components/search/FollowSheet';
 import { followRuleFromResult, type FollowTarget } from '../../utils/follow';
@@ -478,6 +478,7 @@ export default function SearchScreen() {
     [category, trimmed],
   );
 
+  const { open: openFeeds, dialog: openFeedsDialog } = useOpenFeeds();
   const onFollowed = useCallback(
     (target: FollowTarget, status: 'followed' | 'already') => {
       setFollowing(null);
@@ -485,10 +486,10 @@ export default function SearchScreen() {
         tone: 'success',
         title: status === 'already' ? `Already following ${target.title}` : `Following ${target.title}`,
         actionLabel: 'Open Feeds',
-        onAction: () => openFeeds(router),
+        onAction: openFeeds,
       });
     },
-    [router, show],
+    [openFeeds, show],
   );
 
   const nameOf = useCallback((id: string) => providers.get(id)?.name ?? id, [providers]);
@@ -1052,6 +1053,7 @@ export default function SearchScreen() {
           </ButtonPair>
         </View>
       </Sheet>
+      {openFeedsDialog}
     </Screen>
   );
 }

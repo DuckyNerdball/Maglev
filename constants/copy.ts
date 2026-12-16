@@ -2378,6 +2378,14 @@ export const notificationPreviewCopy = {
   spokenEach: 'Each download gets its own notification with its own progress bar.',
 } as const;
 
+/** Asked when an "Open Feeds" button is used while the Feeds tab is turned off. */
+export const feedsTabOffCopy = {
+  title: 'Feeds is turned off',
+  body: 'Show the Feeds tab to see your feeds and add new ones.',
+  show: 'Show Feeds tab',
+  notNow: 'Not now',
+} as const;
+
 /** The header menu on the Transfers tab. */
 export const transfersMenuCopy = {
   title: 'More',
