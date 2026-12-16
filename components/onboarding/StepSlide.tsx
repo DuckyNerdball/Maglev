@@ -29,7 +29,13 @@ export function StepSlide({ direction, children }: StepSlideProps) {
       useNativeDriver: true,
     });
     anim.start();
-    return () => anim.stop();
+    // The reduce-motion setting is read after the first render, so this effect can run twice and the first run is
+    // stopped part-way. A stopped native animation leaves the clock where it was, and the step would stay off-centre
+    // and faded. Landing the clock on 1 at cleanup means the slide always ends at rest.
+    return () => {
+      anim.stop();
+      clock.setValue(1);
+    };
   }, [clock, reduce]);
 
   const style = useMemo(() => {

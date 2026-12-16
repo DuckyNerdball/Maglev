@@ -9,7 +9,6 @@ import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatProgressPercent, formatSpeed } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
 import { formatBytes } from '../../constants/format';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PixelIcon } from '../../components/PixelIcon';
 import { SubtitleSheet } from '../../components/subtitles/SubtitleSheet';
 import { MultiSubtitleSheet } from '../../components/subtitles/MultiSubtitleSheet';
@@ -22,7 +21,7 @@ import { useSubtitleAvailability } from '../../components/subtitles/useSubtitleE
 import { fileEntryMode, torrentEntryMode, torrentTarget, type SubtitleTarget } from '../../components/subtitles/flow';
 import { OPEN_FOLDER_FAILED_TEXT } from '../../utils/downloadCopy';
 import { friendlyPath } from '../../components/settings/SettingsParts';
-import { Banner, Button, Dialog, EDGES_NO_BOTTOM, EmptyBlock, IconButton, ListRow, LongName, ProgressBar, Screen, SegmentedControl } from '../../components/ui';
+import { Banner, Button, Dialog, EDGES_NO_BOTTOM, EmptyBlock, IconButton, ListRow, LongName, ProgressBar, Screen, SegmentedControl, useBottomBarPadding } from '../../components/ui';
 import { SpeedChart } from '../../components/SpeedChart';
 import { PiecesMatrix } from '../../components/PiecesMatrix';
 import { StateBadge } from '../../components/detail/StateBadge';
@@ -178,7 +177,7 @@ export default function TorrentDetailScreen() {
   const [resumesAt, setResumesAt] = useState<string | null>(null);
   const [retryUntil, setRetryUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
-  const insets = useSafeAreaInsets();
+  const barPadding = useBottomBarPadding();
   // Edge-to-edge Android does not resize for the keyboard, so pad the list by what it covers; the search field stays visible.
   const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   const listRef = useRef<FlatList>(null);
@@ -1464,7 +1463,7 @@ export default function TorrentDetailScreen() {
           tab === 'pieces' ? <PiecesMatrix cells={pieces} totalPieces={detail.pieceCount} /> : undefined
         }
         // The last rows end above the system navigation: this screen pads the bottom itself (Screen skips that edge here).
-        contentContainerStyle={[styles.content, { paddingBottom: spacing.xxxl + insets.bottom }]}
+        contentContainerStyle={[styles.content, { paddingBottom: spacing.xxxl + barPadding }]}
         // One list serves every tab, so after a swap it only renders what its old, small window allowed and fills the rest in
         // small timed batches. A bigger first screen and batch lets Files appear whole instead of popping in row by row.
         initialNumToRender={16}
@@ -1479,7 +1478,7 @@ export default function TorrentDetailScreen() {
       {/* Outside the list so it is on screen wherever the list is scrolled: a result of a tap in the selection bar
           (a refusal, "Freed 2 GB") would otherwise land in the header, far above the files. */}
       {notice ? (
-        <View style={[styles.noticeDock, { paddingBottom: selection ? spacing.sm : Math.max(insets.bottom, spacing.md) }]}>
+        <View style={[styles.noticeDock, { paddingBottom: selection ? spacing.sm : barPadding }]}>
           <Banner
             tone={notice.tone}
             title={notice.text}
@@ -1491,7 +1490,7 @@ export default function TorrentDetailScreen() {
       ) : null}
 
       {selection ? (
-        <View style={[styles.selectBar, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+        <View style={[styles.selectBar, { paddingBottom: barPadding }]}>
           <View style={styles.selectHead}>
             <IconButton icon="close" accessibilityLabel="Stop selecting" onPress={() => setSelection(null)} />
             <Text style={styles.selectCount}>{selection.size} selected</Text>

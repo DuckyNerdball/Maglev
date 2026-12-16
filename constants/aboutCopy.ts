@@ -9,7 +9,7 @@ export const UPI_ID = 'dayal.28@superyes';
 
 export const aboutExtrasCopy = {
   tagline: 'Downloads almost any link: videos, files, magnets and torrents.',
-  licence: { title: 'Open-source licence', value: 'GPL-3.0', hint: 'Opens the licence page' },
+  licence: { title: 'Open-source license', value: 'GPL-3.0', hint: 'Opens the license page' },
   website: { title: 'Website', hint: 'Opens the Maglev website in your browser' },
   privacy: { title: 'Privacy policy', hint: 'Opens the privacy policy in your browser' },
   reddit: { title: 'Reddit community', subtitle: 'r/MaglevDownloader', hint: 'Opens the Maglev community on Reddit' },
@@ -18,10 +18,10 @@ export const aboutExtrasCopy = {
   openFailed: "Couldn't open that link. Try again in a browser.",
   releaseNotesFor: (version: string) => `Release notes for ${version}`,
   licences: {
-    title: 'Licences',
+    title: 'Licenses',
     intro: 'Maglev is free software under the GNU General Public License v3.0.',
-    read: 'Read the licence',
-    readHint: 'Opens the licence text on GitHub',
+    read: 'Read the license',
+    readHint: 'Opens the license text on GitHub',
     builtWith: 'Built with',
     rowHint: 'Opens the project page',
   },

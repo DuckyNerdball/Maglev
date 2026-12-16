@@ -695,6 +695,7 @@ Rust picks the code and writes a plain-English `message`. For Rust's torrent and
 | Code | Sent by | Meaning |
 |---|---|---|
 | `INVALID_SOURCE` | Rust | Not a magnet, `.torrent` or readable file. |
+| `FILE_UNREADABLE` | Kotlin | A `file://` or `content://` torrent could not be opened or copied (the other app's read grant is gone, or the path is not Maglev's to read). Add torrent says "Couldn't read this file. Pick it again." with a Pick the file button; a file that opened but is not a torrent is still `INVALID_SOURCE`. |
 | `DUPLICATE` | Rust | Already in the list; `id` names it. |
 | `METADATA_TIMEOUT` | Rust | No one shared the torrent's info in time. |
 | `CANCELLED` | Rust | The user stopped a resolve. |

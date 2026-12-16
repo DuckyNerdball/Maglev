@@ -103,7 +103,7 @@ export default function StorageSettings() {
       {storageStatus?.safLost ? (
         <Banner tone="danger" title={banners.storage.folderAccessLost.title} body={banners.storage.folderAccessLost.body} actionLabel="Pick again" onAction={change} actionBeside />
       ) : storageStatus?.fallback ? (
-        <Banner tone="warning" title={banners.storage.appStorageFallback.title} body={banners.storage.appStorageFallback.body} actionLabel="Choose folder" onAction={change} actionBeside />
+        <Banner tone="info" title={banners.storage.appStorageFallback.title} body={banners.storage.appStorageFallback.body} actionLabel="Choose folder" onAction={change} actionBeside />
       ) : unwritableFolder ? (
         <Banner
           tone="warning"

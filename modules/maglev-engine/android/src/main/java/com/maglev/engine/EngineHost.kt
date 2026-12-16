@@ -1830,7 +1830,11 @@ object EngineHost {
         val c = ctx ?: return source to null
         if (isLocalUri(source)) {
             val path = com.maglev.engine.share.QuickShareAdd.localize(c, source)
-            return if (path != null) path to null else source to Json.failure("INVALID_SOURCE", "could not read the local .torrent")
+            if (path != null) return path to null
+            // A file that cannot be opened at all (the sender's grant ended, or the path is not Maglev's to read) is told
+            // apart from one that opened but is not a torrent, so the screen can ask for the file again instead of Retry.
+            return if (com.maglev.engine.share.QuickShareAdd.canOpen(c, source)) source to Json.failure("INVALID_SOURCE", "could not read the local .torrent")
+            else source to Json.failure("FILE_UNREADABLE", "could not open the local .torrent")
         }
         if (!TorrentFetcher.isWeb(source)) return source to null
         // The core sends its own traffic through the user's proxy; this copy has to as well, or the link's server sees the phone.
@@ -1873,6 +1877,19 @@ object EngineHost {
     fun resolveActivity(infoHash: String): Map<String, Any?> = call { NativeCore.nativeResolveActivity(infoHash) }
 
     fun cancelResolve(infoHash: String): Map<String, Any?> = call { NativeCore.nativeCancelResolve(infoHash) }
+
+    /**
+     * The folder name a file of type [id] ("music", "documents"...) is sorted into under the root, or null when Sort by
+     * type is off or the core isn't loaded. The share card shows it so "Saves to" names where the file really lands.
+     */
+    fun typeFolderName(id: String): String? {
+        if (!NativeCore.loaded) return null
+        val sort = call { NativeCore.nativeGetEffectiveConfig() }["sort_by_type"] as? Map<*, *> ?: return null
+        if (sort["enabled"] != true) return null
+        val defaults = mapOf("videos" to "Videos", "music" to "Music", "documents" to "Documents", "archives" to "Archives", "apps" to "Apps", "images" to "Images", "other" to "Other")
+        val fallback = defaults[id] ?: return null
+        return ((sort["folders"] as? Map<*, *>)?.get(id) as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
+    }
 
     private fun currentSortEnabled(): Boolean {
         if (!NativeCore.loaded) return false

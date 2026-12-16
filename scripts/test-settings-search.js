@@ -484,9 +484,9 @@ async function main() {
     "Video stream chunks at once",
     "Retry failed downloads",
     "Keep trying",
-    "Read the licence",
+    "Read the license",
     "Built with",
-    "Open-source licence",
+    "Open-source license",
     "Release notes",
     "Source code on GitHub",
   ]) {

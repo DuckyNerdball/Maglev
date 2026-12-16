@@ -2,7 +2,6 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useSt
 import { noteMagnetSource } from '../utils/search/addedFrom';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { File as FsFile } from 'expo-file-system';
@@ -12,7 +11,7 @@ import { useMaglevEngine } from '../context/EngineContext';
 import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
 import { formatBytes } from '../constants/format';
 import { haptic } from '../constants/haptics';
-import { Banner, Button, EDGES_NO_BOTTOM, EmptyBlock, MorphButton, Screen, TextField, useMorphSettle, type TextFieldRef } from '../components/ui';
+import { Banner, Button, EDGES_NO_BOTTOM, EmptyBlock, MorphButton, Screen, TextField, useBottomBarPadding, useMorphSettle, type TextFieldRef } from '../components/ui';
 import { ResolveProgress } from '../components/add/ResolveProgress';
 import { AddFileRow } from '../components/add/AddFileRow';
 import { FolderRow, folderLine, folderSpoken } from '../components/files/FolderRow';
@@ -88,7 +87,7 @@ export default function AddTorrentScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const barPadding = useBottomBarPadding();
   // Edge-to-edge Android does not resize for the keyboard, so lift the action bar by what the keyboard covers.
   const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   const listRef = useRef<FlatList>(null);
@@ -110,6 +109,8 @@ export default function AddTorrentScreen() {
   const [addError, setAddError] = useState<string | null>(null);
   /** The add failed because the engine is stopped: the banner offers "Start engine" and retries `lastAdd`. */
   const [addStopped, setAddStopped] = useState(false);
+  // The engine could not open the file another app handed over (FILE_UNREADABLE), so Retry would fail the same way.
+  const [fileUnreadable, setFileUnreadable] = useState(false);
   const lastAdd = useRef<(() => void) | null>(null);
   const [previewFolder, setPreviewFolder] = useState<string | null>(null);
   /** Files marked "Download first". Skip is an unchecked file. */
@@ -318,6 +319,7 @@ export default function AddTorrentScreen() {
       sourceRef.current = source;
       setMessage(null);
       setAddStopped(false);
+      setFileUnreadable(false);
       setAddError(null);
       setPhase('resolving');
       let res;
@@ -362,6 +364,21 @@ export default function AddTorrentScreen() {
           break;
         case 'METADATA_TIMEOUT':
           setPhase('timeout');
+          break;
+        case 'FILE_UNREADABLE':
+          setFileUnreadable(true);
+          setPhase('error');
+          break;
+        case 'PERMISSION':
+          // A file Maglev may not read (a file:// path under scoped storage, an expired grant) can't be fixed by Retry
+          // either: picking the file again is what gives access, so it gets the same answer as an unreadable one.
+          if (/^(file|content):\/\//i.test(source)) {
+            setFileUnreadable(true);
+            setPhase('error');
+            break;
+          }
+          setMessage(res.debugMessage || notices.addTorrent.addFailed);
+          setPhase('error');
           break;
         default:
           setAddStopped(isEngineStopped(res));
@@ -1062,7 +1079,7 @@ export default function AddTorrentScreen() {
           initialNumToRender={14}
           windowSize={7}
         />
-        <View style={[styles.bar, { paddingBottom: kbInset > 0 ? spacing.md : Math.max(insets.bottom, spacing.md) }]}>
+        <View style={[styles.bar, { paddingBottom: kbInset > 0 ? spacing.md : barPadding }]}>
           <MorphButton
             morphed={adding}
             label={
@@ -1229,17 +1246,21 @@ export default function AddTorrentScreen() {
   }
 
   if (phase === 'error') {
+    // Only a failed read of the file earns this: a file that read fine but is not a torrent keeps its normal error.
+    const handedFile = !addStopped && fileUnreadable;
     return (
       <Screen title="Add torrent" onBack={close}>
         <EmptyBlock
           icon="warning"
           error
-          title={addStopped ? empty.engineStopped.title : empty.addTorrent.readFailed.title}
-          body={message ?? undefined}
+          title={addStopped ? empty.engineStopped.title : handedFile ? empty.addTorrent.fileUnreadable.title : empty.addTorrent.readFailed.title}
+          body={handedFile ? empty.addTorrent.fileUnreadable.body : (message ?? undefined)}
           primary={
             addStopped
               ? { label: START_ENGINE_LABEL, onPress: async () => { if (await restartEngine()) { setAddStopped(false); resolve(sourceRef.current); } } }
-              : { label: 'Retry', onPress: () => resolve(sourceRef.current) }
+              : handedFile
+                ? { label: 'Pick the file', onPress: () => void handlePickFile() }
+                : { label: 'Retry', onPress: () => resolve(sourceRef.current) }
           }
           secondary={{ label: 'Back', onPress: () => setPhase('input') }}
         />

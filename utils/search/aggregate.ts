@@ -252,7 +252,7 @@ async function runProvider(a: RunArgs): Promise<RunOutcome> {
   let gateListener: (() => void) | undefined;
   const gate = new Promise<never>((_, reject) => {
     const fire = () =>
-      reject(timedOut ? new ProviderError('timeout', `No answer in ${Math.round((a.waitMs / 1000) * 10) / 10}s`) : new ProviderError('cancelled', 'Cancelled'));
+      reject(timedOut ? new ProviderError('timeout', `No answer in ${Math.round((a.waitMs / 1000) * 10) / 10}s`) : new ProviderError('cancelled', 'Canceled'));
     if (controller.signal.aborted) fire();
     else {
       gateListener = fire;
@@ -295,7 +295,7 @@ async function runProvider(a: RunArgs): Promise<RunOutcome> {
     return finish(rows.length ? 'done' : 'empty', rows);
   } catch (e) {
     if (e instanceof ProviderError) {
-      if (e.kind === 'cancelled') return finish('error', [], 'Cancelled');
+      if (e.kind === 'cancelled') return finish('error', [], 'Canceled');
       // A check page is not a failure of the source: no health penalty. Without a solver URL it stays 'blocked'.
       if (e.kind === 'challenge') {
         return p.cloudflare ? finish('challenge', [], 'Needs a quick check') : finish('blocked', [], 'Blocked by a bot check');

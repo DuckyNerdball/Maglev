@@ -40,7 +40,7 @@ import { passesResultFilter } from '../../components/search/sharing';
 import { hasSizeFilter, type SizeFilter } from '../../components/search/sizeRange';
 import { SizeFilterChip } from '../../components/search/SizeFilterChip';
 import { oneTapAddNote } from '../../utils/addChecks';
-import { SEARCH_TURN_ON_MORE, empty, watchCopy } from '../../constants/copy';
+import { SEARCH_ADD_SOURCES, SEARCH_TURN_ON_MORE, empty, watchCopy } from '../../constants/copy';
 import { countOffSources } from '../../utils/search/offSources';
 import { addWatchToStore } from '../../utils/watch/store';
 import { Reveal } from '../../components/motion';
@@ -713,8 +713,9 @@ export default function SearchScreen() {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.idle}>
           <EmptyBlock
             icon="search"
-            title={empty.search.idle(enabledCount).title}
-            body={empty.search.idle(enabledCount).body}
+            title={empty.search.idle(enabledCount, offCount > 0).title}
+            body={empty.search.idle(enabledCount, offCount > 0).body}
+            primary={offCount > 0 ? { label: SEARCH_ADD_SOURCES, onPress: openProviders } : undefined}
           />
           <View style={styles.disclaimerRow}>
             <PixelIcon name="shield" size={16} color={colors.textMuted} />

@@ -554,7 +554,7 @@ function extraReasons(
       case 'too_small_for_claim': out.push(`The file is far smaller than a real ${res}copy should be. It is probably not what the name says.`); break;
       case 'small_for_quality': out.push(`Smaller than usual for ${res}video, so expect lower quality.`); break;
       case 'bigger_than_needed': out.push(`Bigger than usual for ${res}video. A smaller copy would likely look the same on a phone.`); break;
-      case 'dv_no_fallback': out.push('Dolby Vision only. On phones without it, colours can look green or purple.'); break;
+      case 'dv_no_fallback': out.push('Dolby Vision only. On phones without it, colors can look green or purple.'); break;
       case 'lossless_audio_only': out.push("The sound track is disc-quality and adds gigabytes a phone can't use."); break;
       case 'hardcoded_subs': out.push('Subtitles are burned into the picture.'); break;
       case 'over_size_cap': out.push(`Bigger than your limit of ${formatBytes(ctx.maxBytes ?? 0)}.`); break;
