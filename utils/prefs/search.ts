@@ -169,7 +169,10 @@ export function normalizeSearchPrefs(raw: unknown, legacyRecents: string[]): Sea
     defaultsRemoved,
     sortMigrated: true,
     useFor: recordOf(o.useFor, (x) => (Array.isArray(x) ? categories(x) : null)),
-    mirrorOverride: recordOf(o.mirrorOverride, (x) => (typeof x === 'string' && x ? x : null)),
+    // A source the user added has its own address and never a mirror: one from an edited backup would be sent its API key.
+    mirrorOverride: Object.fromEntries(
+      Object.entries(recordOf(o.mirrorOverride, (x) => (typeof x === 'string' && x ? x : null))).filter(([id]) => !id.startsWith('torznab:')),
+    ),
     adult: o.adult === true,
     adultInAll: o.adultInAll === true,
     trustedUploadersOnly: o.trustedUploadersOnly !== false,

@@ -11,7 +11,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File } from 'expo-file-system';
 import { maglevEngine, settingsStore } from 'maglev-engine';
 import { kvGet, kvSet } from '../prefs/kv';
-import { normalizeSearchPrefs, updateSearchPrefs } from '../prefs/search';
+import { getSearchPrefs, normalizeSearchPrefs, updateSearchPrefs } from '../prefs/search';
 import { importBookmarks } from '../browser/bookmarks';
 import { getBrowserPrefs, normalizeBrowserPrefs, updateBrowserPrefs } from '../prefs/browser';
 import { updateSchedule, syncScheduleToNative } from '../prefs/schedule';
@@ -141,7 +141,9 @@ export function applyPref(key: PrefKey, value: unknown): void {
   switch (key) {
     case PREF_KEYS.search: {
       const { clearances: _c, needsCheck: _n, recents: _r, fixHintDismissedAt: _f, ...rest } = normalizeSearchPrefs(value, []);
-      updateSearchPrefs(rest);
+      // This phone's key for a source it already has goes to the address it was saved for, whatever the backup says.
+      const here = new Map(getSearchPrefs().torznab.map((t) => [t.id, t.url]));
+      updateSearchPrefs({ ...rest, torznab: rest.torznab.map((t) => ({ ...t, url: here.get(t.id) ?? t.url })) });
       return;
     }
     case PREF_KEYS.feeds:
