@@ -45,15 +45,16 @@ code { font: 0.9em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; colo
 .wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 var(--gutter); }
 .wrap.narrow { max-width: 800px; }
 
-.skip { position: absolute; left: 8px; top: -60px; z-index: 10; background: var(--lime); color: var(--void); padding: 10px 14px; border-radius: 10px; font-weight: 700; }
-.skip:focus { top: 8px; }
+.skip { position: absolute; left: 8px; top: 8px; transform: translateY(calc(-100% - 16px)); z-index: 10; background: var(--lime); color: var(--void); padding: 10px 14px; border-radius: 10px; font-weight: 700; }
+.skip:focus { transform: none; }
 
 .px { width: 24px; height: 24px; flex: none; shape-rendering: crispEdges; }
 
 /* Header: sticky, with Download always visible. Text links fold into a menu on narrow screens. */
 .top { position: sticky; top: 0; z-index: 5; background: rgb(5 7 10 / 0.92); border-bottom: 1px solid var(--hairline); }
 @supports (backdrop-filter: blur(1px)) { .top { background: rgb(5 7 10 / 0.8); backdrop-filter: blur(10px); } }
-.top-in { position: relative; display: flex; align-items: center; gap: 4px; height: 60px; }
+/* A minimum, not a fixed height: at a large text size the links wrap to a second row instead of overlapping or leaving the page. */
+.top-in { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 60px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-right: auto; color: var(--text); text-decoration: none; }
 .brand img { width: 40px; height: auto; image-rendering: pixelated; }
 .word { font-family: 'Silkscreen', var(--sans); font-size: 18px; letter-spacing: 0.02em; text-transform: uppercase; line-height: 1; }
