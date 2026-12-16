@@ -704,10 +704,10 @@ class QuickVideoFlow(
             Phase.ERROR -> errorCard(site)
             Phase.PLAYLIST -> {
                 val lines = ArrayList<String>()
-                if (pl != null && pl.truncated) lines += QuickShareText.firstOf(pl.shown, pl.count)
-                if (pl != null && pl.unavailable > 0) lines += QuickShareText.unavailableLine(pl.unavailable)
                 // An album or set on a music site is songs.
                 val songs = VideoHosts.isMusic(app, url)
+                if (pl != null && pl.truncated) lines += QuickShareText.firstOf(pl.shown, pl.count)
+                if (pl != null && pl.unavailable > 0) lines += QuickShareText.unavailableLine(pl.unavailable, songs)
                 VideoCardState(
                     site, Icon.QUEUE, null, pl?.title?.ifEmpty { null } ?: sharedTitle ?: QuickShareText.PLAYLIST_TITLE, null, false, null,
                     pl?.let { QuickShareText.playlistMeta(it.count, songs) }, lines, emptyList(), null, folder,

@@ -59,7 +59,7 @@ export async function httpText(url: string, opts: HttpOptions): Promise<string> 
       credentials: cleared ? 'include' : 'omit',
     });
   } catch (e) {
-    if (opts.signal.aborted) throw new ProviderError('cancelled', 'Cancelled');
+    if (opts.signal.aborted) throw new ProviderError('cancelled', 'Canceled');
     throw new ProviderError('network', e instanceof Error ? e.message : 'Network error');
   }
   const type = res.headers.get('content-type') ?? '';
@@ -68,7 +68,7 @@ export async function httpText(url: string, opts: HttpOptions): Promise<string> 
     // fetch().text() always reads UTF-8; some Cyrillic sites still answer in windows-1251.
     text = isWindows1251(type) ? decodeWindows1251(new Uint8Array(await res.arrayBuffer())) : await res.text();
   } catch (e) {
-    if (opts.signal.aborted) throw new ProviderError('cancelled', 'Cancelled');
+    if (opts.signal.aborted) throw new ProviderError('cancelled', 'Canceled');
     throw new ProviderError('network', e instanceof Error ? e.message : 'Network error');
   }
   if (isCloudflareChallenge(res.status, res.headers, text)) {

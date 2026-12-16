@@ -291,7 +291,7 @@ export const empty = {
     timedOutFile: 'No peers answered in time.',
     readFailed: { title: "Couldn't read this torrent" },
     /** A .torrent another app handed over could not be read (Android only shares it for a moment): the picker is the way out. */
-    fileUnreadable: { title: "Couldn't open this file", body: 'Maglev can only read it while the other app shares it. Pick the file again.' },
+    fileUnreadable: { title: "Couldn't read this file", body: 'Pick it again.' },
   },
   addDownload: {
     waitingForNetwork: { title: 'Waiting for Wi-Fi' },
@@ -1158,7 +1158,7 @@ export const statsCopy = {
     p1: 'Platform 1 · Torrents', p2: 'Platform 2 · Network', p3: 'Platform 3 · Reliability', p4: 'Platform 4 · Time',
     downloaded: 'Downloaded', uploaded: 'Uploaded', ratio: 'Share ratio',
     wifi: 'Over Wi-Fi', mobile: 'Over mobile data', boost: 'Boost mode mobile bytes', debrid: 'Through debrid',
-    firstTry: 'Finished first try', retried: 'Retried', failed: 'Failed', cancelled: 'Cancelled',
+    firstTry: 'Finished first try', retried: 'Retried', failed: 'Failed', cancelled: 'Canceled',
     downloading: 'Downloading', avgWait: 'Average wait to finish', kept: 'Records kept',
   },
   tabsLabel: 'Range', prev: (k: string) => `Previous ${k}`, next: (k: string) => `Next ${k}`,
@@ -1287,7 +1287,7 @@ export const quickShareCopy = {
   bar: {
     startsLater: 'It starts when you open the app.',
     already: 'Already adding this video',
-    cancelled: 'Cancelled',
+    cancelled: 'Canceled',
     undo: 'Undo',
     open: 'Open',
   },
@@ -1982,8 +1982,7 @@ const PLAYLIST_SONGS_COPY = {
   title: 'Choose songs',
   reading: 'Reading the list…',
   readFailedTitle: "Couldn't read this list",
-  pickAtLeastOne: 'Pick at least one song',
-  download: (n: number) => `Download ${n} ${n === 1 ? 'song' : 'songs'}`,
+  pickAtLeastOne: 'Pick at least one song',  download: (n: number) => `Download ${n} ${n === 1 ? 'song' : 'songs'}`,
   capNote: (limit: number, picked: number) =>
     `Only the first ${limit.toLocaleString('en-US')} of ${picked.toLocaleString('en-US')} songs are added at once. Pick the rest again afterwards.`,
 } as const;

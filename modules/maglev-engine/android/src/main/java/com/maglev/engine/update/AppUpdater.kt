@@ -328,7 +328,7 @@ object AppUpdater {
                     java.io.FileOutputStream(part, append).use { out ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
-                            if (cancelled) throw UpdateException("CANCELLED", "The download was cancelled.")
+                            if (cancelled) throw UpdateException("CANCELLED", "The download was canceled.")
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)

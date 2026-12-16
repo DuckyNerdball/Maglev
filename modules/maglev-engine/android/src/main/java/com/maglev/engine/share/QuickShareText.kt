@@ -81,7 +81,7 @@ object QuickShareText {
     // `quickShareCopy.bar` and `quickShareCopy.video` in constants/copy.ts.
     const val BAR_STARTS_LATER = "It starts when you open the app."
     const val BAR_ALREADY = "Already adding this video"
-    const val BAR_CANCELLED = "Cancelled"
+    const val BAR_CANCELLED = "Canceled"
     const val UNDO = "Undo"
     const val ASK_HINT = "You chose Ask each time for video quality. To download without this card, pick a quality in Settings › Video sites."
     const val CHANGE = "Change"
@@ -157,8 +157,10 @@ object QuickShareText {
         if (music) (if (n == 1) "Playlist · 1 song" else "Playlist · $n songs")
         else if (n == 1) "Playlist · 1 video" else "Playlist · $n videos"
     fun firstOf(shown: Int, total: Int) = "Showing the first $shown of $total"
-    fun unavailableLine(n: Int) =
-        if (n == 1) "1 video can't be downloaded. It's private or removed." else "$n videos can't be downloaded. They're private or removed."
+    fun unavailableLine(n: Int, songs: Boolean = false): String {
+        val one = if (songs) "song" else "video"
+        return if (n == 1) "1 $one can't be downloaded. It's private or removed." else "$n ${one}s can't be downloaded. They're private or removed."
+    }
     fun tooLong(host: String) = "$host took too long to answer"
     fun freeUp(size: String) = "Free up $size to download it."
 
