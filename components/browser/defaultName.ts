@@ -129,6 +129,15 @@ export function isPlaceholderFileName(name?: string | null): boolean {
 }
 
 /**
+ * True when a filename's stem is one long number, such as a site's own id (`6647508`). Short numbers (`01`, `1080`) and
+ * dates (`20240501`) say something about the file, so they don't count.
+ */
+function isNumericId(name: string): boolean {
+  const stem = splitExtension(name.trim()).stem;
+  return /^\d{5,}$/.test(stem) && !/^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(stem);
+}
+
+/**
  * Default display name for an HLS/DASH stream: the page title captured with the stream, then the current tab's
  * title only while that tab still shows the stream's page, then the stream's own title, then the manifest name.
  */
@@ -174,9 +183,15 @@ export function preferredFoundFileName(args: {
   itemName?: string | null;
   pageUrl?: string | null;
   mime?: string | null;
+  /** The file is a video found playing on the page (its type may be missing or generic). */
+  video?: boolean;
 }): string {
   const rawName = (args.probeName || args.itemName || '').trim();
-  if (rawName && !isPlaceholderFileName(rawName)) {
+  // A video's address often ends in an id (`6647508.mp4`) that says nothing to the person; the page's title does.
+  // Only this narrow case gives way: a number on any other file is still its real name.
+  const isVideo = args.video === true || /^\s*video\//i.test(args.mime ?? '');
+  const numericVideoName = isVideo && isNumericId(rawName) && usablePageTitle(args.pageTitle, args.pageUrl) !== '';
+  if (rawName && !isPlaceholderFileName(rawName) && !numericVideoName) {
     if (splitExtension(rawName).ext) return rawName;
     // A bare name (a signed link has none of its own): the page's own name for it, else the type's extension.
     const item = (args.itemName ?? '').trim();

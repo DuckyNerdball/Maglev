@@ -1238,6 +1238,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       // A video belongs to the page it plays on; any other file only when the page is the file itself.
       pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) ? item.pageTitle || (isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
       mime: item.mime,
+      ...(item.kind === 'video' ? { video: true } : {}),
       referer: item.referer,
       ...(item.noReferer ? { noReferer: true } : {}),
       userAgent: item.userAgent || page?.userAgent || '',
