@@ -67,13 +67,16 @@ export default function BrowserPrivacySettings() {
           />
           <ListRow
             title={historyCopy.settings.save}
-            subtitle={historyCopy.settings.saveSubtitle}
-            accessory={<Toggle value={prefs.saveHistory} onValueChange={(saveHistory) => setPrefs({ saveHistory })} accessibilityLabel={historyCopy.settings.save} />}
+            subtitle={prefs.privateBrowsing ? historyCopy.settings.savePrivateNote : historyCopy.settings.saveSubtitle}
+            // The history store writes nothing while Private browsing is on, so show it off and locked.
+            disabled={prefs.privateBrowsing}
+            accessory={<Toggle value={prefs.saveHistory && !prefs.privateBrowsing} onValueChange={(saveHistory) => setPrefs({ saveHistory })} accessibilityLabel={historyCopy.settings.save} disabled={prefs.privateBrowsing} />}
           />
           <ListRow
             title={historyCopy.settings.suggest}
-            subtitle={historyCopy.settings.suggestSubtitle}
-            accessory={<Toggle value={prefs.suggestFromHistory} onValueChange={(suggestFromHistory) => setPrefs({ suggestFromHistory })} accessibilityLabel={historyCopy.settings.suggest} />}
+            subtitle={prefs.privateBrowsing ? historyCopy.settings.suggestPrivateNote : historyCopy.settings.suggestSubtitle}
+            disabled={prefs.privateBrowsing}
+            accessory={<Toggle value={prefs.suggestFromHistory && !prefs.privateBrowsing} onValueChange={(suggestFromHistory) => setPrefs({ suggestFromHistory })} accessibilityLabel={historyCopy.settings.suggest} disabled={prefs.privateBrowsing} />}
           />
           <ListRow
             title={historyCopy.settings.clearOnClose}
