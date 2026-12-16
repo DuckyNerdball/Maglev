@@ -8,8 +8,8 @@ import { useReduceMotion } from '../motion/useReduceMotion';
 const TRAVEL = [24, 14, 6, 0];
 
 export interface StepSlideProps {
-  /** +1 when moving forward (new step comes in from the right), -1 when going back, 0 for a fade only. */
-  direction: 1 | -1 | 0;
+  /** +1 when moving forward (new step comes in from the right), -1 when going back. */
+  direction: 1 | -1;
   children: React.ReactNode;
 }
 
@@ -29,14 +29,18 @@ export function StepSlide({ direction, children }: StepSlideProps) {
       useNativeDriver: true,
     });
     anim.start();
-    return () => anim.stop();
+    // The reduce-motion setting is read after the first render, so this effect can run twice and the first run is
+    // stopped part-way. A stopped native animation leaves the clock where it was, and the step would stay off-centre
+    // and faded. Landing the clock on 1 at cleanup means the slide always ends at rest.
+    return () => {
+      anim.stop();
+      clock.setValue(1);
+    };
   }, [clock, reduce]);
 
   const style = useMemo(() => {
     const opacity = clock.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] });
-    // The first step has nothing to slide in from: a sideways offset left on it would show as a
-    // step that is not centred, so it only fades.
-    if (reduce || direction === 0) return { opacity };
+    if (reduce) return { opacity };
     const translateX = clock.interpolate({
       ...steppedRanges(
         TRAVEL.map((d) => d * direction),

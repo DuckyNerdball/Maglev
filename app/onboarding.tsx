@@ -265,7 +265,7 @@ export default function OnboardingScreen() {
       <View style={styles.progress}>
         <ProgressSquares index={index} total={STEPS.length} />
       </View>
-      <StepSlide key={step} direction={index === 0 ? 0 : direction}>
+      <StepSlide key={step} direction={direction}>
         {content}
       </StepSlide>
     </Screen>
