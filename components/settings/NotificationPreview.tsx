@@ -83,10 +83,11 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
     return notice(copy.summaryTitle, '', avg(copy.files), summaryActions, copy.files);
   };
 
-  // Both choices are drawn on top of each other and cross-fade. Each is measured, and both are given the taller height
-  // as a minimum, with their notices growing to fill it. The card is then exactly as tall as its taller choice, the
-  // shorter one has no blank band under it, and switching never moves what is below. One per download stays in normal
-  // flow so the card has a height on the first frame; One summary sits absolutely over it.
+  // Both choices are drawn on top of each other and cross-fade. Each is measured in an invisible copy that has no minimum
+  // height, so the numbers are the content's own and can shrink again (rotation, font size, the extra download
+  // appearing or going). Both visible layers get the taller height as a minimum, with their notices growing to fill it:
+  // the card is exactly as tall as its taller choice, the shorter one has no blank band, and switching moves nothing.
+  // One per download stays in normal flow so the card has a height on the first frame.
   const [eachH, setEachH] = useState(0);
   const [summaryH, setSummaryH] = useState(0);
   const tallest = Math.max(eachH, summaryH);
@@ -100,12 +101,18 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
 
   return (
     <View style={s.shade} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Animated.View style={[s.stack, { minHeight: tallest }, eachFade]} onLayout={(e) => setEachH(e.nativeEvent.layout.height)}>
+      <Animated.View style={[s.stack, { minHeight: tallest }, eachFade]}>
         {bodyFor('each')}
       </Animated.View>
-      <Animated.View style={[s.stack, s.over, { minHeight: tallest }, summaryFade]} onLayout={(e) => setSummaryH(e.nativeEvent.layout.height)}>
+      <Animated.View style={[s.stack, s.over, { minHeight: tallest }, summaryFade]}>
         {bodyFor('summary')}
       </Animated.View>
+      <View style={[s.stack, s.over, s.measure]} onLayout={(e) => setEachH(e.nativeEvent.layout.height)}>
+        {bodyFor('each')}
+      </View>
+      <View style={[s.stack, s.over, s.measure]} onLayout={(e) => setSummaryH(e.nativeEvent.layout.height)}>
+        {bodyFor('summary')}
+      </View>
     </View>
   );
 }
@@ -114,6 +121,7 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     stack: { gap: spacing.xs + 2 },
     over: { position: 'absolute', top: spacing.sm, left: spacing.sm, right: spacing.sm },
+    measure: { opacity: 0 },
     shade: { gap: spacing.xs + 2, padding: spacing.sm, borderRadius: radius.md, backgroundColor: c.bg, borderWidth: 1, borderColor: c.border },
     notice: { flexGrow: 1, gap: 2, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
     head: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
