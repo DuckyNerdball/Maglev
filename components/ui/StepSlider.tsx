@@ -10,7 +10,7 @@ import { useMotion } from './useMotion';
 export interface StepSliderProps {
   /** How many stops the track has (at least 2). */
   steps: number;
-  /** Stop index of the thumb. */
+  /** Stop index of the thumb. A fraction rests the thumb between two stops, for a saved value that is not a stop. */
   index: number;
   onChange: (index: number) => void;
   /** Screen reader name and spoken value. */
@@ -100,8 +100,8 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
   const gesture = useExclusiveGestures(pan, tap);
 
   const onAction = (e: AccessibilityActionEvent) => {
-    if (e.nativeEvent.actionName === 'increment') move(live.current.index + 1);
-    if (e.nativeEvent.actionName === 'decrement') move(live.current.index - 1);
+    if (e.nativeEvent.actionName === 'increment') move(Math.floor(live.current.index) + 1);
+    if (e.nativeEvent.actionName === 'decrement') move(Math.ceil(live.current.index) - 1);
   };
 
   const fillStyle = useAnimatedStyle(() => ({ width: Math.max(pos.value - inset, 0) }));
@@ -121,7 +121,7 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
           accessible
           accessibilityRole="adjustable"
           accessibilityLabel={label}
-          accessibilityValue={{ min: 0, max: last, now: index, text: valueText(index) }}
+          accessibilityValue={{ min: 0, max: last, now: Math.round(index), text: valueText(Math.round(index)) }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={onAction}
           style={[styles.hit, { top: trackCy - touch.min / 2 }, hitStyle]}
@@ -134,7 +134,7 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
                 key={i}
                 importantForAccessibility="no"
                 numberOfLines={1}
-                style={[styles.stopLabel, { top: trackCy + THUMB / 2 + 2, left: x(i) - labelW / 2, width: labelW }, i === index && styles.stopLabelOn]}
+                style={[styles.stopLabel, { top: trackCy + THUMB / 2 + 2, left: x(i) - labelW / 2, width: labelW }, i === Math.round(index) && styles.stopLabelOn]}
               >
                 {text}
               </Text>

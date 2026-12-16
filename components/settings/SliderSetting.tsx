@@ -5,7 +5,7 @@ import { ThemeColors, spacing, type } from '../../constants/theme';
 import { StepSlider } from '../ui';
 import { FocusAnchor, rowKey } from './settingsFocus';
 import { Caption, InputSheet } from './SettingsParts';
-import { nearestStop } from '../../utils/sliderStops';
+import { nearestStop, stopPosition } from '../../utils/sliderStops';
 
 export { nearestStop };
 
@@ -41,6 +41,7 @@ export function SliderSetting({
   typing,
   customLabel,
   stopLabels,
+  exactPosition,
 }: {
   label: string;
   caption?: string;
@@ -54,6 +55,8 @@ export function SliderSetting({
   customLabel?: string;
   /** Names under each stop. Defaults to every stop's formatted value when there are at most 7 stops, else none. */
   stopLabels?: readonly string[];
+  /** A saved value between two stops rests the thumb between them, not on the nearer stop. */
+  exactPosition?: boolean;
 }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -103,7 +106,7 @@ export function SliderSetting({
         </View>
         <StepSlider
           steps={stops.length}
-          index={at}
+          index={exactPosition ? stopPosition(stops, value) : at}
           onChange={(i) => onChange(stops[i])}
           label={label}
           // The thumb rests on the nearest stop, but a screen reader hears the saved value (42%, not 40%).
