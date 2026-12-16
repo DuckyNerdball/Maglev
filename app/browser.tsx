@@ -100,8 +100,26 @@ import { hostAllowed, type PopupRequest, type PopupsState } from '../utils/brows
 import { hostOf, isAllowedHost, noticeAllowed, siteKey, toBrowserUrl, toggleAllowedHost } from '../utils/browserUrl';
 import { recordPopupBlockStored } from '../utils/browser/popupLog';
 import { browserSettingsCopy } from '../constants/browserSettingsCopy';
-/** The top bar's bare pressables report to the debug actions in pull request builds; elsewhere this is the plain Pressable. */
-const Pressable = withDebugPress(GesturePressable);
+/**
+ * A gesture-handler press that a screen reader can make too: its double tap sends no touch, and inside the bar's own
+ * gestures the press then never fires. The activate action runs the same onPress.
+ */
+function BarPressable({ onPress, disabled, ...rest }: Omit<React.ComponentProps<typeof GesturePressable>, 'onPress'> & { onPress: () => void }) {
+  return (
+    <GesturePressable
+      {...rest}
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityActions={[{ name: 'activate' }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'activate' && !disabled) onPress();
+      }}
+    />
+  );
+}
+
+/** The top bar's bare pressables report to the debug actions in pull request builds; elsewhere this is the plain BarPressable. */
+const Pressable = withDebugPress(BarPressable);
 
 
 /** The site's pop-up choice in the ⋮ menu: Ask (neither list), Allow (allow list), Block (block list). */
