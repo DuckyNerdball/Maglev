@@ -22,8 +22,8 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
   const s = useMemo(() => makeStyles(colors), [colors]);
   const motion = useMotion();
 
-  const notice = (title: string, text: string, pct?: number, actions: readonly string[] = [], rows: readonly { file: string; pct: number }[] = []) => (
-    <View style={s.notice} key={title}>
+  const notice = (title: string, text: string, pct?: number, actions: readonly string[] = [], rows: readonly { file: string; pct: number }[] = [], tight = false) => (
+    <View style={[s.notice, tight && s.tight]} key={title}>
       <View style={s.head}>
         <MaglevMark height={9} />
         <Text style={s.app}>{copy.appName}</Text>
@@ -47,7 +47,7 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
         </Text>
       ))}
       {actions.length ? (
-        <View style={s.actions}>
+        <View style={[s.actions, tight && s.actionsTight]}>
           {actions.map((a) => (
             <Text key={a} style={s.action}>
               {a}
@@ -57,7 +57,7 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
       ) : null}
     </View>
   );
-  const child = (f: File) => notice(f.file, f.text, f.pct, [copy.pause, copy.cancel]);
+  const child = (f: File, tight = false) => notice(f.file, f.text, f.pct, [copy.pause, copy.cancel], [], tight);
   // The bar is the mean of the rows under it, so the two never disagree.
   const avg = (rows: readonly { pct: number }[]) => Math.round(rows.reduce((n, r) => n + r.pct, 0) / rows.length);
   const summaryActions = [copy.pauseAll, copy.openMaglev];
@@ -67,9 +67,8 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
     if (k === 'each') {
       return (
         <>
-          {notice(copy.eachSummaryTitle, copy.eachSummaryText)}
-          {child(first)}
-          {child(second)}
+          {child(first, true)}
+          {child(second, true)}
         </>
       );
     }
@@ -115,6 +114,8 @@ const makeStyles = (c: ThemeColors) =>
     text: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     track: { height: 4, marginTop: spacing.xs, backgroundColor: c.border, borderRadius: radius.pill, overflow: 'hidden' },
     fill: { height: 4, backgroundColor: c.download },
+    tight: { gap: 1, paddingVertical: spacing.xs + 2 },
+    actionsTight: { marginTop: 2 },
     actions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.xs },
     action: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText },
   });

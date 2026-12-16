@@ -2336,14 +2336,13 @@ export const notificationsCopy = {
  * one "name · percent" row per file, so the preview does the same.
  */
 export const notificationPreviewCopy = {
-  summaryTitle: '3 on the way · 12.4 MB/s · about 4 min left',
-  eachSummaryTitle: '3 on the way',
-  eachSummaryText: 'Each has its own notification',
+  summaryTitle: '4 on the way · 12.4 MB/s · about 4 min left',
   bigSummaryTitle: '2 on the way · 9.1 MB/s · about 3 min left',
   files: [
-    { file: 'Holiday video.mp4', pct: 72, text: '72% · 5.2 MB/s · 2 min left' },
-    { file: 'Album.zip', pct: 41, text: '41% · 3.9 MB/s · 4 min left' },
-    { file: 'Linux.iso', pct: 18, text: '18% · 3.3 MB/s · 21 min left' },
+    { file: 'Holiday video.mp4', pct: 72, text: '72% · 5.2 MB/s' },
+    { file: 'Album.zip', pct: 41, text: '41% · 3.9 MB/s' },
+    { file: 'Linux.iso', pct: 18, text: '18% · 3.3 MB/s' },
+    { file: 'Podcast.mp3', pct: 9, text: '9% · 1.2 MB/s' },
   ],
   pauseAll: 'Pause all',
   openMaglev: 'Open Maglev',
