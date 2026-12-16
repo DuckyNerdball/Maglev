@@ -818,7 +818,7 @@ export default function AddDownloadScreen() {
         <EmptyBlock
           icon="warning"
           error
-          title={empty.addDownload.badLink.title}
+          title={errorView?.title ?? empty.addDownload.badLink.title}
           body={errorView?.body}
           primary={
             notAFile
