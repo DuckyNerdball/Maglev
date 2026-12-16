@@ -1,4 +1,4 @@
-# Run: python3 scripts/build-logo.py "$PWD"  then  node scripts/generate-icons.js
+# Run: python3 scripts/build-logo.py "$PWD"  then  node scripts/generate-icons.js  and  node scripts/gen-bar-train.js
 # Maglev mark: the traced train redrawn on a pixel grid (1 unit = 16 px of the 2048 trace).
 import sys, json, re
 root = sys.argv[1]
