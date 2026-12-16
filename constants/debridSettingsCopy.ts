@@ -69,7 +69,7 @@ export const debridSheetCopy = {
   footerPin: 'The PIN works for 10 minutes.',
   expired: (word: string) => `That ${word} expired.`,
   newCode: (word: string) => `Get a new ${word}`,
-  denied: (service: string) => `Sign-in was cancelled on ${service}.`,
+  denied: (service: string) => `Sign-in was canceled on ${service}.`,
   tryAgain: 'Try again',
   noNetwork: (service: string) => `Couldn't reach ${service}. Check your connection.`,
   waiting: 'Waiting for you to approve it…',

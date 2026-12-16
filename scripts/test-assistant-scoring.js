@@ -367,7 +367,7 @@ async function main() {
   const has = (re) => copyRows.some((x) => re.test(x));
   check('bigger-than-needed copy', has(/would likely look the same on a phone/));
   check('lossless-only audio copy', has(/^The sound track is disc-quality and adds gigabytes a phone can't use\.$/));
-  check('Dolby Vision copy', has(/^Dolby Vision only\. On phones without it, colours can look green or purple\.$/));
+  check('Dolby Vision copy', has(/^Dolby Vision only\. On phones without it, colors can look green or purple\.$/));
   check('risky source names Maglev', has(/^Maglev flags The Pirate Bay as unsafe, and only The Pirate Bay lists this one\.$/), copyRows.filter((x) => /Maglev|unsafe/.test(x)).join('|'));
 
   // ---------------------------------------------------------------- non-Latin titles

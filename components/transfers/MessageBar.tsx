@@ -526,7 +526,8 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
                 >
                   <Animated.View style={[styles.lead, leadStyle]}>
                     <PixelIcon name={line?.icon ?? 'bell'} size={20} color={lineColor} />
-                    <Text style={[styles.line, { color: lineColor }]} numberOfLines={1}>
+                    {/* Two lines so a long title ("No internet connection" beside "+2 more") shows whole on a narrow phone; the head only has a minimum height. */}
+                    <Text style={[styles.line, { color: lineColor }]} numberOfLines={2}>
                       {line?.text ?? ''}
                     </Text>
                   </Animated.View>

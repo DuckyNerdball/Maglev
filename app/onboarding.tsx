@@ -145,7 +145,14 @@ export default function OnboardingScreen() {
   }, [next, refreshPermissions]);
 
   const folder = settings.downloadFolder;
-  const folderLabel = folder ? folder.displayName : storageStatus?.fallback ? 'App storage' : DEFAULT_FOLDER_LABEL;
+  // On Android 9 and older the public folder only works once storage access is allowed, which "Use this folder" asks
+  // for next. Until then the status reads app storage, but the folder this step is about to use is Download/Maglev.
+  const legacyAccessPending = NEEDS_LEGACY_STORAGE && permissionStatus?.legacyStorage !== 'granted';
+  const folderLabel = folder
+    ? folder.displayName
+    : storageStatus?.fallback && !legacyAccessPending
+      ? 'App storage'
+      : DEFAULT_FOLDER_LABEL;
 
   let content: React.ReactNode;
   if (step === 'welcome') {
@@ -258,7 +265,7 @@ export default function OnboardingScreen() {
       <View style={styles.progress}>
         <ProgressSquares index={index} total={STEPS.length} />
       </View>
-      <StepSlide key={step} direction={direction}>
+      <StepSlide key={step} direction={index === 0 ? 0 : direction}>
         {content}
       </StepSlide>
     </Screen>
