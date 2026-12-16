@@ -397,44 +397,42 @@ impl MaglevEngine {
             .map(|(bf, _)| bf.as_raw_slice().to_vec())
             .unwrap_or_default();
         let detail_folder = h.output_folder().to_path_buf();
-        let (mut files, skipped_paths): (Vec<FileDetail>, Vec<(usize, PathBuf)>) = h
+        let files: Vec<FileDetail> = h
             .with_metadata(|md| {
                 let piece_length = md.lengths().default_piece_length() as u64;
-                let mut files = Vec::with_capacity(md.file_infos.len());
-                let mut skipped_paths = Vec::new();
-                for (i, fi) in md.file_infos.iter().enumerate() {
-                    if fi.attrs.padding {
-                        continue;
-                    }
-                    let included = only.as_ref().map(|o| o.contains(&i)).unwrap_or(true);
-                    let ready = file_readiness(fi.offset_in_torrent, fi.len, piece_length, |p| {
-                        have_piece(&have_raw, p)
-                    });
-                    if !included {
-                        skipped_paths.push((files.len(), detail_folder.join(&fi.relative_filename)));
-                    }
-                    files.push(FileDetail {
-                        index: i as u32,
-                        path: fi.relative_filename.to_string_lossy().into_owned(),
-                        length: fi.len,
-                        progress_bytes: stats.file_progress.get(i).copied().unwrap_or(0),
-                        on_disk_bytes: 0,
-                        included,
-                        priority: priority_of_file(i as u32, included, &first),
-                        stream_ready_bytes: ready.stream_ready_bytes,
-                        tail_ready: ready.tail_ready,
-                    });
-                }
-                (files, skipped_paths)
+                md.file_infos
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, fi)| !fi.attrs.padding)
+                    .map(|(i, fi)| {
+                        let included = only.as_ref().map(|o| o.contains(&i)).unwrap_or(true);
+                        let ready = file_readiness(fi.offset_in_torrent, fi.len, piece_length, |p| {
+                            have_piece(&have_raw, p)
+                        });
+                        FileDetail {
+                            index: i as u32,
+                            path: fi.relative_filename.to_string_lossy().into_owned(),
+                            length: fi.len,
+                            progress_bytes: stats.file_progress.get(i).copied().unwrap_or(0),
+                            // Only skipped files are looked up: they can still hold preallocated or
+                            // partial data that Remove deletes.
+                            on_disk_bytes: if included {
+                                0
+                            } else {
+                                match stat_path(&detail_folder.join(&fi.relative_filename)) {
+                                    OnDisk::Present(s) => s.size,
+                                    _ => 0,
+                                }
+                            },
+                            included,
+                            priority: priority_of_file(i as u32, included, &first),
+                            stream_ready_bytes: ready.stream_ready_bytes,
+                            tail_ready: ready.tail_ready,
+                        }
+                    })
+                    .collect()
             })
             .unwrap_or_default();
-        // Only skipped files are looked up: they can still hold preallocated or
-        // partial data that Remove deletes. Done after releasing the metadata lock.
-        for (pos, path) in skipped_paths {
-            if let OnDisk::Present(s) = stat_path(&path) {
-                files[pos].on_disk_bytes = s.size;
-            }
-        }
         let (piece_count, piece_length) = h
             .with_metadata(|md| {
                 (
