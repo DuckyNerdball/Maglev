@@ -224,8 +224,19 @@ export function applyPref(key: PrefKey, value: unknown): void {
   }
 }
 
+/**
+ * A folder a backup names is handed to the engine as written, so a file from someone else could point downloads at the
+ * app's own databases and settings. Only shared storage is taken, where every folder a person can pick lives: the phone's
+ * own, an SD card or a USB drive. `.` and `..` are refused too, since they can lead back out.
+ */
+function onSharedStorage(path: string): boolean {
+  const p = path.replace(/^file:\/\//, '');
+  return /^\/(storage|sdcard)\//.test(p) && !p.split('/').some((s) => s === '.' || s === '..');
+}
+
 function folderExists(path: string): boolean {
   try {
+    if (!onSharedStorage(path)) return false;
     return new Directory(path.startsWith('file://') ? path : `file://${path}`).exists;
   } catch {
     return false;
