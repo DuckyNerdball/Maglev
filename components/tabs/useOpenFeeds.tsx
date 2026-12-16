@@ -21,16 +21,23 @@ export function useOpenFeeds(): { open: () => void; dialog: React.ReactElement }
   const [pending, setPending] = useState(false);
   const feedsOff = useTabPrefs().hidden.includes('feeds');
 
+  // Feeds is a tab, so it opens on the tab bar as the root: pages pushed over it (Auto-download settings) are
+  // closed first, and Back from Feeds then goes to Transfers and out of the app, not through those pages.
+  const goFeeds = useCallback(() => {
+    if (router.canDismiss()) router.dismissAll();
+    router.navigate('/feeds' as never);
+  }, [router]);
+
   useEffect(() => {
     if (!pending || feedsOff) return;
     setPending(false);
-    router.navigate('/feeds' as never);
-  }, [pending, feedsOff, router]);
+    goFeeds();
+  }, [pending, feedsOff, goFeeds]);
 
   const open = useCallback(() => {
     if (getTabPrefs().hidden.includes('feeds')) setAsking(true);
-    else router.navigate('/feeds' as never);
-  }, [router]);
+    else goFeeds();
+  }, [goFeeds]);
 
   const show = useCallback(() => {
     setAsking(false);
