@@ -62,6 +62,7 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
   const avg = (rows: readonly { pct: number }[]) => Math.round(rows.reduce((n, r) => n + r.pct, 0) / rows.length);
   const summaryActions = [copy.pauseAll, copy.openMaglev];
   const [first, second, third] = copy.files;
+  // The real summary shows the title and the bar, no file lines: the rows are cut on Android 16 (ROWS_UNDER_PROGRESS_STYLE in Notifications.kt).
 
   const bodyFor = (k: NotificationPreviewKind): React.ReactNode => {
     if (k === 'each') {
@@ -75,12 +76,12 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
     if (bigOwn) {
       return (
         <>
-          {notice(copy.bigSummaryTitle, '', avg([first, second]), summaryActions, [first, second])}
+          {notice(copy.bigSummaryTitle, '', avg([first, second]), summaryActions)}
           {child(third)}
         </>
       );
     }
-    return notice(copy.summaryTitle, '', avg(copy.files), summaryActions, copy.files);
+    return notice(copy.summaryTitle, '', avg(copy.files), summaryActions);
   };
 
   // Both choices are drawn on top of each other and cross-fade. One per download is always the taller one, so it stays
