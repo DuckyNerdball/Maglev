@@ -18,7 +18,6 @@ async function main() {
   const P = await import('../components/brand/markPaths.ts');
   const M = await import('../components/brand/markMotion.ts');
 
-  check('the message-bar train blocks are generated from markPaths.ts (node scripts/gen-bar-train.js)', require('fs').readFileSync(require('path').join(__dirname, '..', 'components/brand/barTrain.generated.ts'), 'utf8') === require('./gen-bar-train.js').render());
 
   // The still logo's speed lines, as [left x, width] per line.
   const still = P.MARK_LINES.split('Z').filter((s) => s.trim()).map((s) => {

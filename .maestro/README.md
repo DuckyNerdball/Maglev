@@ -36,7 +36,7 @@ Conventions since 0.28:
 - In-app `Dialog` modals (such as the watch delete confirmation) use an explicit `testID` (e.g. `watch-delete-confirm`) when a button behind the modal shares the same label, rather than `android:id/button1`.
 - The `browser-*` flows depend on live third-party sites (`test-videos.co.uk`), so a failure or timeout there may be the external site rather than Maglev.
 
-Each flow removes its transfer with "Remove and delete files". Transfer cards are matched by `id: "transfer-card"` (never by a "percent" regex: the status bar battery also says percent). `subflows/` holds shared steps and is not run by `maestro test .maestro/`.
+Each flow removes its transfer with "Delete files". Transfer cards are matched by `id: "transfer-card"` (never by a "percent" regex: the status bar battery also says percent). `subflows/` holds shared steps and is not run by `maestro test .maestro/`.
 The content is the public Sintel torrent (Blender Foundation, CC BY). Flows wait for progress above 0, never for completion.
 
 ## Run locally
