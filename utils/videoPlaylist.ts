@@ -18,6 +18,36 @@ export function defaultPlaylistQuality(setting: string | undefined, type?: strin
   return 'best';
 }
 
+function lastSegment(path: string): string {
+  const last = path.replace(/\/+$/, '').split('/').pop() ?? '';
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
+/** Sites whose page address ends in the artist's own title of the track (soundcloud.com/artist/anabasis-i, artist.bandcamp.com/track/anabasis-i). */
+const TITLE_SLUG_HOST = /(^|\.)(soundcloud\.com|bandcamp\.com)$/i;
+/** Last parts of an address that name a kind of page, not the item (youtube.com/watch, /embed/ID, /shorts/ID). */
+const GENERIC_SLUG = new Set(['watch', 'embed', 'shorts', 'live', 'playlist', 'video', 'videos', 'v', 'track', 'tracks', 'sets', 'albums', 'album', 'song', 'songs', 'player']);
+
+/**
+ * A readable name for an entry the flat read gave no title: SoundCloud's set lists tracks by id only. On a site whose
+ * addresses end in the track's own name ("anabasis-i") that name is spelled out ("Anabasis I"). Everywhere else the last
+ * part of an address is an id or a page kind (youtube.com/watch?v=..., youtu.be/ID), so the row says "Song 3" or
+ * "Video 3" and never a raw id.
+ */
+function fallbackEntryTitle(entryUrl: string, position: number, music: boolean): string {
+  const m = /^https?:\/\/([^/?#]+)\/([^?#]*)/i.exec(entryUrl);
+  const slug = m && TITLE_SLUG_HOST.test(m[1]) ? lastSegment(m[2]) : '';
+  if (slug && !/^\d+$/.test(slug) && /[a-z]/i.test(slug) && !GENERIC_SLUG.has(slug.toLowerCase())) {
+    const words = slug.replace(/[-_+]+/g, ' ').trim().split(/\s+/);
+    return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  }
+  return music ? `Song ${position}` : `Video ${position}`;
+}
+
 /** Entry availabilities that can't be downloaded. The same list Kotlin keeps (`VideoSites.UNAVAILABLE_ENTRY`). */
 const UNAVAILABLE = new Set(['private', 'needs_auth', 'subscriber_only', 'premium_only', 'removed']);
 /** Titles yt-dlp gives an entry it can't show. The same list Kotlin keeps (`VideoSites.UNAVAILABLE_TITLES`). */
@@ -117,7 +147,7 @@ export function buildVideoPlaylistInfo(raw: unknown): VideoPlaylistInfo {
     if (UNAVAILABLE.has(availability) || UNAVAILABLE_TITLES.has(rawTitle)) continue;
     entries.push({
       id: eid || `entry-${i}`,
-      title: rawTitle || eid || `Video ${entries.length + 1}`,
+      title: rawTitle || fallbackEntryTitle(entryUrl, entries.length + 1, isMusicLink(entryUrl) || isMusicLink(url)),
       url: entryUrl,
       durationSec: dur,
       thumbnail: typeof e.thumbnail === 'string' && /^https:\/\//i.test(e.thumbnail.trim()) ? e.thumbnail.trim() : null,

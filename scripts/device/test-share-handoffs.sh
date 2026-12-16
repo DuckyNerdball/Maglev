@@ -91,6 +91,8 @@ row "Soul Browser, octet-stream"   link -d "https://example.com/download?id=5" -
 row "Firefox, typed VIEW"          link -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://example.com/file.zip" -t application/zip
 # Kiwi and its forks (issue #89): a VIEW with no type, a file path.
 row "Kiwi, untyped VIEW"           link -a android.intent.action.VIEW -d "https://example.com/files/file.rar"
+# File managers: a .torrent by file:// path. Like every row, it passes only when the card stays on screen with the link found (so it never closes silently or says "No link").
+row "File manager, .torrent file://" link -a android.intent.action.VIEW -d "file:///sdcard/Download/sample.torrent" -t application/x-bittorrent
 # Chrome and most apps: Share as text.
 row "Share, text"                  link -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "Get it here https://example.com/file.zip"
 # Text-selection menu: Download with Maglev.

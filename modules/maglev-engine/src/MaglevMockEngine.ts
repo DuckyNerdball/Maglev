@@ -1005,7 +1005,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
           },
         });
       });
-      if (cancelled) return fail('CANCELLED', 'Cancelled.');
+      if (cancelled) return fail('CANCELLED', 'Canceled.');
     }
     const name = parsed.name || `Torrent_${parsed.infoHash.slice(0, 8)}`;
     const total = parsed.exactLength && parsed.exactLength > 5120 ? parsed.exactLength : DEFAULT_PAYLOAD_BYTES;

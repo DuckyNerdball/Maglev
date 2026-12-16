@@ -70,7 +70,7 @@ const dotExt = (ext: string) => (ext ? `.${ext}` : '');
  * this download only.
  */
 export default function DownloadOptionsScreen() {
-  const params = useLocalSearchParams<{ url?: string; holder?: string; since?: string; signInTicket?: string; from?: string; account?: string; private?: string }>();
+  const params = useLocalSearchParams<{ url?: string; holder?: string; since?: string; signInTicket?: string; from?: string; account?: string; fresh?: string; private?: string }>();
   const router = useRouter();
   const url = typeof params.url === 'string' ? params.url.trim() : '';
   const ticket = typeof params.signInTicket === 'string' ? params.signInTicket.trim() : '';
@@ -96,7 +96,8 @@ export default function DownloadOptionsScreen() {
   // one video's answer is never used for another link.
   // Add a link hands a post with photos over with `from=add-link`. The app's own links never carry `from` from outside
   // (the native intent strips it), so it vouches for the link like the Quick card does: the read starts without a second tap.
-  // `account=on` is the account choice that read already succeeded with, and `private=1` keeps the host out of Stats.
+  // `account` is the account choice (on or off) the person made there, `fresh=1` is Try again (read the page again, not the engine's cached answer),
+  // and the old line follows: `account=on` is the account choice that read already succeeded with, and `private=1` keeps the host out of Stats.
   const handoff = params.from === 'add-link';
   return (
     <DownloadOptions
@@ -106,13 +107,14 @@ export default function DownloadOptionsScreen() {
       since={since}
       handoff={handoff}
       ticketSite={ticketSite}
-      account={handoff && params.account === 'on' ? 'on' : null}
+      account={handoff && (params.account === 'on' || params.account === 'off') ? params.account : null}
+      fresh={handoff && params.fresh === '1'}
       privateOpen={params.private === '1'}
     />
   );
 }
 
-function DownloadOptions({ url, holder, since, handoff, ticketSite, account, privateOpen }: { url: string; holder: string | null; since: number | null; handoff: boolean; ticketSite: { current: string | null }; account: SignInMode | null; privateOpen: boolean }) {
+function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fresh, privateOpen }: { url: string; holder: string | null; since: number | null; handoff: boolean; ticketSite: { current: string | null }; account: SignInMode | null; fresh: boolean; privateOpen: boolean }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
@@ -386,7 +388,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
     }
     let alive = true;
     if (handoff) {
-      void startRead(false, holder, false, false, account ?? undefined);
+      void startRead(fresh, holder, false, false, account ?? undefined);
       return;
     }
     void consumeTrustedShare(url).then((trusted) => {

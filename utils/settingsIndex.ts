@@ -2512,9 +2512,9 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "licenses-read",
-    "Read the licence",
+    "Read the license",
     "licenses",
-    "Licences",
+    "Licenses",
     [
     "licence",
     "license",
@@ -2528,7 +2528,7 @@ const ALL_SETTINGS: SettingEntry[] = [
     "licenses-built-with",
     "Built with",
     "licenses",
-    "Licences",
+    "Licenses",
     [
     "libraries",
     "packages",
@@ -2554,7 +2554,7 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "about-open-source-licence",
-    "Open-source licence",
+    "Open-source license",
     "about",
     "About",
     [

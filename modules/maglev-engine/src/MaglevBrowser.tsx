@@ -359,6 +359,16 @@ function markNoWebView() {
   }
 }
 
+// The first WebView check runs a moment after start (`onWebViewChanged`); screens that mounted before it read an open
+// answer, so an unavailable result is pushed to them here.
+try {
+  Native?.addListener?.('onWebViewChanged', (p: { available?: boolean }) => {
+    if (p?.available === false) markNoWebView();
+  });
+} catch {
+  // No events without the native module.
+}
+
 /**
  * `webViewAvailable()` as React state. Read again when Maglev comes back to the front (the person may have turned
  * Chrome or Android System WebView on in Settings) and when a browser view reports that it couldn't make its WebView.

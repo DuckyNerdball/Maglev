@@ -147,10 +147,10 @@ function NeedsAttention() {
       items.push(
         <Banner
           key="fallback"
-          tone="warning"
+          tone="info"
           title={banners.storage.appStorageFallback.title}
           body={banners.storage.appStorageFallback.body}
-          actionLabel="Fix"
+          actionLabel="Choose folder"
           actionBeside
           onAction={() => router.push('/settings/storage')}
         />,

@@ -15,6 +15,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Whether this phone has a WebView Maglev can use, and safe ways to reach the WebView's cookie jar and user agent.
@@ -50,6 +51,30 @@ object WebViewSupport {
     /** How long [loaded] waits below API 26 for the main thread to settle the probe (a slow cold start takes seconds). */
     private const val LEGACY_WAIT_MS = 30_000L
 
+    /** How long after the module starts [warmWhenIdle] waits before it looks for an idle main thread: past the first frames. */
+    private const val WARM_DELAY_MS = 1_500L
+
+    /** How long a worker thread waits for the main thread to make the first `CookieManager` (see [cookieManager]). */
+    private const val FIRST_LOAD_WAIT_MS = 5_000L
+
+    private val warmScheduled = AtomicBoolean(false)
+
+    /** Told the settled answer once [warmWhenIdle] has probed (the module sends it to JS as `onWebViewChanged`). */
+    @Volatile var settledListener: ((Boolean) -> Unit)? = null
+
+    private val afterWarm = ArrayList<(Boolean) -> Unit>()
+    private var warmDone: Boolean? = null
+
+    /**
+     * Runs [block] on the main thread with the probe's answer once [warmWhenIdle] has settled it (at once, posted, when it
+     * already has). For work that needs a working WebView but must not be what loads it at start.
+     */
+    fun whenWarm(block: (Boolean) -> Unit) {
+        val now = synchronized(afterWarm) {
+            warmDone ?: run { afterWarm.add(block); null }
+        }
+        if (now != null) Handler(Looper.getMainLooper()).post { block(now) }
+    }
     private const val CHROME = "com.android.chrome"
     private const val WEBVIEW = "com.google.android.webview"
     private const val AOSP_WEBVIEW = "com.android.webview"
@@ -110,6 +135,12 @@ object WebViewSupport {
         known?.let { return it && !broken }
         if (!hasProvider()) return false
         if (Looper.myLooper() == Looper.getMainLooper() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) return probe() && !broken
+        probeOnMain(LEGACY_WAIT_MS)
+        return known == true && !broken
+    }
+
+    /** Posts [probe] to the main thread and waits up to [waitMs] for it. The answer, if it came, is in [known]. */
+    private fun probeOnMain(waitMs: Long) {
         val done = CountDownLatch(1)
         Handler(Looper.getMainLooper()).post {
             try {
@@ -119,18 +150,16 @@ object WebViewSupport {
             done.countDown()
         }
         try {
-            done.await(LEGACY_WAIT_MS, TimeUnit.MILLISECONDS)
+            done.await(waitMs, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
-        return known == true && !broken
     }
 
     /**
      * True when the WebView can be used. On the main thread, an unknown answer is settled at once with [probe]. Off it,
      * only Android's provider name is checked (a first `CookieManager` call off the main thread can wait on it), and
-     * the answer stays open until [probe] runs (posted to the main thread when the module starts, and again at the
-     * engine's start). Below API 26 that open answer is true, so the browser view guards its own WebView too.
+     * the answer stays open until [probe] runs (from [warmWhenIdle], or sooner on demand). Below API 26 that open answer is true, so the browser view guards its own WebView too.
      */
     fun available(c: Context?): Boolean {
         if (broken) return false
@@ -180,6 +209,35 @@ object WebViewSupport {
     fun usable(): Boolean = !broken && (known ?: hasProvider())
 
     /**
+     * Settles the WebView answer once, when the main thread is idle a moment after start, instead of in the first
+     * frames: loading the WebView provider can block the main thread for hundreds of milliseconds on a slow or full
+     * phone. Then, only when it loaded, deletes the private profiles of earlier processes ([PrivateProfiles.sweep]).
+     * Safe to call from anywhere, any number of times: only the first call schedules. Anything that needs the answer
+     * sooner asks [probe], [loaded], [available] or [cookieManager], which settle it on demand and are kept by [known],
+     * so this run then finds nothing left to do.
+     */
+    fun warmWhenIdle() {
+        if (!warmScheduled.compareAndSet(false, true)) return
+        Handler(Looper.getMainLooper()).postDelayed({
+            Looper.myQueue().addIdleHandler {
+                var ok = false
+                try {
+                    ok = probe()
+                    if (ok) PrivateProfiles.sweep()
+                } catch (t: Throwable) {
+                    noteBroken(t)
+                    Log.w(TAG, "webview warm-up skipped: ${t.javaClass.simpleName}")
+                }
+                val waiting = synchronized(afterWarm) { warmDone = ok; afterWarm.toList().also { afterWarm.clear() } }
+                for (b in waiting) runCatching { b(ok) }
+                // The screens read the answer once at mount, before this ran: tell them when it turned out false.
+                runCatching { settledListener?.invoke(ok) }
+                false
+            }
+        }, WARM_DELAY_MS)
+    }
+
+    /**
      * Main thread. Creates `CookieManager` once (so a later read on a worker thread never needs the main thread to start
      * the WebView) and records whether that worked. A missing provider is answered but not recorded. Any throw from
      * `CookieManager.getInstance()` is a load failure: a broken provider fails there with no `WebViewFactory` frame
@@ -188,9 +246,11 @@ object WebViewSupport {
     fun probe(): Boolean {
         known?.let { return it }
         if (!hasProvider()) return false
+        val t0 = android.os.SystemClock.elapsedRealtime()
         return try {
             CookieManager.getInstance()
             known = true
+            Log.i("MaglevStartup", "WebView probe took ${android.os.SystemClock.elapsedRealtime() - t0} ms")
             true
         } catch (t: Throwable) {
             Log.w(TAG, "WebView didn't load: ${t.javaClass.simpleName}")
@@ -285,6 +345,11 @@ object WebViewSupport {
 
     /** The WebView's cookie jar, or null without a working WebView. */
     fun cookieManager(): CookieManager? {
+        // The first load belongs to the main thread: a worker that makes the first CookieManager can wait on it anyway.
+        if (known == null && hasProvider() && Looper.myLooper() != Looper.getMainLooper()) {
+            probeOnMain(FIRST_LOAD_WAIT_MS)
+            if (known == null) return null
+        }
         if (known == false || (known == null && !hasProvider())) return null
         return try {
             CookieManager.getInstance().also { known = true }

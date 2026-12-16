@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import java.io.File
@@ -125,9 +126,12 @@ object FileActions {
     /**
      * Opens the folder. Tries ACTION_VIEW on the folder's document URI (the system Files app and most file
      * managers open it), then the system Downloads list. Returns null on success, else a plain message.
+     * Before Android 10 the stock Files app takes the intent, then crashes inside itself on a folder document URI
+     * ("Invalid URI") and drops the user on the launcher. That happens after startActivity returns, so it cannot be
+     * caught; those versions go straight to the Downloads list, which always opens.
      */
     fun openFolder(context: Context, outputFolder: String): String? {
-        val docUri = folderDocumentUri(context, outputFolder)
+        val docUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) folderDocumentUri(context, outputFolder) else null
         if (docUri != null) {
             val view = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)

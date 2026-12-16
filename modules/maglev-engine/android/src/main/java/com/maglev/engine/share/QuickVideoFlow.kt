@@ -51,7 +51,8 @@ class QuickVideoFlow(
         fun finishCard()
         fun launch(link: String, trustedUrl: String?)
         fun toast(text: String)
-        fun folderName(): String
+        /** The "Saves to" line; [audio] adds the folder music is sorted into, when Sort by type is on. */
+        fun folderName(audio: Boolean): String
         fun gone(): Boolean
     }
 
@@ -697,18 +698,20 @@ class QuickVideoFlow(
     fun state(): VideoCardState {
         val site = siteName()
         val close = VButton(CardAction.CLOSE, QuickShareText.CLOSE, primary = false)
-        val folder = host.folderName()
+        val folder = host.folderName(audio && !photo && !all)
         val pl = playlist
         return when (phase) {
             Phase.ERROR -> errorCard(site)
             Phase.PLAYLIST -> {
                 val lines = ArrayList<String>()
+                // An album or set on a music site is songs.
+                val songs = VideoHosts.isMusic(app, url)
                 if (pl != null && pl.truncated) lines += QuickShareText.firstOf(pl.shown, pl.count)
-                if (pl != null && pl.unavailable > 0) lines += QuickShareText.unavailableLine(pl.unavailable)
+                if (pl != null && pl.unavailable > 0) lines += QuickShareText.unavailableLine(pl.unavailable, songs)
                 VideoCardState(
                     site, Icon.QUEUE, null, pl?.title?.ifEmpty { null } ?: sharedTitle ?: QuickShareText.PLAYLIST_TITLE, null, false, null,
-                    pl?.let { QuickShareText.playlistMeta(it.count) }, lines, emptyList(), null, folder,
-                    listOf(close, VButton(CardAction.CHOOSE_VIDEOS, QuickShareText.CHOOSE_VIDEOS, primary = true)), emptyList(), null,
+                    pl?.let { QuickShareText.playlistMeta(it.count, songs) }, lines, emptyList(), null, folder,
+                    listOf(close, VButton(CardAction.CHOOSE_VIDEOS, if (songs) QuickShareText.CHOOSE_SONGS else QuickShareText.CHOOSE_VIDEOS, primary = true)), emptyList(), null,
                 )
             }
             Phase.PAGE_LINK -> VideoCardState(
@@ -733,7 +736,7 @@ class QuickVideoFlow(
                 }
                 val slow = phase == Phase.SLOW
                 VideoCardState(
-                    site, if (list) Icon.QUEUE else Icon.VIDEO, null, title, if (slow) null else status, !slow,
+                    site, if (list) Icon.QUEUE else if (audio && !photo && !all) Icon.AUDIO else Icon.VIDEO, null, title, if (slow) null else status, !slow,
                     if (slow) Notice(Icon.CLOCK, QuickShareText.SLOW_TITLE, QuickShareText.SLOW_BODY, null, error = true) else null,
                     if (list) null else if (audio) QuickShareText.audioBeforeRead(audioPrefs.format) else if (quality == "ask") null else QuickShareText.upTo(quality), if (list) emptyList() else shareLines(), emptyList(),
                     if (addFailed) QuickShareText.COULD_NOT_ADD else null, folder,
@@ -782,7 +785,7 @@ class QuickVideoFlow(
                     else -> null
                 }
                 VideoCardState(
-                    site, Icon.VIDEO, info.durationSec?.let { duration(it) }, info.title.ifEmpty { null } ?: peeked?.title ?: sharedTitle ?: titleFallback(info),
+                    site, if (audio) Icon.AUDIO else Icon.VIDEO, info.durationSec?.let { duration(it) }, info.title.ifEmpty { null } ?: peeked?.title ?: sharedTitle ?: titleFallback(info),
                     null, false, null,
                     if (ask) null else if (audio && v.plan != null) QuickShareText.youllGetLine(v.plan.line) else pick?.let { QuickShareText.youllGet(if (it.audioOnly) (if (audioPrefs.format == "mp3") QuickShareText.MP3_AUDIO else QuickShareText.M4A_AUDIO) else (it.height?.let { h -> "${h}p video" } ?: "video") + (info.soundName?.let { n -> ", $n sound" } ?: ""), it.estBytes?.let { b -> if (it.extractAudio) "downloads ${VideoSiteInfo.sizeLabel(b, false)}" else VideoSiteInfo.sizeLabel(b, it.sizeExact) }) }, lines,
                     if (ask) askIndexes().map { i -> VChip(chipLabel(info.options[i]), picked == i) } else emptyList(),

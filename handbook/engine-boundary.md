@@ -419,6 +419,7 @@ The optional `redirectAllowPairs: [string, string][]` prop lets an opted-in site
 | `onUpdateResult` | `{ok:true, status:'needs_user'|'installed'}` or `{ok:false, code, message}` | The install session ended. |
 | `onNetworkChanged` | `{connected, metered}` | The default network changed. Sent only while JS listens. Lands with PR #229. |
 | `onFilterStatus` | `FilterStatus` (see Browser filter lists) | The filter engine or a list changed state. |
+| `onWebViewChanged` | `{available: boolean}` | Once, when the first WebView check (`WebViewSupport.warmWhenIdle`, a moment after start) ends. JS treats `false` like a browser view's `onNoWebView`, so a screen that mounted before the check hides the browser; a later `recheckWebView` can bring it back. See [Phones without a WebView](#phones-without-a-webview). |
 
 Kotlin sends a few fields the TS types don't include yet: `serviceBlocked` on `onTelemetry` (telemetry), and `mode`, `uri`, `displayName` and `copyError` on `onStorageStatus` (storage status). `MaglevEngine.types.ts` is the reference, so read the Kotlin when you need these.
 
@@ -695,6 +696,7 @@ Rust picks the code and writes a plain-English `message`. For Rust's torrent and
 | Code | Sent by | Meaning |
 |---|---|---|
 | `INVALID_SOURCE` | Rust | Not a magnet, `.torrent` or readable file. |
+| `FILE_UNREADABLE` | Kotlin | A `file://` or `content://` torrent could not be opened or copied (the other app's read grant is gone, or the path is not Maglev's to read). Add torrent says "Couldn't read this file. Pick it again." with a Pick the file button; a file that opened but is not a torrent is still `INVALID_SOURCE`. |
 | `DUPLICATE` | Rust | Already in the list; `id` names it. |
 | `METADATA_TIMEOUT` | Rust | No one shared the torrent's info in time. |
 | `CANCELLED` | Rust | The user stopped a resolve. |
