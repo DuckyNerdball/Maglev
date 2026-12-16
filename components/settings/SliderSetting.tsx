@@ -107,6 +107,7 @@ export function SliderSetting({
         <StepSlider
           steps={stops.length}
           index={exactPosition ? stopPosition(stops, value) : at}
+          nearestIndex={at}
           onChange={(i) => onChange(stops[i])}
           label={label}
           // The thumb rests on the nearest stop, but a screen reader hears the saved value (42%, not 40%).
