@@ -38,7 +38,8 @@ object AutoRetry {
     /** Without "Keep trying", a download is given up on after this many automatic tries. */
     const val MAX_ROUNDS = 3
     private const val SETTLE_MS = 5_000L
-    private val DELAYS = setOf(1, 5, 15, 60)
+    /** Whole minutes, one day at most: the slider's stops and any value typed as Custom. */
+    private val DELAYS = 1..1440
 
     /**
      * Error codes worth another try: the network failed, the server stopped sending data, or it answered with a

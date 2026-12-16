@@ -2331,11 +2331,11 @@ export const audioCopy = {
 
 /** Download notifications: the menu row that gives one download its own notification, and Stop Maglev (the row in Settings and in the Transfers menu, and its confirmation). */
 export const notificationsCopy = {
-  downloadsTitle: 'Downloads in notifications',
+  downloadsTitle: 'How downloads look in notifications',
   summaryTitle: 'One summary',
-  summaryBody: 'One calm notification for everything.',
+  summaryBody: 'One notification lists everything that is downloading, with one bar for all of it.',
   eachTitle: 'One per download',
-  eachBody: 'A notification for each download, up to 5.',
+  eachBody: 'Each download gets its own notification with its own bar, Pause and Cancel. Up to 5.',
   bigTitle: 'Own notification for big downloads',
   bigBody: 'Downloads over 1 GB get their own notification.',
   followTitle: 'Show in notifications',
@@ -2357,29 +2357,17 @@ export const notificationsCopy = {
  * one "name · percent" row per file, so the preview does the same.
  */
 export const notificationPreviewCopy = {
-  summaryTitle: '3 on the way · 12.4 MB/s · about 4 min left',
-  eachSummaryTitle: '3 on the way',
-  eachSummaryText: 'Each has its own notification',
+  summaryTitle: '4 on the way · 12.4 MB/s · about 4 min left',
   bigSummaryTitle: '2 on the way · 9.1 MB/s · about 3 min left',
   files: [
-    { file: 'Holiday video.mp4', pct: 72, text: '72% · 5.2 MB/s · 2 min left' },
-    { file: 'Album.zip', pct: 41, text: '41% · 3.9 MB/s · 4 min left' },
-    { file: 'Linux.iso', pct: 18, text: '18% · 3.3 MB/s · 21 min left' },
+    { file: 'Holiday video.mp4', pct: 72, text: '72% · 5.2 MB/s' },
+    { file: 'Album.zip', pct: 41, text: '41% · 3.9 MB/s' },
+    { file: 'Linux.iso', pct: 18, text: '18% · 3.3 MB/s' },
+    { file: 'Podcast.mp3', pct: 9, text: '9% · 1.2 MB/s' },
   ],
-  /** Shorter words for the half-width previews in the notifications sheet, so no line is cut off. */
-  compact: {
-    summaryTitle: '3 on the way',
-    bigSummaryTitle: '2 on the way',
-    eachText: 'One each',
-    files: [
-      { file: 'Video', pct: 72 },
-      { file: 'Album', pct: 41 },
-      { file: 'ISO', pct: 18 },
-    ],
-  },
   pauseAll: 'Pause all',
   openMaglev: 'Open Maglev',
-  example: 'Example',
+  previewLabel: 'How it looks in your notifications',
   pause: 'Pause',
   cancel: 'Cancel',
   appName: 'Maglev',

@@ -27,8 +27,10 @@ async function main() {
   check('defaults: after, 5 min, not always', b.autoRetry === 'after' && b.autoRetryDelayMin === 5 && b.autoRetryAlways === false);
   const old = migrateSettings({ settings: { bandwidth: { maxActiveDownloads: 2 } } }).bandwidth;
   check('old payload gets the defaults', old.autoRetry === 'after' && old.autoRetryDelayMin === 5 && old.autoRetryAlways === false);
-  const bad = migrateSettings({ settings: { bandwidth: { autoRetry: 'weird', autoRetryDelayMin: 7 } } }).bandwidth;
+  const bad = migrateSettings({ settings: { bandwidth: { autoRetry: 'weird', autoRetryDelayMin: 5000 } } }).bandwidth;
   check('bad values fall back', bad.autoRetry === 'after' && bad.autoRetryDelayMin === 5);
+  const typed = migrateSettings({ settings: { bandwidth: { autoRetry: 'after', autoRetryDelayMin: 90 } } }).bandwidth;
+  check('a typed wait of 90 minutes survives', typed.autoRetryDelayMin === 90);
   const kept = migrateSettings({ settings: { bandwidth: { autoRetry: 'off', autoRetryDelayMin: 60, autoRetryAlways: true } } }).bandwidth;
   check('good values survive', kept.autoRetry === 'off' && kept.autoRetryDelayMin === 60 && kept.autoRetryAlways === true);
   console.log('connections per torrent');
@@ -67,7 +69,8 @@ async function main() {
   console.log('UI');
   const sec = read('components/settings/RetrySection.tsx');
   check('title', /Retry failed downloads/.test(sec));
-  check('options', /Off/.test(sec) && /After 1 min/.test(sec) && /After 5 min/.test(sec) && /After 15 min/.test(sec) && /After 1 hour/.test(sec));
+  check('slider with Off and the stops, plus Custom typing', /<SliderSetting/.test(sec) && /return 'Off'/.test(sec) && /AUTO_RETRY_DELAYS/.test(sec) && /customLabel/.test(sec) && /\[1, 5, 15, 30, 60\]/.test(read('modules/maglev-engine/src/MaglevSettings.types.ts')));
+  check('Kotlin takes any whole minute up to a day', /DELAYS = 1\.\.1440/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/AutoRetryWorker.kt')));
   check('Keep trying toggle', /Keep trying/.test(sec) && /Off: stop after 3 tries\./.test(sec));
   const downloads = read('app/settings/downloads.tsx');
   check('rendered on the downloads page', /<RetrySection \/>/.test(downloads) && /<PartsSection \/>/.test(downloads));
