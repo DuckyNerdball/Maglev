@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { FlatList, Linking, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Linking, Share, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { maglevEngine, type DetailFile, type FilePriority, type TorrentLimits } from 'maglev-engine';
@@ -651,6 +651,17 @@ export default function TorrentDetailScreen() {
       showNotice({ tone: 'info', text: notices.detail.magnetCopied });
     } catch {
       showNotice({ tone: 'danger', text: notices.detail.magnetCopyFailed });
+    }
+  }, [id, snap, showNotice, trackers]);
+
+  const handleShareMagnet = useCallback(async () => {
+    setMoreOpen(false);
+    if (!id || !snap) return;
+    try {
+      // Only the magnet link goes out: no title, no url, no extra text.
+      await Share.share({ message: buildMagnet(id, snap.name, trackers.map((t) => t.url)) });
+    } catch {
+      showNotice({ tone: 'danger', text: notices.detail.magnetShareFailed });
     }
   }, [id, snap, showNotice, trackers]);
 
@@ -1596,6 +1607,7 @@ export default function TorrentDetailScreen() {
         follow={canFollow ? { on: followed, onChange: setFollowed } : undefined}
         stopWhenDone={{ on: stopOn, own: stopOwn !== null, onChange: (on) => void handleStopWhenDone(on) }}
         onCopyMagnet={handleCopyMagnet}
+        onShareMagnet={handleShareMagnet}
         onSaveTorrent={handleSaveTorrent}
         onFixProblems={() => {
           setMoreOpen(false);
