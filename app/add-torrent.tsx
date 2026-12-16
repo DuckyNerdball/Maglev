@@ -2,7 +2,6 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useSt
 import { noteMagnetSource } from '../utils/search/addedFrom';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { File as FsFile } from 'expo-file-system';
@@ -12,7 +11,7 @@ import { useMaglevEngine } from '../context/EngineContext';
 import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
 import { formatBytes } from '../constants/format';
 import { haptic } from '../constants/haptics';
-import { Banner, Button, EDGES_NO_BOTTOM, EmptyBlock, MorphButton, Screen, TextField, useMorphSettle, type TextFieldRef } from '../components/ui';
+import { Banner, Button, EDGES_NO_BOTTOM, EmptyBlock, MorphButton, Screen, TextField, useBottomBarPadding, useMorphSettle, type TextFieldRef } from '../components/ui';
 import { ResolveProgress } from '../components/add/ResolveProgress';
 import { AddFileRow } from '../components/add/AddFileRow';
 import { FolderRow, folderLine, folderSpoken } from '../components/files/FolderRow';
@@ -66,9 +65,6 @@ interface DebridView {
   state: 'checking' | 'ready' | 'notThere' | 'failed' | 'willCheck' | 'fileOnly' | 'blocked';
 }
 
-// Android 8.1 and older report no bottom inset, yet the window still reaches under the navigation bar.
-// The Start download bar never pads less than this, so the button stays clear of the bar.
-const NAV_CLEARANCE = spacing.xxl;
 const RESOLVE_TIMEOUT_MS = 60_000;
 const INVALID_TEXT = "That isn't a link, magnet link or torrent file.";
 /** Android hands VIEW intents over as file:// or content:// URIs; Kotlin reads both. */
@@ -91,7 +87,7 @@ export default function AddTorrentScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const barPadding = useBottomBarPadding();
   // Edge-to-edge Android does not resize for the keyboard, so lift the action bar by what the keyboard covers.
   const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   const listRef = useRef<FlatList>(null);
@@ -113,6 +109,8 @@ export default function AddTorrentScreen() {
   const [addError, setAddError] = useState<string | null>(null);
   /** The add failed because the engine is stopped: the banner offers "Start engine" and retries `lastAdd`. */
   const [addStopped, setAddStopped] = useState(false);
+  // The engine could not open the file another app handed over (FILE_UNREADABLE), so Retry would fail the same way.
+  const [fileUnreadable, setFileUnreadable] = useState(false);
   const lastAdd = useRef<(() => void) | null>(null);
   const [previewFolder, setPreviewFolder] = useState<string | null>(null);
   /** Files marked "Download first". Skip is an unchecked file. */
@@ -321,6 +319,7 @@ export default function AddTorrentScreen() {
       sourceRef.current = source;
       setMessage(null);
       setAddStopped(false);
+      setFileUnreadable(false);
       setAddError(null);
       setPhase('resolving');
       let res;
@@ -365,6 +364,10 @@ export default function AddTorrentScreen() {
           break;
         case 'METADATA_TIMEOUT':
           setPhase('timeout');
+          break;
+        case 'FILE_UNREADABLE':
+          setFileUnreadable(true);
+          setPhase('error');
           break;
         default:
           setAddStopped(isEngineStopped(res));
@@ -1065,7 +1068,7 @@ export default function AddTorrentScreen() {
           initialNumToRender={14}
           windowSize={7}
         />
-        <View style={[styles.bar, { paddingBottom: kbInset > 0 ? spacing.md : Math.max(insets.bottom, NAV_CLEARANCE) }]}>
+        <View style={[styles.bar, { paddingBottom: kbInset > 0 ? spacing.md : barPadding }]}>
           <MorphButton
             morphed={adding}
             label={
@@ -1232,9 +1235,8 @@ export default function AddTorrentScreen() {
   }
 
   if (phase === 'error') {
-    // A file another app handed over, from a place Maglev may not read once that app lets go of it: Retry would fail the
-    // same way, so the way out is picking the file again.
-    const handedFile = !addStopped && LOCAL_SOURCE.test(sourceRef.current) && !sourceRef.current.includes('/share-handoff/');
+    // Only a failed read of the file earns this: a file that read fine but is not a torrent keeps its normal error.
+    const handedFile = !addStopped && fileUnreadable;
     return (
       <Screen title="Add torrent" onBack={close}>
         <EmptyBlock

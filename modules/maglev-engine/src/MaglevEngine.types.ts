@@ -240,6 +240,7 @@ export type DebridCode =
 export type EngineErrorCode =
   | DebridCode
   | 'INVALID_SOURCE'
+  | 'FILE_UNREADABLE'
   | 'DUPLICATE'
   | 'METADATA_TIMEOUT'
   | 'CANCELLED'

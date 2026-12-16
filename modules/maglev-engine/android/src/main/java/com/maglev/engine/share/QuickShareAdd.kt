@@ -65,6 +65,14 @@ object QuickShareAdd {
         }
     }
 
+    /** True when the file or content address opens for reading. A torrent that opens but is not one is a different failure. */
+    fun canOpen(c: Context, source: String): Boolean = try {
+        if (source.startsWith("file://", ignoreCase = true)) Uri.parse(source).path?.let { File(it).canRead() } ?: false
+        else c.contentResolver.openInputStream(Uri.parse(source))?.use { true } ?: false
+    } catch (e: Exception) {
+        false
+    }
+
     /** The file name a content URI reports, as it is. Null when it does not say. */
     fun fileName(c: Context, source: String): String? = try {
         c.contentResolver.query(Uri.parse(source), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {

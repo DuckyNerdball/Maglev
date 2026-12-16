@@ -1830,7 +1830,11 @@ object EngineHost {
         val c = ctx ?: return source to null
         if (isLocalUri(source)) {
             val path = com.maglev.engine.share.QuickShareAdd.localize(c, source)
-            return if (path != null) path to null else source to Json.failure("INVALID_SOURCE", "could not read the local .torrent")
+            if (path != null) return path to null
+            // A file that cannot be opened at all (the sender's grant ended, or the path is not Maglev's to read) is told
+            // apart from one that opened but is not a torrent, so the screen can ask for the file again instead of Retry.
+            return if (com.maglev.engine.share.QuickShareAdd.canOpen(c, source)) source to Json.failure("INVALID_SOURCE", "could not read the local .torrent")
+            else source to Json.failure("FILE_UNREADABLE", "could not open the local .torrent")
         }
         if (!TorrentFetcher.isWeb(source)) return source to null
         // The core sends its own traffic through the user's proxy; this copy has to as well, or the link's server sees the phone.
