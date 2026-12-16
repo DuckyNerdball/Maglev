@@ -265,7 +265,7 @@ const makeStyles = (c: ThemeColors) =>
     group: { padding: spacing.lg, gap: spacing.sm },
     groupLabel: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    unit: { ...type.mono, fontSize: type.size.md, color: c.textMuted },
+    unit: { ...type.mono, fontSize: type.size.md, color: c.textMuted, paddingHorizontal: spacing.md },
     sheetActions: {
       flexDirection: 'row',
       justifyContent: 'flex-end',

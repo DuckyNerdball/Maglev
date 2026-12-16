@@ -240,6 +240,7 @@ export type DebridCode =
 export type EngineErrorCode =
   | DebridCode
   | 'INVALID_SOURCE'
+  | 'FILE_UNREADABLE'
   | 'DUPLICATE'
   | 'METADATA_TIMEOUT'
   | 'CANCELLED'
@@ -900,7 +901,7 @@ export interface DownloadSnapshot {
   notice?: string | null;
   /** True while downloading but no bytes arrived for 30 s. Absent means false. */
   stalled?: boolean;
-  /** Set for a saved HLS or DASH stream. `size` is an estimate until it finishes. */
+  /** Set for a saved HLS or DASH stream, or a joined video+audio (`parts`) download. `size` is an estimate until it finishes. */
   stream?: DownloadStream | null;
   /** True while the video and audio parts of a stream are being joined, or audio is being extracted (state `verifying`). */
   muxNeeded?: boolean;
@@ -1067,7 +1068,7 @@ export interface AddDebridOptions {
 export type StreamKind = 'hls' | 'dash';
 
 export interface DownloadStream {
-  kind: StreamKind;
+  kind: StreamKind | 'parts';
   segmentsDone: number;
   segmentsTotal: number;
 }

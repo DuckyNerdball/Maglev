@@ -18,6 +18,7 @@ import { noteAddedFrom } from '../../utils/search/addedFrom';
 import { DEBRID_SERVICES, useDebridAccounts, usableServices } from '../../utils/debridAccounts';
 import { debridOn, effectiveDefault, peerReadAllowed, unusableDefault } from '../../utils/debridAdd';
 import { useTabPrefs } from '../../components/tabs/tabPrefsStore';
+import { useOpenFeeds } from '../../components/tabs/useOpenFeeds';
 import { SORT_LABEL, SortFilterSheet, type SortKey } from '../../components/search/SortFilterSheet';
 import { FollowSheet } from '../../components/search/FollowSheet';
 import { followRuleFromResult, type FollowTarget } from '../../utils/follow';
@@ -40,7 +41,7 @@ import { passesResultFilter } from '../../components/search/sharing';
 import { hasSizeFilter, type SizeFilter } from '../../components/search/sizeRange';
 import { SizeFilterChip } from '../../components/search/SizeFilterChip';
 import { oneTapAddNote } from '../../utils/addChecks';
-import { SEARCH_TURN_ON_MORE, empty, watchCopy } from '../../constants/copy';
+import { SEARCH_ADD_SOURCES, SEARCH_TURN_ON_MORE, empty, watchCopy } from '../../constants/copy';
 import { countOffSources } from '../../utils/search/offSources';
 import { addWatchToStore } from '../../utils/watch/store';
 import { Reveal } from '../../components/motion';
@@ -477,6 +478,7 @@ export default function SearchScreen() {
     [category, trimmed],
   );
 
+  const { open: openFeeds, dialog: openFeedsDialog } = useOpenFeeds();
   const onFollowed = useCallback(
     (target: FollowTarget, status: 'followed' | 'already') => {
       setFollowing(null);
@@ -484,10 +486,10 @@ export default function SearchScreen() {
         tone: 'success',
         title: status === 'already' ? `Already following ${target.title}` : `Following ${target.title}`,
         actionLabel: 'Open Feeds',
-        onAction: () => router.push('/feeds' as never),
+        onAction: openFeeds,
       });
     },
-    [router, show],
+    [openFeeds, show],
   );
 
   const nameOf = useCallback((id: string) => providers.get(id)?.name ?? id, [providers]);
@@ -713,8 +715,9 @@ export default function SearchScreen() {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.idle}>
           <EmptyBlock
             icon="search"
-            title={empty.search.idle(enabledCount).title}
-            body={empty.search.idle(enabledCount).body}
+            title={empty.search.idle(enabledCount, offCount > 0).title}
+            body={empty.search.idle(enabledCount, offCount > 0).body}
+            primary={offCount > 0 ? { label: SEARCH_ADD_SOURCES, onPress: openProviders } : undefined}
           />
           <View style={styles.disclaimerRow}>
             <PixelIcon name="shield" size={16} color={colors.textMuted} />
@@ -1050,6 +1053,7 @@ export default function SearchScreen() {
           </ButtonPair>
         </View>
       </Sheet>
+      {openFeedsDialog}
     </Screen>
   );
 }

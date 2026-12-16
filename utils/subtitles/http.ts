@@ -77,7 +77,7 @@ export async function httpBytes(url: string, opts: BytesOptions): Promise<BytesR
     bytes = new Uint8Array(await res.arrayBuffer());
   } catch (e) {
     if (e instanceof ProviderError) throw e;
-    if (opts.signal.aborted) throw new ProviderError('cancelled', 'Cancelled');
+    if (opts.signal.aborted) throw new ProviderError('cancelled', 'Canceled');
     throw new ProviderError('network', e instanceof Error ? e.message : 'Network error');
   }
   const contentType = res.headers.get('content-type') ?? '';

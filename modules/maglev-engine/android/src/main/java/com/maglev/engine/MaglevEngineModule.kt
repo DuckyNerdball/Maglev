@@ -217,7 +217,7 @@ class MaglevEngineModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("MaglevEngine")
 
-        Events("onTelemetry", "onTorrentCompleted", "onNotificationAction", "onStorageStatus", "onUpdateProgress", "onUpdateResult", "onBlocksChanged", "onNetworkChanged", "onFilterStatus")
+        Events("onTelemetry", "onTorrentCompleted", "onNotificationAction", "onStorageStatus", "onUpdateProgress", "onUpdateResult", "onBlocksChanged", "onNetworkChanged", "onFilterStatus", "onWebViewChanged")
 
         // Network changes are pushed only while JS listens for them.
         OnStartObserving("onNetworkChanged") {
@@ -238,15 +238,11 @@ class MaglevEngineModule : Module() {
                 com.maglev.engine.storage.ViewPng.clean(it)
             }
             EngineHost.emitter = { name, body -> sendEvent(name, body) }
-            // Learn early whether this phone has a working WebView, on the main thread (the only place a first WebView
-            // load is safe), so the browser screen usually knows before it mounts a view that would need one.
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                try {
-                    WebViewSupport.probe()
-                } catch (t: Throwable) {
-                    android.util.Log.w("MaglevWebView", "early WebView check skipped: ${t.javaClass.simpleName}")
-                }
-            }
+            // Learn whether this phone has a working WebView once the main thread is idle after the first frames: loading
+            // the provider can block the main thread for hundreds of ms. Whatever needs the answer sooner asks for it itself.
+            // The browser screens read the answer once at mount, usually before that probe ran: tell them how it ended.
+            WebViewSupport.settledListener = { ok -> sendEvent("onWebViewChanged", mapOf("available" to ok)) }
+            WebViewSupport.warmWhenIdle()
             FilterStore.listener = { body -> sendEvent("onFilterStatus", body) }
             // Not on a phone without a WebView (no browser to block for), nor with little memory: there it loads when the
             // browser first opens.
@@ -258,6 +254,7 @@ class MaglevEngineModule : Module() {
             context?.let { AppIconManager.applyPending(it) }
             EngineHost.emitter = null
             FilterStore.listener = null
+            WebViewSupport.settledListener = null
             pendingPick?.resolve(mapOf("ok" to true, "cancelled" to true))
             pendingPick = null
         }
@@ -662,7 +659,8 @@ class MaglevEngineModule : Module() {
         AsyncFunction("getPermissionStatus") { promise: Promise ->
             val c = context
             promise.resolve(
-                if (c == null) Json.failure("ENGINE_UNAVAILABLE", "Module is not attached") else PermissionHelper.status(c),
+                if (c == null) Json.failure("ENGINE_UNAVAILABLE", "Module is not attached")
+                else PermissionHelper.status(c).also { legacyAccessMayHaveChanged(c, it) },
             )
         }
         AsyncFunction("requestNotifications") { promise: Promise ->
@@ -1484,8 +1482,30 @@ class MaglevEngineModule : Module() {
             return
         }
         if (isNotification) PermissionHelper.markNotificationsAsked(c)
-        perms.askForPermissions(PermissionsResponseListener { promise.resolve(PermissionHelper.status(c)) }, permission)
+        perms.askForPermissions(PermissionsResponseListener {
+            val status = PermissionHelper.status(c)
+            promise.resolve(status)
+            if (!isNotification) legacyAccessMayHaveChanged(c, status)
+        }, permission)
     }
+
+    /**
+     * On Android 9 and older the default folder is Download/Maglev only while storage access is granted, so the folder's
+     * .nomedia and the status the screens hold (read before the grant) must be redone when access changes. It runs from
+     * the permission answer and from every permission read (the app reads it on each return to the foreground), so a
+     * grant made in system settings is covered too. The last answer is remembered, so a change is acted on once.
+     */
+    private fun legacyAccessMayHaveChanged(c: Context, status: Map<String, Any?>) {
+        val now = status["legacyStorage"] as? String ?: return
+        val before = lastLegacyAccess.getAndSet(now)
+        if (before == null || before == now) return
+        EngineHost.scope.launch {
+            com.maglev.engine.storage.GalleryHide.apply(c)
+            EngineHost.emitStorageStatus(probeTypes = true)
+        }
+    }
+
+    private val lastLegacyAccess = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
     private fun startFolderPicker(promise: Promise, saveAsDefault: Boolean, initialPath: String? = null) {
         if (pendingPick != null) {

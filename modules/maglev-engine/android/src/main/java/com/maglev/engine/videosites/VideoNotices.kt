@@ -146,7 +146,7 @@ object VideoNotices {
         val nid = resultId(id, allAdded)
         val b = NotificationCompat.Builder(c, if (allAdded) CH_COMPLETED else CH_NEEDS_YOU)
             .setSmallIcon(if (allAdded) R.drawable.ic_tile_maglev else android.R.drawable.stat_sys_warning)
-            .setContentTitle(QueueText.result(state, counts, q.optBoolean("batch")))
+            .setContentTitle(QueueText.result(state, counts, q.optBoolean("batch"), VideoHosts.isMusic(c, q.optString("pageUrl"))))
             .setAutoCancel(true)
             .setCategory(if (allAdded) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
             .setContentIntent(open(c, queueRoute(id), nid))
@@ -227,7 +227,7 @@ object QueueText {
     }
 
     /** "Already in Maglev" counts as added: the video is there. */
-    fun result(state: String, n: Counts, batch: Boolean = false): String = when {
+    fun result(state: String, n: Counts, batch: Boolean = false, songs: Boolean = false): String = when {
         state == "full" -> "Storage full. Added ${n.added} of ${n.total}."
         state == "stopped" -> "Stopped. Added ${n.added} of ${n.total}."
         batch -> if (n.notAdded == 0) {
@@ -237,7 +237,8 @@ object QueueText {
             "Added ${n.added} of ${n.total}. $couldnt"
         }
         else -> if (n.notAdded == 0) {
-            if (n.total == 1) "Added 1 video." else "Added all ${n.total} videos."
+            val what = if (songs) "song" else "video"
+            if (n.total == 1) "Added 1 $what." else "Added all ${n.total} ${what}s."
         } else {
             val couldnt = if (n.notAdded == 1) "1 couldn't be downloaded." else "${n.notAdded} couldn't be downloaded."
             "Added ${n.added} of ${n.total}. $couldnt"

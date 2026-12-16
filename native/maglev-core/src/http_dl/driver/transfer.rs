@@ -68,8 +68,16 @@ impl Downloads {
                 self.dispatch(&id, Event::ProbeAuth);
             }
             Err(ProbeFail::Status(s, _)) => {
-                self.update(&id, |r, _| r.status = Some(s));
-                self.dispatch(&id, Event::ProbeStatus);
+                let is_stream = self
+                    .update(&id, |r, _| {
+                        r.status = Some(s);
+                        r.stream.is_some()
+                    })
+                    .unwrap_or(false);
+                // Stream links (including joined parts whose audio link lives in memory only) treat 404 and 410
+                // as expired links (`LINK_EXPIRED`), matching `handle_status` in `transfer_stream`.
+                let ev = if is_stream && matches!(s, 404 | 410) { Event::ProbeAuth } else { Event::ProbeStatus };
+                self.dispatch(&id, ev);
             }
             Err(ProbeFail::Html) | Err(ProbeFail::Playlist) => {
                 self.dispatch(&id, Event::ProbeHtml { url_looks_like_file: true });

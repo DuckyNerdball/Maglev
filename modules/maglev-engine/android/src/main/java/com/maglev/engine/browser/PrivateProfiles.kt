@@ -24,6 +24,14 @@ object PrivateProfiles {
     /** Every private profile's name starts with this; [sweep] deletes only such names. */
     const val PREFIX = "private-"
 
+    /**
+     * Names this process's sessions apart from a crashed earlier process that had the same pid: its leftovers must still
+     * be swept, so a pid alone can't tell them from ours.
+     */
+    private val token = java.util.UUID.randomUUID().toString().take(8)
+
+    private fun ownPrefix(): String = "$PREFIX${android.os.Process.myPid()}-$token-"
+
     private val lock = Any()
     private var open = 0
     private var session = 0
@@ -56,14 +64,14 @@ object PrivateProfiles {
     fun isPrivateName(name: String?): Boolean = name != null && name.startsWith(PREFIX)
 
     /**
-     * A private view is being created: the profile name for it. `private-<process id>-<n>`; `n` is new each time the number
+     * A private view is being created: the profile name for it. `private-<process id>-<token>-<n>`; `n` is new each time the number
      * of private views goes from 0 to 1, so a later private session in the same process starts empty. Views created while
      * another is open share the session's profile. Pair every call with [viewClosed] (also when `setProfile` throws).
      */
     fun viewOpened(): String = synchronized(lock) {
         if (open == 0) session++
         open++
-        "$PREFIX${android.os.Process.myPid()}-$session"
+        "${ownPrefix()}$session"
     }
 
     /**
@@ -82,7 +90,7 @@ object PrivateProfiles {
     }
 
     /** The profile name the open private views share, or null when none is open. */
-    private fun liveName(): String? = synchronized(lock) { if (open > 0) "$PREFIX${android.os.Process.myPid()}-$session" else null }
+    private fun liveName(): String? = synchronized(lock) { if (open > 0) "${ownPrefix()}$session" else null }
 
     /** Main thread. Deletes [name] unless a view of the live session uses it. */
     private fun deleteIfUnused(name: String) {
@@ -117,7 +125,7 @@ object PrivateProfiles {
     }
 
     /**
-     * `ProfileDelete`, at `EngineHost`'s start before any WebView exists in the process (and only when the WebView loads:
+     * `ProfileDelete`, from [WebViewSupport.warmWhenIdle] a moment after start (and only when the WebView loads:
      * with none there are no profiles to delete, and asking would break androidx.webkit): deletes every profile whose name
      * starts with [PREFIX] (the sessions of earlier processes). Runs on the main thread (posts there from another); holds
      * no lock. A throw (a living WebView uses the profile, or it was loaded) leaves that profile for the next start.
@@ -129,6 +137,8 @@ object PrivateProfiles {
                 val store = ProfileStore.getInstance()
                 for (name in store.allProfileNames) {
                     if (!isPrivateName(name)) continue
+                    // The sweep can run after this process's first private view opened: leave its own sessions alone.
+                    if (name.startsWith(ownPrefix())) continue
                     try {
                         store.deleteProfile(name)
                     } catch (t: Throwable) {

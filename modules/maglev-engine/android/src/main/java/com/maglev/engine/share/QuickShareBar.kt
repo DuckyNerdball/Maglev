@@ -111,7 +111,7 @@ class QuickShareBar(private val context: Context, private val palette: CardPalet
     companion object {
         /** How long the bar stays with nobody touching it. */
         const val SHOW_MS = 4_000L
-        /** After Undo: "Cancelled", then the bar closes. */
+        /** After Undo: "Canceled", then the bar closes. */
         const val CANCELLED_MS = 1_500L
 
         /**

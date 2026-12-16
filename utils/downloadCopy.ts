@@ -594,6 +594,9 @@ export function actionRoute(kind: DownloadActionKind, route?: string | null): st
   return null;
 }
 
+const NO_CONNECTION_TITLE = 'No connection';
+const NO_CONNECTION_BODY = 'Check your connection, then try again.';
+
 /** What the add screen says when checking a link fails, and what its main button does. */
 export function probeErrorView(
   code: string | undefined,
@@ -601,8 +604,10 @@ export function probeErrorView(
   httpStatus?: number | null,
   /** 'sheet': a sheet in the browser, which has no field to paste into, so the lines send people back to the page. */
   where: 'add' | 'sheet' = 'add',
-): { body: string; primary: 'pasteAnother' | 'retry' | 'blocked' | 'allowDevice' } {
+): { body: string; primary: 'pasteAnother' | 'retry' | 'blocked' | 'allowDevice'; title?: string } {
   const k = (code ?? '').toUpperCase();
+  // No connection says nothing is wrong with the link, so the page must not blame it.
+  if (k === 'NETWORK') return { title: NO_CONNECTION_TITLE, body: NO_CONNECTION_BODY, primary: 'retry' };
   if (where === 'sheet') {
     if (k === 'NOT_A_FILE') return { body: 'This is a web page, not a file. Open the page and use its own download button.', primary: 'pasteAnother' };
     if (k === 'AUTH_REQUIRED') return { body: 'This site wants you to sign in. Sign in on the site, then use its download button again.', primary: 'pasteAnother' };

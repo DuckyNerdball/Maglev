@@ -1709,10 +1709,11 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "notifications-downloads",
-    "Downloads in notifications",
+    "How downloads look in notifications",
     "notifications",
     "Notifications",
     [
+      "downloads in notifications",
       "one summary",
       "one per download",
       "each download",
@@ -2495,6 +2496,9 @@ const ALL_SETTINGS: SettingEntry[] = [
       "attempts",
       "error",
       "auto retry",
+      "custom",
+      "minutes",
+      "wait",
     ],
     "Link downloads",
   ),
@@ -2508,9 +2512,9 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "licenses-read",
-    "Read the licence",
+    "Read the license",
     "licenses",
-    "Licences",
+    "Licenses",
     [
     "licence",
     "license",
@@ -2524,7 +2528,7 @@ const ALL_SETTINGS: SettingEntry[] = [
     "licenses-built-with",
     "Built with",
     "licenses",
-    "Licences",
+    "Licenses",
     [
     "libraries",
     "packages",
@@ -2550,7 +2554,7 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "about-open-source-licence",
-    "Open-source licence",
+    "Open-source license",
     "about",
     "About",
     [

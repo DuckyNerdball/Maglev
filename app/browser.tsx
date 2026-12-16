@@ -100,8 +100,26 @@ import { hostAllowed, type PopupRequest, type PopupsState } from '../utils/brows
 import { hostOf, isAllowedHost, noticeAllowed, siteKey, toBrowserUrl, toggleAllowedHost } from '../utils/browserUrl';
 import { recordPopupBlockStored } from '../utils/browser/popupLog';
 import { browserSettingsCopy } from '../constants/browserSettingsCopy';
-/** The top bar's bare pressables report to the debug actions in pull request builds; elsewhere this is the plain Pressable. */
-const Pressable = withDebugPress(GesturePressable);
+/**
+ * A gesture-handler press that a screen reader can make too: its double tap sends no touch, and inside the bar's own
+ * gestures the press then never fires. The activate action runs the same onPress.
+ */
+function BarPressable({ onPress, disabled, ...rest }: Omit<React.ComponentProps<typeof GesturePressable>, 'onPress'> & { onPress: () => void }) {
+  return (
+    <GesturePressable
+      {...rest}
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityActions={[{ name: 'activate' }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'activate' && !disabled) onPress();
+      }}
+    />
+  );
+}
+
+/** The top bar's bare pressables report to the debug actions in pull request builds; elsewhere this is the plain BarPressable. */
+const Pressable = withDebugPress(BarPressable);
 
 
 /** The site's pop-up choice in the ⋮ menu: Ask (neither list), Allow (allow list), Block (block list). */
@@ -1238,6 +1256,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       // A video belongs to the page it plays on; any other file only when the page is the file itself.
       pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) ? item.pageTitle || (isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
       mime: item.mime,
+      ...(item.kind === 'video' ? { video: true } : {}),
       referer: item.referer,
       ...(item.noReferer ? { noReferer: true } : {}),
       userAgent: item.userAgent || page?.userAgent || '',
@@ -1415,8 +1434,14 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     haptic('select');
   };
 
+  // The tab list is drawn over the browser, not in a modal, so a screen reader would still reach the address bar and
+  // the pages behind it. Hiding them while it is open keeps focus inside the list.
+  const behindSwitcher = switcherOpen ? ({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const) : null;
+
   return (
     <SafeAreaView style={styles.root} edges={inTab ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>
+      {/* Not collapsable: the props that hide it come and go, and the header must not be re-parented by that mid-swipe. */}
+      <View collapsable={false} {...behindSwitcher}>
       {findOpen ? (
         <FindBar
           result={findResult}
@@ -1566,14 +1591,23 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
               {hasBlockedRedirect ? <Text style={styles.redirectLabel}>{siteSheetCopy.redirectBlocked}</Text> : null}
             </Pressable>
           ) : null}
-          {/* Idle, the address is a plain label that can never take focus. AddressSwipe's tap calls startEditing. */}
-          <View pointerEvents="none" style={styles.addressInput}>
+          {/* Idle, the address is a plain label that can never take focus. AddressSwipe's tap calls startEditing; a screen
+              reader's double tap has no touch to hand it, so the activate action calls it too. The value carries the
+              address, which a bare "Address" label would hide. box-none, not none: exploring by touch finds only what a
+              touch can reach. */}
+          <View pointerEvents="box-none" style={styles.addressInput}>
             <Text
               style={[styles.idleLabel, !idleText && styles.idlePlaceholder]}
               numberOfLines={1}
+              accessible
               accessibilityRole="button"
               accessibilityLabel="Address"
+              accessibilityValue={{ text: idleText || 'Search or type an address' }}
               accessibilityHint="Double tap to type an address"
+              accessibilityActions={[{ name: 'activate' }]}
+              onAccessibilityAction={(e) => {
+                if (e.nativeEvent.actionName === 'activate' && ready) startEditing();
+              }}
             >
               {idleText || 'Search or type an address'}
             </Text>
@@ -1581,12 +1615,13 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         </View>
         </AddressSwipe>
       )}
-      <View style={styles.progress}>{loading ? <ProgressBar progress={(page?.progress ?? 0) / 100} indeterminate={!page || page.progress <= 0} /> : null}</View>
+      </View>
+      <View style={styles.progress} {...behindSwitcher}>{loading ? <ProgressBar progress={(page?.progress ?? 0) / 100} indeterminate={!page || page.progress <= 0} /> : null}</View>
 
       {/* "Get a new link from the page": says what to tap, and Cancel puts the download back as it was. It sits above the
           page in the column, not over it: a page's own heading would draw on top of an overlay. */}
       {relink.target ? (
-        <View style={styles.relinkBanner}>
+        <View style={styles.relinkBanner} {...behindSwitcher}>
           <Banner
             tone="info"
             title={RELINK.waitingTitle}
@@ -1598,7 +1633,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
           />
         </View>
       ) : null}
-      <View style={styles.body} onLayout={(e: LayoutChangeEvent) => (pageWidth.value = e.nativeEvent.layout.width)}>
+      <View style={styles.body} {...behindSwitcher} onLayout={(e: LayoutChangeEvent) => (pageWidth.value = e.nativeEvent.layout.width)}>
         {tabsState && isOwner
           ? liveTabs(tabsState)
               .filter((t) => !isBlank(t))
@@ -1766,6 +1801,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         ) : null}
       </View>
 
+      <View collapsable={false} {...behindSwitcher}>
       {isOwner && group && tabsState ? (
         <GroupStrip
           group={group}
@@ -1780,6 +1816,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         />
       ) : null}
       {isOwner && activeSignInSite ? <SignInBar privateOn={prefs.privateBrowsing} busy={signInBusy} onDone={() => void finishSignIn(activeSignInSite)} /> : null}
+      </View>
 
       <FoundTray visible={trayOpen} items={found} userAgent={page?.userAgent ?? ''} onRemove={removeOne} onClear={clearAll} transfers={transfers} onOpenTransfer={openTransfer} onScanAgain={scanAgain} onDownloadSelected={(items) => { setTrayOpen(false); setBatchItems(items); }} undo={undo} onUndo={undoDismiss} onClose={() => setTrayOpen(false)} onPick={pickFile} onPickStream={(item) => { setTrayOpen(false); setStreamItem(item); }} />
       <BatchSheet items={batchItems} onClose={() => setBatchItems(null)} onStart={(items) => void runBatchFor(items)} />

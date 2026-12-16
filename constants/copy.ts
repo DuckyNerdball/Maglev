@@ -191,7 +191,7 @@ export const banners = {
   },
   storage: {
     folderAccessLost: { title: 'Folder access lost', body: 'Maglev can no longer write to your chosen folder.' },
-    appStorageFallback: { title: 'Files are saved in app storage', body: "The download folder isn't available right now." },
+    appStorageFallback: { title: 'Files are saved in app storage', body: 'Choose a folder to save them where your file manager can see them.' },
   },
   browser: {
     installer: { title: 'This is an app installer', body: 'Only download it if you trust the site.' },
@@ -242,6 +242,8 @@ export const banners = {
 // ---------------------------------------------------------------------------------------------
 /** Prompt shown when switched-off sources could have answered. */
 export const SEARCH_TURN_ON_MORE = 'Turn on more sources';
+/** The button on the idle Search screen that opens Settings → Search sources. */
+export const SEARCH_ADD_SOURCES = 'Add sources';
 export const offSourcesSentence = (k: number): string => (k === 1 ? '1 more source is off.' : `${k} more sources are off.`);
 
 export const empty = {
@@ -267,9 +269,10 @@ export const empty = {
     noSource: { title: 'No source covers this category', body: 'Turn on a source that searches it.' },
     /** Every source is off, so no category (including All) can be searched. */
     noneOn: { title: 'No sources are on', body: 'Turn on a source in Settings → Search sources.' },
-    idle: (sources: number | string) => ({
+    /** `canAdd`: some source is still off and can be turned on, so the body points at the Add sources button. */
+    idle: (sources: number | string, canAdd = false) => ({
       title: `Search ${toName(sources)} ${Number(sources) === 1 ? 'source' : 'sources'} at once`,
-      body: 'Tap the box to see your recent searches.',
+      body: canAdd ? 'Add more sources for wider results. Tap the box for recent searches.' : 'Tap the box to see your recent searches.',
     }),
     noAnswer: { title: 'No source answered', body: 'Check your connection or try other sources.' },
     /** `off`: the sources that are switched off and could have answered. */
@@ -290,6 +293,8 @@ export const empty = {
     timedOutMagnet: 'No peers answered in time. Retry, or add it anyway and Maglev keeps looking.',
     timedOutFile: 'No peers answered in time.',
     readFailed: { title: "Couldn't read this torrent" },
+    /** A .torrent another app handed over could not be read (Android only shares it for a moment): the picker is the way out. */
+    fileUnreadable: { title: "Couldn't read this file", body: 'Pick it again.' },
   },
   addDownload: {
     waitingForNetwork: { title: 'Waiting for Wi-Fi' },
@@ -449,8 +454,10 @@ export const historyCopy = {
       'Off: sites you allow or block in a private tab go back to normal when you leave private browsing.',
     save: 'Save history',
     saveSubtitle: 'Keeps the pages you open on this phone.',
+    savePrivateNote: 'Nothing is saved while Private browsing is on.',
     suggest: 'Suggest from history',
     suggestSubtitle: 'Shows matching pages while you type an address.',
+    suggestPrivateNote: 'Hidden while Private browsing is on.',
     clearOnClose: 'Clear history when Maglev closes',
     clearOnCloseSubtitle: 'Clears history when you close Maglev, and again when it next starts.',
     open: 'History',
@@ -560,7 +567,7 @@ export const browserTabs = {
     editGroup: 'Edit group',
     nameLabel: 'Name',
     namePlaceholder: 'Optional',
-    colourLabel: 'Colour',
+    colourLabel: 'Color',
     create: 'Create group',
     done: 'Done',
     count: (n: number) => (n === 1 ? '1 tab' : `${n} tabs`),
@@ -572,7 +579,7 @@ export const browserTabs = {
     openInGroup: 'Open in new tab in group',
     newTabInGroup: 'New tab in group',
     rename: 'Rename',
-    changeColour: 'Change colour',
+    changeColour: 'Change color',
     ungroup: 'Ungroup',
     deleteGroup: 'Delete group',
     menuLabel: 'Group options',
@@ -593,12 +600,12 @@ export const browserTabs = {
       yellow: 'Yellow',
       green: 'Green',
       cyan: 'Cyan',
-      grey: 'Grey',
+      grey: 'Gray',
     },
     cardLabel: (name: string, n: number, colour: string) =>
       name ? `${name}, group, ${n === 1 ? '1 tab' : `${n} tabs`}, ${colour.toLowerCase()}` : `Group, ${n === 1 ? '1 tab' : `${n} tabs`}, ${colour.toLowerCase()}`,
     deleteGroupLabel: (name: string) => (name ? `Delete group ${name}` : 'Delete group'),
-    colourDotLabel: (colour: string) => `Colour: ${colour.toLowerCase()}. Change colour`,
+    colourDotLabel: (colour: string) => `Color: ${colour.toLowerCase()}. Change color`,
     titleLabel: (title: string) => `${title}. Rename group`,
     newTabInLabel: (name: string) => (name ? `New tab in ${name}` : 'New tab in group'),
     stripGroupLabel: (name: string, n: number) => `${name ? `${name} group` : 'Group'}, ${n === 1 ? '1 tab' : `${n} tabs`}. Show group`,
@@ -1087,7 +1094,7 @@ export const statsCopy = {
     video: 'Video', audio: 'Audio only', photo: 'Photos',
     videos: (n: number) => (n === 1 ? 'video' : 'videos'), tracks: (n: number) => (n === 1 ? 'track' : 'tracks'), photosUnit: (n: number) => (n === 1 ? 'photo' : 'photos'),
     lowest: '480p or less', original: 'Original',
-    favouriteNote: 'Lime squares are your favourite in each group.',
+    favouriteNote: 'Lime squares are your favorite in each group.',
   },
   speed: {
     title: 'Speed corner', scope: 'for the nerds',
@@ -1156,7 +1163,7 @@ export const statsCopy = {
     p1: 'Platform 1 · Torrents', p2: 'Platform 2 · Network', p3: 'Platform 3 · Reliability', p4: 'Platform 4 · Time',
     downloaded: 'Downloaded', uploaded: 'Uploaded', ratio: 'Share ratio',
     wifi: 'Over Wi-Fi', mobile: 'Over mobile data', boost: 'Boost mode mobile bytes', debrid: 'Through debrid',
-    firstTry: 'Finished first try', retried: 'Retried', failed: 'Failed', cancelled: 'Cancelled',
+    firstTry: 'Finished first try', retried: 'Retried', failed: 'Failed', cancelled: 'Canceled',
     downloading: 'Downloading', avgWait: 'Average wait to finish', kept: 'Records kept',
   },
   tabsLabel: 'Range', prev: (k: string) => `Previous ${k}`, next: (k: string) => `Next ${k}`,
@@ -1285,7 +1292,7 @@ export const quickShareCopy = {
   bar: {
     startsLater: 'It starts when you open the app.',
     already: 'Already adding this video',
-    cancelled: 'Cancelled',
+    cancelled: 'Canceled',
     undo: 'Undo',
     open: 'Open',
   },
@@ -1974,6 +1981,22 @@ export const PLAYLIST_COPY = {
   cancelJob: 'Cancel',
 } as const;
 
+/** The same screen on a music site's album or set: songs, not videos. Only the words that name the items differ. */
+const PLAYLIST_SONGS_COPY = {
+  ...PLAYLIST_COPY,
+  title: 'Choose songs',
+  reading: 'Reading the list…',
+  readFailedTitle: "Couldn't read this list",
+  pickAtLeastOne: 'Pick at least one song',  download: (n: number) => `Download ${n} ${n === 1 ? 'song' : 'songs'}`,
+  capNote: (limit: number, picked: number) =>
+    `Only the first ${limit.toLocaleString('en-US')} of ${picked.toLocaleString('en-US')} songs are added at once. Pick the rest again afterwards.`,
+} as const;
+
+/** The Choose videos words for a video list, or the song words for a music list. */
+export function playlistCopy(music: boolean): typeof PLAYLIST_COPY | typeof PLAYLIST_SONGS_COPY {
+  return music ? PLAYLIST_SONGS_COPY : PLAYLIST_COPY;
+}
+
 // region sign-in
 /**
  * Sign-in for video sites: every word a screen shows about it. Built from codes only (never an engine message or a
@@ -2310,11 +2333,11 @@ export const audioCopy = {
 
 /** Download notifications: the menu row that gives one download its own notification, and Stop Maglev (the row in Settings and in the Transfers menu, and its confirmation). */
 export const notificationsCopy = {
-  downloadsTitle: 'Downloads in notifications',
+  downloadsTitle: 'How downloads look in notifications',
   summaryTitle: 'One summary',
-  summaryBody: 'One calm notification for everything.',
+  summaryBody: 'One notification lists everything that is downloading, with one bar for all of it.',
   eachTitle: 'One per download',
-  eachBody: 'A notification for each download, up to 5.',
+  eachBody: 'Each download gets its own notification with its own bar, Pause and Cancel. Up to 5.',
   bigTitle: 'Own notification for big downloads',
   bigBody: 'Downloads over 1 GB get their own notification.',
   followTitle: 'Show in notifications',
@@ -2336,35 +2359,31 @@ export const notificationsCopy = {
  * one "name · percent" row per file, so the preview does the same.
  */
 export const notificationPreviewCopy = {
-  summaryTitle: '3 on the way · 12.4 MB/s · about 4 min left',
-  eachSummaryTitle: '3 on the way',
-  eachSummaryText: 'Each has its own notification',
+  summaryTitle: '4 on the way · 12.4 MB/s · about 4 min left',
   bigSummaryTitle: '2 on the way · 9.1 MB/s · about 3 min left',
   files: [
-    { file: 'Holiday video.mp4', pct: 72, text: '72% · 5.2 MB/s · 2 min left' },
-    { file: 'Album.zip', pct: 41, text: '41% · 3.9 MB/s · 4 min left' },
-    { file: 'Linux.iso', pct: 18, text: '18% · 3.3 MB/s · 21 min left' },
+    { file: 'Holiday video.mp4', pct: 72, text: '72% · 5.2 MB/s' },
+    { file: 'Album.zip', pct: 41, text: '41% · 3.9 MB/s' },
+    { file: 'Linux.iso', pct: 18, text: '18% · 3.3 MB/s' },
+    { file: 'Podcast.mp3', pct: 9, text: '9% · 1.2 MB/s' },
   ],
-  /** Shorter words for the half-width previews in the notifications sheet, so no line is cut off. */
-  compact: {
-    summaryTitle: '3 on the way',
-    bigSummaryTitle: '2 on the way',
-    eachText: 'One each',
-    files: [
-      { file: 'Video', pct: 72 },
-      { file: 'Album', pct: 41 },
-      { file: 'ISO', pct: 18 },
-    ],
-  },
   pauseAll: 'Pause all',
   openMaglev: 'Open Maglev',
-  example: 'Example',
+  previewLabel: 'How it looks in your notifications',
   pause: 'Pause',
   cancel: 'Cancel',
   appName: 'Maglev',
   spokenSummary: 'One notification shows everything that is downloading.',
   spokenSummaryBig: 'One notification shows everything that is downloading, and big downloads get their own.',
   spokenEach: 'Each download gets its own notification with its own progress bar.',
+} as const;
+
+/** Asked when an "Open Feeds" button is used while the Feeds tab is turned off. */
+export const feedsTabOffCopy = {
+  title: 'Feeds is turned off',
+  body: 'Show the Feeds tab to see your feeds and add new ones.',
+  show: 'Show Feeds tab',
+  notNow: 'Not now',
 } as const;
 
 /** The header menu on the Transfers tab. */
@@ -2422,7 +2441,7 @@ export const copiedCopy = {
 
 /** The line under the Add a link field: what Maglev recognised, before the person taps anything. */
 export const recognisedCopy = {
-  line: (what: string) => `Recognised: ${what}`,
+  line: (what: string) => `Recognized: ${what}`,
   /** A video page: "YouTube video". Posts and songs are named by the site's own word. */
   video: (site: string) => `${site} video`,
   post: (site: string) => `${site} post`,

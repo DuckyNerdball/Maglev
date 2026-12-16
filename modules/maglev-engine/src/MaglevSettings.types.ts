@@ -31,12 +31,18 @@ export type BatteryCutoffThreshold = number; // whole percent 0 to 100; 0 = disa
 export type SeedingRatioLimit = 0 | 1.0 | 1.5 | 2.0 | 3.0; // 0 = unlimited
 export type SeedingDurationLimit = 0 | 3600 | 21600 | 86400; // 0 = unlimited, 1h, 6h, 24h
 export type AutoRetryMode = 'off' | 'after';
-export type AutoRetryDelayMin = 1 | 5 | 15 | 60;
+/** Whole minutes to wait before a failed download tries again, 1 to AUTO_RETRY_MAX_MIN. */
+export type AutoRetryDelayMin = number;
 /** "Stop waiting for peers after", minutes. 0 = never. */
 export type PeerTimeoutMins = 0 | 10 | 30 | 60 | 360;
 export const PEER_TIMEOUT_OPTIONS: readonly PeerTimeoutMins[] = [10, 30, 60, 360, 0];
 export const DEFAULT_PEER_TIMEOUT_MINS: PeerTimeoutMins = 10;
-export const AUTO_RETRY_DELAYS: readonly AutoRetryDelayMin[] = [1, 5, 15, 60];
+/** The stops on the slider. Any whole number of minutes up to the max can also be typed. */
+export const AUTO_RETRY_DELAYS: readonly AutoRetryDelayMin[] = [1, 5, 15, 30, 60];
+/** One day. WorkManager takes any delay; a longer wait would feel like the setting does nothing. */
+export const AUTO_RETRY_MAX_MIN = 1440;
+export const isAutoRetryDelay = (n: unknown): n is AutoRetryDelayMin =>
+  typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= AUTO_RETRY_MAX_MIN;
 export type PortForwardingStatus = 'MAPPED' | 'MAPPING' | 'DISABLED' | 'FAILED';
 
 export interface ProxyConfig {

@@ -37,7 +37,7 @@ object StreamLinkRefresh {
         val page = outer ?: frameUrl
         val sites = listOfNotNull(hostOf(frameUrl), hostOf(page))
         val html = try {
-            fetch(page, userAgent, if (RegistrableHost.same(hostOf(page), hostOf(frameUrl))) cookie else null, if (outer != null) null else referer, readMs)
+            fetch(page, userAgent, cookie, frameUrl, if (outer != null) null else referer, readMs)
         } catch (e: IllegalArgumentException) {
             return Json.failure("INVALID_SOURCE", "That page address isn't one Maglev can read.")
         } catch (e: java.net.SocketTimeoutException) {
@@ -49,7 +49,7 @@ object StreamLinkRefresh {
         // The player is often an iframe of the page: read those too, a few at most, the player's own site first.
         for (src in iframeSources(html, page, sites).take(MAX_IFRAMES)) {
             val inner = try {
-                fetch(src, userAgent, if (RegistrableHost.same(hostOf(src), hostOf(frameUrl))) cookie else null, page, readMs)
+                fetch(src, userAgent, cookie, frameUrl, page, readMs)
             } catch (e: Exception) {
                 continue
             }
@@ -107,8 +107,11 @@ object StreamLinkRefresh {
     private fun pathOf(url: String): String? = try { URI(url).rawPath?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
     private fun hostOf(url: String): String? = try { URI(url).host?.lowercase() } catch (_: Exception) { null }
 
-    private fun fetch(start: String, ua: String, cookie: String?, referer: String?, readMs: Int): String {
+    /** Reads [start], following redirects. [cookie] is the one the browser holds for [cookieUrl]. */
+    private fun fetch(start: String, ua: String, cookie: String?, cookieUrl: String, referer: String?, readMs: Int): String {
         var url = start
+        // An address that isn't a web page's owns no cookie; the page itself can still be read.
+        val owner = try { URL(cookieUrl) } catch (_: Exception) { null }
         for (hop in 0..MAX_REDIRECTS) {
             val u = URL(url)
             require(u.protocol == "http" || u.protocol == "https")
@@ -122,7 +125,10 @@ object StreamLinkRefresh {
                 conn.setRequestProperty("User-Agent", ua)
                 conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
                 if (!referer.isNullOrBlank()) conn.setRequestProperty("Referer", referer)
-                if (!cookie.isNullOrBlank()) conn.setRequestProperty("Cookie", cookie)
+                // Asked again on every hop: another site must not receive the cookie, and neither must a plain http
+                // address when it belongs to an https page, where anyone on the network could read it.
+                val ownSite = owner != null && RegistrableHost.sameSite(u.host, owner.host) && (u.protocol == "https" || owner.protocol == "http")
+                if (ownSite && !cookie.isNullOrBlank()) conn.setRequestProperty("Cookie", cookie)
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val loc = conn.getHeaderField("Location") ?: throw IllegalStateException("redirect without target")

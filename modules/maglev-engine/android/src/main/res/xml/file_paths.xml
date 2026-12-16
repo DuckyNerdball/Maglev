@@ -2,6 +2,10 @@
 <paths>
     <!-- Public Download/Maglev and any custom folder resolved to a direct path -->
     <external-path name="external_storage" path="." />
+    <!-- A direct folder on an SD card or USB drive (/storage/XXXX-XXXX/...): external-path covers only the primary
+         volume, so Open and Share failed for those files. FileProvider picks the longest matching root, so the
+         primary volume still goes through external_storage. Only files Maglev hands out by URI are readable. -->
+    <root-path name="removable_storage" path="storage/" />
     <!-- App-specific external files, including Download/Maglev fallback and Staging -->
     <external-files-path name="external_files" path="." />
     <!-- Internal staging if no external storage exists -->

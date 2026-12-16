@@ -542,16 +542,20 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
      * the page itself follows are not Maglev's requests; the page script covers what those pages can read. The old DNT
      * header is not sent: it is deprecated and only adds a fingerprinting signal.
      */
-    private fun loadMain(url: String) {
+    private fun loadMain(url: String, typed: Boolean = true) {
         navigationUrl = url
         val headers = linkedMapOf<String, String>()
         if (globalPrivacyControl) headers += "Sec-GPC" to "1"
-        val sentReferer = referrerFor(url)
-        typedLoad = true
-        loadReferer = sentReferer
-        typedUrls.clear()
-        typedUrls += typedKey(url)
-        sentReferer?.let { headers += "Referer" to it }
+        if (typed) {
+            val sentReferer = referrerFor(url)
+            typedLoad = true
+            loadReferer = sentReferer
+            typedUrls.clear()
+            typedUrls += typedKey(url)
+            sentReferer?.let { headers += "Referer" to it }
+        } else if (typedLoad) {
+            typedUrls += typedKey(url)
+        }
         if (headers.isEmpty()) webView.loadUrl(url) else webView.loadUrl(url, headers)
     }
 
@@ -2342,19 +2346,17 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             }
             // Like Chrome's HTTPS-Upgrades: a redirect hop stays inside the pending try; any other new navigation replaces it.
             val pending = upgrade
-            val url = uri.toString()
+            val rawUrl = uri.toString()
             // `$removeparam`: a GET navigation to a page with blocking on loads the address without the tracking parameters.
             // Only the main frame: a WebView can't send a subresource anywhere else. Nothing waits here, this is the UI thread.
-            if ((scheme == "http" || scheme == "https") && (request.method ?: "GET").equals("GET", ignoreCase = true) && blockingOn(uri.host)) {
+            val rewritten = if ((scheme == "http" || scheme == "https") && (request.method ?: "GET").equals("GET", ignoreCase = true) && blockingOn(uri.host)) {
+                val url = rawUrl
                 val clean = FilterStore.rewriteUrl(url, url)
-                if (clean != null) {
-                    redirectInFlight = false
-                    // The cleaned address is what loads, so a failure there still belongs to the redirect.
-                    if (request.isRedirect) redirectTarget = clean
-                    mainHandler.post { if (!destroyed) loadMain(clean) }
-                    return true
-                }
+                clean
+            } else {
+                null
             }
+            val url = rewritten ?: rawUrl
             if (scheme == "http") {
                 if (request.isRedirect && pending != null) {
                     if (pending.hosts.any { HttpsFirst.isLoop(it, url) } || url in pending.seen) {
@@ -2372,11 +2374,17 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                         redirectInFlight = false
                         // The upgraded address is what loads, so a failure there still belongs to the redirect.
                         redirectTarget = https
-                        mainHandler.post { if (!destroyed) loadMain(https) }
+                        mainHandler.post { if (!destroyed) loadMain(https, typed = false) }
                         return true
                     }
                     // A hop that can't be upgraded (excluded host) loads as http; the try ends because the page went elsewhere.
                     cancelUpgrade()
+                    if (rewritten != null) {
+                        redirectInFlight = false
+                        redirectTarget = rewritten
+                        mainHandler.post { if (!destroyed) loadMain(rewritten, typed = false) }
+                        return true
+                    }
                     navigationUrl = url
                     return false
                 }
@@ -2387,7 +2395,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                     upgrade = HttpsTry(host, https, url)
                     armUpgradeTimeout()
                     redirectInFlight = false
-                    mainHandler.post { if (!destroyed) loadMain(https) }
+                    if (request.isRedirect) redirectTarget = https
+                    mainHandler.post { if (!destroyed) loadMain(https, typed = false) }
                     return true
                 }
             }
@@ -2395,6 +2404,14 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                 // An https hop inside the try keeps it (its failure or commit is recognised); anything else replaces it.
                 if (request.isRedirect && scheme == "https") HttpsFirst.hostOf(url)?.let { pending.hosts.add(HttpsFirst.bareHost(it)) }
                 else cancelUpgrade()
+            }
+            if (rewritten != null) {
+                val clean = rewritten
+                redirectInFlight = false
+                // The cleaned address is what loads, so a failure there still belongs to the redirect.
+                if (request.isRedirect) redirectTarget = clean
+                mainHandler.post { if (!destroyed) loadMain(clean, typed = false) }
+                return true
             }
             navigationUrl = url
             return false

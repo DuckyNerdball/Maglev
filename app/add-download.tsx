@@ -37,7 +37,7 @@ import { videoSitesCopy } from '../constants/selfUpdateCopy';
 import { joinTrayIfShowing } from '../components/search/AddedTray';
 import {
   applySoundQuality, baseNameProblem, buildVideoSiteInfo, defaultSoundQuality, defaultVideoOption, engineHeaders, errorEndsHere, errorOffersBrowser,
-  isNoVideoError, videoSiteErrorAction, isPostLink, isVideoLink, offersReaderUpdate, partsOption, suggestedBaseName, videoSiteErrorMessage,
+  isMusicLink, isNoVideoError, videoSiteErrorAction, isPostLink, isVideoLink, offersReaderUpdate, partsOption, suggestedBaseName, videoSiteErrorMessage,
   type SoundQuality, type VideoSiteErrorDetails, type VideoSiteInfo,
 } from '../utils/videoSites';
 import { startVideoSiteStream } from '../utils/videoSiteStream';
@@ -234,9 +234,9 @@ export default function AddDownloadScreen() {
         if (leftRef.current) return true;
         // `from=add-link` vouches for the link (the user already tapped Get info), `account` keeps a sign-in choice this
         // read succeeded with, and `private` keeps the host out of Stats.
-        router.replace({
+        router.push({
           pathname: '/download-options',
-          params: { url: input, from: 'add-link', ...(signIn === 'on' ? { account: 'on' } : {}), ...(privateOpen ? { private: '1' } : {}) },
+          params: { url: input, from: 'add-link', ...(signIn === 'on' || signIn === 'off' ? { account: signIn } : {}), ...(fresh ? { fresh: '1' } : {}), ...(privateOpen ? { private: '1' } : {}) },
         });
         return true;
       }
@@ -303,6 +303,25 @@ export default function AddDownloadScreen() {
         router.replace({ pathname: '/choose-videos', params: { url: input } });
         return;
       }
+      // A song on a music site (YouTube Music, SoundCloud, JioSaavn) is chosen on Download options, which opens on Audio like
+      // the share card. This screen's quality list is for video: it would open on 1080p with no audio row. An album or
+      // set went to Choose videos above. The read is cached by the engine, and `from=add-link` vouches for the link.
+      // Only a page of one song goes: an artist page or a file on a music host keeps the paths below. Every choice the
+      // person made here travels along (the account pick either way, Try again as a fresh read), as the photo hand-off
+      // does. `allowLan` is left out: a music host is a known public site, so no private-address check applies.
+      if (!cloudShare && isMusicLink(input) && isVideoLink(input)) {
+        router.push({
+          pathname: '/download-options',
+          params: {
+            url: input,
+            from: 'add-link',
+            ...(signIn === 'on' || signIn === 'off' ? { account: signIn } : {}),
+            ...(fresh ? { fresh: '1' } : {}),
+            ...(privateOpen ? { private: '1' } : {}),
+          },
+        });
+        return;
+      }
       resetState();
       const mine = ++token.current;
       urlRef.current = input;
@@ -362,7 +381,7 @@ export default function AddDownloadScreen() {
       setErrorView(probeErrorView(res.code, res.debugMessage, res.httpStatus));
       setPhase('error');
     },
-    [probeUrl, probeStream, router, readSite, resetState],
+    [probeUrl, probeStream, router, readSite, resetState, privateOpen],
   );
 
   // Update now: the person asked, so this may use mobile data even with "Update on mobile data" off. Then the same
@@ -799,7 +818,7 @@ export default function AddDownloadScreen() {
         <EmptyBlock
           icon="warning"
           error
-          title={empty.addDownload.badLink.title}
+          title={errorView?.title ?? empty.addDownload.badLink.title}
           body={errorView?.body}
           primary={
             notAFile

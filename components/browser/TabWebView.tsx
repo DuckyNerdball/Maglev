@@ -140,7 +140,13 @@ export function PageSlot({ slot, offset, pageWidth, pointerEvents, children }: P
     return { opacity: 0, transform: [{ translateX: 0 }] };
   });
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, style]} pointerEvents={pointerEvents}>
+    <Animated.View
+      style={[StyleSheet.absoluteFill, style]}
+      pointerEvents={pointerEvents}
+      // Only the page at rest is read out. A hidden or neighbouring page is invisible, but without this a screen reader still walks it.
+      accessibilityElementsHidden={slot !== 'active'}
+      importantForAccessibility={slot === 'active' ? 'auto' : 'no-hide-descendants'}
+    >
       {children}
       {/* The seam between two pages: on the edge that faces the active page. Only a neighbour has it, and a neighbour
           is visible only mid-swipe, so it is gone at rest. */}

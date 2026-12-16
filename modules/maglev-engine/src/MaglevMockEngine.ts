@@ -81,7 +81,7 @@ import type {
 import { HEALTH_TAGS, LINK_QUEUE_MAX_ENTRIES, subtitleError } from './MaglevEngine.types.ts';
 import { blocksChanged } from './blocksDiff.ts';
 import {
-  AUTO_RETRY_DELAYS,
+  isAutoRetryDelay,
   DEFAULT_SETTINGS,
   DEFAULT_SORT_FOLDERS,
   SORT_CATEGORY_IDS,
@@ -1005,7 +1005,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
           },
         });
       });
-      if (cancelled) return fail('CANCELLED', 'Cancelled.');
+      if (cancelled) return fail('CANCELLED', 'Canceled.');
     }
     const name = parsed.name || `Torrent_${parsed.infoHash.slice(0, 8)}`;
     const total = parsed.exactLength && parsed.exactLength > 5120 ? parsed.exactLength : DEFAULT_PAYLOAD_BYTES;
@@ -2089,7 +2089,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
     const k = g as GovernanceConfig & Partial<KotlinOnlySettings>;
     if (typeof k.hideFromGallery === 'boolean') this.settings.storage.hideFromGallery = k.hideFromGallery;
     if (k.autoRetry === 'off' || k.autoRetry === 'after') this.settings.bandwidth.autoRetry = k.autoRetry;
-    if (k.autoRetryDelayMin !== undefined && AUTO_RETRY_DELAYS.includes(k.autoRetryDelayMin)) this.settings.bandwidth.autoRetryDelayMin = k.autoRetryDelayMin;
+    if (isAutoRetryDelay(k.autoRetryDelayMin)) this.settings.bandwidth.autoRetryDelayMin = k.autoRetryDelayMin;
     if (typeof k.autoRetryAlways === 'boolean') this.settings.bandwidth.autoRetryAlways = k.autoRetryAlways;
     if (k.boost) this.settings.network.boost = { enabled: k.boost.enabled, limitMb: k.boost.limitMb, period: k.boost.period, monthStartDay: k.boost.monthStartDay, chargingOnly: k.boost.chargingOnly };
     this.recalculateGovernance();

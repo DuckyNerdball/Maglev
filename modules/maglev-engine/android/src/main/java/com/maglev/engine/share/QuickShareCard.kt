@@ -58,6 +58,8 @@ class VChip(val label: String, val checked: Boolean)
 
 /** Pixelarticons (MIT) the native card draws, as their 24x24 path data. Same family as the app's PixelIcon. */
 enum class Icon(val path: String) {
+    /** Pixelarticons "file-audio" (headphones), the tile of a song before its cover arrives. */
+    AUDIO("M4 12h4v2H4zm-2 2h2v4H2zm2 4h4v2H4zM8 6h2v12H8zm10 0h2v12h-2zm-6 8h2v4h-2zm2-2h4v2h-4zm0 6h4v2h-4zM10 4h8v2h-8z"),
     VIDEO("M20 17V7h2v10zm-2-2V9h2v6zM2 7h2v10H2zm14 0h2v10h-2zM4 5h12v2H4zm0 12h12v2H4z"),
     QUEUE("M10 5h12v2H10zm0 4h8v2h-8zm0 4h12v2H10zm0 4h8v2h-8zm-4-6H4V9h2v2ZM4 9H2V7h2v2Zm4 0H6V7h2v2ZM6 7H4V5h2v2Zm-2 6h2v2H4zm0 4h2v2H4zm-2 0v-2h2v2zm4 0v-2h2v2z"),
     CLOCK("M6 2h12v2H6zM2 6h2v12H2zm18 0h2v12h-2zm-2-2h2v2h-2zM4 4h2v2H4zm2 18h12v-2H6zm12-2h2v-2h-2zM4 20h2v-2H4zm7-14h2v7h-2zm2 7h2v2h-2zm2 2h2v2h-2z"),
@@ -363,7 +365,7 @@ class QuickShareCard(
         lastNotice = key
     }
 
-    /** The video's thumbnail once it has one, before that a 16:9 surface tile with [Icon.VIDEO] (or a playlist's queue). */
+    /** The video's thumbnail once it has one, before that a 16:9 surface tile with [Icon.VIDEO] (a song's [Icon.AUDIO], or a playlist's queue). */
     fun setPicture(b: Bitmap?) {
         pictureBitmap = b
     }
@@ -380,7 +382,7 @@ class QuickShareCard(
         f.background = GradientDrawable().apply { setColor(palette.raised); setStroke(dp(1), palette.border); cornerRadius = dp(10).toFloat() }
         f.clipToOutline = true
         val b = pictureBitmap
-        if (b != null && v.tileIcon == Icon.VIDEO) {
+        if (b != null && (v.tileIcon == Icon.VIDEO || v.tileIcon == Icon.AUDIO)) {
             f.addView(ImageView(context).apply {
                 setImageBitmap(b)
                 scaleType = ImageView.ScaleType.CENTER_CROP

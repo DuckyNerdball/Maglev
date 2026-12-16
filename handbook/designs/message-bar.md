@@ -126,11 +126,11 @@ Every move is one ease-out timing from the theme's tokens: no springs, no bounce
 | What | How |
 |---|---|
 | Show | Height from 0 to the content in 220 ms; the words fade in over 150 ms. The card fills the animated height, so its edge and the list move together, with no blank strip between them |
-| Hide | The words fade out in 120 ms, then the height goes to 0 in 220 ms |
+| Hide | The words fade out in 120 ms, then the height goes to 0 in 220 ms. The arrival ending and the last open message swiped away hide this way too |
 | A new lead | Cross-fade in place: out 120 ms, in 150 ms. The height doesn't change and nothing slides |
 | "+N" | Changes with no animation |
-| Open, fold | Height in 220 ms; the items fade in together over 150 ms. The chevron turns in 180 ms |
-| Open bar | Its height changes only when its set of items changes, never for words changing inside an item (Boost's live speed, a count). Words that wrap onto a new line would be cut off, so then it grows |
+| Open, fold | Open: the height grows in 220 ms and the items fade in together over 150 ms, landing with it; the card clips them while it grows. Fold: the items fade out in 120 ms, then the height goes to the folded line in 220 ms, and only then do they leave. The chevron turns in 180 ms |
+| Open bar | A new set moves the height once, to the size it settles at. Its height changes only when its set of items changes, never for words changing inside an item (Boost's live speed, a count). Words that wrap onto a new line would be cut off, so then it grows |
 | Swipe | Follows the finger (Reanimated, gesture handler pan) and fades to 30% at full width, with no tilt. Folded, the card moves; open, the one row. Off on the folded bar when its lead can't be hidden, and on rows that can't be |
 | Fly off | 220 ms ease-out to 1.3 × width. Folded: the card is back in place at once and the next lead fades in (150 ms), or the hide above when nothing is left. Open: the row leaves and the height follows the new set (220 ms) |
 | Go back | 220 ms ease-out to 0 |
