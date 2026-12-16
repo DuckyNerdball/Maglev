@@ -12,7 +12,7 @@ import { sameFields } from '../../components/transfers/snapshots';
 import { Feed, FeedItem, fetchFeed, loadFeeds, relativeTime } from '../../utils/feeds';
 import { INTERVALS, newFeedRule, updateFeedAutomation, useFeedAutomation } from '../../utils/prefs/feedAutomation';
 import { useForegroundPoll } from '../../utils/useForegroundPoll';
-
+import { useOpenFeeds } from '../../components/tabs/useOpenFeeds';
 const STATUS_REFRESH_MS = 20_000;
 /** Let the push transition finish before reading storage or calling native (InteractionManager is gone from RN 0.88). */
 const SETTLE_MS = 250;
@@ -28,6 +28,7 @@ export default function AutoDownloadSettings() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [auto] = useFeedAutomation();
+  const { open: openFeeds, dialog: openFeedsDialog } = useOpenFeeds();
   // The saved feed list is read after the transition, not during the first render.
   const [loadedFeeds, setFeeds] = useState<Feed[] | null>(null);
   const feeds = useMemo(() => loadedFeeds ?? [], [loadedFeeds]);
@@ -152,7 +153,7 @@ export default function AutoDownloadSettings() {
       <View style={styles.section}>
         <SectionHeader title="Rules" />
         {loadedFeeds !== null && feeds.length === 0 ? (
-          <Caption>You do not follow any feeds yet. Add one in the Feeds tab, then make a rule here.</Caption>
+          <Caption>You do not follow any feeds yet. Add a feed in Feeds first, then make a rule here.</Caption>
         ) : null}
         {auto.rules.length === 0 ? (
           feeds.length > 0 ? <Caption>No rules yet. A rule picks which new items to download.</Caption> : null
@@ -172,7 +173,7 @@ export default function AutoDownloadSettings() {
         {feeds.length > 0 ? (
           <Button label="Add rule" icon="plus" variant="secondary" onPress={() => setEditing({ rule: newFeedRule(), isNew: true })} />
         ) : (
-          <Button label="Open Feeds" icon="feeds" variant="secondary" onPress={() => router.navigate('/(tabs)/feeds')} />
+          <Button label="Open Feeds" icon="feeds" variant="secondary" onPress={openFeeds} />
         )}
       </View>
 
@@ -203,6 +204,7 @@ export default function AutoDownloadSettings() {
           onDelete={() => deleteRule(editing.rule.id)}
         />
       ) : null}
+      {openFeedsDialog}
     </SettingsPage>
   );
 }

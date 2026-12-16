@@ -454,8 +454,10 @@ export const historyCopy = {
       'Off: sites you allow or block in a private tab go back to normal when you leave private browsing.',
     save: 'Save history',
     saveSubtitle: 'Keeps the pages you open on this phone.',
+    savePrivateNote: 'Nothing is saved while Private browsing is on.',
     suggest: 'Suggest from history',
     suggestSubtitle: 'Shows matching pages while you type an address.',
+    suggestPrivateNote: 'Hidden while Private browsing is on.',
     clearOnClose: 'Clear history when Maglev closes',
     clearOnCloseSubtitle: 'Clears history when you close Maglev, and again when it next starts.',
     open: 'History',
@@ -2374,6 +2376,14 @@ export const notificationPreviewCopy = {
   spokenSummary: 'One notification shows everything that is downloading.',
   spokenSummaryBig: 'One notification shows everything that is downloading, and big downloads get their own.',
   spokenEach: 'Each download gets its own notification with its own progress bar.',
+} as const;
+
+/** Asked when an "Open Feeds" button is used while the Feeds tab is turned off. */
+export const feedsTabOffCopy = {
+  title: 'Feeds is turned off',
+  body: 'Show the Feeds tab to see your feeds and add new ones.',
+  show: 'Show Feeds tab',
+  notNow: 'Not now',
 } as const;
 
 /** The header menu on the Transfers tab. */
