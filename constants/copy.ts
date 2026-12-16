@@ -2312,9 +2312,9 @@ export const audioCopy = {
 export const notificationsCopy = {
   downloadsTitle: 'Downloads in notifications',
   summaryTitle: 'One summary',
-  summaryBody: 'One calm notification for everything.',
+  summaryBody: 'One notification lists everything that is downloading, with one bar for all of it.',
   eachTitle: 'One per download',
-  eachBody: 'A notification for each download, up to 5.',
+  eachBody: 'Each download gets its own notification with its own bar, Pause and Cancel. Up to 5.',
   bigTitle: 'Own notification for big downloads',
   bigBody: 'Downloads over 1 GB get their own notification.',
   followTitle: 'Show in notifications',
@@ -2345,20 +2345,9 @@ export const notificationPreviewCopy = {
     { file: 'Album.zip', pct: 41, text: '41% · 3.9 MB/s · 4 min left' },
     { file: 'Linux.iso', pct: 18, text: '18% · 3.3 MB/s · 21 min left' },
   ],
-  /** Shorter words for the half-width previews in the notifications sheet, so no line is cut off. */
-  compact: {
-    summaryTitle: '3 on the way',
-    bigSummaryTitle: '2 on the way',
-    eachText: 'One each',
-    files: [
-      { file: 'Video', pct: 72 },
-      { file: 'Album', pct: 41 },
-      { file: 'ISO', pct: 18 },
-    ],
-  },
   pauseAll: 'Pause all',
   openMaglev: 'Open Maglev',
-  example: 'Example',
+  previewLabel: 'How it looks in your notifications',
   pause: 'Pause',
   cancel: 'Cancel',
   appName: 'Maglev',

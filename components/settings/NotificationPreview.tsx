@@ -7,17 +7,14 @@ import { MaglevMark } from '../brand/MaglevMark';
 
 export type NotificationPreviewKind = 'summary' | 'each';
 
-type CompactFile = (typeof copy.compact.files)[number];
-
 type File = (typeof copy.files)[number];
 
 /**
- * A small drawn notification shade labelled "Example": the app mark, the real notification words and a bar. Static on purpose
+ * A small drawn notification shade: the app mark, the real notification words and a bar. Static on purpose
  * (nothing moves, so it needs no reduce-motion branch) and hidden from screen readers; the card around it
- * carries the words. `bigOwn` adds one separate big download under the summary. `compact` fits half a sheet with
- * shorter sample words and no action buttons; both choices come out about the same height and nothing is cut off.
+ * carries the words. `bigOwn` adds one separate big download under the summary.
  */
-export function NotificationPreview({ kind, bigOwn = false, compact = false }: { kind: NotificationPreviewKind; bigOwn?: boolean; compact?: boolean }) {
+export function NotificationPreview({ kind, bigOwn = false }: { kind: NotificationPreviewKind; bigOwn?: boolean }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
 
@@ -45,7 +42,7 @@ export function NotificationPreview({ kind, bigOwn = false, compact = false }: {
           {r.file} · {r.pct}%
         </Text>
       ))}
-      {actions.length && !compact ? (
+      {actions.length ? (
         <View style={s.actions}>
           {actions.map((a) => (
             <Text key={a} style={s.action}>
@@ -60,32 +57,10 @@ export function NotificationPreview({ kind, bigOwn = false, compact = false }: {
   // The bar is the mean of the rows under it, so the two never disagree.
   const avg = (rows: readonly { pct: number }[]) => Math.round(rows.reduce((n, r) => n + r.pct, 0) / rows.length);
   const summaryActions = [copy.pauseAll, copy.openMaglev];
-  // Half-width variant: a name and a percent per line, short enough to never need an ellipsis.
-  const small = (f: CompactFile) => notice(f.file, `${f.pct}%`, f.pct);
-  const smallRows = (rows: readonly CompactFile[]) => rows.map((r) => ({ file: r.file, pct: r.pct }));
-  const cf = copy.compact.files;
   const [first, second, third] = copy.files;
 
   let body: React.ReactNode;
-  if (compact) {
-    if (kind === 'each') {
-      body = (
-        <>
-          {notice(copy.compact.summaryTitle, copy.compact.eachText)}
-          {small(cf[0])}
-        </>
-      );
-    } else if (bigOwn) {
-      body = (
-        <>
-          {notice(copy.compact.bigSummaryTitle, '', avg(smallRows([cf[0], cf[1]])), [], smallRows([cf[0], cf[1]]))}
-          {small(cf[2])}
-        </>
-      );
-    } else {
-      body = notice(copy.compact.summaryTitle, '', avg(smallRows(cf)), [], smallRows(cf));
-    }
-  } else if (kind === 'each') {
+  if (kind === 'each') {
     body = (
       <>
         {notice(copy.eachSummaryTitle, copy.eachSummaryText)}
@@ -107,7 +82,6 @@ export function NotificationPreview({ kind, bigOwn = false, compact = false }: {
 
   return (
     <View style={s.shade} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Text style={s.example}>{copy.example}</Text>
       {body}
     </View>
   );
@@ -125,5 +99,4 @@ const makeStyles = (c: ThemeColors) =>
     fill: { height: 4, backgroundColor: c.download },
     actions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.xs },
     action: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText },
-    example: { ...type.body, fontSize: type.size.sm, color: c.textFaint, paddingHorizontal: spacing.xs },
   });

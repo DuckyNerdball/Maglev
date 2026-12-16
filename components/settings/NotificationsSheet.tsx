@@ -2,10 +2,10 @@ import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { DownloadNoticeMode } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, spacing, type, radius } from '../../constants/theme';
+import { ThemeColors, spacing, type } from '../../constants/theme';
 import { notificationsCopy as copy, notificationPreviewCopy as previewCopy } from '../../constants/copy';
-import { PixelIcon, type PixelIconName } from '../PixelIcon';
-import { PressableScale, Sheet } from '../ui';
+import { type PixelIconName } from '../PixelIcon';
+import { RadioCard, Sheet } from '../ui';
 import { NotificationPreview } from './NotificationPreview';
 
 const OPTIONS: { value: DownloadNoticeMode; name: string; text: string; icon: PixelIconName }[] = [
@@ -24,8 +24,8 @@ export interface NotificationsSheetProps {
 }
 
 /**
- * Choose how downloads show in the notification shade, with a drawn preview of each. Same shape as the Download page
- * look sheet: two cards side by side, and tapping one saves it at once.
+ * Choose how downloads show in the notification shade. Two full-width choices, each with a plain line on what happens,
+ * and one drawn preview underneath that follows the choice. Tapping a choice saves it at once and the sheet stays open.
  */
 export function NotificationsSheet({ visible, onClose, value, bigOwn, onChange }: NotificationsSheetProps) {
   const { colors } = useTheme();
@@ -35,34 +35,23 @@ export function NotificationsSheet({ visible, onClose, value, bigOwn, onChange }
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.content}>
         <View style={s.cards} accessibilityRole="radiogroup" accessibilityLabel={copy.downloadsTitle}>
           {OPTIONS.map((o) => {
-            const selected = value === o.value;
             const spoken = `${o.name}. ${o.text} ${o.value === 'each' ? previewCopy.spokenEach : bigOwn ? previewCopy.spokenSummaryBig : previewCopy.spokenSummary}`;
             return (
-              <PressableScale
+              <RadioCard
                 key={o.value}
-                scaleTo={0.96}
-                haptic={selected ? false : 'select'}
-                onPress={() => !selected && onChange(o.value)}
-                accessibilityRole="radio"
-                accessibilityLabel={selected ? `${spoken} Selected.` : spoken}
-                accessibilityState={{ selected, checked: selected }}
-                style={[s.card, { borderColor: selected ? colors.accent : colors.border }]}
-                containerStyle={s.cardOuter}
+                title={o.name}
+                description={o.text}
+                icon={o.icon}
+                selected={value === o.value}
+                onPress={() => value !== o.value && onChange(o.value)}
+                accessibilityLabel={spoken}
                 testID={`notifications-card-${o.value}`}
-              >
-                <NotificationPreview kind={o.value === 'each' ? 'each' : 'summary'} bigOwn={o.value === 'summary' && bigOwn} compact />
-                <View style={s.titleRow}>
-                  {/* The check replaces the icon, so a selected card never loses title width. */}
-                  <PixelIcon name={selected ? 'check' : o.icon} size={16} color={selected ? colors.accentText : colors.textMuted} />
-                  <Text style={s.name} numberOfLines={2}>
-                    {o.name}
-                  </Text>
-                </View>
-                <Text style={s.desc}>{o.text}</Text>
-              </PressableScale>
+              />
             );
           })}
         </View>
+        <Text style={s.previewLabel}>{previewCopy.previewLabel}</Text>
+        <NotificationPreview kind={value === 'each' ? 'each' : 'summary'} bigOwn={value === 'summary' && bigOwn} />
       </ScrollView>
     </Sheet>
   );
@@ -71,10 +60,6 @@ export function NotificationsSheet({ visible, onClose, value, bigOwn, onChange }
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     content: { gap: spacing.md, paddingBottom: spacing.sm },
-    cards: { flexDirection: 'row', gap: spacing.sm + 2, alignItems: 'stretch' },
-    cardOuter: { flex: 1, minWidth: 0 },
-    card: { flex: 1, borderRadius: radius.lg, padding: spacing.sm, borderWidth: 1, backgroundColor: c.surface, gap: spacing.sm },
-    titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, minHeight: 24 },
-    name: { ...type.bodyStrong, flex: 1, fontSize: type.size.base, color: c.text },
-    desc: { ...type.body, fontSize: type.size.md, lineHeight: 18, color: c.textMuted },
+    cards: { gap: spacing.sm },
+    previewLabel: { ...type.bodyStrong, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.xs },
   });
