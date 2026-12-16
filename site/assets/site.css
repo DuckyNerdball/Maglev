@@ -11,6 +11,8 @@
   --raised: #161B22;
   --hairline: #1F2937;
   --hairline-strong: #374151;
+  /* Outline of a control: 3:1 against the void and the card, the same grey as the app's borderStrong. */
+  --hairline-ui: #6B7280;
   --lime: #CCFF00;
   --cyan: #00E5FF;
   --text: #F3F4F6;
@@ -133,12 +135,12 @@ section { padding: 56px 0; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
   min-height: 48px; padding: 0 18px;
-  border: 1px solid var(--hairline); border-radius: 12px;
+  border: 1px solid var(--hairline-ui); border-radius: 12px;
   background: var(--card); color: var(--text);
   font: 700 0.9375rem/1.2 var(--sans); text-decoration: none; cursor: pointer;
   transition: border-color 0.15s ease, transform 0.15s ease, background-color 0.15s ease;
 }
-.btn:hover { border-color: var(--hairline-strong); text-decoration: none; }
+.btn:hover { border-color: var(--muted); text-decoration: none; }
 .btn:active { transform: scale(0.98); }
 .btn.primary { background: var(--lime); border-color: var(--lime); color: var(--void); }
 .btn.primary:hover { background: #d8ff3d; border-color: #d8ff3d; }
@@ -315,7 +317,7 @@ section { padding: 56px 0; }
 /* One row of quiet secondary actions under the steps. An opened one takes the full row. */
 .dl-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 16px; }
 .dl-row > .btn { min-height: 48px; }
-.more { flex: 1 1 100%; background: var(--card); border: 1px solid var(--hairline); border-radius: 12px; }
+.more { flex: 1 1 100%; background: var(--card); border: 1px solid var(--hairline-ui); border-radius: 12px; }
 .more summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 16px; cursor: pointer; list-style: none; color: var(--text); font-weight: 700; font-size: 0.9375rem; }
 .more summary::-webkit-details-marker { display: none; }
 .more-body { padding: 0 16px 16px; }
@@ -340,8 +342,8 @@ section { padding: 56px 0; }
 .dlg-qr p { margin: 0; font-size: 0.875rem; }
 .dlg-qr .dlg-qr-title { color: var(--text); font-weight: 700; font-size: 1rem; margin-bottom: 4px; }
 .dlg-files { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
-.dlg-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 10px 14px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--void); text-decoration: none; color: var(--copy); }
-.dlg-row:hover { border-color: var(--hairline-strong); }
+.dlg-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 10px 14px; border: 1px solid var(--hairline-ui); border-radius: 12px; background: var(--void); text-decoration: none; color: var(--copy); }
+.dlg-row:hover { border-color: var(--muted); }
 .dlg-row.picked { border-color: var(--lime); }
 .dlg-row-main { display: grid; gap: 2px; min-width: 0; }
 .dlg-row-main strong { color: var(--text); font-size: 0.9375rem; line-height: 1.3; }
