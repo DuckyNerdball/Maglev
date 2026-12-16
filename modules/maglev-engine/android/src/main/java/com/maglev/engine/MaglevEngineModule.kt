@@ -659,7 +659,8 @@ class MaglevEngineModule : Module() {
         AsyncFunction("getPermissionStatus") { promise: Promise ->
             val c = context
             promise.resolve(
-                if (c == null) Json.failure("ENGINE_UNAVAILABLE", "Module is not attached") else PermissionHelper.status(c),
+                if (c == null) Json.failure("ENGINE_UNAVAILABLE", "Module is not attached")
+                else PermissionHelper.status(c).also { legacyAccessMayHaveChanged(c, it) },
             )
         }
         AsyncFunction("requestNotifications") { promise: Promise ->
@@ -1482,12 +1483,29 @@ class MaglevEngineModule : Module() {
         }
         if (isNotification) PermissionHelper.markNotificationsAsked(c)
         perms.askForPermissions(PermissionsResponseListener {
-            promise.resolve(PermissionHelper.status(c))
-            // Where the default folder points depends on storage access (Android 9 and older), so a grant must refresh the
-            // status the screens already hold, which was read before it.
-            if (!isNotification) EngineHost.scope.launch { EngineHost.emitStorageStatus(probeTypes = true) }
+            val status = PermissionHelper.status(c)
+            promise.resolve(status)
+            if (!isNotification) legacyAccessMayHaveChanged(c, status)
         }, permission)
     }
+
+    /**
+     * On Android 9 and older the default folder is Download/Maglev only while storage access is granted, so the folder's
+     * .nomedia and the status the screens hold (read before the grant) must be redone when access changes. It runs from
+     * the permission answer and from every permission read (the app reads it on each return to the foreground), so a
+     * grant made in system settings is covered too. The last answer is remembered, so a change is acted on once.
+     */
+    private fun legacyAccessMayHaveChanged(c: Context, status: Map<String, Any?>) {
+        val now = status["legacyStorage"] as? String ?: return
+        val before = lastLegacyAccess.getAndSet(now)
+        if (before == null || before == now) return
+        EngineHost.scope.launch {
+            com.maglev.engine.storage.GalleryHide.apply(c)
+            EngineHost.emitStorageStatus(probeTypes = true)
+        }
+    }
+
+    private val lastLegacyAccess = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
     private fun startFolderPicker(promise: Promise, saveAsDefault: Boolean, initialPath: String? = null) {
         if (pendingPick != null) {

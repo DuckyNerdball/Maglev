@@ -687,17 +687,9 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
-  const lastLegacyStorage = useRef<string | null>(null);
   const refreshPermissions = useCallback(async () => {
     const status = await maglevEngine.getPermissionStatus();
     setPermissionStatus(status);
-    // The default folder depends on storage access on Android 9 and older. Access can change outside the app (system
-    // settings), so when it differs from what the last status was read under, read the status again.
-    const before = lastLegacyStorage.current;
-    lastLegacyStorage.current = status.legacyStorage;
-    if (before !== null && before !== status.legacyStorage) {
-      maglevEngine.getStorageStatus().then(setStorageStatus).catch(() => {});
-    }
     return status;
   }, []);
 
