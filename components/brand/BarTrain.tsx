@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { PixelRatio, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useTheme } from '../../context/ThemeContext';
 import { useReduceMotion } from '../motion/useReduceMotion';
-import { TRAIN_BLOCKS, TRAIN_H, TRAIN_W } from './barTrain.generated';
+import { useMarkInk } from './MaglevMark';
+import { MARK_BODY, MARK_LINES, MARK_RAILS } from './markPaths';
 
 /** The whole arrival: the glide ends inside it and the train stands at the dock for the rest; the bar holds no longer. */
 export const TRAIN_MS = 1600;
@@ -11,12 +12,13 @@ export const TRAIN_MS = 1600;
 const GLIDE_MS = 760;
 
 /**
- * The brand mark drawn as pixels: each cell is 1 dp, read from the mark's own paths (markPaths.ts) on a 2-unit grid,
- * so the train keeps its body, window band, nose, speed lines and rails and every edge falls on a whole dp. The blocks
- * are made at build time (node scripts/gen-bar-train.js) so nothing is rasterised while the app starts.
+ * The header's own mark (the same paths and inks as MaglevMark), cropped to the train itself: x 10 to 115 (tail of the
+ * longest speed line to the nose) and y 45 to 83.25 (roof to the bottom of the rails), so it sits on the bar's rail.
  */
-/** The train's size on the bar, in dp: about 19 tall, so it reads as the brand's train and not a wedge. */
-export { TRAIN_W, TRAIN_H };
+const TRAIN_VIEWBOX = '10 45 105 38.25';
+/** The train's size on the bar, in dp: 19 tall, so it reads as the brand's train and not a wedge. */
+export const TRAIN_H = 19;
+export const TRAIN_W = Math.round((TRAIN_H * 105) / 38.25);
 
 /** Moves land on whole device pixels, so the pixel train never blurs between two of them. */
 const PX = PixelRatio.get();
@@ -30,7 +32,7 @@ const PX = PixelRatio.get();
  */
 export function BarTrain({ left, right, bottom }: { left: number; right: number; bottom: number }) {
   const reduce = useReduceMotion();
-  const { colors } = useTheme();
+  const ink = useMarkInk();
   const [boxW, setBoxW] = useState(0);
   const x = useSharedValue(-TRAIN_W);
   const dock = Math.max(0, boxW - TRAIN_W);
@@ -57,12 +59,11 @@ export function BarTrain({ left, right, bottom }: { left: number; right: number;
     >
       {boxW > 0 ? (
         <Animated.View style={[styles.train, { width: TRAIN_W, height: TRAIN_H }, trainStyle]}>
-          {TRAIN_BLOCKS.map(([bx, by, bw, bh, tone]) => (
-            <View
-              key={`${bx}:${by}:${tone}`}
-              style={[styles.cell, { left: bx, top: by, width: bw, height: bh, backgroundColor: tone === 'body' ? colors.accent : colors.download }]}
-            />
-          ))}
+          <Svg width={TRAIN_W} height={TRAIN_H} viewBox={TRAIN_VIEWBOX}>
+            <Path d={MARK_LINES} fill={ink.lines} />
+            <Path d={MARK_BODY} fill={ink.body} fillRule="evenodd" />
+            <Path d={MARK_RAILS} fill={ink.lines} />
+          </Svg>
         </Animated.View>
       ) : null}
     </View>
@@ -73,5 +74,4 @@ const styles = StyleSheet.create({
   // A straight mask inside the bar's padding: the train comes in from its left edge and never covers the chevron.
   box: { position: 'absolute', overflow: 'hidden' },
   train: { position: 'absolute', left: 0, bottom: 0 },
-  cell: { position: 'absolute' },
 });
