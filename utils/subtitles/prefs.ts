@@ -96,7 +96,15 @@ function clean(raw: unknown): SubtitleState | null {
   return { lang: o.lang, file: typeof o.file === 'string' ? o.file : '', savedAt: o.savedAt, state: o.state };
 }
 
+/**
+ * The parsed states, loaded once. Every card looks its state up on each render, and parsing up to 300 stored entries
+ * from JSON each time blocked the list. Only this module writes the key, so the copy stays right; the mutators below
+ * change it in place and then persist it.
+ */
+let cache: Record<string, SubtitleState> | null = null;
+
 function readAll(): Record<string, SubtitleState> {
+  if (cache) return cache;
   const out: Record<string, SubtitleState> = {};
   try {
     const raw = kvGet(STATE_KEY);
@@ -110,6 +118,7 @@ function readAll(): Record<string, SubtitleState> {
   } catch {
     // unreadable: start empty
   }
+  cache = out;
   return out;
 }
 

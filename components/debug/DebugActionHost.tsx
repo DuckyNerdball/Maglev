@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useGlobalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
 import { useEngineActions } from '../../context/EngineContext';
-import { startDebugActions, type RouteNow } from '../../utils/debug/debugActions';
+import type { RouteNow } from '../../utils/debug/debugActions';
 import { debugActionsOn } from '../../utils/debug/uiTrace';
 
 /**
@@ -22,6 +22,8 @@ function ActionListener() {
   const where: RouteNow = { pathname, segments: [...segments], params };
   const deps = useRef({ router, engine, where: () => where });
   deps.current = { router, engine, where: () => where };
-  useEffect(() => startDebugActions(() => deps.current), []);
+  // Loaded here, not at the top of the file: only a debug build ever gets this far, so the released app never
+  // evaluates the action module on its way to the first frame.
+  useEffect(() => (require('../../utils/debug/debugActions') as typeof import('../../utils/debug/debugActions')).startDebugActions(() => deps.current), []);
   return null;
 }
