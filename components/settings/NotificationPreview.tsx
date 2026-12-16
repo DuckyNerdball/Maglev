@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
@@ -7,8 +7,6 @@ import { notificationPreviewCopy as copy } from '../../constants/copy';
 import { MaglevMark } from '../brand/MaglevMark';
 import { useMotion } from '../ui/useMotion';
 
-/** Height before the two layers are measured; close to the taller one so the card barely moves on first draw. */
-const FRAME_GUESS = 300;
 
 export type NotificationPreviewKind = 'summary' | 'each';
 
@@ -86,10 +84,9 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
     return notice(copy.summaryTitle, '', avg(copy.files), summaryActions, copy.files);
   };
 
-  // Both choices are drawn on top of each other, top-aligned, in a frame as tall as the taller one, so switching
-  // never moves what is below and the two cross-fade. Heights are measured from the drawn layers.
-  const [heights, setHeights] = useState<Record<NotificationPreviewKind, number>>({ summary: 0, each: 0 });
-  const frame = Math.max(heights.summary, heights.each, FRAME_GUESS);
+  // Both choices are drawn on top of each other and cross-fade. One per download is always the taller one, so it stays
+  // in normal flow and sets the frame height; One summary sits absolutely over it, top-aligned. Switching never moves
+  // what is below, and nothing needs measuring.
   const fade = useSharedValue(kind === 'each' ? 1 : 0);
   useEffect(() => {
     const to = kind === 'each' ? 1 : 0;
@@ -97,31 +94,19 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
   }, [kind, motion, fade]);
   const summaryFade = useAnimatedStyle(() => ({ opacity: 1 - fade.value }));
   const eachFade = useAnimatedStyle(() => ({ opacity: fade.value }));
-  const layer = (k: NotificationPreviewKind, fadeStyle: object) => (
-    <Animated.View
-      style={[s.layer, fadeStyle]}
-      onLayout={(e) => {
-        const h = Math.ceil(e.nativeEvent.layout.height);
-        setHeights((prev) => (prev[k] === h ? prev : { ...prev, [k]: h }));
-      }}
-    >
-      {bodyFor(k)}
-    </Animated.View>
-  );
 
   return (
     <View style={s.shade} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <View style={{ height: frame }}>
-        {layer('summary', summaryFade)}
-        {layer('each', eachFade)}
-      </View>
+      <Animated.View style={[s.stack, eachFade]}>{bodyFor('each')}</Animated.View>
+      <Animated.View style={[s.stack, s.over, summaryFade]}>{bodyFor('summary')}</Animated.View>
     </View>
   );
 }
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    layer: { position: 'absolute', top: 0, left: 0, right: 0, gap: spacing.xs + 2 },
+    stack: { gap: spacing.xs + 2 },
+    over: { position: 'absolute', top: spacing.sm, left: spacing.sm, right: spacing.sm },
     shade: { gap: spacing.xs + 2, padding: spacing.sm, borderRadius: radius.md, backgroundColor: c.bg, borderWidth: 1, borderColor: c.border },
     notice: { gap: 2, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
     head: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
