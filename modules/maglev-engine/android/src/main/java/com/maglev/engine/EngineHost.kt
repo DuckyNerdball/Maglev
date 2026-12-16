@@ -1486,9 +1486,6 @@ object EngineHost {
     fun setFollowed(key: String, on: Boolean) {
         val c = ctx ?: return
         NoticeFollow.set(c, key, on, System.currentTimeMillis())
-        // A download paused by you keeps no service up by itself, and its notice shows only while the service runs:
-        // following it holds the service the way Pause from a notice does.
-        if (on && lastNoticeItems.any { it.key == key && it.phase == DownloadNoticeModel.Phase.PAUSED }) holdForPaused = true
         pollNow()
     }
 
@@ -1520,9 +1517,12 @@ object EngineHost {
             }
             when (verb) {
                 "pause" -> {
-                    // The service must stay up to show "Paused" with Resume, as it does after Pause all.
-                    holdForPaused = true
-                    if (torrent) call { NativeCore.nativePause(id) } else call { NativeCore.nativePauseDownload(id) }
+                    // The service must stay up to show "Paused" with Resume, as it does after Pause all. Under the poll's
+                    // lock: a poll that still has the list from before the pause would clear the hold again.
+                    synchronized(pollLock) {
+                        holdForPaused = true
+                        if (torrent) call { NativeCore.nativePause(id) } else call { NativeCore.nativePauseDownload(id) }
+                    }
                 }
                 // A resume by hand: the download is no longer Pause all's for the summary's Resume all to start.
                 "resume" -> if (torrent) resumeTorrent(id) else resumeDownload(id)
