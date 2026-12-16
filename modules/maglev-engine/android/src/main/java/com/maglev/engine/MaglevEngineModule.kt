@@ -217,7 +217,7 @@ class MaglevEngineModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("MaglevEngine")
 
-        Events("onTelemetry", "onTorrentCompleted", "onNotificationAction", "onStorageStatus", "onUpdateProgress", "onUpdateResult", "onBlocksChanged", "onNetworkChanged", "onFilterStatus")
+        Events("onTelemetry", "onTorrentCompleted", "onNotificationAction", "onStorageStatus", "onUpdateProgress", "onUpdateResult", "onBlocksChanged", "onNetworkChanged", "onFilterStatus", "onWebViewChanged")
 
         // Network changes are pushed only while JS listens for them.
         OnStartObserving("onNetworkChanged") {
@@ -240,6 +240,8 @@ class MaglevEngineModule : Module() {
             EngineHost.emitter = { name, body -> sendEvent(name, body) }
             // Learn whether this phone has a working WebView once the main thread is idle after the first frames: loading
             // the provider can block the main thread for hundreds of ms. Whatever needs the answer sooner asks for it itself.
+            // The browser screens read the answer once at mount, usually before that probe ran: tell them how it ended.
+            WebViewSupport.settledListener = { ok -> sendEvent("onWebViewChanged", mapOf("available" to ok)) }
             WebViewSupport.warmWhenIdle()
             FilterStore.listener = { body -> sendEvent("onFilterStatus", body) }
             // Not on a phone without a WebView (no browser to block for), nor with little memory: there it loads when the
@@ -252,6 +254,7 @@ class MaglevEngineModule : Module() {
             context?.let { AppIconManager.applyPending(it) }
             EngineHost.emitter = null
             FilterStore.listener = null
+            WebViewSupport.settledListener = null
             pendingPick?.resolve(mapOf("ok" to true, "cancelled" to true))
             pendingPick = null
         }

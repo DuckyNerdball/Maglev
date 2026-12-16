@@ -54,8 +54,27 @@ object WebViewSupport {
     /** How long after the module starts [warmWhenIdle] waits before it looks for an idle main thread: past the first frames. */
     private const val WARM_DELAY_MS = 1_500L
 
+    /** How long a worker thread waits for the main thread to make the first `CookieManager` (see [cookieManager]). */
+    private const val FIRST_LOAD_WAIT_MS = 5_000L
+
     private val warmScheduled = AtomicBoolean(false)
 
+    /** Told the settled answer once [warmWhenIdle] has probed (the module sends it to JS as `onWebViewChanged`). */
+    @Volatile var settledListener: ((Boolean) -> Unit)? = null
+
+    private val afterWarm = ArrayList<(Boolean) -> Unit>()
+    private var warmDone: Boolean? = null
+
+    /**
+     * Runs [block] on the main thread with the probe's answer once [warmWhenIdle] has settled it (at once, posted, when it
+     * already has). For work that needs a working WebView but must not be what loads it at start.
+     */
+    fun whenWarm(block: (Boolean) -> Unit) {
+        val now = synchronized(afterWarm) {
+            warmDone ?: run { afterWarm.add(block); null }
+        }
+        if (now != null) Handler(Looper.getMainLooper()).post { block(now) }
+    }
     private const val CHROME = "com.android.chrome"
     private const val WEBVIEW = "com.google.android.webview"
     private const val AOSP_WEBVIEW = "com.android.webview"
@@ -116,6 +135,12 @@ object WebViewSupport {
         known?.let { return it && !broken }
         if (!hasProvider()) return false
         if (Looper.myLooper() == Looper.getMainLooper() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) return probe() && !broken
+        probeOnMain(LEGACY_WAIT_MS)
+        return known == true && !broken
+    }
+
+    /** Posts [probe] to the main thread and waits up to [waitMs] for it. The answer, if it came, is in [known]. */
+    private fun probeOnMain(waitMs: Long) {
         val done = CountDownLatch(1)
         Handler(Looper.getMainLooper()).post {
             try {
@@ -125,11 +150,10 @@ object WebViewSupport {
             done.countDown()
         }
         try {
-            done.await(LEGACY_WAIT_MS, TimeUnit.MILLISECONDS)
+            done.await(waitMs, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
-        return known == true && !broken
     }
 
     /**
@@ -196,12 +220,18 @@ object WebViewSupport {
         if (!warmScheduled.compareAndSet(false, true)) return
         Handler(Looper.getMainLooper()).postDelayed({
             Looper.myQueue().addIdleHandler {
+                var ok = false
                 try {
-                    if (probe()) PrivateProfiles.sweep()
+                    ok = probe()
+                    if (ok) PrivateProfiles.sweep()
                 } catch (t: Throwable) {
                     noteBroken(t)
                     Log.w(TAG, "webview warm-up skipped: ${t.javaClass.simpleName}")
                 }
+                val waiting = synchronized(afterWarm) { warmDone = ok; afterWarm.toList().also { afterWarm.clear() } }
+                for (b in waiting) runCatching { b(ok) }
+                // The screens read the answer once at mount, before this ran: tell them when it turned out false.
+                runCatching { settledListener?.invoke(ok) }
                 false
             }
         }, WARM_DELAY_MS)
@@ -315,6 +345,11 @@ object WebViewSupport {
 
     /** The WebView's cookie jar, or null without a working WebView. */
     fun cookieManager(): CookieManager? {
+        // The first load belongs to the main thread: a worker that makes the first CookieManager can wait on it anyway.
+        if (known == null && hasProvider() && Looper.myLooper() != Looper.getMainLooper()) {
+            probeOnMain(FIRST_LOAD_WAIT_MS)
+            if (known == null) return null
+        }
         if (known == false || (known == null && !hasProvider())) return null
         return try {
             CookieManager.getInstance().also { known = true }
