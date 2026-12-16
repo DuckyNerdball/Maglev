@@ -191,7 +191,7 @@ export const banners = {
   },
   storage: {
     folderAccessLost: { title: 'Folder access lost', body: 'Maglev can no longer write to your chosen folder.' },
-    appStorageFallback: { title: 'Files are saved in app storage', body: "The download folder isn't available right now." },
+    appStorageFallback: { title: 'Files are saved in app storage', body: 'Choose a folder to save them where your file manager can see them.' },
   },
   browser: {
     installer: { title: 'This is an app installer', body: 'Only download it if you trust the site.' },
@@ -560,7 +560,7 @@ export const browserTabs = {
     editGroup: 'Edit group',
     nameLabel: 'Name',
     namePlaceholder: 'Optional',
-    colourLabel: 'Colour',
+    colourLabel: 'Color',
     create: 'Create group',
     done: 'Done',
     count: (n: number) => (n === 1 ? '1 tab' : `${n} tabs`),
@@ -572,7 +572,7 @@ export const browserTabs = {
     openInGroup: 'Open in new tab in group',
     newTabInGroup: 'New tab in group',
     rename: 'Rename',
-    changeColour: 'Change colour',
+    changeColour: 'Change color',
     ungroup: 'Ungroup',
     deleteGroup: 'Delete group',
     menuLabel: 'Group options',
@@ -593,12 +593,12 @@ export const browserTabs = {
       yellow: 'Yellow',
       green: 'Green',
       cyan: 'Cyan',
-      grey: 'Grey',
+      grey: 'Gray',
     },
     cardLabel: (name: string, n: number, colour: string) =>
       name ? `${name}, group, ${n === 1 ? '1 tab' : `${n} tabs`}, ${colour.toLowerCase()}` : `Group, ${n === 1 ? '1 tab' : `${n} tabs`}, ${colour.toLowerCase()}`,
     deleteGroupLabel: (name: string) => (name ? `Delete group ${name}` : 'Delete group'),
-    colourDotLabel: (colour: string) => `Colour: ${colour.toLowerCase()}. Change colour`,
+    colourDotLabel: (colour: string) => `Color: ${colour.toLowerCase()}. Change color`,
     titleLabel: (title: string) => `${title}. Rename group`,
     newTabInLabel: (name: string) => (name ? `New tab in ${name}` : 'New tab in group'),
     stripGroupLabel: (name: string, n: number) => `${name ? `${name} group` : 'Group'}, ${n === 1 ? '1 tab' : `${n} tabs`}. Show group`,
@@ -1087,7 +1087,7 @@ export const statsCopy = {
     video: 'Video', audio: 'Audio only', photo: 'Photos',
     videos: (n: number) => (n === 1 ? 'video' : 'videos'), tracks: (n: number) => (n === 1 ? 'track' : 'tracks'), photosUnit: (n: number) => (n === 1 ? 'photo' : 'photos'),
     lowest: '480p or less', original: 'Original',
-    favouriteNote: 'Lime squares are your favourite in each group.',
+    favouriteNote: 'Lime squares are your favorite in each group.',
   },
   speed: {
     title: 'Speed corner', scope: 'for the nerds',
@@ -2422,7 +2422,7 @@ export const copiedCopy = {
 
 /** The line under the Add a link field: what Maglev recognised, before the person taps anything. */
 export const recognisedCopy = {
-  line: (what: string) => `Recognised: ${what}`,
+  line: (what: string) => `Recognized: ${what}`,
   /** A video page: "YouTube video". Posts and songs are named by the site's own word. */
   video: (site: string) => `${site} video`,
   post: (site: string) => `${site} post`,
