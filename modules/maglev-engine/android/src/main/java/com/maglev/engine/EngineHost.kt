@@ -1874,6 +1874,19 @@ object EngineHost {
 
     fun cancelResolve(infoHash: String): Map<String, Any?> = call { NativeCore.nativeCancelResolve(infoHash) }
 
+    /**
+     * The folder name a file of type [id] ("music", "documents"...) is sorted into under the root, or null when Sort by
+     * type is off or the core isn't loaded. The share card shows it so "Saves to" names where the file really lands.
+     */
+    fun typeFolderName(id: String): String? {
+        if (!NativeCore.loaded) return null
+        val sort = call { NativeCore.nativeGetEffectiveConfig() }["sort_by_type"] as? Map<*, *> ?: return null
+        if (sort["enabled"] != true) return null
+        val defaults = mapOf("videos" to "Videos", "music" to "Music", "documents" to "Documents", "archives" to "Archives", "apps" to "Apps", "images" to "Images", "other" to "Other")
+        val fallback = defaults[id] ?: return null
+        return ((sort["folders"] as? Map<*, *>)?.get(id) as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
+    }
+
     private fun currentSortEnabled(): Boolean {
         if (!NativeCore.loaded) return false
         val eff = call { NativeCore.nativeGetEffectiveConfig() }

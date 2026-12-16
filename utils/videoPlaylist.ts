@@ -18,6 +18,30 @@ export function defaultPlaylistQuality(setting: string | undefined, type?: strin
   return 'best';
 }
 
+/**
+ * A readable name for an entry the flat read gave no title: SoundCloud's set lists tracks by id only. The last part of
+ * the track's page address ("anabasis-i") is the artist's own name for it, so it is spelled out ("Anabasis I"). An API
+ * address or a bare number carries no name, so the row says "Song 3" or "Video 3" and never a raw id.
+ */
+function lastSegment(path: string): string {
+  const last = path.replace(/\/+$/, '').split('/').pop() ?? '';
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
+function fallbackEntryTitle(entryUrl: string, position: number, music: boolean): string {
+  const m = /^https?:\/\/([^/?#]+)\/([^?#]*)/i.exec(entryUrl);
+  const slug = m && !/^api[.-]/i.test(m[1]) ? lastSegment(m[2]) : '';
+  if (slug && !/^\d+$/.test(slug) && /[a-z]/i.test(slug)) {
+    const words = slug.replace(/[-_+]+/g, ' ').trim().split(/\s+/);
+    return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  }
+  return music ? `Song ${position}` : `Video ${position}`;
+}
+
 /** Entry availabilities that can't be downloaded. The same list Kotlin keeps (`VideoSites.UNAVAILABLE_ENTRY`). */
 const UNAVAILABLE = new Set(['private', 'needs_auth', 'subscriber_only', 'premium_only', 'removed']);
 /** Titles yt-dlp gives an entry it can't show. The same list Kotlin keeps (`VideoSites.UNAVAILABLE_TITLES`). */
@@ -117,7 +141,7 @@ export function buildVideoPlaylistInfo(raw: unknown): VideoPlaylistInfo {
     if (UNAVAILABLE.has(availability) || UNAVAILABLE_TITLES.has(rawTitle)) continue;
     entries.push({
       id: eid || `entry-${i}`,
-      title: rawTitle || eid || `Video ${entries.length + 1}`,
+      title: rawTitle || fallbackEntryTitle(entryUrl, entries.length + 1, isMusicLink(entryUrl) || isMusicLink(url)),
       url: entryUrl,
       durationSec: dur,
       thumbnail: typeof e.thumbnail === 'string' && /^https:\/\//i.test(e.thumbnail.trim()) ? e.thumbnail.trim() : null,

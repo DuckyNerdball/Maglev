@@ -1229,17 +1229,22 @@ export default function AddTorrentScreen() {
   }
 
   if (phase === 'error') {
+    // A file another app handed over, from a place Maglev may not read once that app lets go of it: Retry would fail the
+    // same way, so the way out is picking the file again.
+    const handedFile = !addStopped && LOCAL_SOURCE.test(sourceRef.current) && !sourceRef.current.includes('/share-handoff/');
     return (
       <Screen title="Add torrent" onBack={close}>
         <EmptyBlock
           icon="warning"
           error
-          title={addStopped ? empty.engineStopped.title : empty.addTorrent.readFailed.title}
-          body={message ?? undefined}
+          title={addStopped ? empty.engineStopped.title : handedFile ? empty.addTorrent.fileUnreadable.title : empty.addTorrent.readFailed.title}
+          body={handedFile ? empty.addTorrent.fileUnreadable.body : (message ?? undefined)}
           primary={
             addStopped
               ? { label: START_ENGINE_LABEL, onPress: async () => { if (await restartEngine()) { setAddStopped(false); resolve(sourceRef.current); } } }
-              : { label: 'Retry', onPress: () => resolve(sourceRef.current) }
+              : handedFile
+                ? { label: 'Pick the file', onPress: () => void handlePickFile() }
+                : { label: 'Retry', onPress: () => resolve(sourceRef.current) }
           }
           secondary={{ label: 'Back', onPress: () => setPhase('input') }}
         />

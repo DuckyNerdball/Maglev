@@ -37,7 +37,7 @@ import { videoSitesCopy } from '../constants/selfUpdateCopy';
 import { joinTrayIfShowing } from '../components/search/AddedTray';
 import {
   applySoundQuality, baseNameProblem, buildVideoSiteInfo, defaultSoundQuality, defaultVideoOption, engineHeaders, errorEndsHere, errorOffersBrowser,
-  isNoVideoError, videoSiteErrorAction, isPostLink, isVideoLink, offersReaderUpdate, partsOption, suggestedBaseName, videoSiteErrorMessage,
+  isMusicLink, isNoVideoError, videoSiteErrorAction, isPostLink, isVideoLink, offersReaderUpdate, partsOption, suggestedBaseName, videoSiteErrorMessage,
   type SoundQuality, type VideoSiteErrorDetails, type VideoSiteInfo,
 } from '../utils/videoSites';
 import { startVideoSiteStream } from '../utils/videoSiteStream';
@@ -303,6 +303,16 @@ export default function AddDownloadScreen() {
         router.replace({ pathname: '/choose-videos', params: { url: input } });
         return;
       }
+      // A song on a music site (YouTube Music, SoundCloud, JioSaavn) is chosen on Download options, which opens on Audio like
+      // the share card. This screen's quality list is for video: it would open on 1080p with no audio row. An album or
+      // set went to Choose videos above. The read is cached by the engine, and `from=add-link` vouches for the link.
+      if (!cloudShare && isMusicLink(input)) {
+        router.replace({
+          pathname: '/download-options',
+          params: { url: input, from: 'add-link', ...(signIn === 'on' ? { account: 'on' } : {}), ...(privateOpen ? { private: '1' } : {}) },
+        });
+        return;
+      }
       resetState();
       const mine = ++token.current;
       urlRef.current = input;
@@ -362,7 +372,7 @@ export default function AddDownloadScreen() {
       setErrorView(probeErrorView(res.code, res.debugMessage, res.httpStatus));
       setPhase('error');
     },
-    [probeUrl, probeStream, router, readSite, resetState],
+    [probeUrl, probeStream, router, readSite, resetState, privateOpen],
   );
 
   // Update now: the person asked, so this may use mobile data even with "Update on mobile data" off. Then the same
