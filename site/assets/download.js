@@ -87,7 +87,7 @@
 
   function versionOf(tag) { return String(tag || '').replace(/^v/i, ''); }
 
-  // The visible label never changes; the version and size live in the title and aria-label.
+  // The visible label never changes; the version and size live in the title and aria-label, which start with the visible words so voice control can say them.
   function buttonLabel() { return 'Download latest'; }
 
   function buttonTitle(release, asset) {
@@ -265,7 +265,7 @@
         r.files.forEach(function (f) {
           var li = el('li');
           var a = link(f.url, f.part + ' \u00b7 ' + f.size);
-          a.title = f.label; a.setAttribute('aria-label', f.label + ' (' + f.part + '), ' + f.size);
+          a.title = f.label; a.setAttribute('aria-label', f.part + ' \u00b7 ' + f.size + ', ' + f.label);
           li.appendChild(a); row.appendChild(li);
         });
         v.appendChild(row);
@@ -320,7 +320,7 @@
         var label = a.querySelector('[data-dl-label]');
         if (label) label.textContent = buttonLabel();
         a.title = buttonTitle(release, asset);
-        a.setAttribute('aria-label', a.title);
+        a.setAttribute('aria-label', 'Download latest, ' + a.title.replace(/^Download /, ''));
       }
     });
   }

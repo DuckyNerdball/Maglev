@@ -51,7 +51,7 @@ const APK_FILES = [
   { kind: 'universal', label: 'Any device, if you are not sure' },
 ];
 /** The smart Download button. download.js points it at the right file of the newest release and adds the version and size. */
-const dlButton = () => `<a class="btn primary" href="${BAKED_APK}" data-dl="main" title="Download Maglev ${esc(VERSION)}" aria-label="Download Maglev ${esc(VERSION)}" rel="noopener">${icon('download')}<span data-dl-label>Download latest</span></a>`;
+const dlButton = () => `<a class="btn primary" href="${BAKED_APK}" data-dl="main" title="Download Maglev ${esc(VERSION)}" aria-label="Download latest, Maglev ${esc(VERSION)}" rel="noopener">${icon('download')}<span data-dl-label>Download latest</span></a>`;
 const UPDATED = process.env.SITE_DATE || new Date().toISOString().slice(0, 10);
 const human = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const UPDATED_HUMAN = human(UPDATED);
@@ -497,7 +497,7 @@ ${cmp ? `
         </div>
       </details>
       <noscript><p class="nojs">Other files: ${APK_FILES.map((f) => `<a href="${apkUrl(f.kind)}" rel="noopener">${f.kind}</a>`).join(', ')}. <a href="${ALL_RELEASES}" rel="noopener">All releases on GitHub</a></p></noscript>
-      <a class="btn small" href="${OBTAINIUM}" rel="noopener" aria-label="Add Maglev to Obtainium, a free app that installs new versions from GitHub as they come out">${icon('retry')}<span>Add to Obtainium</span></a>
+      <a class="btn small" href="${OBTAINIUM}" rel="noopener" aria-label="Add to Obtainium, a free app that installs new versions of Maglev from GitHub as they come out">${icon('retry')}<span>Add to Obtainium</span></a>
     </div>
   </div>
 </section>
