@@ -110,7 +110,8 @@ object StreamLinkRefresh {
     /** Reads [start], following redirects. [cookie] is the one the browser holds for [cookieUrl]. */
     private fun fetch(start: String, ua: String, cookie: String?, cookieUrl: String, referer: String?, readMs: Int): String {
         var url = start
-        val owner = URL(cookieUrl)
+        // An address that isn't a web page's owns no cookie; the page itself can still be read.
+        val owner = try { URL(cookieUrl) } catch (_: Exception) { null }
         for (hop in 0..MAX_REDIRECTS) {
             val u = URL(url)
             require(u.protocol == "http" || u.protocol == "https")
@@ -126,7 +127,7 @@ object StreamLinkRefresh {
                 if (!referer.isNullOrBlank()) conn.setRequestProperty("Referer", referer)
                 // Asked again on every hop: another site must not receive the cookie, and neither must a plain http
                 // address when it belongs to an https page, where anyone on the network could read it.
-                val ownSite = RegistrableHost.sameSite(u.host, owner.host) && (u.protocol == "https" || owner.protocol == "http")
+                val ownSite = owner != null && RegistrableHost.sameSite(u.host, owner.host) && (u.protocol == "https" || owner.protocol == "http")
                 if (ownSite && !cookie.isNullOrBlank()) conn.setRequestProperty("Cookie", cookie)
                 val code = conn.responseCode
                 if (code in 300..399) {
