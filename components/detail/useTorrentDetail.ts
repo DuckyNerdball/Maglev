@@ -76,8 +76,10 @@ export function useTorrentDetail(id: string | undefined, wantPieces: boolean) {
   // Retry and the Pieces tab sample on demand, under the same rule as the poll: only while the screen is in front.
   useEffect(() => {
     if (!enabled || !id) return undefined;
-    runRef.current = () => sample(id, () => idRef.current === id);
+    let live = true;
+    runRef.current = () => sample(id, () => live && idRef.current === id);
     return () => {
+      live = false;
       runRef.current = null;
     };
   }, [enabled, id, sample]);
