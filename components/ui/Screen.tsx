@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Dimensions, PixelRatio, Platform, ScrollView, StyleSheet, Text, View, ViewStyle, StyleProp, useWindowDimensions } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, ViewStyle, StyleProp } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
@@ -34,20 +34,11 @@ const EDGES_ALL: NonNullable<ScreenProps['edges']> = ['top', 'left', 'right', 'b
 /**
  * Bottom padding for a bar or list end that a screen draws itself (the screen leaves the bottom edge out). The inset is the
  * height of the system navigation bar, so padding by it alone leaves the last control touching the bar; the extra
- * keeps it clear. The window reaches under that bar on every Android version, but Android 9 and older can report a
- * bottom inset of 0 while the three-button bar is showing. There the bar is the gap between the screen and the
- * window, which is read as a fallback. Larger gaps are a split-screen window, not a bar.
+ * keeps it clear. The window reaches under that bar on every Android version, and Android 8.1 reports the bar's height
+ * like any other, so one rule serves them all.
  */
-const MAX_LEGACY_BAR_DP = 64;
 export function useBottomBarPadding(): number {
-  const inset = useSafeAreaInsets().bottom;
-  const { height: windowH } = useWindowDimensions();
-  let bar = inset;
-  if (inset === 0 && Platform.OS === 'android' && Number(Platform.Version) < 30) {
-    const gap = Dimensions.get('screen').height - windowH;
-    if (gap > 0 && gap <= MAX_LEGACY_BAR_DP) bar = PixelRatio.roundToNearestPixel(gap);
-  }
-  return bar + spacing.sm;
+  return useSafeAreaInsets().bottom + spacing.sm;
 }
 
 export function Screen({
