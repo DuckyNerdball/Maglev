@@ -234,7 +234,7 @@ export default function AddDownloadScreen() {
         if (leftRef.current) return true;
         // `from=add-link` vouches for the link (the user already tapped Get info), `account` keeps a sign-in choice this
         // read succeeded with, and `private` keeps the host out of Stats.
-        router.replace({
+        router.push({
           pathname: '/download-options',
           params: { url: input, from: 'add-link', ...(signIn === 'on' || signIn === 'off' ? { account: signIn } : {}), ...(fresh ? { fresh: '1' } : {}), ...(privateOpen ? { private: '1' } : {}) },
         });
@@ -310,7 +310,7 @@ export default function AddDownloadScreen() {
       // person made here travels along (the account pick either way, Try again as a fresh read), as the photo hand-off
       // does. `allowLan` is left out: a music host is a known public site, so no private-address check applies.
       if (!cloudShare && isMusicLink(input) && isVideoLink(input)) {
-        router.replace({
+        router.push({
           pathname: '/download-options',
           params: {
             url: input,

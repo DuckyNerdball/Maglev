@@ -369,6 +369,17 @@ export default function AddTorrentScreen() {
           setFileUnreadable(true);
           setPhase('error');
           break;
+        case 'PERMISSION':
+          // A file Maglev may not read (a file:// path under scoped storage, an expired grant) can't be fixed by Retry
+          // either: picking the file again is what gives access, so it gets the same answer as an unreadable one.
+          if (/^(file|content):\/\//i.test(source)) {
+            setFileUnreadable(true);
+            setPhase('error');
+            break;
+          }
+          setMessage(res.debugMessage || notices.addTorrent.addFailed);
+          setPhase('error');
+          break;
         default:
           setAddStopped(isEngineStopped(res));
           setMessage(isEngineStopped(res) ? engineStoppedBody(res) : res.debugMessage || notices.addTorrent.addFailed);
