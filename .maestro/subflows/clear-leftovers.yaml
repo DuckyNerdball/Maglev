@@ -11,6 +11,6 @@ appId: com.maglev
       - longPressOn:
           id: "transfer-card"
       - tapOn: "Delete selected"
-      - tapOn: "Remove and delete files"
+      - tapOn: "Delete files"
       - tapOn: "Delete files|Delete [0-9.]+ (B|KB|MB|GB|TB)"
       - waitForAnimationToEnd
