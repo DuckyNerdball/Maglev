@@ -12,8 +12,8 @@ import { sameFields } from '../../components/transfers/snapshots';
 import { Feed, FeedItem, fetchFeed, loadFeeds, relativeTime } from '../../utils/feeds';
 import { INTERVALS, newFeedRule, updateFeedAutomation, useFeedAutomation } from '../../utils/prefs/feedAutomation';
 import { useForegroundPoll } from '../../utils/useForegroundPoll';
-import { setTabShown } from '../../components/tabs/tabPrefs';
-import { setTabPrefs, useTabPrefs } from '../../components/tabs/tabPrefsStore';
+import { openFeeds } from '../../components/tabs/openFeeds';
+import { useTabPrefs } from '../../components/tabs/tabPrefsStore';
 const STATUS_REFRESH_MS = 20_000;
 /** Let the push transition finish before reading storage or calling native (InteractionManager is gone from RN 0.88). */
 const SETTLE_MS = 250;
@@ -31,11 +31,6 @@ export default function AutoDownloadSettings() {
   const [auto] = useFeedAutomation();
   const tabPrefs = useTabPrefs();
   const feedsTabOff = tabPrefs.hidden.includes('feeds');
-  // A hidden tab is not reachable by route here (it lands on Transfers), so show the tab first.
-  const openFeeds = useCallback(() => {
-    if (feedsTabOff) setTabPrefs((p) => setTabShown(p, 'feeds', true));
-    router.navigate('/(tabs)/feeds');
-  }, [feedsTabOff, router]);
   // The saved feed list is read after the transition, not during the first render.
   const [loadedFeeds, setFeeds] = useState<Feed[] | null>(null);
   const feeds = useMemo(() => loadedFeeds ?? [], [loadedFeeds]);
@@ -180,7 +175,7 @@ export default function AutoDownloadSettings() {
         {feeds.length > 0 ? (
           <Button label="Add rule" icon="plus" variant="secondary" onPress={() => setEditing({ rule: newFeedRule(), isNew: true })} />
         ) : (
-          <Button label="Open Feeds" icon="feeds" variant="secondary" onPress={openFeeds} />
+          <Button label="Open Feeds" icon="feeds" variant="secondary" onPress={() => openFeeds(router)} />
         )}
         {feeds.length === 0 && feedsTabOff ? <Caption>Opening Feeds also turns its tab on. You can hide it again in Settings › Appearance › Tabs.</Caption> : null}
       </View>
