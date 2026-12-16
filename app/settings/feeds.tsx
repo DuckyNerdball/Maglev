@@ -174,7 +174,8 @@ export default function AutoDownloadSettings() {
           <Button label="Add rule" icon="plus" variant="secondary" onPress={() => setEditing({ rule: newFeedRule(), isNew: true })} />
         ) : (
           <Button label="Open Feeds" icon="feeds" variant="secondary" onPress={openFeeds} />
-        )}      </View>
+        )}
+      </View>
 
       <View style={styles.section}>
         <SectionHeader title="Status" />
