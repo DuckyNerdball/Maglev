@@ -290,6 +290,8 @@ export const empty = {
     timedOutMagnet: 'No peers answered in time. Retry, or add it anyway and Maglev keeps looking.',
     timedOutFile: 'No peers answered in time.',
     readFailed: { title: "Couldn't read this torrent" },
+    /** A .torrent another app handed over could not be read (Android only shares it for a moment): the picker is the way out. */
+    fileUnreadable: { title: "Couldn't open this file", body: 'Maglev can only read it while the other app shares it. Pick the file again.' },
   },
   addDownload: {
     waitingForNetwork: { title: 'Waiting for Wi-Fi' },
@@ -1973,6 +1975,23 @@ export const PLAYLIST_COPY = {
   /** On a job's banner while it waits, reads or adds: stops it. */
   cancelJob: 'Cancel',
 } as const;
+
+/** The same screen on a music site's album or set: songs, not videos. Only the words that name the items differ. */
+const PLAYLIST_SONGS_COPY = {
+  ...PLAYLIST_COPY,
+  title: 'Choose songs',
+  reading: 'Reading the list…',
+  readFailedTitle: "Couldn't read this list",
+  pickAtLeastOne: 'Pick at least one song',
+  download: (n: number) => `Download ${n} ${n === 1 ? 'song' : 'songs'}`,
+  capNote: (limit: number, picked: number) =>
+    `Only the first ${limit.toLocaleString('en-US')} of ${picked.toLocaleString('en-US')} songs are added at once. Pick the rest again afterwards.`,
+} as const;
+
+/** The Choose videos words for a video list, or the song words for a music list. */
+export function playlistCopy(music: boolean): typeof PLAYLIST_COPY | typeof PLAYLIST_SONGS_COPY {
+  return music ? PLAYLIST_SONGS_COPY : PLAYLIST_COPY;
+}
 
 // region sign-in
 /**

@@ -393,6 +393,9 @@ class QuickShareActivity : Activity() {
             ui.post {
                 if (isDestroyed) return@post
                 when {
+                    // One file that could not be copied (the sender's grant, or a path Maglev may not read): Add torrent opens on it
+                    // and says so with a way to pick the file again, instead of the card closing on a toast.
+                    kept.isEmpty() && !packed && sources.size == 1 -> launchApp(sources[0])
                     kept.isEmpty() -> { toast(QuickShareText.COULD_NOT_ADD); finish() }
                     !packed && kept.size == 1 -> launchApp(kept[0])
                     else -> {
@@ -432,14 +435,19 @@ class QuickShareActivity : Activity() {
         }.takeIf { it.isNotEmpty() }
     }
 
-    private fun folderName(): String {
+    /** Read once: the setting can't change while a card is open, and the core call is not free. */
+    private val musicFolder: String? by lazy { EngineHost.typeFolderName("music") }
+
+    private fun folderName(audio: Boolean = false): String {
         val t = StorageManager.activeTarget(applicationContext)
         val tree = t.treeUri
         if (tree != null && t.mode != "default") {
             val last = Uri.parse(tree).lastPathSegment ?: ""
             return last.substringAfter(':').ifEmpty { last }.ifEmpty { t.path }
         }
-        return t.path.trimEnd('/').split('/').filter { it.isNotEmpty() }.takeLast(2).joinToString("/")
+        val root = t.path.trimEnd('/').split('/').filter { it.isNotEmpty() }.takeLast(2).joinToString("/")
+        // A song is sorted into its own folder under the root, so the line names that, not the root.
+        return if (audio && musicFolder != null) "$root/$musicFolder" else root
     }
 
     private fun size(bytes: Long): String {
@@ -472,7 +480,7 @@ class QuickShareActivity : Activity() {
             override fun finishCard() = finish()
             override fun launch(link: String, trustedUrl: String?) = launchApp(link, trustedUrl)
             override fun toast(text: String) = this@QuickShareActivity.toast(text)
-            override fun folderName(): String = this@QuickShareActivity.folderName()
+            override fun folderName(audio: Boolean): String = this@QuickShareActivity.folderName(audio)
             override fun gone(): Boolean = isDestroyed || isFinishing
         }
         val flow = QuickVideoFlow(app, ui, worker, host)
