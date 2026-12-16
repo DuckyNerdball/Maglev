@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { consumeTrustedShare, maglevEngine, sanitizeFileName, type SignInMode, type SignInUse } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
 import { useMaglevEngine } from '../context/EngineContext';
 import { useSettings } from '../context/SettingsContext';
 import { ThemeColors, radius, spacing, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
-import { audioCopy, banners, empty, mobileDataLine, notices, photoCopy, videoReadErrorTitle } from '../constants/copy';
+import { audioCopy, empty, mobileDataLine, notices, photoCopy, videoReadErrorTitle } from '../constants/copy';
 import { hostOf } from '../utils/browserUrl';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Banner, Button, EmptyBlock, ExperimentalTag, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
@@ -16,6 +16,7 @@ import { ChipGroup } from '../components/settings/SettingsParts';
 import { pickFolderForThisDownload } from '../utils/downloadFolder';
 import { buildSavePreview } from '../utils/sortDestination';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
+import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
 import { effectiveLanguages } from '../utils/subtitles/prefs';
 import { isPlaylistUrl } from '../utils/videoPlaylist';
@@ -24,7 +25,7 @@ import { useBrowserPrefs } from '../utils/prefs/browser';
 import { audioFormatOf, statsOption, videoFormat } from '../utils/stats/tag';
 import { photoFormatOf } from '../utils/stats/media';
 import { NextTimeQuestion, SignInErrorBlock, useNextTimeQuestion } from '../components/videoSites/SignInBlock';
-import { isSignInCode, openSignInTab, startFailureText } from '../utils/signIn';
+import { isSignInCode, openSignInTab, startFailureText, takeSignedInBack } from '../utils/signIn';
 import { signInCopy } from '../constants/copy';
 import {
   OPTIONS_COPY as C, activeModeOf, allQueueQuality, answerIsFresh, containerName, modeChoices, modeOptions, msLeftOfReadLimit, msUntilStale, mp3RowLabel, optionKey, splitSubtitles,
@@ -38,7 +39,7 @@ import { coverPath, dropCover, fetchCover } from '../utils/audioCover';
 import {
   applySoundQuality, baseNameProblem, buildVideoSiteInfo, defaultSoundQuality, defaultVideoOption, defaultSubtitlePicks, engineHeaders, errorEndsHere,
   languageName, partsOption, phoneTrackKey, soundAfterLanguageChange, soundLanguageLabel, soundLanguageName, soundLanguageTag, suggestedBaseName,
-  videoSiteErrorAction, videoSiteErrorMessage, isPostLink, siteDisplayName, photoBaseName, photoPage, postLink, type SoundQuality, type VideoSiteErrorDetails,
+  videoSiteErrorAction, videoSiteErrorMessage, isMusicLink, isPostLink, siteDisplayName, photoBaseName, photoPage, postLink, videoTagsOf, type SoundQuality, type VideoSiteErrorDetails,
   type VideoSiteOption, type VideoSitePhoto, type VideoSitePostVideo,
 } from '../utils/videoSites';
 import { startVideoSiteStream } from '../utils/videoSiteStream';
@@ -69,19 +70,24 @@ const dotExt = (ext: string) => (ext ? `.${ext}` : '');
  * this download only.
  */
 export default function DownloadOptionsScreen() {
-  const params = useLocalSearchParams<{ url?: string; holder?: string; since?: string; signInTicket?: string; from?: string; account?: string; private?: string }>();
+  const params = useLocalSearchParams<{ url?: string; holder?: string; since?: string; signInTicket?: string; from?: string; account?: string; fresh?: string; private?: string }>();
   const router = useRouter();
   const url = typeof params.url === 'string' ? params.url.trim() : '';
   const ticket = typeof params.signInTicket === 'string' ? params.signInTicket.trim() : '';
   // The Quick card's Sign in to {site} arrives with a one-shot ticket. The ticket leaves the route first, so a remount,
   // a rotation or the read after Back to the video never fires it again; then the engine says which site it was for.
   const ticketTaken = useRef(false);
+  // The site the ticket named: the screen under the sign-in tab is idle (not on a block), so it needs the site to take the word back.
+  const ticketSite = useRef<string | null>(null);
   useEffect(() => {
     if (!ticket || ticketTaken.current) return;
     ticketTaken.current = true;
     router.setParams({ signInTicket: undefined });
     void maglevEngine.signInTakeTicket(ticket).then((res) => {
-      if (res.ok && res.site) openSignInTab(router, res.site, url);
+      if (res.ok && res.site) {
+        ticketSite.current = res.site;
+        openSignInTab(router, res.site, url, url);
+      }
     });
   }, [ticket, router, url]);
   const holder = typeof params.holder === 'string' && params.holder ? params.holder : null;
@@ -90,7 +96,8 @@ export default function DownloadOptionsScreen() {
   // one video's answer is never used for another link.
   // Add a link hands a post with photos over with `from=add-link`. The app's own links never carry `from` from outside
   // (the native intent strips it), so it vouches for the link like the Quick card does: the read starts without a second tap.
-  // `account=on` is the account choice that read already succeeded with, and `private=1` keeps the host out of Stats.
+  // `account` is the account choice (on or off) the person made there, `fresh=1` is Try again (read the page again, not the engine's cached answer),
+  // and the old line follows: `account=on` is the account choice that read already succeeded with, and `private=1` keeps the host out of Stats.
   const handoff = params.from === 'add-link';
   return (
     <DownloadOptions
@@ -99,13 +106,15 @@ export default function DownloadOptionsScreen() {
       holder={holder}
       since={since}
       handoff={handoff}
-      account={handoff && params.account === 'on' ? 'on' : null}
+      ticketSite={ticketSite}
+      account={handoff && (params.account === 'on' || params.account === 'off') ? params.account : null}
+      fresh={handoff && params.fresh === '1'}
       privateOpen={params.private === '1'}
     />
   );
 }
 
-function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: { url: string; holder: string | null; since: number | null; handoff: boolean; account: SignInMode | null; privateOpen: boolean }) {
+function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fresh, privateOpen }: { url: string; holder: string | null; since: number | null; handoff: boolean; ticketSite: { current: string | null }; account: SignInMode | null; fresh: boolean; privateOpen: boolean }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
@@ -124,7 +133,8 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
   const [trackKey, setTrackKey] = useState<string | null>(null);
   const [tier, setTier] = useState<SoundQuality | null>(null);
   const [pickKey, setPickKey] = useState<string | null>(null);
-  const [mode, setMode] = useState<DownloadMode>(videoPrefs.videoType);
+  // A music site's song opens on Audio, also where it has a picture (YouTube Music), as on the share card.
+  const [mode, setMode] = useState<DownloadMode>(isMusicLink(url) ? 'audio' : videoPrefs.videoType);
   // Audio only: the format, the rung and the MP3 bitrate the person picked on this screen. Null means "still the setting",
   // so a format the video can't make falls back with a note instead of being treated as a pick.
   const [formatPick, setFormatPick] = useState<AudioFormatPref | null>(null);
@@ -238,7 +248,8 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
   const activeTier: SoundQuality = tier ?? defaultSoundQuality(picked, info?.audioOptions ?? []);
   const track = info?.audioTracks.find((t) => t.key === info.trackKey) ?? null;
   // A photo's size is not known before it downloads, so Photo has no space check here (the engine still has its own).
-  const { doesntFit, noSpace } = useDownloadAdmission(itemMode ? null : (picked?.estBytes ?? null), phase === 'open');
+  const space = useDownloadAdmission(itemMode ? null : (picked?.estBytes ?? null), phase === 'open', { estimate: true });
+  const { doesntFit } = space;
 
   /**
    * Starts the read (`YouTapMoreOptions` with a [takeOver] holder, `OptionsReadsAgain` when the answer went stale,
@@ -356,6 +367,17 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
     [url, since, router, cancelRead],
   );
 
+  // Back from the sign-in tab with a sign-in Maglev just recorded: read once more with your account, so the person lands
+  // on the video instead of on the sign-in block again. A tap on Back that recorded nothing leaves the block as it is.
+  // From the Quick card's ticket the screen is idle ('ask') under the tab, so the ticket's site takes the word too; takeSignedInBack is once-only.
+  const blockedSite = phase === 'error' && errorCode && isSignInCode(errorCode) ? errorDetails?.site?.trim() || null : null;
+  const backSite = blockedSite ?? (phase === 'ask' ? ticketSite.current : null);
+  useFocusEffect(
+    useCallback(() => {
+      if (backSite && url && takeSignedInBack(backSite, url)) void startRead(true, null, false, false, 'on');
+    }, [backSite, startRead, url]),
+  );
+
   // Opening: a playlist link goes to its picker; a link the Quick card vouched for reads at once, taking over the
   // card's read; any other link waits for a tap, so a web page can't make the phone fetch a link by opening this route.
   useEffect(() => {
@@ -366,7 +388,7 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
     }
     let alive = true;
     if (handoff) {
-      void startRead(false, holder, false, false, account ?? undefined);
+      void startRead(fresh, holder, false, false, account ?? undefined);
       return;
     }
     void consumeTrustedShare(url).then((trusted) => {
@@ -548,10 +570,12 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
       const joined = partsOption(picked);
       // The file the engine writes: what the ladder's save says, or MP3 / the site's own extension when there is no ladder.
       const outExt = audioSave && activeMode === 'audio' ? audioSave.ext : activeMode === 'audio' && audioFormat === 'mp3' ? 'mp3' : picked.ext;
-      // An MP3 or an Opus file carries the video's title, its channel and its thumbnail. The thumbnail is fetched to a
-      // cache file the engine copies when the download is added, so the file goes again right after.
+      // An MP3, an Opus file or an M4A carries the video's title, its artist, its album and its thumbnail. The thumbnail
+      // is fetched to a cache file the engine copies when the download is added, so the file goes again right after.
       // Best quality converts too when the best file is Opus (the rewrap), so it is the save that says so, not the chip.
-      const savedConversion = audioSave ? audioSave.audioFormat : audioFormat === 'mp3' ? 'mp3' : null;
+      // With no ladder, an Audio only row taken out of a video or a playlist ends as an M4A Maglev writes, so it is tagged.
+      const rowM4a = !!(picked.extractAudio || picked.stream || picked.ext.toLowerCase() === 'm4a');
+      const savedConversion = audioSave ? audioSave.audioFormat : audioFormat === 'mp3' ? 'mp3' : rowM4a ? 'm4a' : null;
       const convertTo = activeMode === 'audio' && !joined ? savedConversion : null;
       const cover = convertTo ? await fetchCover(info.thumbnail, info.id || String(readAt)) : null;
       const coverFile = coverPath(cover);
@@ -570,16 +594,27 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
           }),
           name: `${sanitizeFileName(baseName.trim()) || 'Video'}.${outExt}`,
           ...(folderPath ? { folder: folderPath } : {}),
+          // A video Maglev joins (or rewraps from a stream) carries its title, channel, date, description, chapters and
+          // thumbnail inside the file, with the subtitles asked for below, when the Video sites setting says so.
+          ...(activeMode === 'video' && (joined || picked.stream) && videoPrefs.embedInVideo ? { videoTags: videoTagsOf(info) } : {}),
         };
-        // A site that only streams: the row is a playlist, saved by the stream path. Its MP3 options go along, since the
-        // sound is converted after the stream is saved, just as for a plain file.
+        // A site that only streams: the row is a playlist, saved by the stream path. Its MP3 and tag options go along,
+        // since the sound is converted or tagged after the stream is saved, just as for a plain file.
+        const artist = info.artist ?? info.uploader;
         const withMp3 = convertTo
           ? {
               audioFormat: convertTo,
               ...(convertTo === 'mp3' ? { mp3Bitrate: audioSave?.mp3Bitrate ?? mp3Kbps(mp3Rate) } : {}),
               audioTitle: info.title,
-              ...(info.uploader ? { audioArtist: info.uploader } : {}),
+              ...(artist ? { audioArtist: artist } : {}),
+              ...(info.album ? { audioAlbum: info.album } : {}),
+              ...(info.trackNumber ? { audioTrack: info.trackNumber } : {}),
               ...(coverFile ? { audioCoverPath: coverFile } : {}),
+              ...(info.lyricsCaptions ? { lyricsCaptions: info.lyricsCaptions } : {}),
+              ...(info.lyricsTrack ? { lyricsTrack: info.lyricsTrack } : {}),
+              ...(info.artist ? { lyricsArtist: info.artist } : {}),
+              ...(info.lyricsLead ? { lyricsLead: info.lyricsLead } : {}),
+              ...(info.lyricsPrivate ? { lyricsPrivate: true } : {}),
             }
           : {};
         res = picked.stream
@@ -587,7 +622,9 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
           : await startDownload(picked.video.url, {
               ...base,
               // A joined pair is fetched in ranged chunks by the stream code, which takes no parts; a single file takes the setting.
-              ...(joined ? { parts: joined } : picked.extractAudio && !convertTo ? { extractAudio: true, ...partsSegments() } : partsSegments()),
+              // An M4A taken out of a video still says so: the engine keeps a plain sound file as it is when the tags
+              // can't be written, but must copy a video's sound out.
+              ...(joined ? { parts: joined } : picked.extractAudio && (!convertTo || convertTo === 'm4a') ? { extractAudio: true, ...partsSegments() } : partsSegments()),
               ...withMp3,
             });
       } finally {
@@ -657,6 +694,7 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
           code={errorCode}
           details={errorDetails}
           pageUrl={url}
+          rereadsOnReturn
           onTryWithAccount={() => void startRead(true, null, false, false, 'on')}
           onRetry={() => void startRead(true, null, false, false, 'auto')}
           onClose={close}
@@ -737,6 +775,7 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
         body={addError}
         actionLabel={START_ENGINE_LABEL}
         onAction={() => void restartEngine().then((ok) => { if (ok) void download(); })}
+        actionBeside
       />
     ) : (
       <Banner tone="danger" title={addError} />
@@ -1038,7 +1077,7 @@ function DownloadOptions({ url, holder, since, handoff, account, privateOpen }: 
         {destBlock(savePreview)}
 
         {mobileNote ? <Banner tone="info" title={mobileNote} /> : null}
-        {doesntFit ? <Banner tone="danger" title={banners.addDownload.notEnoughSpace.title} body={noSpace} /> : null}
+        <NoSpaceBanner admission={space} />
         {addErrorBlock}
       </ScrollView>
 

@@ -63,7 +63,7 @@ async function main() {
   check('downloading pauses', copy.downloadAction(d({}))?.kind === 'pause');
   check('queued pauses', copy.downloadAction(d({ state: 'queued' }))?.kind === 'pause');
   check('user pause resumes', copy.downloadAction(d({ state: 'paused', pausedBy: 'user' }))?.kind === 'resume');
-  check('storage full pause offers Free up space (resuming cannot work until space is freed)', copy.downloadAction(d({ state: 'paused', pausedBy: 'storage_full' }))?.kind === 'freeSpace');
+  check('storage full pause offers Resume first, then Free up space', copy.downloadAction(d({ state: 'paused', pausedBy: 'storage_full' }))?.kind === 'resume');
   check('rule pause offers Resume anyway (0.14)', copy.downloadAction(d({ state: 'paused', pausedBy: 'schedule' }))?.kind === 'resumeAnyway');
   check('governance pause with nothing to override or change has no button', copy.downloadAction(d({ state: 'paused', pausedBy: 'network_unvalidated' })) === null && copy.downloadAction(d({ state: 'paused', pausedBy: 'offline' })) === null);
   check('a background stop offers a plain Resume', copy.downloadAction(d({ state: 'paused', pausedBy: 'fgs_timeout' }))?.kind === 'resume');
@@ -89,9 +89,9 @@ async function main() {
   check('auth needs sign-in label', copy.downloadStatus(d({ state: 'needs_link', error: { code: 'AUTH_REQUIRED', message: '' } })).lead === 'Needs sign-in · Paste new link');
   check('not a file offers Remove, not Retry', kinds(err('NOT_A_FILE')) === 'remove');
   check('checksum offers Remove, not Retry', kinds(err('CHECKSUM_MISMATCH')) === 'remove');
-  check('permission offers Pick folder again then Retry', kinds(err('PERMISSION')) === 'pickFolder,retry' && copy.downloadStatus(err('PERMISSION')).lead === "Maglev can't write to that folder.");
+  check('permission offers Pick folder again then Retry', kinds(err('PERMISSION')) === 'pickFolder,retry' && copy.downloadStatus(err('PERMISSION')).lead === "Can't write to folder" && copy.downloadStatus(err('PERMISSION')).text.includes("Maglev can't write to that folder."));
   check('network offers Retry', kinds(err('NETWORK')) === 'retry');
-  check('5xx offers Retry, 404 offers Remove', kinds(err('HTTP_STATUS', { httpStatus: 503 })) === 'retry' && kinds(err('HTTP_STATUS', { httpStatus: 404 })) === 'remove' && kinds(err('HTTP_STATUS', { httpStatus: 429 })) === 'retry');
+  check('5xx and 404 both offer Retry', kinds(err('HTTP_STATUS', { httpStatus: 503 })) === 'retry' && kinds(err('HTTP_STATUS', { httpStatus: 404 })) === 'retry' && kinds(err('HTTP_STATUS', { httpStatus: 429 })) === 'retry');
   check('unknown code is a generic retry', kinds(err('WHATEVER')) === 'retry' && copy.downloadStatus(d({ state: 'error', error: null })).lead === 'Something went wrong');
   check('offline pause', copy.downloadStatus(d({ state: 'paused', pausedBy: 'offline' })).lead === 'No internet connection' && copy.downloadAction(d({ state: 'paused', pausedBy: 'offline' })) === null);
   check('folder gone pause offers Pick folder again', copy.downloadStatus(d({ state: 'paused', pausedBy: 'storage_unavailable' })).lead === 'Folder not available' && copy.downloadStatus(d({ state: 'paused', pausedBy: 'storage_unavailable' })).tone === 'danger' && /SD card/.test(copy.downloadStatus(d({ state: 'paused', pausedBy: 'storage_unavailable' })).text) && kinds(d({ state: 'paused', pausedBy: 'storage_unavailable' })) === 'pickFolder');
@@ -110,7 +110,7 @@ async function main() {
 
   check('probe: blocked offers settings and Add anyway, not Try again', pv('BLOCKED').primary === 'blocked' && /Open settings/.test(pv('BLOCKED').body) && /add it anyway and it starts when downloads are allowed/.test(pv('BLOCKED').body) && pv('blocked').primary === 'blocked');
   check('probe: other codes are not blocked', pv('BLOCKED_X').primary === 'retry');
-  check('paused tags: storage_unavailable is a folder problem, storage_full is a full disk', copy.downloadStatus(d({ state: 'paused', pausedBy: 'storage_unavailable' })).lead !== copy.downloadStatus(d({ state: 'paused', pausedBy: 'storage_full' })).lead && kinds(d({ state: 'paused', pausedBy: 'storage_unavailable' })) === 'pickFolder' && kinds(d({ state: 'paused', pausedBy: 'storage_full' })) === 'freeSpace' && !copy.isGovernancePause('storage_unavailable') && !copy.isGovernancePause('storage_full'));
+  check('paused tags: storage_unavailable is a folder problem, storage_full is a full disk', copy.downloadStatus(d({ state: 'paused', pausedBy: 'storage_unavailable' })).lead !== copy.downloadStatus(d({ state: 'paused', pausedBy: 'storage_full' })).lead && kinds(d({ state: 'paused', pausedBy: 'storage_unavailable' })) === 'pickFolder' && kinds(d({ state: 'paused', pausedBy: 'storage_full' })) === 'resume,freeSpace' && !copy.isGovernancePause('storage_unavailable') && !copy.isGovernancePause('storage_full'));
 
   check('LAN_ADDRESS copy and actions', copy.downloadStatus(err('LAN_ADDRESS')).lead === 'This address points to a device on your network.' && kinds(err('LAN_ADDRESS')) === 'allowDevice,remove' && copy.downloadAction(err('LAN_ADDRESS')).label === 'Allow this device' && /Only do this for devices you trust/.test(copy.downloadCaption(err('LAN_ADDRESS'))));
   check('LAN_ADDRESS matches exactly', kinds(err('LAN_ADDRESS_X')) === 'retry' && kinds(err('LOCAL_REDIRECT')) === 'remove');
@@ -258,7 +258,7 @@ async function main() {
   check('stalled error reads plainly and retries', copy.downloadStatus(err('STALLED')).lead === 'The server stopped sending data.' && kinds(err('STALLED')) === 'retry');
   check('finished offers Open', kinds(d({ state: 'finished' })) === 'open' && copy.downloadAction(d({ state: 'finished' })).label === 'Open');
   check('NO_APP text', copy.openFailureText('NO_APP', 'x') === 'No app on this phone can open this file.');
-  check('other open errors keep their message', copy.openFailureText('INTERNAL', 'Boom') === 'Boom' && copy.openFailureText(undefined) === "Couldn't open that file.");
+  check('other open errors get the plain line, never the engine text', ['INTERNAL', 'ENGINE_UNAVAILABLE', 'WHATEVER', undefined].every((c) => copy.openFailureText(c) === "Couldn't open that file."));
   check('AUTH_REQUIRED error asks for the link again', copy.downloadStatus(err('AUTH_REQUIRED')).lead === 'This link needs you to sign in again. Paste the link again.' && kinds(err('AUTH_REQUIRED')) === 'newLink' && copy.needsNewLink(err('AUTH_REQUIRED')));
   check('codes match exactly', kinds(err('STALLED_X')) === 'retry' && copy.downloadStatus(err('STALLED_X')).lead === 'x');
 

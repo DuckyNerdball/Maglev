@@ -2,7 +2,7 @@
 // in components/transfers/useVideoSiteRefresh.ts does the work. Plain node can import this file.
 import type { DownloadSnapshot } from 'maglev-engine';
 import { audioOptionFor, audioSaveOf, type AudioCodec, type AudioFormatPref, type AudioSource } from './audioLadder.ts';
-import { isVideoSiteUrl, photoAtPage, type VideoSiteInfo, type VideoSiteOption, type VideoSitePhoto } from './videoSites.ts';
+import { isReadableSiteUrl, isVideoSiteUrl, photoAtPage, type VideoSiteInfo, type VideoSiteOption, type VideoSitePhoto } from './videoSites.ts';
 
 /** One automatic try per download per hour. */
 export const REFRESH_COOLDOWN_MS = 60 * 60 * 1000;
@@ -64,6 +64,31 @@ export function pickSameOption(info: VideoSiteInfo, name: string, bytes?: number
   return plain.length === 1 ? plain[0] : null;
 }
 
+type RefreshKind = 'playlist' | 'parts' | 'file';
+
+function downloadRefreshKind(d: Pick<DownloadSnapshot, 'stream'>): RefreshKind {
+  if (!d.stream) return 'file';
+  return d.stream.kind === 'parts' ? 'parts' : 'playlist';
+}
+
+function optionRefreshKind(option: Pick<VideoSiteOption, 'stream' | 'audio'>): RefreshKind {
+  if (option.stream) return 'playlist';
+  if (option.audio) return 'parts';
+  return 'file';
+}
+
+/**
+ * True when a freshly read option has the same download kind as the saved download (`playlist` for HLS/DASH,
+ * `parts` for joined video+audio, or `file` for a single file). The engine reads a refreshed link as the kind it
+ * already saved, so cross-kind pairs must be rejected.
+ */
+export function optionMatchesDownloadKind(
+  d: Pick<DownloadSnapshot, 'stream'>,
+  option: Pick<VideoSiteOption, 'stream' | 'audio'>,
+): boolean {
+  return downloadRefreshKind(d) === optionRefreshKind(option);
+}
+
 /** True for a download saved as a photo (a post's photo on Photo): its name ends in a picture type. */
 export function isPhotoName(name: string): boolean {
   return /\.(jpe?g|png|webp|heic|heif|avif)$/i.test((name ?? '').trim());
@@ -85,7 +110,7 @@ export function pickSamePhoto(info: Pick<VideoSiteInfo, 'photos'>, pageUrl: stri
  */
 export function canReadPageAgain(d: Pick<DownloadSnapshot, 'pageUrl' | 'fromRead'>): boolean {
   if (!d.pageUrl) return false;
-  return d.fromRead === true || isVideoSiteUrl(d.pageUrl);
+  return d.fromRead === true || isReadableSiteUrl(d.pageUrl);
 }
 
 /** Ids of unlisted-site downloads whose refresh has already failed this session; they say "Paste new link" from then on. */
@@ -108,6 +133,34 @@ export function shouldRefresh(d: DownloadSnapshot, lastTryMs: number | undefined
   if (code !== 'LINK_REFUSED' && code !== 'LINK_EXPIRED') return false;
   if (!canReadPageAgain(d)) return false;
   return lastTryMs === undefined || nowMs - lastTryMs >= REFRESH_COOLDOWN_MS;
+}
+
+/**
+ * How a link pasted on a video-site download's page is used: `read` reads it as the video's page first (a listed
+ * video-site link, such as the TikTok link the TikTok app shares), `file` gives it to the download as it is (a media
+ * link someone copied). Only a download whose page Maglev can read again (`canReadPageAgain`) ever reads: the pasted
+ * page must give the same quality, which only a read can find.
+ */
+export function pastedLinkUse(d: Pick<DownloadSnapshot, 'pageUrl' | 'fromRead'>, link: string): 'read' | 'file' {
+  return canReadPageAgain(d) && isVideoSiteUrl(link) ? 'read' : 'file';
+}
+
+/**
+ * True when a pasted link the engine refused as a file should be read as a page instead: the engine said it is a web
+ * page (`NOT_A_FILE`) or the site refused a plain request (`LINK_REFUSED`, as TikTok does without the page's
+ * cookies), and the download's page can be read again.
+ */
+export function pasteNeedsRead(d: Pick<DownloadSnapshot, 'pageUrl' | 'fromRead'>, code: string | undefined): boolean {
+  return canReadPageAgain(d) && (code === 'NOT_A_FILE' || code === 'LINK_REFUSED');
+}
+
+/**
+ * The page to read after the engine refused a pasted link (`pasteNeedsRead`): the pasted link when the engine said it
+ * is a web page or it is on a listed video site, otherwise the download's own page. A refused media link is no page:
+ * read as one, it would become the download's page, and the next expiry would read a signed link that no longer works.
+ */
+export function pageToRead(d: Pick<DownloadSnapshot, 'pageUrl'>, code: string | undefined, link: string): string | undefined {
+  return code === 'NOT_A_FILE' || isVideoSiteUrl(link) ? link : d.pageUrl ?? undefined;
 }
 
 /** True when the card and sheet should offer "Get a fresh link" instead of "Paste new link". */

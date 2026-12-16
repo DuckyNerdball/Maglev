@@ -562,14 +562,79 @@ async fn a_device_the_user_allowed_stays_allowed_for_a_new_link_to_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn start_over_is_only_for_a_paused_download() {
+async fn start_over_through_a_pasted_link_is_for_a_paused_download_only() {
     let (dir, port) = (tmp("restart-nl"), serve().await);
     let d = build(&dir, &[]);
+    // A stream never starts over (its segments are proven one by one): it takes a fresh link, and nothing changes.
+    put(&d, &dir, port, State::NeedsLink);
+    d.inner.lock().records.get_mut("dl_a").unwrap().stream =
+        Some(StreamRec { kind: StreamKind::Hls, variant_id: "v".into(), audio_id: None, segments_done: 1, segments_total: 4, chunks: 6 });
+    let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/index.m3u8"), r#"{"restart":true}"#).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidState);
+    assert_eq!(rec(&d).state, State::NeedsLink);
+    assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000);
+    d.inner.lock().records.get_mut("dl_a").unwrap().stream = None;
+    // Waiting for a link with nothing held: nothing to start over from.
+    put(&d, &dir, port, State::NeedsLink);
+    d.inner.lock().records.get_mut("dl_a").unwrap().held = 0;
+    let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), r#"{"restart":true}"#).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidState);
+    assert_eq!(rec(&d).state, State::NeedsLink);
+    // With bytes held it is refused too: only a paused download starts over through a pasted link, and the bytes stay.
     put(&d, &dir, port, State::NeedsLink);
     let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), r#"{"restart":true}"#).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidState);
     assert_eq!(rec(&d).state, State::NeedsLink);
-    assert_eq!(rec(&d).held, 1000);
+    assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_over_on_its_own_link_only_for_a_whole_file_no_link_can_prove() {
+    let (dir, port) = (tmp("retry-nl"), serve().await);
+    let d = build(&dir, &[]);
+    let offered = |d: &Arc<Downloads>| d.snapshots()[0]["unproven_whole"] == true;
+    // An ordinary wait (a page, a 404): Retry is refused as before, and the bytes stay for a new link.
+    put(&d, &dir, port, State::NeedsLink);
+    assert!(!offered(&d));
+    assert_eq!(d.retry("dl_a").unwrap_err().code, ErrorCode::InvalidState);
+    assert_eq!(rec(&d).state, State::NeedsLink);
+    assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000);
+    // The link sent the file whole with nothing to prove it, but the saved link may be cut or run out: a sign-in,
+    // cookie or secret query, a debrid link, a video-site read's link, a stream. Not offered, and refused.
+    type Mark = fn(&mut DlRecord);
+    let cut: [(&str, Mark); 4] = [
+        ("needs_login", |r| r.needs_login = true),
+        ("secret_link", |r| r.secret_link = true),
+        ("from_read", |r| r.from_read = true),
+        ("stream", |r| {
+            r.stream = Some(StreamRec { kind: StreamKind::Hls, variant_id: "v".into(), audio_id: None, segments_done: 1, segments_total: 4, chunks: 6 })
+        }),
+    ];
+    for (what, mark) in cut {
+        put(&d, &dir, port, State::NeedsLink);
+        {
+            let mut inner = d.inner.lock();
+            let r = inner.records.get_mut("dl_a").unwrap();
+            r.unproven_whole = true;
+            mark(r);
+        }
+        assert!(!offered(&d), "{what}");
+        assert_eq!(d.retry("dl_a").unwrap_err().code, ErrorCode::InvalidState, "{what}");
+        assert_eq!(rec(&d).state, State::NeedsLink, "{what}");
+        assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000, "{what}");
+    }
+    // A plain link that sent the file whole: offered, and Start over drops the bytes and downloads it from 0.
+    put(&d, &dir, port, State::NeedsLink);
+    d.inner.lock().records.get_mut("dl_a").unwrap().unproven_whole = true;
+    assert!(offered(&d));
+    d.retry("dl_a").unwrap();
+    assert!(!part_path(&dir, "a.bin").exists());
+    assert!(!offered(&d));
+    // The old name went with the bytes: the probe named the file again and it downloaded whole.
+    let r = wait_for(&d, State::Finished).await;
+    assert_eq!(r.name, "old.bin");
+    assert_eq!(std::fs::metadata(dir.join("old.bin")).unwrap().len(), LEN as u64);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -874,5 +939,162 @@ async fn start_over_clears_a_leftover_copy_beside_the_original() {
     assert!(!sidecar_path(&dir, "same.bin").exists());
     assert_eq!(std::fs::read(dir.join("same.bin")).unwrap(), vec![7u8; 1000], "the other app's file stays");
     assert_ne!(rec(&d).name, "same.bin");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+// ---- a link read from another page --------------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn needs_link_keeps_its_page_when_the_new_link_is_another_file() {
+    // Paste new link on a video-site download, with another video's page: the engine refuses the file, so the page the
+    // download refreshes from stays its own.
+    let (dir, port) = (tmp("nl-page"), serve().await);
+    let d = build(&dir, &["battery"]);
+    put(&d, &dir, port, State::NeedsLink);
+    d.inner.lock().records.get_mut("dl_a").unwrap().page_url = Some("https://page.test/video/1".into());
+    let opts = r#"{"page_url":"https://page.test/video/2","from_read":true}"#;
+    let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), opts).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::FileChanged);
+    let r = rec(&d);
+    assert_eq!(r.page_url.as_deref(), Some("https://page.test/video/1"));
+    assert!(r.url.ends_with("/old.bin"));
+    assert_eq!(r.held, 1000);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn needs_link_that_never_knew_its_file_starts_the_new_link_from_the_first_byte() {
+    // No size and no ETag or date were ever known, so the new link can't be compared and is taken (as it always was),
+    // but the bytes on disk can't be continued either: the transfer starts at 0, so another video is never appended.
+    let (dir, port) = (tmp("nl-unknown"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    {
+        let mut inner = d.inner.lock();
+        let r = inner.records.get_mut("dl_a").unwrap();
+        r.size = None;
+        r.validator = None;
+        r.resumable = false;
+    }
+    // The stored bytes are all 7; this file is all 9.
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/lm-other.bin"), "").await.unwrap();
+    let r = wait_until(&d, |r| r.state == State::Finished).await;
+    let saved = std::fs::read(final_path(&dir, &r.name)).unwrap();
+    assert_eq!(saved.len(), LEN);
+    assert!(saved.iter().all(|b| *b == 9), "old bytes were kept in front of the new file");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_never_continues_its_segments_from_another_page() {
+    // Two clips of one length split into the same number of segments: the count can't tell them apart, the page can.
+    let (dir, port) = (tmp("nl-stream-page"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    {
+        let mut inner = d.inner.lock();
+        let r = inner.records.get_mut("dl_a").unwrap();
+        r.page_url = Some("https://page.test/video/1".into());
+        r.stream = Some(StreamRec { kind: StreamKind::Hls, variant_id: "v".into(), audio_id: None, segments_done: 1, segments_total: 4, chunks: 6 });
+    }
+    let opts = r#"{"page_url":"https://page.test/video/2","from_read":true}"#;
+    let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/index.m3u8"), opts).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::FileChanged);
+    let r = rec(&d);
+    assert_eq!(r.state, State::NeedsLink);
+    assert_eq!(r.page_url.as_deref(), Some("https://page.test/video/1"));
+    assert_eq!(r.stream.as_ref().map(|s| s.segments_done), Some(1));
+    assert!(r.url.ends_with("/old.bin"));
+    assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn needs_link_that_never_knew_its_size_refuses_a_link_from_another_video() {
+    // No size and no ETag: `link_matches` can't tell the files apart, so the page does. The bytes, the link and the
+    // page stay, and the download still waits for a link to its own video.
+    let (dir, port) = (tmp("nl-unknown-page"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    {
+        let mut inner = d.inner.lock();
+        let r = inner.records.get_mut("dl_a").unwrap();
+        r.size = None;
+        r.validator = None;
+        r.page_url = Some("https://page.test/video/1".into());
+    }
+    let opts = r#"{"page_url":"https://page.test/video/2","from_read":true}"#;
+    let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/lm-other.bin"), opts).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::FileChanged);
+    let r = rec(&d);
+    assert_eq!(r.state, State::NeedsLink);
+    assert_eq!(r.page_url.as_deref(), Some("https://page.test/video/1"));
+    assert!(r.url.ends_with("/old.bin"));
+    assert_eq!(r.held, 1000);
+    assert_eq!(std::fs::metadata(part_path(&dir, "a.bin")).unwrap().len(), 1000);
+    // The same page spelled another way is the same video: the link is taken.
+    let opts = r#"{"page_url":"https://www.page.test/video/1/?utm_source=share","from_read":true}"#;
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/lm-other.bin"), opts).await.unwrap();
+    assert!(rec(&d).url.ends_with("/lm-other.bin"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn needs_link_refuses_another_video_by_the_read_id() {
+    let (dir, port) = (tmp("nl-video-id"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    {
+        let mut inner = d.inner.lock();
+        let r = inner.records.get_mut("dl_a").unwrap();
+        r.size = None;
+        r.validator = None;
+        r.page_url = Some("https://page.test/video/1".into());
+        r.video = Some(crate::http_dl::existing::VideoMark { origin: "Site:1".into(), ..Default::default() });
+    }
+    let opts = r#"{"page_url":"https://page.test/video/1","from_read":true,"video":{"origin":"Site:2"}}"#;
+    let e = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/lm-other.bin"), opts).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::FileChanged);
+    assert!(rec(&d).url.ends_with("/old.bin"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_takes_its_own_page_spelled_another_way() {
+    // The saved page and the pasted share link are one video: the page check lets it through to the playlist.
+    let (dir, port) = (tmp("nl-stream-same-page"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    {
+        let mut inner = d.inner.lock();
+        let r = inner.records.get_mut("dl_a").unwrap();
+        r.page_url = Some("https://www.youtube.com/watch?v=abc".into());
+        r.stream = Some(StreamRec { kind: StreamKind::Hls, variant_id: "v".into(), audio_id: None, segments_done: 1, segments_total: 4, chunks: 6 });
+    }
+    let opts = r#"{"page_url":"https://youtu.be/abc?si=x","from_read":true}"#;
+    let res = d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/index.m3u8"), opts).await;
+    assert!(!matches!(&res, Err(e) if e.code == ErrorCode::FileChanged), "{res:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_with_no_id_takes_the_short_link_of_its_own_video() {
+    // An older record names no video; the TikTok app's vm. link is its own video, which the read's id says.
+    let (dir, port) = (tmp("nl-short-link"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    {
+        let mut inner = d.inner.lock();
+        let r = inner.records.get_mut("dl_a").unwrap();
+        r.size = None;
+        r.validator = None;
+        r.page_url = Some("https://www.tiktok.com/@a/video/1".into());
+    }
+    let opts = r#"{"page_url":"https://vm.tiktok.com/x","from_read":true,"video":{"origin":"TikTok:1"}}"#;
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/lm-other.bin"), opts).await.unwrap();
+    let r = rec(&d);
+    assert!(r.url.ends_with("/lm-other.bin"));
+    assert_eq!(r.video.as_ref().map(|v| v.origin.as_str()), Some("TikTok:1"));
     let _ = std::fs::remove_dir_all(&dir);
 }

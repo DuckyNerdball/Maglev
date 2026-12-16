@@ -6,10 +6,15 @@ import { browserSettingsCopy, hubSummaries } from '../../constants/browserSettin
 import { ListRow } from '../../components/ui';
 import { Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
 import { useBrowserPrefs } from '../../utils/prefs/browser';
+import { useMaglevEngine } from '../../context/EngineContext';
+import { useBookmarks } from '../../utils/browser/bookmarks';
+import { exportBookmarksToFile, importBookmarksFromFile } from '../../utils/browser/bookmarkTransfer';
 
 /** Settings › Browser: grouped rows, each opening its own screen (app/settings/browser-*.tsx). */
 export default function BrowserSettings() {
   const router = useRouter();
+  const { showNotice } = useMaglevEngine();
+  const hasBookmarks = useBookmarks().length > 0;
   const [prefs] = useBrowserPrefs();
   const summary = useMemo(() => hubSummaries(prefs), [prefs]);
   const { sections, groups } = browserSettingsCopy;
@@ -36,6 +41,14 @@ export default function BrowserSettings() {
       <Section title={groups.pages}>
         <Card>
           <ListRow icon="bookmark" title={bookmarkCopy.screenTitle} onPress={() => router.push('/browser-bookmarks')} />
+          <ListRow icon="download" title={bookmarkCopy.transfer.importRow} subtitle={bookmarkCopy.transfer.importSubtitle} onPress={() => void importBookmarksFromFile(showNotice)} />
+          <ListRow
+            icon="upload"
+            title={bookmarkCopy.transfer.exportRow}
+            subtitle={bookmarkCopy.transfer.exportSubtitle}
+            disabled={!hasBookmarks}
+            onPress={() => void exportBookmarksToFile(showNotice)}
+          />
           <ListRow icon="clock" title={historyCopy.settings.open} onPress={() => router.push('/browser-history')} />
         </Card>
       </Section>

@@ -1,4 +1,4 @@
-import { DEFAULT_FONT_STYLE, fontFamilies, resolveFontStyle, slotAdvance, type FontStyleName } from './fontStyles.ts';
+import { DEFAULT_FONT_STYLE, FONT_NAMES, fontFamilies, resolveFontStyle, slotAdvance, type FontStyleName } from './fontStyles.ts';
 
 /**
  * Maglev theme foundation.
@@ -62,7 +62,29 @@ export interface ThemeColors {
   firstBorder: string;
   selBg: string;
   selBorder: string;
+  /** Browser tab group colours, by name (see `groupColors`). Only ever a dot next to the group's name or count. */
+  groups: Record<GroupColorName, string>;
 }
+
+/** The nine browser tab group colours, in Chrome's picker order. */
+export type GroupColorName = 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'grey';
+
+/**
+ * Tab group dots: a dark-theme and a light-theme value each. Every value is at least 3:1 against the page, the cards
+ * and the raised surface of its themes (a non-text mark; scripts/test-accents.js checks it). Red keeps 20 degrees of
+ * hue from danger so a red group never reads as an error; cyan is a shade off the downloading cyan; green is not
+ * `success`. Grey is the theme's own `textMuted`. Lime is not a group colour: it is the active and done colour.
+ */
+export const groupColors: Record<Exclude<GroupColorName, 'grey'>, { dark: string; light: string }> = {
+  blue: { dark: '#5B8CFF', light: '#1D4ED8' },
+  purple: { dark: '#A78BFA', light: '#6D28D9' },
+  pink: { dark: '#F864C8', light: '#A8137F' },
+  red: { dark: '#FF6B57', light: '#B42A12' },
+  orange: { dark: '#FF9F1C', light: '#9A4F00' },
+  yellow: { dark: '#FFC83D', light: '#8A6100' },
+  green: { dark: '#52F0B8', light: '#0A7452' },
+  cyan: { dark: '#22D3EE', light: '#0E7490' },
+};
 
 /** WCAG relative luminance of a #RRGGBB color. */
 export function luminance(hex: string): number {
@@ -84,6 +106,44 @@ export const flowColors = {
   mobileDark: '#C4A7FF',
   mobileLight: '#6D28D9',
   debridChevron: '#FFFFFF',
+} as const;
+
+/**
+ * The year share card. It is an image, so it keeps one look whatever the phone's theme, accent or font style: a night sky
+ * from the OLED page down to the app icon's teal, Inter for every number and label, Silkscreen for the wordmark only.
+ * The scene colours are the Stats city's, darkened to sit in the sky; lime and cyan are the brand's.
+ */
+export const shareCardColors = {
+  skyTop: '#05070A',
+  skyMid: '#05090C',
+  skyLow: '#082027',
+  skyBottom: '#0B2A30',
+  kicker: '#00E5FF',
+  hero: '#CCFF00',
+  story: '#C5D5D8',
+  strong: '#F3F4F6',
+  unit: '#A5FB48',
+  label: '#93AAAF',
+  tagline: '#7F9A9F',
+  moon: '#C9D6D9',
+  star: '#7FA3AA',
+  far: '#0A222A',
+  nearA: '#0B171C',
+  nearB: '#0E1C22',
+  edge: '#1B3640',
+  winOff: '#081115',
+  window: '#00E5FF',
+  beacon: '#CCFF00',
+  ground: '#040E10',
+  pillar: '#071D22',
+  beam: '#08242B',
+  rail: '#01E5EF',
+  deck: '#6B8A90',
+  skirt: '#1D3A42',
+  crateLime: '#A5FB48',
+  crateCyan: '#00E5FF',
+  slat: '#05070A',
+  tile: '#0B2A30',
 } as const;
 
 export function alpha(hex: string, a: number): string {
@@ -226,6 +286,10 @@ export function buildColors(mode: ThemeMode, accent: AccentName, pureBlack = fal
     firstBorder: accentFill,
     selBg: dark || accent !== 'lime' ? alpha(accentFill, 0.08) : '#F4FCE3',
     selBorder: accentFill,
+    groups: {
+      ...(Object.fromEntries(Object.entries(groupColors).map(([k, v]) => [k, dark ? v.dark : v.light])) as Record<Exclude<GroupColorName, 'grey'>, string>),
+      grey: p.textMuted,
+    },
   };
 }
 
@@ -286,6 +350,17 @@ export type Radius = typeof radius;
 
 /** Alias of `type` for modules where the bare word `type` reads badly. */
 export const fonts = type;
+
+/**
+ * The year share card's faces. Fixed on purpose: the shared image looks the same in every font style, so it names the
+ * Inter faces here instead of reading a style slot. The wordmark still uses `type.brand`.
+ */
+export const shareCardType = {
+  hero: { fontFamily: FONT_NAMES.interExtraBold },
+  bold: { fontFamily: FONT_NAMES.interBold, fontVariant: ['tabular-nums' as const] },
+  semi: { fontFamily: FONT_NAMES.interSemiBold, fontVariant: ['tabular-nums' as const] },
+  medium: { fontFamily: FONT_NAMES.interMedium, fontVariant: ['tabular-nums' as const] },
+} as const;
 
 /*
  * MOTION. Pure tokens and helpers only: this file imports nothing, so node tests can load it.

@@ -13,7 +13,7 @@ name: transfers-remove
     id: "transfer-card"
 - tapOn: "Delete selected"
 # from components/transfers/BulkBar.tsx:23
-- tapOn: "Remove (keep files)"
+- tapOn: "Keep files"
 # from components/transfers/DeleteSheet.tsx:46
 - extendedWaitUntil:
     notVisible:
@@ -26,5 +26,5 @@ name: transfers-remove
     env:
       LINK: "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.tracker.cl%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.openbittorrent.com%3A6969%2Fannounce&tr=udp%3A%2F%2Fexplodie.org%3A6969%2Fannounce"
 - runFlow: subflows/remove-all-with-files.yaml
-# Cleanup subflow: long-press, Delete selected, Remove and delete files, Delete files / Delete <size>.
+# Cleanup subflow: long-press, Delete selected, Delete files, Delete files / Delete <size>.
 - assertVisible: "Nothing downloading"

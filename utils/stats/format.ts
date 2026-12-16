@@ -140,7 +140,7 @@ export function bucketReadout(b: Pick<Bucket, 'downloaded' | 'finished' | 'faile
   if (!(b.downloaded > 0) && !(b.finished > 0)) return 'Nothing downloaded';
   const parts = [fmtSize(b.downloaded), `${b.finished} finished`];
   if (b.failed) parts.push(`${b.failed} failed`);
-  if (b.cancelled) parts.push(`${b.cancelled} cancelled`);
+  if (b.cancelled) parts.push(`${b.cancelled} canceled`);
   return parts.join(' · ');
 }
 

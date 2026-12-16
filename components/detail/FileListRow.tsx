@@ -11,6 +11,8 @@ import { Checkbox } from './Checkbox';
 
 interface Props {
   file: DetailFile;
+  /** What the card calls the file: just its name inside a folder, or its folder path in search results. Default: its path. */
+  label?: string;
   /** Multi-select mode: the leading glyph becomes a checkbox and tap toggles. */
   selecting: boolean;
   selected: boolean;
@@ -29,7 +31,7 @@ interface Props {
  * One file in the Files tab. The progress bar sits on its own line across the full card width so a
  * finished file reads as 100%, with the options button above it.
  */
-function FileListRowBase({ file, selecting, selected, hasActions, paused = false, missing = false, onPress, onLongPress, onOpenActions }: Props) {
+function FileListRowBase({ file, label = file.path, selecting, selected, hasActions, paused = false, missing = false, onPress, onLongPress, onOpenActions }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const skipped = file.priority === 'skip';
@@ -45,7 +47,7 @@ function FileListRowBase({ file, selecting, selected, hasActions, paused = false
       onPress={() => onPress(file)}
       onLongPress={() => onLongPress(file)}
       accessibilityRole={selecting ? 'checkbox' : 'button'}
-      accessibilityLabel={`${file.path}, ${formatBytes(file.length)}, ${skipped ? 'skipped' : missing ? 'missing' : `${pct} percent`}, ${priorityWord}`}
+      accessibilityLabel={`${label}, ${formatBytes(file.length)}, ${skipped ? 'skipped' : missing ? 'missing' : `${pct} percent`}, ${priorityWord}`}
       accessibilityHint={selecting ? undefined : 'Change priority'}
       accessibilityState={selecting ? { checked: selected } : undefined}
       scaleTo={0.99}
@@ -53,7 +55,7 @@ function FileListRowBase({ file, selecting, selected, hasActions, paused = false
     >
       <View style={styles.top}>
         {selecting ? (
-          <Checkbox checked={selected} onChange={() => onPress(file)} accessibilityLabel={`Select ${file.path}`} />
+          <Checkbox checked={selected} onChange={() => onPress(file)} accessibilityLabel={`Select ${label}`} />
         ) : (
           <View style={styles.glyph}>
             <PixelIcon name={done && !skipped ? 'check' : fileGlyph(file.path)} size={20} color={iconColor} />
@@ -61,7 +63,7 @@ function FileListRowBase({ file, selecting, selected, hasActions, paused = false
         )}
         <View style={styles.main}>
           <Text style={[styles.name, skipped && styles.nameSkipped]} numberOfLines={1} ellipsizeMode="middle">
-            {file.path}
+            {label}
           </Text>
           <Text style={styles.meta} numberOfLines={1}>
             {skipped ? (
@@ -94,7 +96,7 @@ function FileListRowBase({ file, selecting, selected, hasActions, paused = false
           <PressableScale
             onPress={() => onOpenActions(file)}
             accessibilityRole="button"
-            accessibilityLabel={`File options for ${file.path}`}
+            accessibilityLabel={`File options for ${label}`}
             style={styles.kebab}
           >
             <PixelIcon name="more" size={20} color={colors.textMuted} />

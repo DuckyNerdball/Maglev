@@ -5,6 +5,7 @@
 interface SyncKv {
   getItemSync(key: string): string | null;
   setItemSync(key: string, value: string): void;
+  removeItemSync?(key: string): boolean | void;
 }
 
 const memory = new Map<string, string>();
@@ -35,6 +36,15 @@ export function kvGet(key: string): string | null {
     // use the memory copy
   }
   return memory.get(key) ?? null;
+}
+
+export function kvRemove(key: string): void {
+  memory.delete(key);
+  try {
+    getKv()?.removeItemSync?.(key);
+  } catch {
+    // The memory copy is already gone.
+  }
 }
 
 export function kvSet(key: string, value: string): void {

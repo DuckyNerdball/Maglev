@@ -14,6 +14,8 @@ import {
   type DownloadSnapshot,
   type EngineResult,
   type EngineStatus,
+  type PausedBy,
+  type ResumeResult,
   type FilePriorityEntry,
   type FreeSpace,
   type Metadata,
@@ -39,9 +41,10 @@ import {
 } from '../utils/optimistic';
 import { sameJob, shareRows } from '../components/transfers/snapshots';
 import { router } from 'expo-router';
-import { notices, quickShareCopy } from '../constants/copy';
+import { notices, quickShareCopy, spaceCheckCopy } from '../constants/copy';
 import { OPEN_TORRENT_LABEL, resumableIds, resumeFailedOnFiles, resumeFailureNotice } from '../components/transfers/resumeRules';
 import { isAddableLink } from '../utils/addableLink';
+import { duplicateIsPendingRemoval, type PendingRow } from '../utils/pendingDuplicate';
 import { noteRemoved, recordSnapshot } from '../utils/stats';
 import { getCatchCopiedLinks } from '../utils/prefs/clipboard';
 import { smoothDownloadsSpeed } from '../utils/downloadCopy';
@@ -72,6 +75,67 @@ export interface EngineNotice {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  /**
+   * Stays its whole time: a notice raised meanwhile waits until it ends instead of replacing it. For an Undo raised by
+   * the person's own swipe, which another notice arriving a moment later (a batch ending) would otherwise swap away
+   * before it can be tapped.
+   */
+  keep?: boolean;
+  /** Something failed: while notices wait in line, an error shows before any other, and none is ever dropped. */
+  error?: boolean;
+  /**
+   * When its action stops working (a batch's Undo window ends, in ms since the epoch). One that waited past it shows
+   * without its action; one that waited less keeps only what is left. A notice without it gets its whole time.
+   */
+  expiresAt?: number;
+}
+
+/** A notice waiting in line, its time on screen, and when it was raised. */
+interface WaitingNotice {
+  next: Omit<EngineNotice, 'id'>;
+  ms: number;
+  at: number;
+}
+
+/** A notice with an action shows for at least this long, or the action is gone before it can be tapped. */
+const MIN_NOTICE_MS = 1000;
+/** The most notices that wait in line; past it the oldest that is not an error goes. */
+const MAX_WAITING = 6;
+
+/**
+ * Puts a notice in line (at its front when [first]). The same words already waiting are not told twice, unless either
+ * has an action: two batches of the same size read alike, and each one's Undo must survive.
+ */
+export function enqueueNotice(queue: WaitingNotice[], w: WaitingNotice, first = false): void {
+  if (queue.some((q) => q.next.message === w.next.message && !q.next.onAction && !w.next.onAction)) return;
+  if (first) queue.unshift(w);
+  else queue.push(w);
+  while (queue.length > MAX_WAITING) {
+    const drop = queue.findIndex((q) => !q.next.error);
+    if (drop < 0) break;
+    queue.splice(drop, 1);
+  }
+}
+
+/**
+ * Takes the next notice out of line, errors first, with the time it gets now: one with a deadline keeps only what is
+ * left of it, or loses its action once too little is left. A kept notice (a swipe's "Message hidden.") that waited
+ * longer than its own time is stale and goes without showing. Null when nothing waits.
+ */
+export function nextWaiting(queue: WaitingNotice[], now: number, plainMs: number): { next: Omit<EngineNotice, 'id'>; ms: number } | null {
+  let w: WaitingNotice | undefined;
+  while (queue.length > 0) {
+    const err = queue.findIndex((q) => q.next.error);
+    [w] = queue.splice(err >= 0 ? err : 0, 1);
+    if (!(w.next.keep && now - w.at > w.ms)) break;
+    w = undefined;
+  }
+  if (!w) return null;
+  if (w.next.expiresAt == null) return { next: w.next, ms: w.ms };
+  const left = w.next.expiresAt - now;
+  if (left >= MIN_NOTICE_MS) return { next: w.next, ms: Math.min(w.ms, left) };
+  const { actionLabel: _label, onAction: _action, expiresAt: _end, ...plain } = w.next;
+  return { next: plain, ms: plainMs };
 }
 
 type TapKind = Extract<PendingKind, 'pause' | 'resume'>;
@@ -100,6 +164,12 @@ interface EngineContextType {
   resumeTorrent: (id: string, onFilesHold?: () => void) => Promise<boolean>;
   pauseAll: () => Promise<void>;
   resumeAll: () => Promise<void>;
+  /**
+   * Says a resume was held as Storage full for room, with Free up space. `forOthers` (the result's `forOthers`): it
+   * alone would fit, the other downloads writing take the room. `retry`: the held call was a Retry. For screens that
+   * call resumeAnyway directly.
+   */
+  resumeHeldNotice: (forOthers?: boolean, retry?: boolean) => void;
   deleteTorrent: (id: string, deleteFiles: boolean) => Promise<boolean>;
   /**
    * Remove from the list and keep the files. The rows vanish at once; the engine delete runs after
@@ -157,7 +227,8 @@ interface EngineContextType {
   /** Non-null when the engine fell back to a saved or default config because the supplied one was invalid. */
   configWarning: string | null;
   /** Re-reads the whole list from the engine (pull to refresh on Transfers). Resolves when the list is in. */
-  refreshTransfers: () => Promise<void>;
+  /** Re-reads the list; resolves false when the engine could not be read. */
+  refreshTransfers: () => Promise<boolean>;
   /** Re-attempts engine start after a failure. */
   retryEngine: () => Promise<void>;
   /** The "Start engine" button: restarts the native engine. Resolves true when it runs. */
@@ -185,7 +256,7 @@ interface EngineContextType {
 }
 
 type ActionKeys =
-  | 'checkClipboard' | 'clearClipboardMagnet' | 'pauseTorrent' | 'resumeTorrent' | 'pauseAll' | 'resumeAll'
+  | 'checkClipboard' | 'clearClipboardMagnet' | 'pauseTorrent' | 'resumeTorrent' | 'pauseAll' | 'resumeAll' | 'resumeHeldNotice'
   | 'deleteTorrent' | 'removeTorrents' | 'removeTransfers' | 'undoRemove' | 'dismissNotice' | 'showNotice'
   | 'startTorrent' | 'addTorrent' | 'resolveMetadata' | 'setFilePriority' | 'setFilePriorities' | 'reannounce'
   | 'getFreeSpace' | 'openLiveUpdateSettings' | 'getPieceBitfield' | 'getTorrentDetail' | 'watchDetail'
@@ -434,19 +505,77 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const lastSave = useRef(0);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showNotice = useCallback((next: Omit<EngineNotice, 'id'>, autoDismissMs: number | null = ERROR_NOTICE_MS) => {
+  // The kept notice on screen (its id), the notices that wait for it to end, and the notice on screen with its time.
+  const noticeHold = useRef<number | null>(null);
+  const noticeQueue = useRef<WaitingNotice[]>([]);
+  const noticeShown = useRef<WaitingNotice & { id: number } | null>(null);
+  // The notice on screen (its id) when it has an action of its own that is not a kept notice: a removal's Undo (no
+  // timeout) or a batch's "Added … Undo". A swipe's toast waits behind it rather than taking its Undo away.
+  const noticeAction = useRef<number | null>(null);
+  const putNotice = useCallback((next: Omit<EngineNotice, 'id'>, autoDismissMs: number | null) => {
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = null;
     const id = ++noticeSeq.current;
     setNotice({ ...next, id });
+    noticeHold.current = next.keep && autoDismissMs != null ? id : null;
+    noticeShown.current = autoDismissMs != null ? { id, next, ms: autoDismissMs, at: Date.now() } : null;
+    noticeAction.current = next.onAction && !next.keep ? id : null;
     if (autoDismissMs != null) {
-      noticeTimer.current = setTimeout(() => setNotice((n) => (n && n.id === id ? null : n)), autoDismissMs);
+      noticeTimer.current = setTimeout(() => {
+        setNotice((n) => (n && n.id === id ? null : n));
+        if (noticeHold.current === id) noticeHold.current = null;
+      }, autoDismissMs);
     }
   }, []);
+
+  // Whenever the screen has no notice, the next waiting one shows: after a kept notice's time, a dismiss, or a removal's
+  // Undo clearing itself.
+  useEffect(() => {
+    if (notice) return;
+    noticeShown.current = null;
+    noticeHold.current = null;
+    noticeAction.current = null;
+    const w = nextWaiting(noticeQueue.current, Date.now(), ERROR_NOTICE_MS);
+    if (w) putNotice(w.next, w.ms);
+  }, [notice, putNotice]);
+
+  const showNotice = useCallback((next: Omit<EngineNotice, 'id'>, autoDismissMs: number | null = ERROR_NOTICE_MS) => {
+    const now = Date.now();
+    const cur = noticeShown.current;
+    const left = cur ? cur.ms - (now - cur.at) : 0;
+    // Holds on screen: a kept notice (a swipe's Undo) and an error still in its time. A plain timed notice waits in
+    // line behind them, and behind anything already waiting, so a stream of toasts cannot starve the line or push an
+    // error off before it is read. An error, a kept notice and a removal's Undo (no timeout, it clears itself by id)
+    // still go at once.
+    const held = noticeHold.current != null || (!!cur?.next.error && left > 0);
+    if (!next.keep && !next.error && autoDismissMs != null && (held || noticeQueue.current.length > 0)) {
+      enqueueNotice(noticeQueue.current, { next, ms: autoDismissMs, at: now });
+      return;
+    }
+    // A kept notice (a swipe's "Message hidden.") never replaces a notice whose own action is live (a removal's Undo,
+    // a batch's "Added … Undo"): it waits at the front of the line, taking the place of an earlier swipe's toast still
+    // waiting, and shows when that notice ends, or goes unseen if it waited past its own time (nextWaiting).
+    if (next.keep && autoDismissMs != null && noticeAction.current != null) {
+      const q = noticeQueue.current;
+      for (let i = q.length - 1; i >= 0; i--) if (q[i].next.keep) q.splice(i, 1);
+      enqueueNotice(q, { next, ms: autoDismissMs, at: now }, true);
+      return;
+    }
+    // What goes at once never drops an error: one it replaces goes back to the front of the line for the rest of its
+    // time. A second swipe's toast simply replaces the first. An error also takes the slot from a swipe's Undo, which
+    // comes back after it with what is left of its own time rather than making a failed Pause or Remove wait the whole
+    // Undo window.
+    if (cur && left >= MIN_NOTICE_MS && (cur.next.error || (cur.next.keep && next.error))) {
+      enqueueNotice(noticeQueue.current, { next: cur.next, ms: left, at: now }, true);
+    }
+    putNotice(next, autoDismissMs);
+  }, [putNotice]);
 
   const dismissNotice = useCallback(() => {
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = null;
+    noticeHold.current = null;
+    noticeAction.current = null;
     setNotice(null);
   }, []);
 
@@ -603,13 +732,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const refreshTransfers = useCallback(async () => {
     try {
       const list = await maglevEngine.listTorrents();
-      if (list.ok) {
-        ingest(list.torrents);
-        if (list.downloads) ingestDownloads(list.downloads);
-        ingestDebrid(list.debridJobs);
-      }
+      if (!list.ok) return false;
+      ingest(list.torrents);
+      if (list.downloads) ingestDownloads(list.downloads);
+      ingestDebrid(list.debridJobs);
+      return true;
     } catch {
-      // The next engine tick brings the list in; a failed pull has nothing to show.
+      // The next engine tick brings the list in; the pull only says it failed.
+      return false;
     }
   }, [ingest, ingestDownloads, ingestDebrid]);
 
@@ -786,7 +916,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const beginTap = useCallback(
     (ids: string[], kind: PendingKind): number => {
       const group = ++groupSeq.current;
-      updatePending((m) => beginPending(m, ids, kind, group, Date.now()));
+      // A resume remembers each row's pausedBy, so a change to Storage full ends the pending state at once.
+      const pausedByOf: Record<string, PausedBy | null | undefined> = {};
+      if (kind === 'resume') for (const t of liveRef.current.torrents) pausedByOf[t.id] = t.pausedBy;
+      updatePending((m) => beginPending(m, ids, kind, group, Date.now(), kind === 'resume' ? pausedByOf : undefined));
       return group;
     },
     [updatePending]
@@ -796,10 +929,23 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const endTap = useCallback(
     (group: number, ok: boolean, failure?: string) => {
       updatePending((m) => (ok ? confirmGroup(m, group) : dropGroup(m, group)));
-      if (!ok && failure) showNotice({ message: failure });
+      if (!ok && failure) showNotice({ message: failure, error: true });
     },
     [updatePending, showNotice]
   );
+
+  /** One notice for a resume (or a Retry, `retry`) the engine held as Storage full: it says why and opens Free up space. */
+  const showHeldNotice = useCallback((forOthers?: boolean, retry?: boolean) => {
+    showNotice({
+      message: forOthers
+        ? notices.engine.resumeNoSpaceOthers
+        : retry
+          ? notices.engine.retryNoSpace
+          : notices.engine.resumeNoSpace,
+      actionLabel: spaceCheckCopy.freeUp,
+      onAction: () => router.push('/free-space'),
+    });
+  }, [showNotice]);
 
   // Pause and resume taps per torrent: the call in flight, and the newest tap that came in meanwhile.
   const tapQueues = useRef(new Map<string, TapQueue>());
@@ -812,7 +958,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
    * so one failure shows one notice.
    */
   const sendTap = useCallback(
-    (id: string, kind: TapKind): Promise<{ res: EngineResult; last: boolean }> => {
+    (id: string, kind: TapKind): Promise<{ res: ResumeResult; last: boolean }> => {
       const group = beginTap([id], kind);
       return new Promise((resolve) => {
         const busy = tapQueues.current.get(id);
@@ -826,7 +972,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         tapQueues.current.set(id, q);
         void (async () => {
           let sent: TapKind | null = null;
-          let res: EngineResult = { ok: true };
+          let res: ResumeResult = { ok: true };
           while (q.want !== sent) {
             sent = q.want;
             try {
@@ -836,13 +982,15 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
           }
           tapQueues.current.delete(id);
-          endTap(q.group, res.ok);
+          // A held resume started nothing: drop its overlay now instead of showing a resume that never comes.
+          if (res.ok && res.held && sent === 'resume') updatePending((m) => dropGroup(m, q.group));
+          else endTap(q.group, res.ok);
           const lastWaiter = q.waiters[q.waiters.length - 1];
           for (const w of q.waiters) w({ res, last: w === lastWaiter });
         })();
       });
     },
-    [beginTap, endTap]
+    [beginTap, endTap, updatePending]
   );
 
   const pauseTorrent = useCallback(
@@ -851,7 +999,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const label = nameOf(id);
       const { res, last } = await sendTap(id, 'pause');
       if (!last) return true; // a later tap took over; it reports for the burst
-      if (!res.ok) showNotice({ message: notices.engine.pauseFailed(label) });
+      if (!res.ok) showNotice({ message: notices.engine.pauseFailed(label), error: true });
       return res.ok;
     },
     [nameOf, sendTap, showNotice]
@@ -873,9 +1021,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : { message: failure.message },
         );
       }
+      if (res.ok && res.held) showHeldNotice(res.forOthers);
       return res.ok;
     },
-    [nameOf, sendTap, showNotice]
+    [nameOf, sendTap, showNotice, showHeldNotice]
   );
   const pauseAll = useCallback(async () => {
     const ids = liveRef.current.torrents
@@ -891,7 +1040,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const group = beginTap(ids, 'resume');
     const res = await maglevEngine.resumeAll();
     endTap(group, res.ok, notices.engine.resumeAllFailed);
-  }, [beginTap, endTap]);
+    if (res.ok && (res.held ?? 0) > 0) {
+      // Held rows stay PAUSED but now carry Storage full, which settles their overlay on the next poll; the notice
+      // says why. A row that was already Storage full (pausedBy unchanged) would wait out the timeout, so drop all
+      // overlays of this group when nothing else started.
+      if (!res.count) updatePending((m) => dropGroup(m, group));
+      showHeldNotice(res.heldForOthers === res.held);
+    }
+  }, [beginTap, endTap, updatePending, showHeldNotice]);
 
   /** Drops rows the engine deleted from the engine list itself (React state too, unless away). */
   const dropFromLive = useCallback((gone: readonly string[]) => {
@@ -949,22 +1105,54 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const failedAt = results.slice(0, ids.length).findIndex((ok) => !ok);
       if (failedAt >= 0) {
         const failed = results.slice(0, ids.length).filter((ok) => !ok).length;
-        showNotice({ message: failed === 1 ? notices.engine.removeFailed(names[failedAt]) : notices.engine.removeFailedMany(failed) });
+        showNotice({ message: failed === 1 ? notices.engine.removeFailed(names[failedAt]) : notices.engine.removeFailedMany(failed), error: true });
       } else if (failedDl.length > 0) {
-        showNotice({ message: failedDl.length === 1 ? notices.engine.removeFailed(names[ids.length]) : notices.engine.removeFailedMany(failedDl.length) });
+        showNotice({ message: failedDl.length === 1 ? notices.engine.removeFailed(names[ids.length]) : notices.engine.removeFailedMany(failedDl.length), error: true });
       }
     },
     [showNotice, dropFromLive, beginTap, endTap]
   );
 
-  const flushRemoval = useCallback(() => {
+  const flushRemoval = useCallback((): Promise<void> => {
     const p = pendingRemoval.current;
-    if (!p) return;
+    if (!p) return Promise.resolve();
     clearTimeout(p.timer);
     pendingRemoval.current = null;
     setNotice((n) => (n && n.id === p.noticeId ? null : n));
-    void runRemoval(p.ids, p.names, p.downloadIds);
+    return runRemoval(p.ids, p.names, p.downloadIds);
   }, [runRemoval]);
+
+  /**
+   * A removed row is hidden at once but the engine deletes it only when the Undo window ends, so adding the same link
+   * or torrent in that window answers DUPLICATE for something the person no longer sees. When the duplicate is the
+   * row waiting to go (or the engine did not say which one), the removal finishes now and the add runs once more.
+   */
+  const addAfterPendingRemoval = useCallback(
+    async <T extends { ok: boolean; code?: string; id?: string }>(source: string | null, add: () => Promise<T>): Promise<T> => {
+      const res = await add();
+      const p = pendingRemoval.current;
+      if (res.ok || res.code !== 'DUPLICATE' || !p) return res;
+      const rows: PendingRow[] = [
+        ...liveRef.current.torrents.filter((t) => p.ids.includes(t.id)).map((t) => ({ id: t.id })),
+        ...downloadsRef.current.filter((d) => p.downloadIds.includes(d.id)).map((d) => ({ id: d.id, urlDisplay: d.urlDisplay, pageUrl: d.pageUrl })),
+      ];
+      if (!duplicateIsPendingRemoval(res.id, source, rows)) return res;
+      await flushRemoval();
+      const again = await add();
+      // The re-added row has the id the removal confirmed, which would keep hiding it until the hold times out.
+      const addedId = again.id;
+      if (again.ok && addedId) {
+        updatePending((m) => {
+          if (m[addedId]?.kind !== 'remove') return m;
+          const next = { ...m };
+          delete next[addedId];
+          return next;
+        });
+      }
+      return again;
+    },
+    [flushRemoval, updatePending]
+  );
 
   const undoRemove = useCallback(() => {
     const p = pendingRemoval.current;
@@ -1024,8 +1212,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   defaultStoragePathRef.current = defaultStoragePath;
 
   const addTorrent = useCallback(
-    (source: string, options: AddTorrentOptions = {}) => maglevEngine.addTorrent(source, options),
-    []
+    (source: string, options: AddTorrentOptions = {}) => addAfterPendingRemoval(source, () => maglevEngine.addTorrent(source, options)),
+    [addAfterPendingRemoval]
   );
 
   const resolveMetadata = useCallback(
@@ -1035,12 +1223,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const startTorrent = useCallback(
     async (magnetUri: string, savePath?: string, sequential: boolean = false, selectedFileIndices?: number[]) => {
-      const res = await maglevEngine.addTorrent(magnetUri, {
-        // The engine owns the default folder (storage policy); only pass an explicit override.
-        outputFolder: savePath && savePath !== defaultStoragePathRef.current ? savePath : null,
-        sequential,
-        onlyFiles: selectedFileIndices && selectedFileIndices.length > 0 ? selectedFileIndices : null,
-      });
+      const res = await addAfterPendingRemoval(magnetUri, () =>
+        maglevEngine.addTorrent(magnetUri, {
+          // The engine owns the default folder (storage policy); only pass an explicit override.
+          outputFolder: savePath && savePath !== defaultStoragePathRef.current ? savePath : null,
+          sequential,
+          onlyFiles: selectedFileIndices && selectedFileIndices.length > 0 ? selectedFileIndices : null,
+        })
+      );
       if (res.ok === false) throw engineError(res.code, res.debugMessage, res.id, (res as { engineStopped?: boolean }).engineStopped);
       return res.id;
     },
@@ -1162,14 +1352,18 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       maglevEngine.resolveFreshStreamLink(frameUrl, foundUrl, userAgent, options, 12_000),
     [],
   );
-  const startDownload = useCallback((url: string, options: DownloadOptions = {}) => maglevEngine.addDownload(url, options), []);
+  const startDownload = useCallback(
+    (url: string, options: DownloadOptions = {}) => addAfterPendingRemoval(url, () => maglevEngine.addDownload(url, options)),
+    [addAfterPendingRemoval]
+  );
   const downloadCall = useCallback(
-    async (label: string, call: () => Promise<EngineResult>) => {
+    async (label: string, call: () => Promise<ResumeResult>) => {
       const res = await call();
-      if (!res.ok) showNotice({ message: res.debugMessage || notices.engine.downloadActionFailed(label) });
+      if (!res.ok) showNotice({ message: res.debugMessage || notices.engine.downloadActionFailed(label), error: true });
+      else if (res.held) showHeldNotice(res.forOthers, label === 'retry');
       return res.ok;
     },
-    [showNotice]
+    [showNotice, showHeldNotice]
   );
   const pauseDownload = useCallback((id: string) => downloadCall('pause', () => maglevEngine.pauseDownload(id)), [downloadCall]);
   const resumeDownload = useCallback((id: string) => downloadCall('resume', () => maglevEngine.resumeDownload(id)), [downloadCall]);
@@ -1211,6 +1405,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       resumeTorrent,
       pauseAll,
       resumeAll,
+      resumeHeldNotice: showHeldNotice,
       deleteTorrent,
       removeTorrents,
       removeTransfers,
@@ -1245,7 +1440,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       refreshDownloadUrl,
     }),
     [
-      checkClipboard, clearClipboardMagnet, pauseTorrent, resumeTorrent, pauseAll, resumeAll, deleteTorrent,
+      checkClipboard, clearClipboardMagnet, pauseTorrent, resumeTorrent, pauseAll, resumeAll, showHeldNotice, deleteTorrent,
       removeTorrents, removeTransfers, undoRemove, dismissNotice, showNotice, startTorrent, addTorrent,
       resolveMetadata, setFilePriority, setFilePriorities, reannounce, getFreeSpace, openLiveUpdateSettings,
       getPieceBitfield, getTorrentDetail, watchDetail, startHttpStream, refreshPermissions, refreshTransfers, retryEngine,

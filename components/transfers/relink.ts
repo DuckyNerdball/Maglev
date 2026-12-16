@@ -5,8 +5,9 @@
  * The engine (`refreshDownloadUrl`) has the last word: it compares size and ETag or date. The match here only decides
  * whether the browser offers "Use this link for …" instead of a new download.
  */
-import type { DownloadSnapshot } from 'maglev-engine';
+import type { ActiveBlock, DownloadSnapshot } from 'maglev-engine';
 import { RELINK } from '../../constants/copy';
+import { displayHold } from '../../utils/blocks/reasons';
 
 export { RELINK };
 
@@ -70,9 +71,10 @@ function withStop(s: string): string {
 }
 
 /** Why Change is off while a Wi-Fi-only or VPN-only rule holds the download (the engine can't check a link then), or null. */
-export function changeHeldReason(d: Pick<DownloadSnapshot, 'state' | 'pausedBy'>): string | null {
+export function changeHeldReason(d: Pick<DownloadSnapshot, 'state' | 'pausedBy'>, blocks?: readonly ActiveBlock[]): string | null {
   if (d.state !== 'paused') return null;
-  if (d.pausedBy === 'wifi_only') return RELINK.heldWifi;
+  // With no network at all the reason on screen is "No internet connection", so this line says the same thing.
+  if (d.pausedBy === 'wifi_only') return displayHold(d.pausedBy, blocks) === 'offline' ? RELINK.heldOffline : RELINK.heldWifi;
   if (d.pausedBy === 'vpn_required') return RELINK.heldVpn;
   return null;
 }

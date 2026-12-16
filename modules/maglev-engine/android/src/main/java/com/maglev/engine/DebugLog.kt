@@ -129,7 +129,23 @@ object DebugLog {
             append("Maglev ").append(info.versionName).append(" (").append(code).append(")\n")
             append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
             append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")")
+            // Whether YouTube reads get a JavaScript engine: a missing one explains fewer formats or slow YouTube links.
+            append('\n').append(jsEngineLine(c))
+            // The reader's own record: what runs, the last check, and why a newer copy was rolled back.
+            append('\n').append(ytDlpLine(c))
         }
+    }
+
+    private fun ytDlpLine(c: Context): String = try {
+        "yt-dlp: " + com.maglev.engine.videosites.VideoSites.statusLine(c)
+    } catch (e: Exception) {
+        "yt-dlp: unknown"
+    }
+
+    private fun jsEngineLine(c: Context): String = try {
+        com.maglev.engine.videosites.JsEngine.statusLine(c, com.maglev.engine.videosites.VideoSites.installedVersion(c))
+    } catch (e: Exception) {
+        "JavaScript engine for YouTube: unknown"
     }
 
     private fun updatesText(c: Context): String = try {

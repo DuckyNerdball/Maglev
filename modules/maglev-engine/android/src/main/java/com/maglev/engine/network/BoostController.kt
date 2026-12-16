@@ -83,6 +83,7 @@ internal object BoostPolicy {
     const val WAITING = "waiting"
     const val UNAVAILABLE = "unavailable"
     const val BOOSTING = "boosting"
+    const val MOBILE_FAILING = "mobileFailing"
     const val LIMIT = "limit"
     const val VPN = "vpn"
     const val ROAMING = "roaming"
@@ -115,11 +116,15 @@ internal object BoostPolicy {
     /** Whether Boost should hold a request for mobile data: nothing blocks it, there is work and it is on Wi-Fi. */
     fun wants(i: BoostInputs): Boolean = blocker(i) == null && i.engineUp && i.wanted && i.onWifi
 
-    /** The state to show. [handleSet] is whether mobile data is in use, [unavailable] whether waiting has gone on too long. */
-    fun state(i: BoostInputs, handleSet: Boolean, unavailable: Boolean): String {
+    /**
+     * The state to show. [handleSet] is whether mobile data is in use, [unavailable] whether waiting has gone on too
+     * long, [mobileFailing] whether the engine's mobile connections keep failing and no byte has come over them.
+     */
+    fun state(i: BoostInputs, handleSet: Boolean, unavailable: Boolean, mobileFailing: Boolean = false): String {
         blocker(i)?.let { return it }
         if (!i.engineUp || !i.wanted || !i.onWifi) return IDLE
         return when {
+            handleSet && mobileFailing -> MOBILE_FAILING
             handleSet -> BOOSTING
             unavailable -> UNAVAILABLE
             else -> WAITING
@@ -156,6 +161,7 @@ internal object BoostPolicy {
                 if (limitBytes > 0L) "Boost mode · ${size(usedBytes)} of ${size(limitBytes)} $span" else "Boost mode · ${size(usedBytes)} $span"
             }
             WAITING, UNAVAILABLE -> "Boost mode · waiting for mobile data"
+            MOBILE_FAILING -> "Boost mode · mobile data isn't reaching the server"
             LIMIT -> "Boost mode paused · limit reached"
             VPN -> "Boost mode off · VPN on"
             ROAMING -> "Boost mode off · roaming"
@@ -216,6 +222,7 @@ class BoostController(
     private var period = initial.period
     private var mobileBps = 0L
     private var mobileConns = 0L
+    private var mobileFailing = false
     private var lastPollAt = 0L
 
     // The request and the handle.
@@ -435,7 +442,7 @@ class BoostController(
     }
 
     /** Whether the notification offers Stop boost. */
-    fun stoppable(): Boolean = downloading && (state == BoostPolicy.BOOSTING || state == BoostPolicy.WAITING || state == BoostPolicy.UNAVAILABLE)
+    fun stoppable(): Boolean = downloading && (state == BoostPolicy.BOOSTING || state == BoostPolicy.MOBILE_FAILING || state == BoostPolicy.WAITING || state == BoostPolicy.UNAVAILABLE)
 
     // endregion
 
@@ -511,7 +518,7 @@ class BoostController(
 
         val unavailable = want && appliedHandle <= 0L &&
             (requestFailed || bindFailed || (waitingSince != 0L && now - waitingSince >= UNAVAILABLE_AFTER_MS))
-        val next = BoostPolicy.state(inputs, appliedHandle > 0L, unavailable)
+        val next = BoostPolicy.state(inputs, appliedHandle > 0L, unavailable, mobileFailing)
         downloading = inputs.wanted && inputs.onWifi && enabled
         if (next != state) {
             Log.i(
@@ -572,7 +579,12 @@ class BoostController(
     private fun setHandleLocked(handle: Long) {
         val res = nativeJson { NativeCore.nativeSetBoostNetwork(handle) }
         Log.i(TAG, "boost handle ${if (handle > 0L) "set" else "cleared"} ok=${res["ok"] == true}")
-        if (res["ok"] == true) appliedHandle = handle
+        if (res["ok"] == true) {
+            // Rust starts a new network's count of failed connects at 0; until the next status read the old
+            // network's "failing" must not show for the new one.
+            if (handle != appliedHandle) mobileFailing = false
+            appliedHandle = handle
+        }
     }
 
     private fun requestLocked(now: Long) {
@@ -688,6 +700,7 @@ class BoostController(
         period = (res["period"] as? String) ?: prefs.period
         mobileBps = Json.long(res["mobile_bps"])
         mobileConns = Json.long(res["mobile_conns"])
+        mobileFailing = res["mobile_failing"] == true
         capHit = res["cap_hit"] == true
         val w = res["wanted"] == true
         val now = SystemClock.elapsedRealtime()

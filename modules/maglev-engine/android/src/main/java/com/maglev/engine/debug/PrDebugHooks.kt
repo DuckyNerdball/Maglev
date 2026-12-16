@@ -4,8 +4,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.webkit.WebView
 import com.maglev.engine.DebugLog
@@ -104,14 +102,15 @@ object PrDebugHooks {
      */
     fun install(c: Context) {
         if (!enabled(c)) return
-        val turnOn = Runnable {
+        // After the idle probe, so a PR build shows the same startup as a release build. Only once the WebView loads:
+        // with no provider named, leave every WebView class alone.
+        com.maglev.engine.browser.WebViewSupport.whenWarm { loaded ->
             try {
-                WebView.setWebContentsDebuggingEnabled(true)
+                if (loaded) WebView.setWebContentsDebuggingEnabled(true)
             } catch (e: Throwable) {
                 Log.w(TAG, "WebView debugging not turned on: " + e.javaClass.simpleName)
             }
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) turnOn.run() else Handler(Looper.getMainLooper()).post(turnOn)
     }
 
     /** Where adb reads the dump: /sdcard/Android/data/<package>/files/debug/state.json. */

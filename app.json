@@ -1,11 +1,13 @@
 {
   "expo": {
     "extra": {
-      "homepage": "https://harshdayal.dev/maglev"
+      "homepage": "https://harshdayal.dev/maglev",
+      "canInstallApks": true,
+      "privacyUrl": "https://harshdayal.dev/maglev/privacy"
     },
     "name": "Maglev",
     "slug": "maglev",
-    "version": "1.5",
+    "version": "1.6",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "maglev",
@@ -112,7 +114,7 @@
           ]
         }
       ],
-      "versionCode": 10500
+      "versionCode": 10600
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -197,6 +199,15 @@
                 "fontDefinitions": [
                   {
                     "path": "./node_modules/@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf",
+                    "weight": 400
+                  }
+                ]
+              },
+              {
+                "fontFamily": "InterExtraBold",
+                "fontDefinitions": [
+                  {
+                    "path": "./node_modules/@expo-google-fonts/inter/800ExtraBold/Inter_800ExtraBold.ttf",
                     "weight": 400
                   }
                 ]

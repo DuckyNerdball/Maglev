@@ -38,7 +38,20 @@ const row = (o = {}) => ({
   let s = model.torrentStatus(row(), '—');
   check('finished + files_changed: "Done · Files changed", no percent, size on the right', s.lead === 'Done · Files changed' && !s.pct && s.value === '24.0 GB' && s.slot === 'size', JSON.stringify(s));
   s = model.torrentStatus(row({ pausedBy: 'files_missing', health: 'files_missing' }), '—');
-  check('finished + files_missing: "Done · Needs your choice"', s.lead === 'Done · Needs your choice' && !s.pct, JSON.stringify(s));
+  check('files_missing never leads with Done: the card counts the missing files in the warning tone', s.lead === 'Files missing' && !s.pct && s.tone === 'warning' && s.value === '24.0 GB', JSON.stringify(s));
+  check('files_missing says "1 file missing" and "N files missing"', model.torrentStatus(row({ pausedBy: 'files_missing', health: 'files_missing', missingFiles: 1 }), '—').lead === '1 file missing' && model.torrentStatus(row({ pausedBy: 'files_missing', health: 'files_missing', missingFiles: 3 }), '—').lead === '3 files missing');
+  check('files_missing under a user pause is still not Done', model.torrentStatus(row({ pausedBy: 'user', health: 'files_missing', missingFiles: 2 }), '—').lead === '2 files missing');
+  // A seed-limit stop keeps its pause reason and the engine reads it as COMPLETED; seeding is stopped a tick after the scan.
+  for (const [state, pausedBy] of [['COMPLETED', 'seed_limit'], ['PAUSED', 'seed_limit'], ['SEEDING', null], ['COMPLETED', null]]) {
+    const gone = row({ state, pausedBy, health: 'files_missing', missingFiles: 2 });
+    check(`${state}/${pausedBy} with files gone: "2 files missing", Fix files, not Done, not cleared`,
+      model.torrentStatus(gone, '—').lead === '2 files missing' && model.torrentCardAction(gone)?.label === 'Fix files'
+        && !model.matchesFilter(gone, 'done') && !model.matchesFilter(gone, 'seeding') && model.matchesFilter(gone, 'paused')
+        && model.finishedTransfers([gone]).torrents.length === 0);
+  }
+  const counted = row({ state: 'COMPLETED', pausedBy: 'seed_limit', health: null, missingFiles: 1 });
+  check('a counted missing file alone is enough to stop reading Done', model.torrentStatus(counted, '—').lead === '1 file missing' && !model.matchesFilter(counted, 'done'));
+  check('a seed-limit stop with every file in place stays Done and is cleared', model.matchesFilter(row({ state: 'COMPLETED', pausedBy: 'seed_limit', health: null }), 'done'));
   s = model.torrentStatus(row({ pausedBy: 'files_foreign', health: 'files_foreign' }), '—');
   check('finished + files_foreign: "Done · Needs your choice"', s.lead === 'Done · Needs your choice' && !s.pct, JSON.stringify(s));
   s = model.torrentStatus(row({ pausedBy: 'user', health: null }), '—');
@@ -54,11 +67,11 @@ const row = (o = {}) => ({
 
   console.log('[no Resume for a held torrent]');
   check('card: files_changed has no button', model.torrentCardAction(row()) === null);
-  for (const tag of ['files_missing', 'files_foreign']) {
+  for (const [tag, label] of [['files_missing', 'Fix files'], ['files_foreign', 'Choose folder']]) {
     const a = model.torrentCardAction(row({ pausedBy: tag, health: tag }));
-    check(`card: ${tag} offers Choose folder`, !!a && a.kind === 'choose' && a.label === 'Choose folder' && a.icon === 'folder', JSON.stringify(a));
+    check(`card: ${tag} offers ${label}`, !!a && a.kind === 'choose' && a.label === label && a.icon === 'folder', JSON.stringify(a));
     const u = model.torrentCardAction(row({ pausedBy: 'user', health: tag }));
-    check(`card: user pause over ${tag} still offers Choose folder`, !!u && u.kind === 'choose', JSON.stringify(u));
+    check(`card: user pause over ${tag} still offers ${label}`, !!u && u.kind === 'choose' && u.label === label, JSON.stringify(u));
   }
   // Files that were there and match nothing: the card says Choose (the answer is Skip them or Replace, not a folder).
   const mm = model.torrentCardAction(row({ pausedBy: 'files_mismatch', health: 'files_mismatch' }));
@@ -104,9 +117,12 @@ const row = (o = {}) => ({
   check('selection mode skips held torrents', /isHeldByFiles\(t\)/.test(read('app/(tabs)/index.tsx')) && /skipTorrent/.test(read('app/(tabs)/index.tsx')));
   const more = read('components/detail/TorrentMoreSheet.tsx');
   check('the ⋮ menu has no Resume row (the header button does it)', !/Resume|onTogglePause/.test(more));
-  check('the detail page hides the header Resume when held', /MOVING' \|\| heldByFiles(?: \|\| snap\.allSkipped)? \? null/.test(read('app/torrent/[id].tsx')));
+  check('the detail page hides the header Resume when held', /MOVING' \|\| heldByFiles(?: \|\| snap\.allSkipped)?(?: \|\| doneForGood)? \? null/.test(read('app/torrent/[id].tsx')));
   const kt = read('modules/maglev-engine/android/src/main/java/com/maglev/engine/EngineHost.kt');
-  const ra = kt.slice(kt.indexOf('fun resumeAll('), kt.indexOf('fun resumeAll(') + 4000);
+  // The whole function, up to the next one at the same indent, so an edit inside it can't push a check out of a window.
+  const raAt = kt.indexOf('fun resumeAll(');
+  const raEnd = kt.slice(raAt + 1).search(/\n    (?:(?:private|internal|suspend|@\w+) )*fun /);
+  const ra = kt.slice(raAt, raEnd < 0 ? undefined : raAt + 1 + raEnd);
   check('Kotlin resumeAll (app and notification) skips file-health holds', /heldByFiles/.test(ra) && /files_changed/.test(ra) && /files_missing/.test(ra) && /files_foreign/.test(ra) && /files_mismatch/.test(ra) && /!heldByFiles/.test(ra));
   // Resume all on the notification starts only what Pause all stopped: a download paused by hand stays paused.
   const pa = kt.slice(kt.indexOf('fun pauseAll()'), kt.indexOf('fun pauseAll()') + 2400);

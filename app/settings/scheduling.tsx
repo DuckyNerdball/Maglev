@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { AppState, StyleSheet, Text, View } from 'react-native';
+import { Stack, useIsFocused } from 'expo-router';
 import { maglevEngine } from 'maglev-engine';
 import type { ScheduleRule, ScheduleStatus } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
@@ -8,6 +8,7 @@ import { ThemeColors, spacing, type } from '../../constants/theme';
 import { Button, ListRow, SectionHeader, Toggle } from '../../components/ui';
 import { Caption, Card, SettingsPage } from '../../components/settings/SettingsParts';
 import { RuleSheet } from '../../components/schedule/RuleSheet';
+import { useForegroundPoll } from '../../utils/useForegroundPoll';
 import {
   NIGHT_PRESET,
   actionLabel,
@@ -33,32 +34,59 @@ function statusLine(status: ScheduleStatus | null, rules: ScheduleRule[], enable
   return 'No rule active';
 }
 
+function sameScheduleStatus(a: ScheduleStatus, b: ScheduleStatus): boolean {
+  return (
+    a.enabled === b.enabled &&
+    a.paused === b.paused &&
+    a.nextBoundary === b.nextBoundary &&
+    a.activeRuleIds.length === b.activeRuleIds.length &&
+    a.activeRuleIds.every((id, i) => id === b.activeRuleIds[i])
+  );
+}
+
 export default function SchedulingSettings() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const focused = useIsFocused();
   const [schedule] = useSchedule();
   const [status, setStatus] = useState<ScheduleStatus | null>(null);
   const [editing, setEditing] = useState<{ rule: ScheduleRule; isNew: boolean } | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (isAlive: () => boolean = () => true) => {
     try {
-      setStatus(await maglevEngine.getScheduleStatus());
+      const next = await maglevEngine.getScheduleStatus();
+      if (!isAlive()) return;
+      setStatus((prev) => (prev && sameScheduleStatus(prev, next) ? prev : next));
     } catch {
-      setStatus(null);
+      if (!isAlive()) return;
+      setStatus((prev) => (prev === null ? prev : null));
     }
   }, []);
 
+  useEffect(() => {
+    if (!schedule.enabled) setStatus((prev) => (prev === null ? prev : null));
+  }, [schedule.enabled]);
+
+  const pollEnabled = focused && schedule.enabled;
+  useForegroundPoll(refresh, {
+    enabled: pollEnabled,
+    intervalMs: STATUS_REFRESH_MS,
+    initialDelayMs: 250,
+    resetKey: schedule,
+  });
+
   // Native applies the new schedule asynchronously, so look again shortly after a change.
   useEffect(() => {
-    const first = setTimeout(() => void refresh(), 250); // after the push transition
-    const quick = setTimeout(() => void refresh(), 600);
-    const timer = setInterval(() => void refresh(), STATUS_REFRESH_MS);
+    if (!pollEnabled) return;
+    let alive = true;
+    const quick = setTimeout(() => {
+      if (alive && AppState.currentState === 'active') void refresh(() => alive);
+    }, 600);
     return () => {
-      clearTimeout(first);
+      alive = false;
       clearTimeout(quick);
-      clearInterval(timer);
     };
-  }, [refresh, schedule]);
+  }, [pollEnabled, refresh, schedule]);
 
   const hasNightRule = schedule.rules.some(
     (r) => r.action === 'pause' && r.start === NIGHT_PRESET.end && r.end === NIGHT_PRESET.start && r.days.length === 7,

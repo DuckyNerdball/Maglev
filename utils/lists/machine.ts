@@ -5,7 +5,9 @@
  *   sources: Idle -> Checking -> Verifying -> Applied(changed n) | Unchanged | Rejected(signature|schema|serial)
  *                                            | Failed(network|http|blocked)
  *   ad list: Idle -> Downloading -> Updated(domains) | NotModified | Failed(network|http|blocked|invalid)
+ *                                 | Skipped (no browser to block for, or the run waits for it)
  *                  Idle -> Skipped (automatic check on a metered link)
+ *            A Skipped from a manual check carries reason 'noBrowser', which the lists screen words.
  */
 
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -27,7 +29,7 @@ export type AdState =
   | { kind: 'downloading' }
   | { kind: 'updated'; domains: number }
   | { kind: 'notModified' }
-  | { kind: 'skipped' }
+  | { kind: 'skipped'; reason?: 'noBrowser' }
   | { kind: 'failed'; why: FailedWhy | 'invalid' };
 
 export interface ListsState {
@@ -41,8 +43,8 @@ export type SourcesResult = Extract<SourcesState, { kind: 'applied' | 'unchanged
 export type AdResult = Extract<AdState, { kind: 'updated' | 'notModified' | 'skipped' | 'failed' }>;
 
 export type ListsEvent =
-  /** A check begins: the sources half moves to Checking. Ignored while a half is working. */
-  | { type: 'start' }
+  /** A check begins: the sources half moves to Checking. Ignored while a half is working. `keepAd` leaves the ad list's last result in place (a sources-only check). */
+  | { type: 'start'; keepAd?: boolean }
   /** The file and its signature arrived. */
   | { type: 'fetched' }
   | { type: 'sourcesResult'; result: SourcesResult }
@@ -58,7 +60,7 @@ export function reduce(state: ListsState, e: ListsEvent): ListsState {
   switch (e.type) {
     case 'start':
       if (busy(state)) return state;
-      return { sources: { kind: 'checking' }, ad: { kind: 'idle' } };
+      return { sources: { kind: 'checking' }, ad: e.keepAd ? state.ad : { kind: 'idle' } };
     case 'fetched':
       return state.sources.kind === 'checking' ? { ...state, sources: { kind: 'verifying' } } : state;
     case 'sourcesResult':

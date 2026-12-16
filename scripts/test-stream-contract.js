@@ -45,7 +45,9 @@ const CALLS = [
   { jni: 'nativeProbeStream', kotlin: /external fun nativeProbeStream\(url: String, optionsJson: String, timeoutMs: Long\): String/ },
   { jni: 'nativeFinishMux', kotlin: /external fun nativeFinishMux\(id: String, ok: Boolean, errorMessage: String\): String/ },
   { jni: 'nativeMuxProgress', kotlin: /external fun nativeMuxProgress\(id: String, permille: Int\): String/ },
-  { jni: 'nativeMp3Open', kotlin: /external fun nativeMp3Open\(path: String, sampleRate: Int, channels: Int, kbps: Int, title: String, artist: String, cover: ByteArray\): Long/ },
+  { jni: 'nativeMp3Open', kotlin: /external fun nativeMp3Open\(path: String, sampleRate: Int, channels: Int, kbps: Int, title: String, artist: String, album: String, track: Int, trackTotal: Int, lyrics: String, cover: ByteArray\): Long/ },
+  { jni: 'nativeOpusOpen', kotlin: /external fun nativeOpusOpen\(path: String, head: ByteArray, title: String, artist: String, album: String, track: Int, trackTotal: Int, lyrics: String, cover: ByteArray, coverMime: String\): Long/ },
+  { jni: 'nativeMp4Tag', kotlin: /external fun nativeMp4Tag\(src: String, dst: String, title: String, artist: String, album: String, track: Int, trackTotal: Int, lyrics: String, cover: ByteArray, audioOnly: Boolean\): Int/ },
   { jni: 'nativeMp3Encode', kotlin: /external fun nativeMp3Encode\(handle: Long, pcm: ShortArray, count: Int\): Int/ },
   { jni: 'nativeMp3Finish', kotlin: /external fun nativeMp3Finish\(handle: Long\): Int/ },
   { jni: 'nativeMp3Abort', kotlin: /external fun nativeMp3Abort\(handle: Long\)/ },
@@ -175,7 +177,7 @@ check('AES-128: pinned crates, keys in memory only, 16 byte keys, PKCS#7 CBC', (
 
 check('segments go through the shared download rules', () => {
   const run = read('native/maglev-core/src/http_dl/driver/stream_run.rs');
-  for (const needle of ['stall_step', 'stall_retry', 'after_break', 'transient(', 'pacer.reserve', 'prepare_for_download', 'free_space', 'client_for_id', 'pin_lan_host']) {
+  for (const needle of ['stall_step', 'stall_retry', 'after_break', 'transient(', 'pacer.reserve', 'prepare_for_download', 'estimate_volume_total', 'client_for_id', 'pin_lan_host']) {
     assert(run.includes(needle), `${needle} must be used by the stream transfer`);
   }
   assert(/404 \| 410 =>/.test(run) && /Event::Auth/.test(run), '404/410 on a segment asks for a new link');

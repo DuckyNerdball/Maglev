@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import java.io.File
@@ -19,10 +20,10 @@ object FileActions {
     private fun resolveUri(context: Context, outputFolder: String, relPath: String, altSafPath: String? = null, treeExact: Boolean = false, treeUri: String? = null): Uri? {
         val f = File(outputFolder, relPath)
         if (f.exists()) {
-            return try {
-                FileProvider.getUriForFile(context, authority(context), f)
+            // A path no provider root covers falls through to the picked folder instead of failing the open.
+            try {
+                return FileProvider.getUriForFile(context, authority(context), f)
             } catch (_: IllegalArgumentException) {
-                null
             }
         }
         // [treeUri] is the folder a copy was saved in, which may not be the one picked now.
@@ -41,52 +42,56 @@ object FileActions {
         object Opened : OpenResult()
         /** The file is fine but no installed app handles its type. */
         object NoApp : OpenResult()
-        /** The file is missing or access was refused; [message] is plain English. */
+        /** The file is missing; [message] is plain English. */
         data class Failed(val message: String) : OpenResult()
+        /** The file may well be there, but Maglev can't read the folder it is in: the grant was revoked or the folder moved. */
+        data class NoAccess(val message: String) : OpenResult()
+        /** The system refused the hand-off to the other app. Says nothing about Maglev's folder access. */
+        object Refused : OpenResult()
     }
 
     fun open(context: Context, outputFolder: String, relPath: String, altSafPath: String? = null, treeExact: Boolean = false, treeUri: String? = null): OpenResult {
-        val uri = resolveUri(context, outputFolder, relPath, altSafPath, treeExact, treeUri) ?: return OpenResult.Failed("File not found")
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, SafStorageManager.mimeFor(relPath))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try {
-            context.startActivity(intent)
-            OpenResult.Opened
-        } catch (_: ActivityNotFoundException) {
-            OpenResult.NoApp
-        } catch (e: SecurityException) {
-            OpenResult.Failed(e.message ?: "Access denied")
-        }
+        val uri = resolveUri(context, outputFolder, relPath, altSafPath, treeExact, treeUri)
+            ?: return if (folderGrantLost(context, outputFolder, relPath, treeUri)) OpenResult.NoAccess("Maglev can't read that folder") else OpenResult.Failed("File not found")
+        return view(context, uri, relPath)
     }
 
     /** Opens a document by its URI (the copy Maglev made in the user's folder). */
-    fun openUri(context: Context, uri: Uri, name: String): OpenResult {
+    fun openUri(context: Context, uri: Uri, name: String): OpenResult = view(context, uri, name)
+
+    /** The file isn't on a POSIX path and the folder it would be in is a picked folder Maglev no longer holds a grant for. */
+    private fun folderGrantLost(context: Context, outputFolder: String, relPath: String, treeUri: String?): Boolean {
+        if (File(outputFolder, relPath).exists()) return false
+        val tree = treeUri ?: StorageManager.customUri(context) ?: return false
+        return !SafStorageManager.hasPersistedPermission(context, Uri.parse(tree))
+    }
+
+    /**
+     * ACTION_VIEW with the file's own type and a read grant, so the system picks the app. An APK with this type
+     * opens the system installer, which shows its own confirm screen: nothing installs silently. From Android 8,
+     * when Maglev may not install apps yet, the installer itself says so and offers a Settings button, then carries
+     * on with the install once the user switches it on, so there is no check here.
+     * https://developer.android.com/reference/android/content/Intent#ACTION_VIEW
+     * https://developer.android.com/reference/android/Manifest.permission#REQUEST_INSTALL_PACKAGES
+     */
+    private fun view(context: Context, uri: Uri, name: String): OpenResult {
         val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, SafStorageManager.mimeFor(name))
+            .setDataAndType(uri, SafStorageManager.intentMimeFor(name))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             context.startActivity(intent)
             OpenResult.Opened
         } catch (_: ActivityNotFoundException) {
             OpenResult.NoApp
-        } catch (e: SecurityException) {
-            OpenResult.Failed(e.message ?: "Access denied")
+        } catch (_: SecurityException) {
+            OpenResult.Refused
         }
     }
-
-    /** Returns null on success or a plain-English error. */
-    fun openFile(context: Context, outputFolder: String, relPath: String, altSafPath: String? = null, treeExact: Boolean = false, treeUri: String? = null): String? =
-        when (val r = open(context, outputFolder, relPath, altSafPath, treeExact, treeUri)) {
-            OpenResult.Opened -> null
-            OpenResult.NoApp -> "No app can open this file"
-            is OpenResult.Failed -> r.message
-        }
 
     fun shareFile(context: Context, outputFolder: String, relPath: String, altSafPath: String? = null, treeExact: Boolean = false, treeUri: String? = null): String? {
         val uri = resolveUri(context, outputFolder, relPath, altSafPath, treeExact, treeUri) ?: return "File not found"
         val send = Intent(Intent.ACTION_SEND)
-            .setType(SafStorageManager.mimeFor(relPath))
+            .setType(SafStorageManager.intentMimeFor(relPath))
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -96,7 +101,7 @@ object FileActions {
     /** Shares a document by its URI (the copy Maglev made in the user's folder). Null on success, else a plain message. */
     fun shareUri(context: Context, uri: Uri, name: String): String? {
         val send = Intent(Intent.ACTION_SEND)
-            .setType(SafStorageManager.mimeFor(name))
+            .setType(SafStorageManager.intentMimeFor(name))
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -121,9 +126,12 @@ object FileActions {
     /**
      * Opens the folder. Tries ACTION_VIEW on the folder's document URI (the system Files app and most file
      * managers open it), then the system Downloads list. Returns null on success, else a plain message.
+     * Before Android 10 the stock Files app takes the intent, then crashes inside itself on a folder document URI
+     * ("Invalid URI") and drops the user on the launcher. That happens after startActivity returns, so it cannot be
+     * caught; those versions go straight to the Downloads list, which always opens.
      */
     fun openFolder(context: Context, outputFolder: String): String? {
-        val docUri = folderDocumentUri(context, outputFolder)
+        val docUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) folderDocumentUri(context, outputFolder) else null
         if (docUri != null) {
             val view = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)

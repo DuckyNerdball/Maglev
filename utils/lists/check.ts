@@ -98,6 +98,10 @@ export interface AdUpdateOutcome {
   code?: string;
   domains?: number;
   changed?: boolean;
+  /** Nothing was tried (no browser to block for): shown as skipped, not as a failed check. */
+  skipped?: boolean;
+  /** The run waits for the browser to load the engine: the 24 h gate must not count it as a check. */
+  waits?: boolean;
 }
 
 export interface ListDeps {
@@ -114,16 +118,19 @@ export interface ListDeps {
   /** Stores and applies a verified file with a higher serial; returns how many sources changed. */
   apply(file: SourcesFile): number;
   /** Runs the ad list update with the user's current addresses. */
-  updateAdList(conditional: boolean): Promise<AdUpdateOutcome>;
+  updateAdList(conditional: boolean, manual: boolean): Promise<AdUpdateOutcome>;
   dispatch(e: ListsEvent): ListsState;
   /** A check (either half) is already running. */
   isBusy(): boolean;
-  /** Called once when the check starts, to move the 24 h gate. */
-  markChecked(at: number): void;
+  /** Called when the check starts, to move the 24 h gate; called again with the earlier time if the ad half only waited. */
+  markChecked(at: number | null): void;
+  /** The 24 h gate's current time. Omit when nothing needs to put it back. */
+  lastChecked?(): number | null;
 }
 
 export function adResultOf(o: AdUpdateOutcome): AdResult {
   if (o.ok) return o.changed === false ? { kind: 'notModified' } : { kind: 'updated', domains: o.domains ?? 0 };
+  if (o.skipped) return { kind: 'skipped' };
   switch (o.code) {
     case 'BLOCKED':
       return { kind: 'failed', why: 'blocked' };
@@ -160,35 +167,60 @@ async function checkSourcesHalf(d: ListDeps): Promise<SourcesResult> {
   return { kind: 'applied', changed: d.apply(parsed.file) };
 }
 
+/** Which half a check runs. The automatic check and nothing else runs both; each Check now button runs its own. */
+export type ListCheckPart = 'both' | 'sources' | 'ad';
+
 /**
  * Runs a check: the source file first, then the ad list. `manual` is "Check now": it ignores the 24 h gate (the
- * caller's job) and allows a metered link for the ad list. Returns false when a check was already running.
+ * caller's job) and allows a metered link for the ad list. `part` limits a manual check to one half, so a button
+ * only works (and spins) for its own list. Returns false when a check was already running.
  */
-export async function runListCheck(d: ListDeps, opts: { manual: boolean }): Promise<boolean> {
+export async function runListCheck(d: ListDeps, opts: { manual: boolean; part?: ListCheckPart }): Promise<boolean> {
   if (d.isBusy()) return false;
-  d.dispatch({ type: 'start' });
-  d.markChecked(d.now());
+  const part = opts.part ?? 'both';
+  const doSources = part !== 'ad';
+  const doAd = part !== 'sources';
+  // A single-list check leaves the other list's last result on screen and the 24 h gate alone, so the daily
+  // automatic check still covers the half nobody tapped.
+  // Each part marks itself busy before the first await, so a second tap during the network wait is refused
+  // and the button spins at once. 'both' marks the ad half later, once the sources half is done.
+  if (doSources) d.dispatch({ type: 'start', keepAd: !doAd });
+  else d.dispatch({ type: 'adStart' });
+  const before = d.lastChecked ? d.lastChecked() : null;
+  if (part === 'both') d.markChecked(d.now());
   const net = await d.net();
   const verdict = netVerdict(net, d.rules());
   if (verdict !== 'ok') {
     const why: FailedWhy = verdict;
-    d.dispatch({ type: 'sourcesResult', result: { kind: 'failed', why } });
-    if (opts.manual) {
+    if (doSources) d.dispatch({ type: 'sourcesResult', result: { kind: 'failed', why } });
+    if (opts.manual && doAd) {
       d.dispatch({ type: 'adStart' });
       d.dispatch({ type: 'adResult', result: { kind: 'failed', why } });
     }
     return true;
   }
-  d.dispatch({ type: 'sourcesResult', result: await checkSourcesHalf(d) });
+  let sourcesDone = false;
+  if (doSources) {
+    const sources = await checkSourcesHalf(d);
+    d.dispatch({ type: 'sourcesResult', result: sources });
+    sourcesDone = sources.kind === 'applied' || sources.kind === 'unchanged';
+  }
+  if (!doAd) return true;
   if (adListAllowed(net, d.rules(), opts.manual)) {
-    d.dispatch({ type: 'adStart' });
+    if (doSources) d.dispatch({ type: 'adStart' });
     let outcome: AdUpdateOutcome;
     try {
-      outcome = await d.updateAdList(true);
+      outcome = await d.updateAdList(true, opts.manual);
     } catch {
       outcome = { ok: false, code: 'NETWORK' };
     }
-    d.dispatch({ type: 'adResult', result: adResultOf(outcome) });
+    // A background run that only waited for the browser (a phone with little memory) checked nothing: the gate goes back,
+    // so the next time the app opens tries again instead of waiting 24 h. Only when the sources half didn't finish
+    // either: once it did, a rolled-back gate would fetch the same sources file at every foreground.
+    if (part === 'both' && outcome.waits && !outcome.ok && !sourcesDone) d.markChecked(before);
+    const result = adResultOf(outcome);
+    // A tap on Check now on a phone with no browser says why the ad lists weren't used; an automatic check stays quiet.
+    d.dispatch({ type: 'adResult', result: result.kind === 'skipped' && opts.manual ? { kind: 'skipped', reason: 'noBrowser' } : result });
   } else {
     d.dispatch({ type: 'adResult', result: { kind: 'skipped' } });
   }

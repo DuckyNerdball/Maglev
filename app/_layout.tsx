@@ -9,6 +9,7 @@ import { ThemeProvider, useTheme } from '../context/ThemeContext';
 import { EngineProvider, useEngineStatus } from '../context/EngineContext';
 import { useVideoSiteRefresh } from '../components/transfers/useVideoSiteRefresh';
 import NavigationBarSync from '../components/NavigationBarSync';
+import NavigationBarBackdrop from '../components/NavigationBarBackdrop';
 import { NoticeHost } from '../components/ui/NoticeHost';
 import { StarPrompt } from '../components/StarPrompt';
 import { HighlightSheet } from '../components/HighlightSheet';
@@ -240,6 +241,7 @@ function AppNavigation() {
           <Stack.Screen name="stats" />
         </Stack.Protected>
       </Stack>
+      <NavigationBarBackdrop />
       {main ? <SubtitleRequestRunner /> : null}
       {main ? <NoticeHost /> : null}
       {main ? <StarPrompt /> : null}

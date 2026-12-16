@@ -15,7 +15,7 @@ import { CARD_HEIGHT, NAME_LINE, cardMinHeights } from '../TransferCard';
 import { DEFAULT_NAME_LINES, type NameLines } from '../../utils/prefs/transfers';
 import { useBlockContext } from '../../utils/blocks/useActiveBlocks';
 import { SwipeRow } from './SwipeRow';
-import { swipePlan } from './swipe';
+import { swipePlan, SELECT_HOLD_MS } from './swipe';
 import { SubtitleCardIcon } from '../subtitles/SubtitleCardIcon';
 import { sameCardIcon, type CardIconModel } from '../subtitles/flow';
 import { downloadCardGlyph } from '../../utils/cardIcon';
@@ -48,7 +48,9 @@ export interface DownloadCardProps {
 function toneFor(d: DownloadSnapshot): ProgressTone {
   switch (d.state) {
     case 'finished':
-      return 'seed';
+      // Still moving into the chosen folder: the row says "Finishing", so the bar is still a download's.
+      if (d.copyFailed || d.fileMissing) return 'error';
+      return d.copyPending ? 'download' : 'seed';
     case 'paused':
       return 'paused';
     case 'error':
@@ -87,7 +89,12 @@ function DownloadCardImpl({ download: d, onPress, onAction: onActionProp, select
   const status = boosting && baseStatus.slot === 'speed' ? { ...baseStatus, bolt: true } : baseStatus;
   const pct = Math.round(downloadProgress(d) * 100);
   const indeterminate = isIndeterminate(d);
-  const [finishing, endFinish] = useFinishMoment(d.id, d.state === 'downloading' || d.state === 'verifying', d.state === 'finished', selectionMode);
+  const [finishing, endFinish] = useFinishMoment(
+    d.id,
+    d.state === 'downloading' || d.state === 'verifying' || (d.state === 'finished' && !!d.copyPending),
+    d.state === 'finished' && !d.copyPending && !d.copyFailed,
+    selectionMode,
+  );
 
   const swipe = swipePlan({ action, busy: false, selectionMode, enabled: swipeEnabled });
   const onSwipeRight = () => {
@@ -98,6 +105,7 @@ function DownloadCardImpl({ download: d, onPress, onAction: onActionProp, select
       <PressableScale
         onPress={() => onPress(d.id)}
         onLongPress={onLongPress ? () => onLongPress(d.id) : undefined}
+        delayLongPress={SELECT_HOLD_MS}
         scaleTo={0.99}
         accessibilityRole="button"
         accessibilityLabel={`${d.name}, ${status.text}, ${downloadProgressLabel(d)}${selectionMode && selected ? ', selected' : ''}`}
@@ -188,6 +196,7 @@ function same(a: DownloadCardProps, b: DownloadCardProps): boolean {
     !!x.audioConvert === !!y.audioConvert &&
     x.fileMissing === y.fileMissing &&
     x.copyFailed === y.copyFailed &&
+    x.copyPending === y.copyPending &&
     x.activeSecs === y.activeSecs &&
     x.finishedAt === y.finishedAt
   );

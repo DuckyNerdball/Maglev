@@ -1,14 +1,14 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { FlatList, Linking, Share, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { maglevEngine, type DetailFile, type FilePriority, type TorrentLimits } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { useEngineActions, useTapView } from '../../context/EngineContext';
-import { ThemeColors, radius, spacing, type } from '../../constants/theme';
+import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatProgressPercent, formatSpeed } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { formatBytes } from '../../constants/format';
 import { PixelIcon } from '../../components/PixelIcon';
 import { SubtitleSheet } from '../../components/subtitles/SubtitleSheet';
 import { MultiSubtitleSheet } from '../../components/subtitles/MultiSubtitleSheet';
@@ -21,13 +21,14 @@ import { useSubtitleAvailability } from '../../components/subtitles/useSubtitleE
 import { fileEntryMode, torrentEntryMode, torrentTarget, type SubtitleTarget } from '../../components/subtitles/flow';
 import { OPEN_FOLDER_FAILED_TEXT } from '../../utils/downloadCopy';
 import { friendlyPath } from '../../components/settings/SettingsParts';
-import { Banner, Button, Dialog, EmptyBlock, IconButton, ListRow, LongName, PressableScale, ProgressBar, Screen, SegmentedControl, TextField } from '../../components/ui';
+import { Banner, Button, Dialog, EDGES_NO_BOTTOM, EmptyBlock, IconButton, ListRow, LongName, ProgressBar, Screen, SegmentedControl, useBottomBarPadding } from '../../components/ui';
 import { SpeedChart } from '../../components/SpeedChart';
 import { PiecesMatrix } from '../../components/PiecesMatrix';
 import { StateBadge } from '../../components/detail/StateBadge';
 import { TorrentStats } from '../../components/detail/TorrentStats';
 import { CompactLine } from '../../components/detail/CompactLine';
 import { TimeRows } from '../../components/detail/TimeRows';
+import { InfoRow, InfoRows } from '../../components/detail/InfoRow';
 import { ProgressCard } from '../../components/detail/ProgressCard';
 import { useSettings } from '../../context/SettingsContext';
 import { PeerRow, TrackerRow } from '../../components/detail/rows';
@@ -70,8 +71,13 @@ import { MoveSheet } from '../../components/detail/MoveSheet';
 import { useTorrentDetail } from '../../components/detail/useTorrentDetail';
 import { buildMagnet, clockTime, isStreamable, limitText, moveFailure } from '../../components/detail/torrentLabels';
 import { actionsFor, type ErrorAction } from '../../components/detail/errorActions';
-import { addTorrentFilterCopy, banners, empty, existingFilesCopy, notices, playCopy, sortByTypeCopy } from '../../constants/copy';
-import { deselectVisibleFiles, filterTorrentFiles, selectVisibleFiles, visibleSelectionFlags } from '../../components/add/fileFilter';
+import { addTorrentFilterCopy, banners, empty, folderViewCopy, existingFilesCopy, notices, playCopy, sortByTypeCopy, trackerListCopy } from '../../constants/copy';
+import { FolderRow, folderDoneLine, folderSpoken } from '../../components/files/FolderRow';
+import { UpRow } from '../../components/files/UpRow';
+import { FilesBar } from '../../components/files/FilesBar';
+import { useKeyboardInset } from '../../components/assistant/useKeyboardInset';
+import { useFileBrowser } from '../../components/files/useFileBrowser';
+import { dirName, setFiles, tickState, tickTotals, tickedProgress, toggleFiles, type FileRow } from '../../utils/fileTree';
 import { friendlySavePath, rootFolderLeaf } from '../../utils/sortDestination';
 import { pickPlayFile, playVisible } from '../../components/detail/play';
 import { playFile } from '../../components/detail/playActions';
@@ -79,6 +85,8 @@ import { playFile } from '../../components/detail/playActions';
 type Tab = 'files' | 'peers' | 'trackers' | 'pieces';
 
 /** The Remove files and File health machines say success or warning; both warnings are failures. */
+/** Stands in for "nothing selected" where a selection may be null. */
+const NO_SELECTION: ReadonlySet<number> = new Set();
 const EFFECT_HAPTIC = { success: 'done', warning: 'fail' } as const;
 
 /**
@@ -119,22 +127,26 @@ const TABS = [
 interface Notice {
   tone: 'info' | 'danger';
   text: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export default function TorrentDetailScreen() {
   const { colors } = useTheme();
   const { settings } = useSettings();
-  // Compact or Detailed, from Settings > Appearance > Download page.
+  // Compact or Detailed, from Settings > Appearance > Download page look.
   const compact = settings.appearance.telemetryDensity === 'COMPACT';
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { pauseTorrent, resumeTorrent, deleteTorrent } = useEngineActions();
+  const { pauseTorrent, resumeTorrent, deleteTorrent, resumeHeldNotice } = useEngineActions();
 
   const [tab, setTab] = useState<Tab>('files');
   const { detail, pieces, status, error, tick, retry } = useTorrentDetail(id, tab === 'pieces');
+  const focused = useIsFocused();
 
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<any>(null);
   const [fixOpen, setFixOpen] = useState(false);
   const [speedOpen, setSpeedOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -152,8 +164,6 @@ export default function TorrentDetailScreen() {
   const [prioTarget, setPrioTarget] = useState<number[] | null>(null);
   const [prioError, setPrioError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Set<number> | null>(null);
-  const [fileQuery, setFileQuery] = useState('');
-  const deferredFileQuery = useDeferredValue(fileQuery);
   const [limitOpen, setLimitOpen] = useState(false);
   const [limitPending, setLimitPending] = useState<TorrentLimits | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -167,13 +177,19 @@ export default function TorrentDetailScreen() {
   const [resumesAt, setResumesAt] = useState<string | null>(null);
   const [retryUntil, setRetryUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
-  const insets = useSafeAreaInsets();
+  const barPadding = useBottomBarPadding();
+  // Edge-to-edge Android does not resize for the keyboard, so pad the list by what it covers; the search field stays visible.
+  const { ref: kbRef, inset: kbInset } = useKeyboardInset();
+  const listRef = useRef<FlatList>(null);
+  const filterBlockY = useRef(0);
+  const revealBar = useCallback((y: number) => listRef.current?.scrollToOffset({ offset: filterBlockY.current + y, animated: false }), []);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showNotice = useCallback((n: Notice) => {
     setNotice(n);
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(null), 3500);
+    // A notice with a button stays long enough to read it and reach the button.
+    noticeTimer.current = setTimeout(() => setNotice(null), n.actionLabel ? 8000 : 3500);
   }, []);
   useEffect(() => () => {
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
@@ -349,11 +365,18 @@ export default function TorrentDetailScreen() {
 
   // Tick once a second while the "Find more peers" cool-down is showing (in the menu, or on "Ask trackers again").
   useEffect(() => {
-    if (retryUntil <= Date.now()) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    // Ticks only while the cool-down runs and this screen is in front, and stops itself when the cool-down ends.
+    if (!retryUntil || !focused) return undefined;
+    const current = Date.now();
+    setNow(current);
+    if (retryUntil <= current) return undefined;
+    const t = setInterval(() => {
+      const ts = Date.now();
+      setNow(ts);
+      if (ts >= retryUntil) clearInterval(t);
+    }, 1000);
     return () => clearInterval(t);
-  }, [retryUntil]);
+  }, [retryUntil, focused]);
   const retryInSecs = Math.max(0, Math.ceil((retryUntil - now) / 1000));
 
   // Drop optimistic priorities once the engine reports the same value.
@@ -396,7 +419,14 @@ export default function TorrentDetailScreen() {
   // The shared flow clock says how long no data has arrived, the same record the card reads.
   const flow = useFlowClock(id ?? '', snap?.state === 'DOWNLOADING', snap?.downBps ?? 0);
   // The file list slides in as it arrives, like the one on Add a torrent.
-  const filesArriving = useArrival(tab === 'files' && (detail?.files.length ?? 0) > 0);
+  // Only the first time the tab shows: useArrival restarts whenever its input turns true again, so without the latch every
+  // return from Peers or Trackers replayed the staggered slide-in on the whole list.
+  const filesSeen = useRef(false);
+  const filesLeft = useRef(false);
+  const filesReady = tab === 'files' && (detail?.files.length ?? 0) > 0;
+  if (filesReady) filesSeen.current = true;
+  else if (tab !== 'files' && filesSeen.current) filesLeft.current = true;
+  const filesArriving = useArrival(filesReady && !filesLeft.current);
   // Same rule as the list card: bytes arriving and some peers on mobile data (Boost).
   const boosting = snap != null && torrentBoosting({ state: snap.state, downloadSpeedBytes: snap.downBps, peersMobile: snap.peersMobile });
   const peerTimeoutMins = useSettings().settings.bandwidth.peerTimeoutMins;
@@ -429,6 +459,18 @@ export default function TorrentDetailScreen() {
   const limits: TorrentLimits = limitPending ?? { downBps: snap?.downLimitBps ?? 0, upBps: snap?.upLimitBps ?? 0 };
   const limitSummary = limitText(limits);
 
+  // "Stop when done": the torrent's own choice, or Settings. The tap shows at once; the engine's answer replaces it.
+  const stopGlobal = settings.bandwidth.stopWhenDone;
+  // Read at tap time: the sheet can stay open while Settings change, and its callback must not compare with an old value.
+  const stopGlobalRef = useRef(stopGlobal);
+  stopGlobalRef.current = stopGlobal;
+  const [stopPending, setStopPending] = useState<boolean | null | undefined>(undefined);
+  const stopOwn = stopPending !== undefined ? stopPending : (snap?.stopWhenDone ?? null);
+  const stopOn = stopOwn ?? stopGlobal;
+  useEffect(() => {
+    if (stopPending !== undefined && snap && (snap.stopWhenDone ?? null) === stopPending) setStopPending(undefined);
+  }, [stopPending, snap]);
+
   // "resumes HH:MM" on a scheduled pause, when the schedule knows its next boundary.
   const scheduled = snap?.state === 'PAUSED' && snap.pausedBy === 'schedule';
   useEffect(() => {
@@ -453,19 +495,48 @@ export default function TorrentDetailScreen() {
     () => (detail ? detail.files.map((f) => (f.index in pending ? { ...f, priority: pending[f.index], included: pending[f.index] !== 'skip' } : f)) : []),
     [detail, pending],
   );
-  const visibleFiles = useMemo(() => filterTorrentFiles(files, deferredFileQuery), [files, deferredFileQuery]);
-  const hasFileQuery = deferredFileQuery.trim().length > 0;
-  // What is ticked is always on screen: First, Normal, Skip and Remove act on the selection, so a file the filter
-  // hides must not stay ticked, or Remove could delete a file the user can no longer see.
+  // Folders, search, Show chip and sort of the Files tab. Android back goes up a folder while that tab is open.
+  // The tree, counts and sort depend on names, sizes and priorities only. Bytes on disk change every tick, so they are read
+  // from a map at render and the list handed to the tree stays the same object until one of those fields changes.
+  const prevStruct = useRef<readonly DetailFile[]>([]);
+  const structFiles = useMemo(() => {
+    const prev = prevStruct.current;
+    const same =
+      prev.length === files.length &&
+      files.every((f, i) => {
+        const p = prev[i];
+        return p.index === f.index && p.path === f.path && p.length === f.length && p.included === f.included && p.priority === f.priority;
+      });
+    if (same) return prev;
+    prevStruct.current = files;
+    return files;
+  }, [files]);
+  // The newest copy of each file (bytes on disk, stream-ready bytes), for the rows on screen.
+  const fileByIndex = useMemo(() => {
+    const m = new Map<number, DetailFile>();
+    for (const f of files) m.set(f.index, f);
+    return m;
+  }, [files]);
+  const bytesOf = useCallback((f: { index: number }) => fileByIndex.get(f.index)?.progressBytes ?? 0, [fileByIndex]);
+  const browser = useFileBrowser(structFiles, tab === 'files');
+  // The files that are wanted (not skipped): what a folder's size, count and progress are worked out from.
+  const includedSet = useMemo(() => new Set(structFiles.filter((f) => f.included).map((f) => f.index)), [structFiles]);
+  // A fresh array every render told the list its rows had changed on every tick, so all of them re-rendered each second.
+  const listExtra = useMemo(() => [selection, missingSet, fileByIndex], [selection, missingSet, fileByIndex]);
+  // A selection survives moving between folders. What a search or Show chip hides must not stay selected, or Remove
+  // could delete a file the user can no longer see.
+  const matchedFiles = browser.view.matched;
+  const filtering = browser.filtering;
   useEffect(() => {
+    if (!filtering) return;
     setSelection((prev) => {
       if (!prev) return prev;
-      const shown = new Set(visibleFiles.map((f) => f.index));
+      const shown = new Set(matchedFiles.map((f) => f.index));
       if ([...prev].every((i) => shown.has(i))) return prev;
       const kept = new Set([...prev].filter((i) => shown.has(i)));
       return kept.size === 0 ? null : kept;
     });
-  }, [visibleFiles]);
+  }, [matchedFiles, filtering]);
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -602,6 +673,21 @@ export default function TorrentDetailScreen() {
     }
   }, [id, showNotice]);
 
+  const handleStopWhenDone = useCallback(
+    async (on: boolean) => {
+      if (!id) return;
+      // Matching Settings goes back to following them, so a later change in Settings reaches this torrent too.
+      const own = on === stopGlobalRef.current ? null : on;
+      setStopPending(own);
+      const res = await maglevEngine.setTorrentStopWhenDone(id, own);
+      if (!res.ok) {
+        setStopPending(undefined);
+        showNotice({ tone: 'danger', text: res.debugMessage || notices.detail.stopWhenDoneFailed });
+      }
+    },
+    [id, showNotice],
+  );
+
   const handleLimits = useCallback(
     async (next: TorrentLimits) => {
       if (!id) return;
@@ -672,13 +758,6 @@ export default function TorrentDetailScreen() {
     else if (res.resumed) showNotice({ tone: 'info', text: playCopy.resumedToPlay });
   }, [snap, playTarget, id, resumeTorrent, showNotice]);
 
-  const handleOpenFolder = useCallback(async () => {
-    setMoreOpen(false);
-    if (!id) return;
-    const res = await maglevEngine.openFolder(id);
-    if (!res.ok) showNotice({ tone: 'danger', text: res.debugMessage || notices.detail.openFolderFailed });
-  }, [id, showNotice]);
-
   const handleDelete = useCallback(
     async (withFiles: boolean) => {
       if (!id) return;
@@ -715,7 +794,8 @@ export default function TorrentDetailScreen() {
     haptic('tap');
     const res = await maglevEngine.resumeAnyway(id);
     if (!res.ok) showNotice({ tone: 'danger', text: res.debugMessage || notices.detail.stateFailed });
-  }, [id, showNotice]);
+    else if (res.held) resumeHeldNotice(res.forOthers);
+  }, [id, showNotice, resumeHeldNotice]);
 
   const handleScanFiles = useCallback(async () => {
     const res = await maglevEngine.scanFileHealth();
@@ -834,16 +914,18 @@ export default function TorrentDetailScreen() {
   const ruleResume = !btnRunning && btn?.state === 'PAUSED' && canResumeAnyway(btn.pausedBy, blockCtx);
   // A file health tag holds the torrent; the Recheck banner is the way out, not Resume.
   const heldByFiles = snap?.state === 'PAUSED' && isHeldByFiles(snap);
+  // Finished and stopped by "Stop when done": Resume would leave it as it is, so there is no button to press.
+  const doneForGood = snap?.state === 'COMPLETED' && snap.pausedBy === 'seed_limit' && !!snap.finished && stopOn;
   const headerActions = snap ? (
     <>
-      {snap.state === 'CHECKING' || snap.state === 'INITIALIZING' || snap.state === 'MOVING' || heldByFiles || snap.allSkipped ? null : (
+      {snap.state === 'CHECKING' || snap.state === 'INITIALIZING' || snap.state === 'MOVING' || heldByFiles || snap.allSkipped || doneForGood ? null : (
         <IconButton
           icon={btnRunning ? 'pause' : btn?.state === 'ERROR' ? 'retry' : 'play'}
           accessibilityLabel={btnRunning ? 'Pause' : btn?.state === 'ERROR' ? 'Retry' : 'Resume'}
           onPress={ruleResume ? handleResumeAnyway : handlePlayPause}
         />
       )}
-      <IconButton icon="more" accessibilityLabel="More options" onPress={() => setMoreOpen(true)} />
+      <IconButton icon="more" accessibilityLabel="More options" pressableRef={moreRef} onPress={() => setMoreOpen(true)} />
     </>
   ) : null;
 
@@ -999,6 +1081,18 @@ export default function TorrentDetailScreen() {
 
   // Every included file is complete, so Open / Share / Open folder show.
   const includedFiles = files.filter((f) => f.included && f.length > 0);
+  // The bar over the file list: done of wanted for the whole torrent, or for the folder looked at.
+  const barFiles = browser.dir !== '' && !browser.flat ? browser.view.visible : structFiles;
+  const barProgress = tickedProgress(barFiles, includedSet, bytesOf);
+  const skippedCount = files.length - includedSet.size;
+  const filesBarTitle =
+    browser.dir !== '' && !browser.flat
+      ? browser.dirLabel
+      : folderViewCopy.doneOf(formatBytes(barProgress.doneBytes), formatBytes(barProgress.wantBytes));
+  const filesBarSubtitle =
+    browser.dir !== '' && !browser.flat
+      ? `${folderViewCopy.doneOf(formatBytes(barProgress.doneBytes), formatBytes(barProgress.wantBytes))} · ${folderViewCopy.files(barFiles.length)}`
+      : folderViewCopy.doneFilesOf(includedSet.size, files.length, skippedCount);
   const allDone = !moving && includedFiles.length > 0 && includedFiles.every((f) => f.progressBytes >= f.length);
   // Files deleted outside Maglev still read as complete until the banner's choice is made, and Open, Share and Open
   // folder would only fail. The file-health banner above is the way out.
@@ -1040,7 +1134,7 @@ export default function TorrentDetailScreen() {
       ) : null}
       {error ? (
         <View style={styles.block}>
-          <Banner tone="warning" title={banners.detail.updatesPaused.title} body={error} actionLabel="Retry" onAction={retry} />
+          <Banner tone="warning" title={banners.detail.updatesPaused.title} body={error} actionLabel="Retry" onAction={retry} actionBeside />
         </View>
       ) : null}
       {healthBanner ? (
@@ -1075,7 +1169,7 @@ export default function TorrentDetailScreen() {
 
       {/* In Compact the one speed and time line sits inside the card under the bar. */}
       <ProgressCard
-        badge={<StateBadge state={snap.state} label={snap.allSkipped ? ALL_SKIPPED_TEXT : undefined} pausedBy={snap.pausedBy} moveProgress={snap.moveProgress} resumesAt={resumesAt} resolving={resolving} blocks={blockCtx} />}
+        badge={<StateBadge state={snap.state} label={snap.allSkipped ? ALL_SKIPPED_TEXT : undefined} pausedBy={snap.pausedBy} moveProgress={snap.moveProgress} resumesAt={resumesAt} resolving={resolving} blocks={blockCtx} finished={snap.finished} />}
         percent={formatProgressPercent(frac)}
         percentLabel={`${(frac * 100).toFixed(1)} percent`}
         progress={frac}
@@ -1131,16 +1225,14 @@ export default function TorrentDetailScreen() {
         </View>
       ) : null}
 
-      {!allDone && playTarget && playVisible(snap, playTarget) ? (
-        <View style={styles.block}>
-          <Button label={playCopy.label} icon="play" size="lg" fullWidth loading={playBusy} onPress={() => void handlePlay()} />
-        </View>
-      ) : null}
-
+      {/* One action block, like every transfer page: the main button (Play), then Open folder. A finished one is Open, then Share | Open folder. */}
       {filesGone ? null : allDone ? (
         <DoneActions id={id} files={files} onNotice={showNotice} />
       ) : (
-        <View style={styles.block}>
+        <View style={[styles.block, { gap: spacing.sm }]}>
+          {playTarget && playVisible(snap, playTarget) ? (
+            <Button label={playCopy.label} icon="play" size="lg" fullWidth loading={playBusy} onPress={() => void handlePlay()} />
+          ) : null}
           <OpenFolderButton id={id} onNotice={showNotice} />
         </View>
       )}
@@ -1178,93 +1270,70 @@ export default function TorrentDetailScreen() {
         </View>
       ) : null}
 
-      {snap.outputFolder ? (
-        <View style={styles.block}>
-          <ListRow
-            title="Saved to"
-            value={friendlyPath(snap.outputFolder)}
-            icon="folder"
-            onPress={() => void openSavedFolder()}
-            accessibilityLabel={`Saved to ${friendlyPath(snap.outputFolder)}. Opens the folder.`}
-          />
-        </View>
-      ) : null}
-
-      {(snap.addedAt ?? 0) > 0 || (snap.finishedAt ?? 0) > 0 ? (
-        <View style={styles.block}>
-          <TimeRows addedAt={snap.addedAt} finishedAt={snap.finishedAt} />
-        </View>
-      ) : null}
-
+      {/* Facts: plain rows on the page, spaced and with no divider. */}
       <View style={styles.block}>
-        <PressableScale
-          onPress={() => setSpeedOpen((v) => !v)}
-          style={styles.speedRow}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: speedOpen }}
-          accessibilityLabel={`Speed: down ${formatSpeed(snap.downBps)}, up ${formatSpeed(snap.upBps)}`}
-          accessibilityHint={speedOpen ? 'Hides the chart' : 'Shows the chart'}
-        >
-          <Text style={styles.speedTitle}>Speed</Text>
-          <Text style={styles.speedValue} numberOfLines={1}>
-            <Text style={{ color: colors.download }}>{`↓ ${formatSpeed(snap.downBps)}`}</Text>
-            {' · '}
-            <Text style={{ color: colors.upload }}>{`↑ ${formatSpeed(snap.upBps)}`}</Text>
-          </Text>
-          <View style={speedOpen ? styles.flipY : null}>
-            <PixelIcon name="chevron-down" size={20} color={colors.textMuted} />
+        <InfoRows>
+          {snap.outputFolder ? (
+            <InfoRow
+              label="Saved to"
+              value={friendlyPath(snap.outputFolder)}
+              onPress={() => void openSavedFolder()}
+              accessibilityLabel={`Saved to ${friendlyPath(snap.outputFolder)}. Opens the folder.`}
+            />
+          ) : null}
+          <TimeRows addedAt={snap.addedAt} finishedAt={snap.finishedAt} />
+          <InfoRow
+            label="Speed"
+            valueNode={
+              <Text style={styles.speedValue} numberOfLines={1}>
+                <Text style={{ color: colors.download }}>{`↓ ${formatSpeed(snap.downBps)}`}</Text>
+                {' · '}
+                <Text style={{ color: colors.upload }}>{`↑ ${formatSpeed(snap.upBps)}`}</Text>
+              </Text>
+            }
+            expanded={speedOpen}
+            onPress={() => setSpeedOpen((v) => !v)}
+            accessibilityLabel={`Speed: down ${formatSpeed(snap.downBps)}, up ${formatSpeed(snap.upBps)}`}
+            accessibilityHint={speedOpen ? 'Hides the chart' : 'Shows the chart'}
+          />
+          {/* Kept mounted while folded so the chart keeps its history. */}
+          <View style={speedOpen ? styles.speedChart : styles.hidden}>
+            <SpeedChart downBps={snap.downBps} upBps={snap.upBps} sampleId={tick} />
           </View>
-        </PressableScale>
-        {/* Kept mounted while folded so the chart keeps its history. */}
-        <View style={speedOpen ? styles.speedChart : styles.hidden}>
-          <SpeedChart downBps={snap.downBps} upBps={snap.upBps} sampleId={tick} />
-        </View>
+        </InfoRows>
       </View>
 
       <View style={styles.tabs}>
         <SegmentedControl options={TABS} value={tab} onChange={setTab} accessibilityLabel="Detail section" />
       </View>
       {tab === 'files' && files.length > 1 ? (
-        <View style={styles.filterBlock}>
-          <TextField
-            leadingIcon="search"
-            clearable
-            clearLabel={addTorrentFilterCopy.clear}
-            size="lg"
-            mono
-            value={fileQuery}
-            onChangeText={setFileQuery}
-            placeholder={addTorrentFilterCopy.placeholder}
-            returnKeyType="search"
-            accessibilityLabel={addTorrentFilterCopy.label}
-            testID="detail-file-filter"
+        <View style={styles.filterBlock} onLayout={(e) => { filterBlockY.current = e.nativeEvent.layout.y; }}>
+          <FilesBar
+            onReveal={revealBar}
+            browser={browser}
+            boxState={tickState(browser.view.visible, selection ?? NO_SELECTION)}
+            onBox={() => {
+              haptic('select');
+              setSelection((prev) => {
+                const next = toggleFiles(prev ?? NO_SELECTION, browser.view.visible);
+                return next.size === 0 ? null : next;
+              });
+            }}
+            title={filesBarTitle}
+            subtitle={filesBarSubtitle}
+            canSearch
+            showBox={!!selection}
+            searchTestID="detail-file-filter"
           />
-          {hasFileQuery ? (
-            <View style={styles.filterRow}>
-              <Text style={styles.muted}>
-                {visibleFiles.length} {visibleFiles.length === 1 ? addTorrentFilterCopy.match : addTorrentFilterCopy.matches}
-              </Text>
-              <Button
-                label={addTorrentFilterCopy.selectThese}
-                variant="ghost"
-                disabled={visibleFiles.length === 0 || visibleSelectionFlags(selection ?? new Set(), visibleFiles).allVisibleSelected}
-                accessibilityLabel={addTorrentFilterCopy.selectAllMatching}
-                onPress={() => {
-                  haptic('select');
-                  setSelection((prev) => selectVisibleFiles(prev ?? new Set(), visibleFiles));
-                }}
-              />
-            </View>
-          ) : null}
         </View>
       ) : null}
       {tab === 'trackers' ? (
-        <View style={styles.block}>
+        <View style={[styles.block, styles.filterRow]}>
+          {trackers.length > 0 ? <Text style={styles.muted}>{trackerListCopy.count(trackers.length)}</Text> : <View />}
           <Button
             label="Add tracker"
             icon="plus"
             variant="secondary"
-            fullWidth
             disabled={moving}
             onPress={() => sendTrk({ type: 'OPEN_ADD', existing: trackers.map((t) => t.url) })}
           />
@@ -1274,13 +1343,13 @@ export default function TorrentDetailScreen() {
   );
 
   const emptyFor = (): React.ReactElement | null => {
-    if (tab === 'files' && hasFileQuery && files.length > 0)
+    if (tab === 'files' && browser.filtering && files.length > 0)
       return (
         <EmptyBlock
           icon="search"
           title={empty.detail.noMatchingFiles.title}
           body={empty.detail.noMatchingFiles.body}
-          secondary={{ label: addTorrentFilterCopy.clearButton, onPress: () => setFileQuery('') }}
+          secondary={{ label: addTorrentFilterCopy.clearButton, onPress: browser.clearFilter }}
         />
       );
     if (tab === 'files')
@@ -1294,7 +1363,7 @@ export default function TorrentDetailScreen() {
     return null;
   };
 
-  const data: readonly unknown[] = tab === 'files' ? visibleFiles : tab === 'peers' ? detail.peers : tab === 'trackers' ? trackers : [];
+  const data: readonly unknown[] = tab === 'files' ? browser.view.rows : tab === 'peers' ? detail.peers : tab === 'trackers' ? trackers : [];
   // Peers and trackers can repeat (one address on two ports lists twice; a tracker can be added twice). Each row's key is
   // its address or URL plus how many times that value appeared earlier in the list: stable, never the render index.
   const rowKeys = new Map<unknown, string>();
@@ -1309,30 +1378,82 @@ export default function TorrentDetailScreen() {
   }
 
   return (
-    <Screen onBack={goBack} actions={headerActions}>
+    <Screen onBack={goBack} actions={headerActions} edges={EDGES_NO_BOTTOM}>
+      <View ref={kbRef} style={[styles.listWrap, { paddingBottom: kbInset }]}>
       <FlatList
+        ref={listRef}
         data={data}
-        keyExtractor={(item) => (tab === 'files' ? String((item as DetailFile).index) : (rowKeys.get(item) ?? String(item)))}
+        keyExtractor={(item) => (tab === 'files' ? (item as FileRow<DetailFile>).key : (rowKeys.get(item) ?? String(item)))}
         renderItem={({ item, index }) => {
-          if (tab === 'files')
+          if (tab === 'files') {
+            const row = item as FileRow<DetailFile>;
+            if (row.kind === 'up') return <UpRow parentName={dirName(row.parent)} onPress={browser.goUp} />;
+            if (row.kind === 'folder') {
+              const node = row.node;
+              const wanted = tickTotals(node.all, includedSet);
+              const prog = tickedProgress(node.all, includedSet, bytesOf);
+              const missingHere = missingSet.size > 0 ? node.all.reduce((n, f) => n + (missingSet.has(f.index) ? 1 : 0), 0) : 0;
+              const picked0 = selection ? tickTotals(node.all, selection).count : 0;
+              const { line } = folderDoneLine(node.bytes, wanted, node.all.length, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined);
+              const pct = Math.floor(prog.fraction * 100);
+              const lead = wanted.count === 0 ? undefined : prog.allDone ? folderViewCopy.done : `${pct}%`;
+              const spokenExtra = [
+                wanted.count > 0 ? lead?.replace('%', ' percent') : undefined,
+                selection ? (picked0 === node.all.length ? folderViewCopy.selection.all : picked0 === 0 ? folderViewCopy.selection.none : folderViewCopy.selection.some(picked0, node.all.length)) : undefined,
+                missingHere > 0 ? folderViewCopy.missing(missingHere) : undefined,
+              ]
+                .filter(Boolean)
+                .join(', ');
+              const picked = selection ? tickState(node.all, selection) : tickState(node.all, includedSet);
+              return (
+                <FolderRow
+                  name={node.name}
+                  line={line}
+                  lead={lead}
+                  leadDone={prog.allDone}
+                  state={picked}
+                  skipped={wanted.count === 0}
+                  showBox={!!selection}
+                  selected={!!selection && picked === 'all'}
+                  missing={missingHere}
+                  progress={wanted.count === 0 ? undefined : prog.fraction}
+                  paused={snap.state === 'PAUSED'}
+                  onToggle={() => {
+                    haptic('select');
+                    setSelection((prev) => {
+                      const next = toggleFiles(prev ?? NO_SELECTION, node.all);
+                      return next.size === 0 ? null : next;
+                    });
+                  }}
+                  onPress={() => browser.enter(node.path)}
+                  onLongPress={() => {
+                    haptic('select');
+                    setSelection((prev) => prev ?? new Set(node.all.map((f) => f.index)));
+                  }}
+                  accessibilityLabel={folderSpoken(node.name, node.all.length, wanted.count, spokenExtra || undefined, browser.show ? folderViewCopy.kindNouns[browser.show] : undefined, 'wanted')}
+                  boxLabel={folderViewCopy.selectFolder(node.name)}
+                  arrivalIndex={filesArriving ? index : undefined}
+                />
+              );
+            }
+            const file = fileByIndex.get(row.file.index) ?? row.file;
             return (
               <ArrivalSlide index={filesArriving ? index : undefined}>
               <FileListRow
-                file={item as DetailFile}
+                file={file}
+                label={row.label}
                 selecting={!!selection}
-                selected={!!selection?.has((item as DetailFile).index)}
+                selected={!!selection?.has(file.index)}
                 paused={snap.state === 'PAUSED'}
-                missing={missingSet.has((item as DetailFile).index)}
-                hasActions={
-                  (item as DetailFile).length > 0 &&
-                  ((item as DetailFile).progressBytes >= (item as DetailFile).length || isStreamable((item as DetailFile).path))
-                }
+                missing={missingSet.has(file.index)}
+                hasActions={file.length > 0 && (file.progressBytes >= file.length || isStreamable(file.path))}
                 onPress={handleFilePress}
                 onLongPress={handleFileLongPress}
                 onOpenActions={setFileSheet}
               />
               </ArrivalSlide>
             );
+          }
           if (tab === 'peers') return <PeerRow peer={item as never} />;
           return <TrackerRow tracker={item as never} onRemove={moving ? undefined : (t) => sendTrk({ type: 'ASK_REMOVE', url: t.url })} />;
         }}
@@ -1341,40 +1462,54 @@ export default function TorrentDetailScreen() {
         ListFooterComponent={
           tab === 'pieces' ? <PiecesMatrix cells={pieces} totalPieces={detail.pieceCount} /> : undefined
         }
-        contentContainerStyle={styles.content}
-        initialNumToRender={12}
+        // The last rows end above the system navigation: this screen pads the bottom itself (Screen skips that edge here).
+        contentContainerStyle={[styles.content, { paddingBottom: spacing.xxxl + barPadding }]}
+        // One list serves every tab, so after a swap it only renders what its old, small window allowed and fills the rest in
+        // small timed batches. A bigger first screen and batch lets Files appear whole instead of popping in row by row.
+        initialNumToRender={16}
+        maxToRenderPerBatch={16}
+        updateCellsBatchingPeriod={30}
         windowSize={7}
         keyboardShouldPersistTaps="handled"
-        extraData={[selection, missingSet]}
+        extraData={listExtra}
       />
+      </View>
 
       {/* Outside the list so it is on screen wherever the list is scrolled: a result of a tap in the selection bar
           (a refusal, "Freed 2 GB") would otherwise land in the header, far above the files. */}
       {notice ? (
-        <View style={[styles.noticeDock, { paddingBottom: selection ? spacing.sm : Math.max(insets.bottom, spacing.md) }]}>
-          <Banner tone={notice.tone} title={notice.text} onDismiss={() => setNotice(null)} />
+        <View style={[styles.noticeDock, { paddingBottom: selection ? spacing.sm : barPadding }]}>
+          <Banner
+            tone={notice.tone}
+            title={notice.text}
+            actionLabel={notice.actionLabel}
+            onAction={notice.onAction ? () => { setNotice(null); notice.onAction?.(); } : undefined}
+            onDismiss={() => setNotice(null)}
+          />
         </View>
       ) : null}
 
       {selection ? (
-        <View style={[styles.selectBar, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+        <View style={[styles.selectBar, { paddingBottom: barPadding }]}>
           <View style={styles.selectHead}>
             <IconButton icon="close" accessibilityLabel="Stop selecting" onPress={() => setSelection(null)} />
             <Text style={styles.selectCount}>{selection.size} selected</Text>
             {(() => {
-              // With a filter, Select all and Select none act on the files that match, like on Add torrent.
-              const allShown = visibleSelectionFlags(selection, visibleFiles).allVisibleSelected;
+              // Select all acts on what is on screen: this folder and everything in it, or the files a search matches.
+              const allShown = tickState(browser.view.visible, selection) === 'all';
               return (
                 <Button
                   label={allShown ? 'Select none' : 'Select all'}
                   variant="ghost"
                   accessibilityLabel={
-                    hasFileQuery
+                    browser.filtering
                       ? allShown ? addTorrentFilterCopy.deselectAllMatching : addTorrentFilterCopy.selectAllMatching
-                      : allShown ? addTorrentFilterCopy.deselectAll : addTorrentFilterCopy.selectAll
+                      : browser.dirLabel
+                        ? allShown ? folderViewCopy.deselectAllIn(browser.dirLabel) : folderViewCopy.selectAllIn(browser.dirLabel)
+                        : allShown ? addTorrentFilterCopy.deselectAll : addTorrentFilterCopy.selectAll
                   }
                   onPress={() => {
-                    const next = allShown ? deselectVisibleFiles(selection, visibleFiles) : selectVisibleFiles(selection, visibleFiles);
+                    const next = setFiles(selection, browser.view.visible, !allShown);
                     setSelection(next.size === 0 ? null : next);
                   }}
                 />
@@ -1461,10 +1596,12 @@ export default function TorrentDetailScreen() {
         onConfirm={() => sendRemove({ type: 'CONFIRM' })}
       />
       <TorrentMoreSheet
+        returnFocusRef={moreRef}
         visible={moreOpen}
         onClose={() => setMoreOpen(false)}
         state={snap.state}
         follow={canFollow ? { on: followed, onChange: setFollowed } : undefined}
+        stopWhenDone={{ on: stopOn, own: stopOwn !== null, onChange: (on) => void handleStopWhenDone(on) }}
         onCopyMagnet={handleCopyMagnet}
         onShareMagnet={handleShareMagnet}
         onSaveTorrent={handleSaveTorrent}
@@ -1490,7 +1627,6 @@ export default function TorrentDetailScreen() {
           setMoveError(null);
           afterSheetCloses(() => setMoveOpen(true));
         }}
-        onOpenFolder={handleOpenFolder}
         onDelete={() => {
           setMoreOpen(false);
           setDeleteError(null);
@@ -1504,6 +1640,7 @@ export default function TorrentDetailScreen() {
         state={snap.state}
         retryInSecs={retryInSecs}
         storageGone={storageGone}
+        filesMissing={snap.health === 'files_missing'}
         onRecheck={handleRecheck}
         onReannounce={handleReannounce}
       />
@@ -1600,27 +1737,14 @@ const makeStyles = (c: ThemeColors) =>
     block: { marginBottom: spacing.md },
     noticeDock: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
     nameRow: { paddingTop: spacing.xs, marginBottom: spacing.md },
-    speedRow: {
-      minHeight: 48,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.md,
-    },
-    speedTitle: { ...type.body, fontSize: type.size.base, color: c.text },
-    speedValue: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, flex: 1, textAlign: 'right' },
-    flipY: { transform: [{ scaleY: -1 }] },
-    speedChart: { marginTop: spacing.sm },
+    speedValue: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, textAlign: 'right' },
+    speedChart: { marginBottom: spacing.xs },
     hidden: { display: 'none' },
     errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
     limitRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     limitText: { ...type.mono, fontSize: type.size.xs, color: c.textMuted },
     tabs: { marginBottom: spacing.md },
+    listWrap: { flex: 1 },
     filterBlock: { marginBottom: spacing.md, gap: spacing.sm },
     filterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, paddingHorizontal: spacing.xxxl },

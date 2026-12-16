@@ -5,7 +5,7 @@ import { maglevEngine, type SignInMode, type VideoQueue } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
-import { PLAYLIST_COPY as C, linkBatchCopy as BC, signInCopy } from '../constants/copy';
+import { PLAYLIST_COPY as C, playlistCopy, linkBatchCopy as BC, signInCopy } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Button, EmptyBlock, ListRow, MorphButton, ProgressBar, Screen, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
 import { SignInErrorBlock } from '../components/videoSites/SignInBlock';
@@ -13,12 +13,12 @@ import { isSignInCode } from '../utils/signIn';
 import { ChipGroup } from '../components/settings/SettingsParts';
 import { Checkbox } from '../components/detail/Checkbox';
 import { useBrowserPrefs } from '../utils/prefs/browser';
-import { isVideoSiteErrorCode, videoSiteErrorMessage, type VideoSiteErrorDetails } from '../utils/videoSites';
+import { isMusicLink, isVideoSiteErrorCode, videoSiteErrorMessage, type VideoSiteErrorDetails } from '../utils/videoSites';
 import {
   PLAYLIST_QUALITIES, addedCount, buildVideoPlaylistInfo, canTryWithAccount, defaultPlaylistQuality, needAccountCount, entryResultLabel, formatPlaylistDuration,
-  rangeIndexes, retryableEntries, type PlaylistQuality, type VideoPlaylistEntry,
+  playlistNumber, rangeIndexes, retryableEntries, type PlaylistQuality, type VideoPlaylistEntry,
 } from '../utils/videoPlaylist';
-import { batchDone, listStoppedLine } from '../components/transfers/VideoWorkBanners';
+import { batchDone, listStoppedLine } from '../components/transfers/useVideoWork';
 
 /** The playlist's own page size: Kotlin reads 100 entries from `start`. */
 const PAGE = 100;
@@ -69,6 +69,8 @@ const RowThumb = React.memo(function RowThumb({ uri, style }: { uri: string | nu
 });
 
 function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
+  // A music site's album or set is songs: the words say so there, and stay "videos" on video sites.
+  const C = playlistCopy(isMusicLink(url));
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
@@ -261,14 +263,24 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
     setStarting(true);
     setStartError('');
     // One add takes at most `addLimit` videos; the screen says so before the tap (`capNote`).
+    // A file's number is its place in the whole list, not among the picked ones, so a later add of the rest carries on from it.
+    const width = Math.max(total ?? 0, entries.length);
+    // The same place is a song's track number in its tags, numbering setting or not. The list's size goes with it only when
+    // it is known: the site said it, or every page is loaded.
+    const size = total != null ? width : more ? null : entries.length;
     const list = entries
-      .filter((e) => picked.has(e.url))
+      .map((e, i) => ({ e, position: i + 1 }))
+      .filter(({ e }) => picked.has(e.url))
       .slice(0, C.addLimit)
-      .map((e) => ({ id: e.id, title: e.title, url: e.url }));
+      .map(({ e, position }) => ({
+        id: e.id, title: e.title, url: e.url, ...(prefs.playlistNumbering ? { number: playlistNumber(position, width) } : {}),
+        trackNumber: position, ...(size ? { totalTracks: size } : {}),
+      }));
     const res = await maglevEngine.videoQueueStart({
       title,
       pageUrl: url,
       quality: chosen,
+      ...(prefs.playlistFolders && title.trim() ? { subfolder: title.trim() } : {}),
       // The audio settings are snapshotted now, so a change in Settings mid-queue doesn't change later videos.
       ...(chosen === 'audio' ? { audio: { audioFormat: prefs.audioFormat, audioQuality: prefs.audioQuality, mp3Bitrate: prefs.mp3Bitrate } } : {}),
       entries: list,
@@ -526,9 +538,29 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
     onClose();
   };
 
+  // A finished list runs its failed videos again where it is, so the ones that went in keep their place in the list.
+  const retryFailedHere = async (entryId?: string) => {
+    if (busy) return;
+    setBusy(true);
+    haptic('tap');
+    const res = await maglevEngine.videoQueueRetryFailed(id, entryId ?? null);
+    setBusy(false);
+    if (!res.ok) {
+      haptic('fail');
+      setRefused(true);
+      return;
+    }
+    setRefused(false);
+    reload.current();
+  };
+
   const retry = async () => {
     if (!queue || busy) return;
-    const again = retryableEntries(queue.entries, queue.state).map((e) => ({ id: e.id, title: e.title, url: e.url, ...(e.kind === 'photo' || e.kind === 'video' ? { kind: e.kind } : {}) }));
+    if (queue.state === 'done') {
+      await retryFailedHere();
+      return;
+    }
+    const again = retryableEntries(queue.entries, queue.state).map((e) => ({ id: e.id, title: e.title, url: e.url, ...(e.kind === 'photo' || e.kind === 'video' ? { kind: e.kind } : {}), ...(e.number ? { number: e.number } : {}), ...(e.trackNumber ? { trackNumber: e.trackNumber } : {}), ...(e.totalTracks ? { totalTracks: e.totalTracks } : {}) }));
     if (again.length === 0) return;
     setBusy(true);
     // The queue hands back what it started with; the Video quality setting only covers a queue that predates that.
@@ -538,6 +570,7 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
       quality: queue.quality ?? defaultPlaylistQuality(prefs.streamQuality, prefs.videoType, queue.pageUrl),
       ...(queue.audio ? { audio: queue.audio } : {}),
       ...(queue.folder ? { folder: queue.folder } : {}),
+      ...(queue.subfolder ? { subfolder: queue.subfolder } : {}),
       signIn: queue.signIn ?? 'auto',
       usedSite: queue.usedSite ?? null,
       ...(queue.noSite ? { noSite: true } : {}),
@@ -610,10 +643,15 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
         }
         renderItem={({ item, index }) => {
           const failed = item.result === 'failed';
+          // One failed video can run again by itself once the list has ended.
+          const canRetryOne = !isBatch && settled && queue.state === 'done' && (failed || item.result === 'timeout');
           return (
-            <View style={styles.resultRow}>
+            <View style={[styles.resultRow, canRetryOne && styles.resultRowInline]}>
+              <View style={styles.resultText}>
               <Text style={styles.rowTitle} numberOfLines={2}>{`${index + 1}. ${item.title}`}</Text>
-              <Text style={[styles.rowMeta, failed && styles.failed]}>{isBatch && failed && (item.code === 'NOT_A_FILE' || item.code === 'NOT_A_FILE_NO_VIDEO') ? BC.notAFile : entryResultLabel(item, isBatch ? BC.results : C.results)}</Text>
+              <Text style={[styles.rowMeta, failed && styles.failed]}>{isBatch && failed ? batchFailureLabel(item.code) ?? entryResultLabel(item, BC.results, BC.failedByKind) : entryResultLabel(item, isBatch ? BC.results : C.results)}</Text>
+              </View>
+              {canRetryOne ? <Button label={C.tryAgain} variant="secondary" disabled={busy} onPress={() => void retryFailedHere(item.id)} /> : null}
             </View>
           );
         }}
@@ -621,12 +659,18 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
       {settled ? (
         <View style={styles.bottom}>
           {canTryWithAccount(queue) ? <Button label={signInCopy.queueTryWithAccount} size="lg" fullWidth disabled={busy} onPress={() => void tryWithAccount()} /> : null}
-          {retryable > 0 ? <Button label={C.tryAgain} variant="secondary" size="lg" fullWidth disabled={busy} onPress={() => void retry()} /> : null}
+          {retryable > 0 ? <Button label={queue.state === 'done' ? C.tryAgainFailed(retryable) : C.tryAgain} variant="secondary" size="lg" fullWidth disabled={busy} onPress={() => void retry()} /> : null}
           <Button label={C.done} size="lg" fullWidth disabled={busy} onPress={() => void done()} />
         </View>
       ) : null}
     </Screen>
   );
+}
+
+/** What a failed link in Add multiple links says: its check's own reason, or null to fall back to the one-link message. */
+function batchFailureLabel(code?: string | null): string | null {
+  if (code === 'NOT_A_FILE' || code === 'NOT_A_FILE_NO_VIDEO') return BC.notAFile;
+  return code ? (BC.failures as Record<string, string>)[code] ?? null : null;
 }
 
 const makeStyles = (c: ThemeColors) =>
@@ -656,6 +700,9 @@ const makeStyles = (c: ThemeColors) =>
       borderColor: c.border,
       borderRadius: radius.md,
     },
+    // A failed video's Try again sits beside its title and result.
+    resultRowInline: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    resultText: { flex: 1 },
     moreWrap: { padding: spacing.lg, gap: spacing.sm },
     bottom: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border },
     error: { ...type.body, fontSize: type.size.md, color: c.danger },

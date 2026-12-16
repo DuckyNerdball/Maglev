@@ -338,35 +338,38 @@ async function main() {
     check('sections switch with no slide under Remove animations', /m\.disabled/.test(scr2) && /slide\.value/.test(scr2));
     check('Stats off keeps the bar and shows Turn on stats', /C\.off\.turnOn/.test(scr2));
     const ids = read('utils/settingsIndex.ts');
-    check('Settings search finds Forget stats and the year ticket', /"stats-forget"/.test(ids) && /\/stats\?sheet=privacy/.test(ids) && /"stats-year-ticket"/.test(ids) && /\/stats\?section=records/.test(ids));
+    check('Settings search finds Forget stats and the year ticket', /"stats-forget"/.test(ids) && /\/stats\?sheet=menu/.test(ids) && /"stats-year-ticket"/.test(ids) && /\/stats\?section=records/.test(ids));
     check('the year ticket is offered in December and January only', (() => {
       const w = (y, m, d) => TK.ticketWindow(Date.UTC(y, m, d, 12), 0);
       return w(2026, 11, 1).offered && w(2026, 11, 1).year === 2026 && w(2027, 0, 31).offered && w(2027, 0, 31).year === 2026 && !w(2027, 1, 1).offered && !w(2026, 10, 30).offered && w(2027, 1, 1).year === 2027;
     })());
-    check('the ticket says 1 Jan to today in December and to 31 Dec in January', TK.admitSpan({ offered: true, year: 2026 }, Date.UTC(2026, 11, 5, 12), 0).to === '5 Dec' && TK.admitSpan({ offered: true, year: 2026 }, Date.UTC(2027, 0, 5, 12), 0).to === '31 Dec');
     const day = (d, o = {}) => ({ day: d, downloaded: 0, uploaded: 0, mobile: 0, wifi: 0, finished: 0, failed: 0, cancelled: 0, activeSecs: 0, blocked: 0, ...o });
-    const dailyAll = [day('2026-03-02', { downloaded: 3 * GB, finished: 4, blocked: 120 }), day('2026-03-03', { downloaded: GB, finished: 2 })];
+    const dailyAll = [day('2026-03-02', { downloaded: 3 * GB, uploaded: 2 * GB, finished: 4, blocked: 120 }), day('2026-03-03', { downloaded: GB, finished: 2 })];
     const part = (dim, key, count, bytes = 0, secs = 0) => ({ dim, key, count, bytes, secs });
     const parts = {};
-    for (const p of [part('host', 'youtube.com', 5), part('host', '203.0.113.9', 9), part('host', 'Real-Debrid', 3), part('host', 'archive.org', 2), part('host', 'example.org', 1), part('media', 'video', 4, 0, 7200), part('media', 'audio', 3), part('format', '1080p', 4), part('format', 'mp3', 3), part('wkhr', String(2 * 24 + 22), 6)]) {
+    for (const p of [part('host', '203.0.113.9', 9), part('host', 'youtube.com', 5), part('host', 'archive.org', 2), part('media', 'video', 4, 0, 7200), part('media', 'audio', 3, 0, 1800), part('wkhr', String(2 * 24 + 22), 6)]) {
       (parts[p.dim] ||= {})[p.key] = { count: p.count, bytes: p.bytes, secs: p.secs };
     }
     const range = TK.yearRange(2026);
-    const slice = { range: { kind: 'year', start: range.start, end: range.end }, firstDay: N('2026-03-02'), dailyAll, daily: dailyAll, rows: [], monthly: [], parts, best: {}, milestones: [], blockedSince: '2026-03-01' };
+    const best = { fastest: { value: 13 * 1024 * 1024, via: 'torrent', host: null, at: 0 }, biggest: { value: 5 * GB, via: 'link', host: null, at: 0 } };
+    const slice = { range: { kind: 'year', start: range.start, end: range.end }, firstDay: N('2026-03-02'), dailyAll, daily: dailyAll, rows: [], monthly: [], parts, best, milestones: [], blockedSince: '2026-03-01' };
     const win = { offered: true, year: 2026 };
     const now = Date.UTC(2026, 11, 5, 12);
-    const full = TK.ticketLines(slice, win, TK.DEFAULT_TICKET_OPTIONS, now, 0);
-    check('ticket: total, downloads, hours and songs', full.big === '4.0 GB' && full.summary === '6 downloads · 2 h of video · 3 songs' && full.no === 'No. 6', JSON.stringify([full.big, full.summary, full.no]));
-    const sites = full.rows.find((r) => r.label === 'Top stations');
-    check('ticket: top 3 sites never print an IP address and keep debrid names', sites && sites.value === 'youtube.com, Real-Debrid, archive.org', sites && sites.value);
-    check('ticket: usual hour with a night train note', full.rows.some((r) => r.label === 'Usually departs' && r.value === F.fmtHour(22) + CP.statsCopy.year.rows.nightTrain), JSON.stringify(full.rows));
-    check('ticket: favourite quality and ads blocked', full.rows.some((r) => r.label === 'Favourite quality' && r.value === '1080p · MP3') && full.rows.some((r) => r.label === 'Ads blocked' && r.value === '120'));
-    const bare = TK.ticketLines(slice, win, { total: false, sites: false, hour: false, streak: false, quality: false, ads: false }, now, 0);
-    check('ticket: every line can be turned off, the band and admit stay', bare.rows.length === 0 && bare.big === null && bare.no === null && bare.band === 'MAGLEV · 2026' && bare.admit === 'Admit one · 1 Jan to 5 Dec');
-    const noSites = TK.ticketLines(slice, win, { ...TK.DEFAULT_TICKET_OPTIONS, sites: false }, now, 0);
-    check('ticket: no hosts anywhere when Top 3 sites is off', !JSON.stringify(noSites).includes('youtube') && !JSON.stringify(noSites).includes('203.0'));
-    check('ticket: the barcode is seeded by the year only', eq(TK.barcodeBars(2026), TK.barcodeBars(2026)) && !eq(TK.barcodeBars(2026), TK.barcodeBars(2027)));
-    check('ticket: options come back with defaults for anything unreadable', eq(TK.normalizeTicketOptions({ sites: false, ads: 'x' }), { ...TK.DEFAULT_TICKET_OPTIONS, sites: false }));
+    const allOn = { media: true, shared: true, run: true, speed: true, biggest: true, site: true, ads: true, hour: true };
+    const full = TK.ticketLines(slice, win, allOn, now, 0);
+    const fig = (k) => full.figures.find((f) => f.key === k);
+    check('card: total and the story line with the night words at a night hour', full.big.n === '4.0' && full.big.unit === 'GB' && full.story === '6 downloads, mostly after dark.' && full.hour === F.fmtHour(22) && full.kicker === 'My 2026 on Maglev', JSON.stringify([full.big, full.story, full.hour]));
+    check('card: amounts, not counts (video and music together, shared back, run, speed, biggest)', fig('media').n === '2' && fig('media').unit === 'h' && fig('shared').n === '2.0' && fig('shared').unit === 'GB' && fig('run').n === '2' && fig('speed').n === '13.0' && fig('speed').unit === 'MB/s' && fig('biggest').n === '5.0', JSON.stringify(full.figures));
+    check('card: the top site is never an IP address, and ads blocked is a count', fig('site').n === 'youtube.com' && fig('ads').n === '120', JSON.stringify(full.figures));
+    const day1 = { ...slice, parts: { wkhr: { [String(2 * 24 + 14)]: { count: 6, bytes: 0, secs: 0 } } }, best: {}, dailyAll: [day('2026-03-02', { downloaded: GB, finished: 1 })] };
+    day1.daily = day1.dailyAll;
+    const bare = TK.ticketLines(day1, win, allOn, now, 0);
+    check('card: no "after dark" by day, and a figure with no data hides itself', bare.story === '1 download.' && bare.figures.length === 0, JSON.stringify(bare));
+    check('card: the default figures are the owner\'s four', eq(TK.TICKET_OPTION_KEYS.filter((k) => k !== 'hour' && TK.DEFAULT_TICKET_OPTIONS[k]), ['media', 'shared', 'run', 'speed']));
+    const noSite = TK.ticketLines(slice, win, TK.DEFAULT_TICKET_OPTIONS, now, 0);
+    check('card: no hosts anywhere when Top site is off', !JSON.stringify(noSite).includes('youtube') && !JSON.stringify(noSite).includes('203.0') && noSite.figures.length === 4);
+    check('card: figures sit 2, 3, 2+2, 3+2 per row', eq(TK.figureRows([1, 2]), [[1, 2]]) && eq(TK.figureRows([1, 2, 3]), [[1, 2, 3]]) && eq(TK.figureRows([1, 2, 3, 4]), [[1, 2], [3, 4]]) && eq(TK.figureRows([1, 2, 3, 4, 5]), [[1, 2, 3], [4, 5]]));
+    check('card: options come back with defaults for anything unreadable', eq(TK.normalizeTicketOptions({ shared: false, ads: 'x' }), { ...TK.DEFAULT_TICKET_OPTIONS, shared: false }));
     check('ticket: the file name is the one the native side accepts', TK.ticketFileName(2026) === 'maglev-2026-ticket.png' && /\^maglev-\\\\d\{4\}-ticket/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/storage/ViewPng.kt')));
     check('capture is a small native method, not a new dependency', /shareViewPng/.test(read('modules/maglev-engine/src/MaglevNativeBridge.ts')) && !/view-shot/.test(read('package.json')));
     check('the ticket image is cleared on the next start and shared from the cache folder', /ViewPng\.clean/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/MaglevEngineModule.kt')) && /stats_ticket/.test(read('modules/maglev-engine/android/src/main/res/xml/file_paths.xml')));

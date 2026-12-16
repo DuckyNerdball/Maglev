@@ -32,6 +32,9 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # parking_lot 0.13 crashes the 32-bit build on Android 7 to 10 (see the comment in Cargo.toml).
+      - dependency-name: "parking_lot"
+        versions: [">= 0.13"]
   - package-ecosystem: github-actions
     directory: /
     target-branch: dev

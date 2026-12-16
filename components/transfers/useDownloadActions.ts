@@ -9,9 +9,9 @@ import {
   SHARE_FAILED_TEXT,
   actionRoute,
   allowDeviceFailureText,
-  openFailureText,
   type DownloadAction,
 } from '../../utils/downloadCopy';
+import { openWithHelp } from '../../utils/openFile';
 import { refreshVideoSiteDownload } from './useVideoSiteRefresh';
 import { downloadTarget, type SubtitleTarget } from '../subtitles/flow';
 
@@ -51,14 +51,12 @@ export interface DownloadActions {
 
 export function useDownloadActions(): DownloadActions {
   const router = useRouter();
-  const { showNotice, pauseDownload, resumeDownload, retryDownload, removeDownload, setDownloadLimits, refreshDownloadUrl } = useEngineActions();
+  const { showNotice, pauseDownload, resumeDownload, retryDownload, removeDownload, setDownloadLimits, refreshDownloadUrl, resumeHeldNotice } = useEngineActions();
   const inFlightRef = useRef(new Set<string>());
 
   const open = useCallback(
     (id: string) => {
-      void maglevEngine.openDownload(id).then((res) => {
-        if (!res.ok) showNotice({ message: openFailureText(res.code, res.debugMessage) });
-      });
+      void openWithHelp(() => maglevEngine.openDownload(id), { showNotice, showFolder: () => maglevEngine.openDownloadFolder(id) });
     },
     [showNotice],
   );
@@ -92,9 +90,10 @@ export function useDownloadActions(): DownloadActions {
     (id: string) => {
       void maglevEngine.resumeDownloadAnyway(id).then((res) => {
         if (!res.ok) showNotice({ message: res.debugMessage || notices.common.retryFailed });
+        else if (res.held) resumeHeldNotice(res.forOthers);
       });
     },
-    [showNotice],
+    [showNotice, resumeHeldNotice],
   );
   const pause = useCallback((id: string) => void pauseDownload(id), [pauseDownload]);
   const resume = useCallback((id: string) => void resumeDownload(id), [resumeDownload]);
@@ -147,8 +146,8 @@ export function useDownloadActions(): DownloadActions {
           inFlightRef.current.add(d.id);
           // The Update button: update yt-dlp, then the refresh the app already tried by itself; when it can't, the card keeps its text and the page takes a pasted link.
           void refreshVideoSiteDownload(d, refreshDownloadUrl, true)
-            .then((ok) => {
-              if (!ok) showNotice({ message: FRESH_LINK_FAILED_TEXT });
+            .then((res) => {
+              if (!res.ok) showNotice({ message: FRESH_LINK_FAILED_TEXT });
             })
             .finally(() => {
               inFlightRef.current.delete(d.id);

@@ -31,6 +31,23 @@
    rule (Wi-Fi only, battery, schedule) holds the download. A transfer that finds
    no name probes before it writes.
 
+   A link from a video-site read (`from_read`) is signed, often for cookies the read
+   set, and both live in memory only. When Android closes Maglev it waits for a new
+   link as an expired one (LINK_EXPIRED), never as a sign-in (AUTH_REQUIRED): nobody
+   signed in, and the app reads the page again for an expired or refused link only.
+   A download already waiting as an expired link keeps that reason across a restart: the
+   link is what failed, not a sign-in the restart lost.
+
+   A resume answered with the file sent whole and nothing to prove it is the same file
+   (a 200 with no length, ETag or date) waits as an expired link with its bytes, marked
+   `unproven`. The same link would answer the same way every time, so two ways out drop
+   the bytes: pasting that same link again starts over on it, and Start over on the card
+   (Retry from needs_link) starts over on the link the download has. The card offers it
+   only for such a wait and only when the link is saved whole: a browser link's cookies
+   and a video-site read's signed link may be gone or expired, and a probe of them after
+   the bytes are gone would fail. Both move on in one step, to a probe or to a pause
+   while a rule holds the download.
+
    What can go wrong: two transfers writing one file, progress lost to a link you
    didn't pick, a transfer writing a started-over file it never probed, a Start
    over that answers OK and did nothing, Start over taking a link other than the
@@ -74,13 +91,18 @@ VARIABLES
   lost,         \* ghost: progress dropped to 0 without you asking
   okNoOp,       \* ghost: Start over answered OK but changed nothing
   legacy,       \* ghost: needs_link took another file's link on a record with no size or ETag (as before)
-  lastNeeds     \* ghost: what the last check of a needs_link download did
+  lastNeeds,    \* ghost: what the last check of a needs_link download did
+  fromRead,     \* saved: the link came from a video-site read, so the app can read its page again for a fresh one
+  code,         \* saved: why a needs_link download waits: "expired", "refused", "auth" (a sign-in), or "none"
+  why,          \* ghost: what sent it to needs_link: "transfer" (the server's answer), "restart" (the secrets were lost), or "none"
+  unproven,     \* saved: a needs_link wait whose resume got the file sent whole with nothing to prove it (`unproven_whole`)
+  deadDrop      \* ghost: Start over on the card dropped bytes for a link that can't be shown to answer
 
 vars == <<app, state, heldBy, rule, link, secret, progress, part, named, probed, known, bare, tasks,
           check, probe, checkSecret, restart, half, ask, askSecret, field, resumeAfter, browser,
-          lost, okNoOp, legacy, lastNeeds>>
+          lost, okNoOp, legacy, lastNeeds, fromRead, code, why, unproven, deadDrop>>
 
-NoNeeds == [matched |-> FALSE, to |-> "none", kept |-> TRUE]
+NoNeeds == [matched |-> FALSE, to |-> "none", kept |-> TRUE, sameUnproven |-> FALSE]
 
 TypeOK ==
   /\ app \in {"front", "closed"}
@@ -101,7 +123,11 @@ TypeOK ==
   /\ field \in Links \cup {"none"}
   /\ resumeAfter \in BOOLEAN /\ browser \in BOOLEAN
   /\ lost \in BOOLEAN /\ okNoOp \in BOOLEAN /\ legacy \in BOOLEAN
-  /\ lastNeeds \in [matched : BOOLEAN, to : {"none", "running", "changed"}, kept : BOOLEAN]
+  /\ lastNeeds \in [matched : BOOLEAN, to : {"none", "running", "paused", "changed"}, kept : BOOLEAN, sameUnproven : BOOLEAN]
+  /\ fromRead \in BOOLEAN
+  /\ code \in {"none", "expired", "refused", "auth"}
+  /\ why \in {"none", "transfer", "restart"}
+  /\ unproven \in BOOLEAN /\ deadDrop \in BOOLEAN
 
 \* A server may or may not send a size and an ETag or date, so `known` starts either way.
 Init ==
@@ -113,10 +139,13 @@ Init ==
   /\ ask = "none" /\ askSecret = FALSE /\ field = "none"
   /\ resumeAfter = FALSE /\ browser = FALSE
   /\ lost = FALSE /\ okNoOp = FALSE /\ legacy = FALSE /\ lastNeeds = NoNeeds
+  /\ fromRead \in BOOLEAN /\ code = "none" /\ why = "none" /\ unproven = FALSE /\ deadDrop = FALSE
 
 Ui == <<check, probe, checkSecret, restart, half, ask, askSecret, field, resumeAfter, browser>>
 Rec == <<state, heldBy, link, secret, progress, part, named, probed, known, bare>>
-Ghosts == <<lost, okNoOp, legacy, lastNeeds>>
+Ghosts == <<lost, okNoOp, legacy, lastNeeds, deadDrop>>
+\* Why a download waits for a link. Only the actions that move it into or out of needs_link touch these.
+Wait == <<fromRead, code, why, unproven>>
 
 \* A rule that holds keeps the download paused for it; otherwise it runs.
 RunOrHold == /\ state' = IF rule THEN "paused" ELSE "running"
@@ -152,9 +181,13 @@ ResumeWrite ==
                 ELSE state' = "changed" /\ tasks' = 0 /\ UNCHANGED part
   /\ UNCHANGED <<app, heldBy, rule, link, secret, progress, named, probed, known, bare>> /\ UNCHANGED Ui /\ UNCHANGED Ghosts
 
+\* The server's answer says why: 401 a sign-in, 403 a refusal, 404 or 410 an expired link, for any link. A resume
+\* answered with a page, or with the file sent whole and nothing to prove it (`unproven`), is an expired link too.
 LinkExpires ==
   /\ state = "running" /\ tasks >= 1
   /\ state' = "needsLink" /\ tasks' = 0
+  /\ code' \in {"expired", "refused", "auth"} /\ why' = "transfer" /\ UNCHANGED fromRead
+  /\ unproven' \in (IF code' = "expired" /\ progress = 1 THEN BOOLEAN ELSE {FALSE})
   /\ UNCHANGED <<app, heldBy, rule, link, secret, progress, part, named, probed, known, bare>> /\ UNCHANGED Ui /\ UNCHANGED Ghosts
 
 \* A rule starts to hold downloads: a running one pauses for it.
@@ -242,6 +275,15 @@ YouLeave ==
   /\ UNCHANGED <<app, rule, link, secret, progress, part, named, probed, known, bare>>
   /\ UNCHANGED <<check, probe, checkSecret, restart, half, askSecret>> /\ UNCHANGED Ghosts
 
+\* The app reads the page of a video-site download again for a fresh link to the same file, when the link expired or
+\* the site refused it (never for a sign-in). The read's link carries the read's cookies, memory only.
+AppReadsPage ==
+  /\ app = "front" /\ state = "needsLink" /\ fromRead /\ code \in {"expired", "refused"}
+  /\ check = "none" /\ ask = "none" /\ ~half
+  /\ check' = "same" /\ probe' \in ProbeOf("same") /\ checkSecret' = TRUE /\ restart' = FALSE
+  /\ UNCHANGED Rec /\ UNCHANGED <<app, rule, tasks, half, ask, askSecret, field, resumeAfter, browser>> /\ UNCHANGED Ghosts
+  /\ UNCHANGED Wait
+
 \* ---- the engine answers ----
 
 Same == FileOf(check) = FileOf(link)
@@ -257,6 +299,9 @@ KeepsProgress ==
 
 \* needs_link, unchanged: the old comparison, which trusts a record that knew neither.
 NeedsLinkMatches == IF known THEN Same ELSE TRUE
+
+\* The same link pasted again on a wait whose link sent the file whole with nothing to prove it.
+SameUnproven == unproven /\ check = link
 
 \* Start over: drop the bytes and the file's facts and bind the link. The name goes too, so a transfer
 \* started later (a rule clearing) probes first. The rejected "keepsName" keeps it when a rule holds the
@@ -281,16 +326,22 @@ CheckEnds ==
             /\ tasks' = IF rule THEN tasks ELSE tasks + (IF state = "running" THEN 1 ELSE 1 - tasks)
             /\ resumeAfter' = FALSE
             /\ UNCHANGED <<app, rule, half, ask, askSecret, field, browser>> /\ UNCHANGED Ghosts
-       [] ~restart /\ state = "needsLink" /\ NeedsLinkMatches ->
+       [] ~restart /\ state = "needsLink" /\ SameUnproven ->
+            \* Resuming would only meet the same answer and wait again: it starts over on that link, one step.
+            /\ WipeAndBind(rule)
+            /\ RunOrHold
+            /\ lastNeeds' = [matched |-> TRUE, to |-> IF rule THEN "paused" ELSE "running", kept |-> FALSE, sameUnproven |-> TRUE]
+            /\ UNCHANGED <<app, rule, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, legacy, deadDrop>>
+       [] ~restart /\ state = "needsLink" /\ ~SameUnproven /\ NeedsLinkMatches ->
             /\ link' = check /\ secret' = checkSecret
             /\ state' = "running" /\ tasks' = 1
             /\ legacy' = (legacy \/ (~Same /\ progress > 0))
-            /\ lastNeeds' = [matched |-> TRUE, to |-> "running", kept |-> TRUE]
-            /\ UNCHANGED <<app, heldBy, rule, progress, part, named, probed, known, bare, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp>>
+            /\ lastNeeds' = [matched |-> TRUE, to |-> "running", kept |-> TRUE, sameUnproven |-> FALSE]
+            /\ UNCHANGED <<app, heldBy, rule, progress, part, named, probed, known, bare, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, deadDrop>>
        [] ~restart /\ state = "needsLink" /\ ~NeedsLinkMatches ->
             /\ state' = "changed"
-            /\ lastNeeds' = [matched |-> FALSE, to |-> "changed", kept |-> TRUE]
-            /\ UNCHANGED <<app, heldBy, rule, link, secret, progress, part, named, probed, known, bare, tasks, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, legacy>>
+            /\ lastNeeds' = [matched |-> FALSE, to |-> "changed", kept |-> TRUE, sameUnproven |-> FALSE]
+            /\ UNCHANGED <<app, heldBy, rule, link, secret, progress, part, named, probed, known, bare, tasks, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, legacy, deadDrop>>
        [] ~restart /\ (state = "paused" \/ (DESIGN = "noPauseFirst" /\ state = "running")) /\ KeepsProgress ->
             \* The same file: new link, same bytes, back to what it was doing.
             /\ link' = check /\ secret' = checkSecret
@@ -302,7 +353,7 @@ CheckEnds ==
             \* Rejected: drop the bytes before asking, as FILE_CHANGED does.
             /\ progress' = 0 /\ part' = "none" /\ lost' = (progress > 0)
             /\ ask' = check /\ askSecret' = checkSecret
-            /\ UNCHANGED <<app, state, heldBy, rule, link, secret, named, probed, known, bare, tasks, half, field, resumeAfter, browser, okNoOp, legacy, lastNeeds>>
+            /\ UNCHANGED <<app, state, heldBy, rule, link, secret, named, probed, known, bare, tasks, half, field, resumeAfter, browser, okNoOp, legacy, lastNeeds, deadDrop>>
        [] ~restart /\ (state = "paused" \/ (DESIGN = "noPauseFirst" /\ state = "running")) /\ ~KeepsProgress ->
             \* Another file, or one that can't continue: nothing changes; you choose.
             /\ ask' = check /\ askSecret' = checkSecret
@@ -310,6 +361,11 @@ CheckEnds ==
        [] OTHER ->
             \* The download changed while the link was checked (resumed, removed): refused, nothing changes.
             UNCHANGED Rec /\ UNCHANGED <<app, rule, tasks, half, ask, askSecret, field, resumeAfter, browser>> /\ UNCHANGED Ghosts
+  \* Out of needs_link, the reason goes with it.
+  /\ UNCHANGED fromRead
+  /\ code' = IF state' = "needsLink" THEN code ELSE "none"
+  /\ why' = IF state' = "needsLink" THEN why ELSE "none"
+  /\ unproven' = IF state' = "needsLink" THEN unproven ELSE FALSE
 
 \* The rejected "twoLocks" second half: the transition, a no-op when you resumed in between.
 StartOverMovesOn ==
@@ -323,7 +379,7 @@ StartOverMovesOn ==
        ELSE /\ okNoOp' = TRUE
             /\ UNCHANGED <<state, heldBy, tasks>>
   /\ UNCHANGED <<app, rule, link, secret, progress, part, named, probed, known, bare>>
-  /\ UNCHANGED <<check, probe, checkSecret, restart, ask, askSecret, field, resumeAfter, browser, lost, legacy, lastNeeds>>
+  /\ UNCHANGED <<check, probe, checkSecret, restart, ask, askSecret, field, resumeAfter, browser, lost, legacy, lastNeeds, deadDrop>>
 
 YouKeepOld ==
   /\ app = "front" /\ ask # "none"
@@ -338,6 +394,20 @@ YouStartOver ==
   /\ app = "front" /\ ask # "none" /\ check = "none" /\ ~half
   /\ check' = ask /\ probe' = "none" /\ checkSecret' = askSecret /\ restart' = TRUE /\ ask' = "none"
   /\ UNCHANGED Rec /\ UNCHANGED <<app, rule, tasks, half, askSecret, field, resumeAfter, browser>> /\ UNCHANGED Ghosts
+
+\* Start over on the card of a download waiting for a new link (Retry from needs_link): the bytes go and the link it
+\* has is probed from 0, in one step, or it pauses while a rule holds it. Lean: only for a wait whose link sent the
+\* file whole with nothing to prove it (`unproven`), whose link is saved whole (not a browser link with cookies, not a
+\* video-site read's), so the probe can work. The rejected "startOverAnyWait" offers it on any wait with bytes, so a
+\* link that ran out or lost its secret is probed after the bytes are gone.
+YouStartOverWaiting ==
+  /\ app = "front" /\ state = "needsLink" /\ progress = 1
+  /\ DESIGN = "startOverAnyWait" \/ (unproven /\ ~secret /\ ~fromRead)
+  /\ progress' = 0 /\ part' = "none" /\ named' = FALSE /\ probed' = FALSE /\ known' = FALSE /\ bare' = FALSE
+  /\ RunOrHold
+  /\ deadDrop' = (deadDrop \/ ~unproven \/ secret \/ fromRead)
+  /\ unproven' = FALSE /\ code' = "none" /\ why' = "none" /\ UNCHANGED fromRead
+  /\ UNCHANGED <<app, rule, link, secret>> /\ UNCHANGED Ui /\ UNCHANGED <<lost, okNoOp, legacy, lastNeeds>>
 
 \* Restart on the FILE_CHANGED error, as before.
 YouRestart ==
@@ -360,22 +430,34 @@ AndroidKillsMaglev ==
 
 \* You open Maglev again. A link that needed a browser cookie lost it with the process (SecretsLost):
 \* the download waits for a new link with its bytes. Otherwise what ran runs and what was paused stays paused.
+\* The reason is a sign-in, except for a link from a video-site read, which has expired: the app reads its page
+\* again. One already waiting gets the same reason again, except one waiting as an expired link, which keeps it (and
+\* its `unproven` mark): the link failed, not a sign-in. The rejected "readLostAsSignIn" calls both a sign-in.
 YouOpenMaglev ==
   /\ app = "closed"
   /\ app' = "front"
-  /\ IF secret /\ state \in {"running", "paused"}
-       THEN state' = "needsLink" /\ tasks' = 0
+  /\ UNCHANGED unproven
+  /\ IF secret /\ state \in {"running", "paused", "needsLink"} /\ ~(state = "needsLink" /\ code = "expired")
+       THEN /\ state' = "needsLink" /\ tasks' = 0
+            /\ code' = IF fromRead /\ DESIGN # "readLostAsSignIn" THEN "expired" ELSE "auth"
+            /\ why' = "restart"
        ELSE /\ tasks' = IF state = "running" THEN 1 ELSE 0
-            /\ UNCHANGED state
+            /\ UNCHANGED <<state, code, why>>
+  /\ UNCHANGED fromRead
   /\ UNCHANGED <<heldBy, rule, link, secret, progress, part, named, probed, known, bare>> /\ UNCHANGED Ui /\ UNCHANGED Ghosts
 
-Next ==
-  \/ Probe \/ Write \/ ResumeWrite \/ LinkExpires \/ RuleHolds \/ RuleClears
+\* The actions that never move a download into or out of needs_link leave its reason alone.
+KeepsWait ==
+  \/ Probe \/ Write \/ ResumeWrite \/ RuleHolds \/ RuleClears
   \/ YouPause \/ YouResume \/ YouTapUpdateOnRunning
   \/ \E l \in Links : YouGiveLink(l) \/ YouUseFoundLink(l) \/ YouEditField(l)
-  \/ YouOpenPage \/ YouLeave \/ CheckEnds \/ StartOverMovesOn
+  \/ YouOpenPage \/ YouLeave \/ StartOverMovesOn
   \/ YouKeepOld \/ YouStartOver \/ YouRestart
-  \/ AndroidKillsMaglev \/ YouOpenMaglev
+  \/ AndroidKillsMaglev
+
+Next ==
+  \/ KeepsWait /\ UNCHANGED Wait
+  \/ LinkExpires \/ CheckEnds \/ YouOpenMaglev \/ AppReadsPage \/ YouStartOverWaiting
 
 Spec == Init /\ [][Next]_vars
 
@@ -390,7 +472,9 @@ WriterOnlyWhenRunning == tasks > 0 => state = "running"
 \* The bytes on disk belong to the file the link points at (needs_link's old comparison excepted, see README).
 PartMatchesLink == legacy \/ part \in {"none", FileOf(link)}
 
-\* Progress is never lost to a link you didn't choose: only Start over and Restart drop it.
+\* Progress is never lost to a link you didn't choose: only Start over (with a link, or on the card of a wait whose
+\* link can't prove its bytes), Restart, and pasting again the same link that sent the file whole drop it. None of
+\* those sets `lost`; only the rejected "wipesOnMismatch" does.
 ProgressKeptOnMismatch == ~lost
 
 \* The choice is only open on a paused download, never on needs_link.
@@ -409,9 +493,25 @@ StartOverTookEffect == ~okNoOp
 NothingPendingWhenClosed ==
   app = "closed" => check = "none" /\ ask = "none" /\ ~browser /\ ~resumeAfter /\ ~half
 
+\* A video-site download that lost its link to a restart waits as an expired link, never a sign-in, and an expired
+\* one is always read again: the read can start whenever nothing else is being checked or asked.
+ExpiredReadLinkIsRead ==
+  /\ (state = "needsLink" /\ fromRead /\ why = "restart") => code = "expired"
+  /\ (app = "front" /\ state = "needsLink" /\ fromRead /\ code = "expired" /\ check = "none" /\ ask = "none" /\ ~half)
+       => ENABLED AppReadsPage
+
 \* needs_link behaves as it did: the same file queues with its bytes, another file is FILE_CHANGED with its bytes.
+\* The one exception: the same link pasted again on a wait whose link sent the file whole with nothing to prove it
+\* starts over (to a probe, or a pause for a rule) and drops the bytes.
 NeedsLinkUnchanged ==
-  /\ lastNeeds.matched => lastNeeds.to = "running"
+  /\ (lastNeeds.matched /\ lastNeeds.kept) => lastNeeds.to = "running"
   /\ (lastNeeds.to # "none" /\ ~lastNeeds.matched) => lastNeeds.to = "changed"
-  /\ lastNeeds.kept
+  /\ ~lastNeeds.kept => lastNeeds.sameUnproven
+
+\* Only a wait for a new link with bytes carries the mark, and it reads as an expired link, also after a restart.
+UnprovenWaitsWithBytes == unproven => (state = "needsLink" /\ code = "expired" /\ progress = 1)
+
+\* Start over on the card never drops bytes for a link that can't be shown to answer: a wait that is not `unproven`
+\* (a page, a 404, a sign-in), a browser link with cookies, a video-site read's link.
+StartOverNeedsAWorkingLink == ~deadDrop
 =============================================================================

@@ -29,7 +29,7 @@ use serde::Serialize;
 use tokio::runtime::{Handle, Runtime};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::activity::{ActivitySnapshot, ResolveRegistry};
 use crate::config::{blocklist_status, count_plain_rules, BlocklistStatus, NativeConfig};
@@ -40,9 +40,10 @@ use crate::debrid::jobs::{now_ms as debrid_now_ms, DebridJobs, NotCached, Settin
 use crate::debrid::signin::SignIn;
 use crate::http_dl::{AddedDownload, Downloads, ProbeResult};
 use crate::file_health::{
-    bitfield_complete, classify_files, folder_scannable, health_change, lost_while_closed, may_have_had_data,
-    refresh_mtimes, rollup, scan_owns,
-    settle_recheck, snapshot_step, stat_path, FileProbe, FileStamp, FileState, HealthChange, HealthStore, OnDisk,
+    bitfield_complete, classify_files, end_download_waiver, folder_scannable, grow_missing, health_change,
+    lost_while_closed, may_have_had_data, missing_count, refresh_missing, refresh_mtimes, release_for_download, rollup,
+    scan_owns, settle_recheck,
+    start_missing_recheck, snapshot_step, stat_path, FileProbe, FileStamp, FileState, HealthChange, HealthStore, OnDisk,
     SnapshotStep, StartFile,
 };
 use crate::meta::{write_atomic, MetaStore, PendingAdd, TorrentMeta};
@@ -52,7 +53,7 @@ use crate::priority::{
 };
 use crate::scheduler::{
     accumulate_seed_ms, carry_resolving_since, derive_state, finished_is_real, is_health_tag, is_waiting_for_peers,
-    no_peers_due, peer_timeout_ms, pending_view, plan, resolving_secs, stall_step, StallInputs, uploaded_total, Action, RqState, StateInputs, TorrentFacts, TorrentState, HEALTH_FILES_CHANGED, HEALTH_FILES_FOREIGN, HEALTH_FILES_MISMATCH, HEALTH_FILES_MISSING, HEALTH_NO_PEERS,
+    no_peers_due, peer_timeout_ms, pending_view, plan, ratio_or_time_limit_reached, releases_seed_stop, resolving_secs, stall_step, stops_when_done, StallInputs, uploaded_total, Action, RqState, StateInputs, TorrentFacts, TorrentState, HEALTH_FILES_CHANGED, HEALTH_FILES_FOREIGN, HEALTH_FILES_MISMATCH, HEALTH_FILES_MISSING, HEALTH_NO_PEERS,
     HEALTH_STORAGE_FULL, HEALTH_STORAGE_UNAVAILABLE, PAUSED_BY_SEED_LIMIT, PAUSED_BY_USER,
 };
 use crate::readiness::{file_readiness, have_piece, torrent_bytes, FileBytes};
@@ -916,6 +917,12 @@ fn mismatch_of(m: &TorrentMeta) -> Vec<u32> {
     if m.health.as_deref() == Some(HEALTH_FILES_MISMATCH) { m.mismatch.clone() } else { Vec::new() }
 }
 
+/// How many files are gone while `files_missing` holds the torrent; 0 when none are known (the card then says
+/// "Files missing" without a number).
+fn missing_of(m: &TorrentMeta) -> u32 {
+    missing_count(m)
+}
+
 /// A folder answer that would meet a file bigger than the torrent's file of the same name. Refused like an
 /// earlier install's files, so the dialog comes back: adding there would cut that file short.
 fn longer_folder_error() -> EngineError {
@@ -990,6 +997,7 @@ impl MaglevEngine {
             meta.update(id, |m| {
                 m.health = Some(HEALTH_FILES_MISSING.to_string());
                 m.lost_files = files.clone();
+                grow_missing(m, files);
                 if m.paused_by.is_none() {
                     m.paused_by = Some(HEALTH_FILES_MISSING.to_string());
                 }
@@ -1149,6 +1157,11 @@ impl MaglevEngine {
         });
 
         let _ = debrid_host.engine.set(Arc::downgrade(&engine));
+        // A link download's resume admission counts the torrents that will write soon.
+        let weak = Arc::downgrade(&engine);
+        engine.downloads.set_torrent_writers(Box::new(move || {
+            weak.upgrade().map(|e| e.torrent_writer_rows(None)).unwrap_or_default()
+        }));
         engine.start_debrid_loop();
         engine.restore_priorities();
         engine.restore_limits();
@@ -1285,8 +1298,20 @@ impl MaglevEngine {
         self.downloads.pause(id)
     }
 
-    pub fn resume_download(&self, id: &str) -> Result<(), EngineError> {
+    pub fn resume_download(&self, id: &str) -> Result<control::Admitted, EngineError> {
         self.downloads.resume(id)
+    }
+
+    /// `nativeSetTargetFree`: the SAF target's free bytes in staging mode (-1 when not staging or when the target's
+    /// free space can't be read), so the resume admission reads the same smaller free space as Kotlin's storage guard.
+    pub fn set_target_free(&self, bytes: i64) {
+        self.downloads.set_target_free(bytes);
+    }
+
+    /// `nativeSetRetrying`: the link downloads Kotlin's AutoRetry has a retry scheduled for, so the resume admission
+    /// counts an errored download only while a retry will really start it.
+    pub fn set_retrying(&self, ids: Vec<String>) {
+        self.downloads.set_retrying(ids);
     }
 
     /// The answer for a download that waits on a file already in its folder (Keep file, Download again, Continue, Start over).
@@ -1299,11 +1324,11 @@ impl MaglevEngine {
         self.downloads.resolve_existing(id, action)
     }
 
-    pub fn resume_download_anyway(&self, id: &str) -> Result<(), EngineError> {
+    pub fn resume_download_anyway(&self, id: &str) -> Result<control::Admitted, EngineError> {
         self.downloads.resume_anyway(id)
     }
 
-    pub fn retry_download(&self, id: &str) -> Result<(), EngineError> {
+    pub fn retry_download(&self, id: &str) -> Result<control::Admitted, EngineError> {
         self.downloads.retry(id)
     }
 

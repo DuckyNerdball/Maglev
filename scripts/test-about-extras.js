@@ -20,14 +20,14 @@ const exists = (p) => fs.existsSync(path.join(root, p));
 (async () => {
   const app = JSON.parse(read('app.json')).expo;
   check('app.json extra.homepage is the Maglev page', app.extra && app.extra.homepage === 'https://harshdayal.dev/maglev');
-  check('no privacyUrl while that page is broken', !(app.extra && app.extra.privacyUrl));
+  check('app.json extra.privacyUrl is the Maglev privacy page', app.extra && app.extra.privacyUrl === 'https://harshdayal.dev/maglev/privacy');
 
   const licenceFile = read('LICENSE');
   check('LICENSE at repo root is GPL v3', /GNU GENERAL PUBLIC LICENSE\s+Version 3/.test(licenceFile));
 
   const about = read('app/settings/about.tsx');
   const layout = read('app/_layout.tsx');
-  check('About has an Open-source licence row valued GPL-3.0', /Open-source licence/.test(about + read('constants/aboutCopy.ts')) && /GPL-3\.0/.test(about + read('constants/aboutCopy.ts')));
+  check('About has an Open-source license row valued GPL-3.0', /Open-source license/.test(about + read('constants/aboutCopy.ts')) && /GPL-3\.0/.test(about + read('constants/aboutCopy.ts')));
   check('licence row opens /settings/licenses', about.includes("/settings/licenses"));
   check('licences page exists and is registered', exists('app/settings/licenses.tsx') && layout.includes('name="settings/licenses"'));
   const page = exists('app/settings/licenses.tsx') ? read('app/settings/licenses.tsx') : '';

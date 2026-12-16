@@ -240,14 +240,14 @@ fn rules_apply_promptly_to_other_torrents_while_a_move_runs() {
     // The copy frees space on the old folder, so the free-space poll may try to clear storage_full.
     // That must not restart the torrent mid-copy: it is refused and the tag stays.
     let busy = |r: Result<(), EngineError>| matches!(r, Err(e) if e.code == ErrorCode::Unsupported);
-    assert!(busy(engine.set_health(&mid, "")));
+    assert!(busy(engine.set_health(&mid, "").map(|_| ())));
     assert_eq!(
         engine.meta.lock().get(&mid).and_then(|m| m.health.clone()).as_deref(),
         Some(HEALTH_STORAGE_FULL),
     );
     // Every path that takes the tick lock and then touches the handle checks for the move after the lock.
     // The file scan's recheck (files came back) is one of them.
-    assert!(busy(engine.run(OP_TIMEOUT, engine.recheck_async(&mid, mhash, &mh, None)).unwrap()));
+    assert!(busy(engine.run(OP_TIMEOUT, engine.recheck_async(&mid, mhash, &mh, None, None, false)).unwrap()));
     assert!(busy(engine.run(OP_TIMEOUT, engine.restart_peer_sources(&mid, &mh)).unwrap()));
     assert!(busy(
         engine
@@ -1195,13 +1195,104 @@ fn a_provider_that_fails_on_the_second_look_never_marks_the_file_different() {
 #[test]
 fn one_file_is_taken_over_by_one_run_at_a_time() {
     let (engine, base, id, dir) = add_over_foreign("take-over-shared", &[("a.bin", vec![1u8; 16_384])]);
-    let other = crate::takeover::claim(vec![dir.join("a.bin").to_string_lossy().into_owned()]).unwrap();
+    let other = crate::takeover::claim(vec![crate::takeover::claim_key(&dir.join("a.bin"))]).unwrap();
     assert_eq!(engine.take_over(&id, &mut PathIo).unwrap_err().code, ErrorCode::InvalidState);
     assert!(!can_open_for_write(&dir.join("a.bin")), "still the other app's");
     assert!(!crate::takeover::temp_path(&dir.join("a.bin"), &crate::takeover::run_tag(&id)).exists());
     assert!(engine.meta.lock().get(&id).unwrap().takeover.is_empty(), "not shown as checking");
     drop(other);
     assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 1, different: 0 });
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// A take-over (of another torrent, or a file link) is working on a file: a new torrent with that file is refused and
+// none of its files is made; once the take-over ends, the same add goes through.
+#[test]
+fn an_add_waits_while_a_take_over_works_on_its_files() {
+    let (engine, base) = debrid_test_engine("take-over-busy-add");
+    let pieces: [Vec<u8>; 3] = std::array::from_fn(|n| vec![n as u8 + 7; 16_384]);
+    let dl = base.join("dl");
+    let dir = dl.join("Show");
+    let tpath = base.join("s.torrent");
+    std::fs::write(&tpath, three_file_torrent(&pieces)).unwrap();
+    let opts = serde_json::json!({ "output_folder": dl.to_string_lossy(), "sort": false }).to_string();
+    let other = crate::takeover::claim(vec![crate::takeover::claim_key(&dir.join("b.bin"))]).unwrap();
+    let Err(err) = engine.add_torrent(&tpath.to_string_lossy(), &opts) else { panic!("added while a take-over held a file") };
+    assert_eq!(err.code, ErrorCode::InvalidState);
+    assert!(!dir.join("a.bin").exists() && !dir.join("b.bin").exists(), "none of its files made");
+    drop(other);
+    let added = engine.add_torrent(&tpath.to_string_lossy(), &opts).unwrap();
+    assert!(engine.meta.lock().get(&added.id).is_some());
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// A file link's Continue claims its download and its file, the way `take_over_part` does, here through a symlinked
+// spelling of the folder: a torrent with that file is still refused, so the claim is on the file, not on how its path
+// was written.
+#[test]
+fn a_file_link_take_over_keeps_a_torrent_add_off_its_file() {
+    let (engine, base) = debrid_test_engine("take-over-link-add");
+    let pieces: [Vec<u8>; 3] = std::array::from_fn(|n| vec![n as u8 + 9; 16_384]);
+    let dl = base.join("dl");
+    let dir = dl.join("Show");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(&dl, base.join("dl-link")).unwrap();
+    let tpath = base.join("s.torrent");
+    std::fs::write(&tpath, three_file_torrent(&pieces)).unwrap();
+    let opts = serde_json::json!({ "output_folder": dl.to_string_lossy(), "sort": false }).to_string();
+    let link = crate::takeover::claim(vec![
+        "download:dl_test".to_string(),
+        crate::takeover::claim_key(&base.join("dl-link/Show/c.bin/")),
+    ])
+    .unwrap();
+    let Err(err) = engine.add_torrent(&tpath.to_string_lossy(), &opts) else { panic!("added while a file link held a file") };
+    assert_eq!((err.code, err.message.as_str()), (ErrorCode::InvalidState, "Another transfer is using these files."));
+    assert!(!dir.join("c.bin").exists(), "the file link's file untouched");
+    drop(link);
+    assert!(engine.add_torrent(&tpath.to_string_lossy(), &opts).is_ok());
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// A magnet's metadata (or a debrid hand-over) arrives while a take-over holds one of its files: the pending add waits
+// with no error on its row and goes through on its own once the take-over lets go.
+#[test]
+fn a_pending_add_waits_for_a_take_over_then_goes_through() {
+    let (engine, base) = debrid_test_engine("take-over-pending-add");
+    let pieces: [Vec<u8>; 3] = std::array::from_fn(|n| vec![n as u8 + 11; 16_384]);
+    let dl = base.join("dl");
+    let dir = dl.join("Show");
+    let bytes = three_file_torrent(&pieces);
+    let tpath = base.join("s.torrent");
+    std::fs::write(&tpath, &bytes).unwrap();
+    let id = librqbit::torrent_from_bytes(&bytes).unwrap().info_hash.as_string();
+    let (_, hash) = MaglevEngine::parse_id(&id).unwrap();
+    let pending = PendingAdd {
+        source: tpath.to_string_lossy().into_owned(),
+        name: None,
+        only_files: None,
+        output_folder: Some(dl.to_string_lossy().into_owned()),
+        sequential: false,
+        file_priorities: None,
+        error: None,
+        sort: Some(false),
+        category: None,
+        sort_folders: None,
+        folder_exact: false,
+        foreign_left: Vec::new(),
+        total_bytes: 0,
+    };
+    engine.meta.lock().insert(&id, TorrentMeta { pending: Some(pending.clone()), ..Default::default() });
+    let other = crate::takeover::claim(vec![crate::takeover::claim_key(&dir.join("a.bin"))]).unwrap();
+    engine.spawn_pending(id.clone(), pending);
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert!(engine.find(hash).is_none(), "added while a take-over held a file");
+    let m = engine.meta.lock().get(&id).cloned().unwrap();
+    assert!(m.pending.as_ref().is_some_and(|p| p.error.is_none()), "waits with no error");
+    drop(other);
+    assert!(wait_added(&engine, hash).is_some(), "went through once the take-over let go");
     let _ = engine.shutdown();
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -1284,6 +1375,95 @@ fn continue_without_access_changes_nothing() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+// An error after `m.takeover` is persisted (such as journal persistence failing) clears `m.takeover`, leaves the
+// torrent in its held choice state (not stuck in Checking), and lets a subsequent retry succeed.
+#[test]
+fn take_over_error_clears_checking_state_and_allows_retry() {
+    struct BlockJournalOnOpen {
+        jpath: std::path::PathBuf,
+    }
+    impl ProviderIo for BlockJournalOnOpen {
+        fn open(&mut self, path: &str) -> Option<std::fs::File> {
+            // Creating a directory at the journal file path after the initial empty save makes `save(&journal)` fail
+            // once `m.takeover` has been persisted.
+            std::fs::create_dir_all(&self.jpath).unwrap();
+            std::fs::File::open(path).ok()
+        }
+        fn delete(&mut self, path: &str) -> bool {
+            std::fs::remove_file(path).is_ok()
+        }
+    }
+    let (engine, base, id, dir) = add_over_foreign("take-over-err-clear", &[("a.bin", vec![1u8; 16_384])]);
+    let jpath = crate::takeover::journal_path(&engine.session_dir, &id);
+    let mut io = BlockJournalOnOpen { jpath: jpath.clone() };
+    assert!(engine.take_over(&id, &mut io).is_err(), "journal save failure returns Err");
+    let snap = engine.detail(&id).unwrap().snapshot;
+    assert!(!snap.taking_over, "not stuck in taking_over");
+    assert_ne!(snap.state, TorrentState::Checking, "exited Checking state");
+    assert_eq!(snap.health.as_deref(), Some(HEALTH_FILES_FOREIGN), "still waits for a choice");
+    assert!(snap.take_over_failed.is_none(), "no TakeoverFailed modal state on internal Err");
+    assert!(engine.meta.lock().get(&id).unwrap().takeover.is_empty(), "persisted takeover list cleared");
+    assert!(!crate::takeover::temp_path(&dir.join("a.bin"), &crate::takeover::run_tag(&id)).exists());
+    // Unblock the journal path and verify a retry completes normally.
+    std::fs::remove_dir(&jpath).unwrap();
+    assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 1, different: 0 });
+    assert!(can_open_for_write(&dir.join("a.bin")));
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), vec![1u8; 16_384]);
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// If journal persistence fails after a provider delete, unswapped `Copied` temp files are dropped and `m.takeover` is
+// cleared, while the `Deleting`/`Gone` copy whose original was deleted stays intact for recovery on retry.
+#[test]
+fn take_over_error_after_delete_drops_unswapped_copies_and_keeps_gone_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    struct FreezeJournalOnDelete {
+        jdir: std::path::PathBuf,
+    }
+    impl ProviderIo for FreezeJournalOnDelete {
+        fn open(&mut self, path: &str) -> Option<std::fs::File> {
+            std::fs::File::open(path).ok()
+        }
+        fn delete(&mut self, path: &str) -> bool {
+            let ok = std::fs::remove_file(path).is_ok();
+            if ok && path.ends_with("a.bin") {
+                // Make the journal directory read-only so `save(&journal)` for `Step::Gone` fails while the on-disk
+                // journal retains `a.bin` at `Step::Deleting`.
+                std::fs::set_permissions(&self.jdir, std::fs::Permissions::from_mode(0o555)).unwrap();
+            }
+            ok
+        }
+    }
+    let a_bytes = vec![1u8; 16_384];
+    let b_bytes = vec![2u8; 16_384];
+    let (engine, base, id, dir) =
+        add_over_foreign("take-over-err-gone", &[("a.bin", a_bytes.clone()), ("b.bin", b_bytes.clone())]);
+    let jdir = crate::takeover::journal_dir(&engine.session_dir);
+    let tag = crate::takeover::run_tag(&id);
+    let mut io = FreezeJournalOnDelete { jdir: jdir.clone() };
+    let res = engine.take_over(&id, &mut io);
+    // Restore permissions right away so cleanup always succeeds even if an assertion fails.
+    std::fs::set_permissions(&jdir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(res.is_err(), "journal save after delete returns Err");
+    let snap = engine.detail(&id).unwrap().snapshot;
+    assert!(!snap.taking_over, "not stuck in taking_over");
+    assert_ne!(snap.state, TorrentState::Checking, "exited Checking state");
+    assert_eq!(snap.health.as_deref(), Some(HEALTH_FILES_FOREIGN), "still waits for a choice");
+    assert!(snap.take_over_failed.is_none());
+    assert!(crate::takeover::temp_path(&dir.join("a.bin"), &tag).exists(), "only copy of deleted a.bin kept");
+    assert!(!crate::takeover::temp_path(&dir.join("b.bin"), &tag).exists(), "unswapped copy of b.bin dropped");
+    assert_eq!(engine.take_overs_waiting(), vec![id.clone()], "saved journal keeps torrent eligible for recovery");
+    // Retry recovers a.bin from its preserved copy and swaps b.bin cleanly.
+    assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 1, different: 0 });
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), a_bytes, "a.bin bytes preserved");
+    assert_eq!(std::fs::read(dir.join("b.bin")).unwrap(), b_bytes, "b.bin bytes preserved");
+    assert!(can_open_for_write(&dir.join("a.bin")));
+    assert!(can_open_for_write(&dir.join("b.bin")));
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 // Removing every file of a torrent keeps it with nothing selected. Empty must stay empty across a restart
 // (a missing selection would mean "every file" and the torrent would download it all again), and the torrent
 // must stay stopped: not downloading, not finished, no seeding.
@@ -1322,6 +1502,562 @@ fn a_torrent_with_every_file_removed_stays_empty_and_stopped_after_a_restart() {
     assert!(!is_running(rq_state(&stats)), "the torrent must not start downloading");
     assert!(!real_finished(&h, &stats));
     assert!(!dir.join("a.bin").exists(), "nothing was downloaded again");
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn ticking_a_file_back_on_in_a_finished_torrent_asks_the_trackers_again() {
+    assert!(trackers::reopened(true, false), "finished, now has a file to fetch");
+    assert!(!trackers::reopened(true, true), "a file turned off: still finished");
+    assert!(!trackers::reopened(false, false), "it was still downloading: trackers already know");
+    assert!(!trackers::reopened(false, true));
+}
+
+// ---- files deleted while Maglev is open ----------------------------------------------------------------------------
+
+/// The three-file torrent, finished from files already in its folder, then `b.bin` deleted and the scan run: held as
+/// `files_missing` with one file counted.
+fn finished_then_b_deleted(name: &str) -> (Arc<MaglevEngine>, std::path::PathBuf, String, std::path::PathBuf, Id20) {
+    let pieces: [Vec<u8>; 3] = std::array::from_fn(|n| vec![n as u8 + 1; 16_384]);
+    let files: Vec<(&str, Vec<u8>)> = ["a.bin", "b.bin", "c.bin"].into_iter().zip(pieces).collect();
+    let (engine, base, id, dir) = add_over_existing(name, &files);
+    engine.set_transfers_allowed(true, STARTUP_HOLD).unwrap();
+    let hash = MaglevEngine::parse_id(&id).unwrap().1;
+    // The tick records the verified bytes the scan needs to tell a delete from a torrent that never started.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let _ = engine.run(OP_TIMEOUT, engine.tick());
+        let h = engine.find(hash).unwrap();
+        let had = engine.meta.lock().get(&id).is_some_and(|m| m.max_progress_bytes > 0);
+        if had && real_finished(&h, &h.stats()) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "never finished from the files on disk");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::fs::remove_file(dir.join("b.bin")).unwrap();
+    engine.run(OP_TIMEOUT, engine.scan_file_health()).unwrap();
+    {
+        let meta = engine.meta.lock();
+        let m = meta.get(&id).unwrap();
+        assert_eq!(m.health.as_deref(), Some(HEALTH_FILES_MISSING));
+        assert_eq!(missing_of(m), 1, "the card says 1 file missing");
+        assert!(m.lost_files.is_empty(), "lost_files stays for files found gone at engine start");
+    }
+    (engine, base, id, dir, hash)
+}
+
+/// Ticks and scans until the planner has started the torrent to download again; it must never be held again.
+fn downloads_again(engine: &Arc<MaglevEngine>, id: &str, hash: Id20) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let _ = engine.run(OP_TIMEOUT, engine.tick());
+        engine.run(OP_TIMEOUT, engine.scan_file_health()).unwrap();
+        let h = engine.find(hash).unwrap();
+        let m = engine.meta.lock().get(id).cloned().unwrap();
+        assert_eq!(m.health, None, "held again after the answer");
+        let stats = h.stats();
+        if is_running(rq_state(&stats)) && !real_finished(&h, &stats) {
+            assert_eq!(m.paused_by, None);
+            return;
+        }
+        assert!(Instant::now() < deadline, "never started to download the missing file");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+// Recheck on a torrent whose file was deleted while Maglev was open: the tag and the count go as the torrent is added
+// back, so neither a long check nor a later scan holds it again, and the deleted file downloads.
+#[test]
+fn a_recheck_after_a_delete_downloads_the_file_and_is_not_held_again() {
+    let (engine, base, id, dir, hash) = finished_then_b_deleted("missing-recheck");
+    engine.recheck(&id, true).unwrap();
+    {
+        let meta = engine.meta.lock();
+        let m = meta.get(&id).unwrap();
+        assert_eq!(m.health, None);
+        assert!(m.missing.is_empty());
+        assert_eq!(missing_of(m), 0);
+    }
+    assert!(dir.join("b.bin").exists(), "the add made the deleted file again for its pieces");
+    downloads_again(&engine, &id, hash);
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// Maglev's own check after reading a folder into staging is not the user's answer: it never waives the seed limit.
+// The check itself leaves the seed-limit stop in place. A pass after it lets the stop go only because the torrent has
+// something to download again (a seed-limit stop is only ever a finished torrent, `release_seed_stops`), and with no
+// waiver the limit stops it again once it is finished.
+#[test]
+fn maglevs_own_recheck_waives_no_seed_limit() {
+    let (engine, base, id, _dir, _hash) = finished_then_b_deleted("missing-own-recheck");
+    engine.meta.lock().update(&id, |m| m.paused_by = Some(PAUSED_BY_SEED_LIMIT.to_string()));
+    engine.recheck(&id, false).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let m = engine.meta.lock().get(&id).cloned().unwrap();
+        assert!(!m.limits_waived && !m.waiver_until_finished, "Maglev's own check waives nothing");
+        if m.paused_by.is_none() {
+            break;
+        }
+        assert_eq!(m.paused_by.as_deref(), Some(PAUSED_BY_SEED_LIMIT), "only the seed-limit stop holds it");
+        assert!(Instant::now() < deadline, "a seed-limit stop with a file to download was never let go");
+        let _ = engine.run(OP_TIMEOUT, engine.tick());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// The user had paused the torrent before its file was deleted. Recheck clears the tag and the count but keeps that
+// pause: the planner leaves the torrent paused until the user resumes it.
+#[test]
+fn a_recheck_keeps_the_users_pause() {
+    let (engine, base, id, _dir, _hash) = finished_then_b_deleted("missing-user-pause");
+    engine.meta.lock().update(&id, |m| m.paused_by = Some(PAUSED_BY_USER.to_string()));
+    engine.recheck(&id, true).unwrap();
+    let _ = engine.run(OP_TIMEOUT, engine.tick());
+    {
+        let meta = engine.meta.lock();
+        let m = meta.get(&id).unwrap();
+        assert_eq!(m.health, None);
+        assert_eq!(m.paused_by.as_deref(), Some(PAUSED_BY_USER));
+        assert!(!m.queued);
+        assert_eq!(missing_of(m), 0);
+    }
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// A seed limit had stopped the torrent before its file was deleted. Use same folder lifts that stop the way Resume
+// does, so the missing file really downloads instead of waiting under the seed-limit pause.
+#[test]
+fn use_same_folder_under_a_seed_limit_stop_downloads_the_missing_file() {
+    let (engine, base, id, _dir, hash) = finished_then_b_deleted("missing-seed-limit");
+    engine.meta.lock().update(&id, |m| m.paused_by = Some(PAUSED_BY_SEED_LIMIT.to_string()));
+    engine.resolve_files(&id, "again", "[1]", "").unwrap();
+    {
+        let meta = engine.meta.lock();
+        let m = meta.get(&id).unwrap();
+        assert_eq!(m.health, None);
+        assert_eq!(m.paused_by, None);
+        assert!(m.limits_waived, "the seed limit is waived like Resume waives it");
+        assert!(m.waiver_until_finished, "only until the torrent is finished again");
+        assert_eq!(missing_of(m), 0);
+    }
+    downloads_again(&engine, &id, hash);
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_resume_without_room_holds_the_torrent_as_storage_full() {
+    let mut m = TorrentMeta::default();
+    m.paused_by = Some(PAUSED_BY_USER.to_string());
+    m.queued = true;
+    let gen = m.user_gen;
+    m.last_error = Some(crate::types::ErrorInfo { code: ErrorCode::Internal, message: "x".into() });
+    control::hold_for_room(&mut m);
+    // Shown as Storage full, never as an error: an error would show first, keep Resume all off the row and keep the
+    // planner off it once the room is back.
+    assert!(m.last_error.is_none());
+    // A health tag: the planner keeps the torrent stopped until Kotlin's poll finds the room and clears it.
+    assert_eq!(m.health.as_deref(), Some(HEALTH_STORAGE_FULL));
+    assert!(crate::scheduler::is_health_tag(HEALTH_STORAGE_FULL));
+    // Shown as Storage full, not as paused by the user, and no longer queued to start.
+    assert_eq!(m.paused_by.as_deref(), Some(HEALTH_STORAGE_FULL));
+    assert!(!m.queued);
+    // A tick planned before the tap doesn't apply its old plan.
+    assert_ne!(m.user_gen, gen);
+}
+
+// The free-space poll clearing a Storage full hold starts the torrent again: an error the hold sat on must not keep the
+// planner off it (the planner never starts a torrent with an error).
+#[test]
+fn clearing_a_storage_full_hold_drops_the_error_it_sat_on() {
+    let pieces: [Vec<u8>; 3] = std::array::from_fn(|n| vec![n as u8 + 1; 16_384]);
+    let files: Vec<(&str, Vec<u8>)> = ["a.bin", "b.bin", "c.bin"].into_iter().zip(pieces).collect();
+    let (engine, base, id, _dir) = add_over_existing("full-clear-error", &files);
+    engine.meta.lock().update(&id, |m| {
+        m.health = Some(HEALTH_STORAGE_FULL.to_string());
+        m.paused_by = Some(HEALTH_STORAGE_FULL.to_string());
+        m.last_error = Some(crate::types::ErrorInfo { code: ErrorCode::Internal, message: "x".into() });
+    });
+    let room = engine.set_health(&id, "").unwrap();
+    assert!(!room.held);
+    {
+        let meta = engine.meta.lock();
+        let m = meta.get(&id).unwrap();
+        assert_eq!(m.health, None);
+        assert!(m.last_error.is_none());
+    }
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// ---- Stop when done --------------------------------------------------------------------------------------------
+
+/// The three-file torrent with every file already on disk and matching, so it is finished once checked.
+fn finished_torrent(name: &str) -> (Arc<MaglevEngine>, std::path::PathBuf, String, Handle20) {
+    let files: Vec<(&str, Vec<u8>)> = vec![
+        ("a.bin", vec![1u8; 16_384]),
+        ("b.bin", vec![2u8; 16_384]),
+        ("c.bin", vec![3u8; 16_384]),
+    ];
+    let (engine, base, id, _) = add_over_existing(name, &files);
+    let (_, hash) = MaglevEngine::parse_id(&id).unwrap();
+    let h = engine.find(hash).expect("added");
+    engine.run(Duration::from_secs(20), h.wait_until_initialized()).unwrap().unwrap();
+    // Kotlin lifts the start-up hold once its rules are known; the planner does nothing before that.
+    engine.set_transfers_allowed(true, STARTUP_HOLD).unwrap();
+    (engine, base, id, h)
+}
+
+fn stop_when_done_config(on: bool) -> String {
+    format!(r#"{{"listen_port":0,"enable_upnp":false,"enable_dht":false,"enable_lsd":false,"stop_when_done":{on}}}"#)
+}
+
+// With the switch on, a finished torrent stops as the seed-limit stop, librqbit is told to refuse upload, and Resume
+// leaves it stopped without waiving anything. The effective config reports the switch.
+#[test]
+fn stop_when_done_stops_a_finished_torrent_and_resume_keeps_it_stopped() {
+    let (engine, base, id, h) = finished_torrent("stop-when-done-resume");
+    engine.apply_config(&stop_when_done_config(true)).unwrap();
+    assert!(engine.effective_config().config.stop_when_done);
+    for _ in 0..3 {
+        let _ = engine.run(OP_TIMEOUT, engine.tick());
+    }
+    assert!(h.maglev_no_seed(), "librqbit refuses upload for it");
+    assert_eq!(engine.meta.lock().get(&id).unwrap().paused_by.as_deref(), Some(PAUSED_BY_SEED_LIMIT));
+    assert!(!is_running(rq_state(&h.stats())));
+
+    let gen_before = engine.meta.lock().get(&id).unwrap().user_gen;
+    engine.resume(&id).unwrap();
+    {
+        let meta = engine.meta.lock();
+        let m = meta.get(&id).unwrap();
+        assert_eq!(m.paused_by.as_deref(), Some(PAUSED_BY_SEED_LIMIT), "Resume keeps the finished stop");
+        assert!(!m.queued);
+        assert!(!m.limits_waived, "nothing is waived");
+        assert_ne!(m.user_gen, gen_before, "a pass planned before the tap is dropped");
+    }
+    let _ = engine.run(OP_TIMEOUT, engine.tick());
+    assert!(!is_running(rq_state(&h.stats())), "it never starts seeding");
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// A torrent's own choice is saved with its metadata and outlives a restart; an unknown torrent is NOT_FOUND.
+#[test]
+fn a_torrents_own_stop_when_done_is_saved_and_unknown_ids_are_not_found() {
+    let (engine, base, id, h) = finished_torrent("stop-when-done-own");
+    let gen_before = engine.meta.lock().get(&id).unwrap().user_gen;
+    engine.set_torrent_stop_when_done(&id, "true").unwrap();
+    assert_ne!(engine.meta.lock().get(&id).unwrap().user_gen, gen_before);
+    assert!(h.maglev_no_seed(), "Settings say off, the torrent's own choice wins");
+    assert_eq!(
+        engine.set_torrent_stop_when_done(&"0".repeat(40), "true").unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    assert!(engine.set_torrent_stop_when_done(&id, "maybe").is_err());
+    let (_, hash) = MaglevEngine::parse_id(&id).unwrap();
+    let _ = engine.shutdown();
+    drop(h);
+    drop(engine);
+
+    let sess = base.join("session");
+    let dl = base.join("dl");
+    let engine = MaglevEngine::new(&stop_when_done_config(false), sess.to_str().unwrap(), dl.to_str().unwrap()).unwrap();
+    let h = wait_added(&engine, hash).expect("restored after the restart");
+    assert_eq!(engine.meta.lock().get(&id).unwrap().stop_when_done, Some(true));
+    assert!(h.maglev_no_seed(), "set again when the engine starts, before any pass");
+    engine.set_torrent_stop_when_done(&id, "null").unwrap();
+    assert_eq!(engine.meta.lock().get(&id).unwrap().stop_when_done, None);
+    assert!(!h.maglev_no_seed());
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// An engine step that starts librqbit's torrent for a moment stops a seed-limit stop again.
+#[test]
+fn repause_if_held_stops_a_seed_limit_stop_again() {
+    let (engine, base, id, h) = finished_torrent("stop-when-done-repause");
+    engine.meta.lock().update(&id, |m| {
+        m.paused_by = Some(PAUSED_BY_SEED_LIMIT.to_string());
+        m.queued = false;
+    });
+    engine.run(OP_TIMEOUT, engine.ensure_paused(&h)).unwrap();
+    engine.run(OP_TIMEOUT, engine.session.unpause(&h)).unwrap().unwrap();
+    assert!(is_running(rq_state(&h.stats())));
+    engine.run(OP_TIMEOUT, engine.repause_if_held(&id, &h)).unwrap();
+    assert!(!is_running(rq_state(&h.stats())), "held torrents never stay running");
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Two of the three files on disk with only those two ticked: finished, then stopped by the switch. The third file
+/// was never downloaded, so ticking it gives the torrent something to download.
+fn stopped_with_an_untouched_file(name: &str) -> (Arc<MaglevEngine>, std::path::PathBuf, String, Handle20) {
+    let files: Vec<(&str, Vec<u8>)> = vec![("a.bin", vec![1u8; 16_384]), ("b.bin", vec![2u8; 16_384])];
+    let (engine, base, id, _) = add_over_existing(name, &files);
+    let (_, hash) = MaglevEngine::parse_id(&id).unwrap();
+    let h = engine.find(hash).expect("added");
+    engine.run(Duration::from_secs(20), h.wait_until_initialized()).unwrap().unwrap();
+    engine.set_transfers_allowed(true, STARTUP_HOLD).unwrap();
+    engine.set_included_files(&id, "[0,1]").unwrap();
+    engine.apply_config(&stop_when_done_config(true)).unwrap();
+    for _ in 0..3 {
+        let _ = engine.run(OP_TIMEOUT, engine.tick());
+    }
+    assert_eq!(engine.meta.lock().get(&id).unwrap().paused_by.as_deref(), Some(PAUSED_BY_SEED_LIMIT));
+    (engine, base, id, h)
+}
+
+// Ticking that file releases the stop in the pass right after: it is not done any more, so it is queued (and stops
+// again once finished). Nothing is waived.
+#[test]
+fn a_ticked_file_releases_a_seed_limit_stop() {
+    let (engine, base, id, _h) = stopped_with_an_untouched_file("stop-when-done-unskip");
+    engine.set_included_files(&id, "[0,1,2]").unwrap();
+    let _ = engine.run(OP_TIMEOUT, engine.tick());
+    {
+        let meta = engine.meta.lock();
+        let m = meta.get(&id).unwrap();
+        assert_ne!(m.paused_by.as_deref(), Some(PAUSED_BY_SEED_LIMIT), "an unfinished torrent is never the finished stop");
+        assert_eq!(m.health, None);
+        assert!(!m.limits_waived);
+    }
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn torrents_the_tick_leaves_out_take_no_writer_slot() {
+    use super::control::writer_line_key;
+    let meta = |added_at: i64| TorrentMeta { added_at, ..Default::default() };
+    // max_active_downloads = 3. The oldest torrent has no file ticked (the tick parks it), the next is moving, the
+    // next waits for the check of files already on disk; then three run.
+    let parked = meta(1);
+    let moving = meta(2);
+    let gated = TorrentMeta { gate: vec![0], ..meta(3) };
+    let (r1, r2, r3) = (meta(4), meta(5), meta(6));
+    let rows = [
+        ("parked", Some(&parked), false),
+        ("moving", Some(&moving), false),
+        ("gated", Some(&gated), true),
+        ("r1", Some(&r1), true),
+        ("r2", Some(&r2), true),
+        ("r3", Some(&r3), true),
+    ];
+    let mut line: Vec<(i64, &str)> =
+        rows.iter().filter_map(|(id, m, planned)| writer_line_key(*m, *planned).map(|k| (k, *id))).collect();
+    line.sort();
+    let slots = crate::scheduler::download_slots(line, 3, |(_, id)| Some(*id));
+    assert_eq!(slots, vec!["r1", "r2", "r3"], "every runner is counted");
+    // Not in the meta yet: the newest in line. Paused by you or by a rule, or held by a health tag: out.
+    assert_eq!(writer_line_key(None, true), Some(i64::MAX));
+    let user = TorrentMeta { paused_by: Some(PAUSED_BY_USER.into()), ..meta(1) };
+    let wifi = TorrentMeta { paused_by: Some("wifi_only".into()), ..meta(1) };
+    let guard = TorrentMeta { paused_by: Some(crate::scheduler::TAG_STORAGE_FULL.into()), ..meta(1) };
+    let held = TorrentMeta { health: Some(HEALTH_STORAGE_FULL.into()), ..guard.clone() };
+    assert_eq!(writer_line_key(Some(&user), true), None);
+    assert_eq!(writer_line_key(Some(&wifi), true), None);
+    assert_eq!(writer_line_key(Some(&guard), true), Some(1), "the guard lets it go at the room a resume checks");
+    assert_eq!(writer_line_key(Some(&held), true), None);
+    // The startup hold's lift puts it back with no check, so a link download's rule lift checked first counts it.
+    let boot = TorrentMeta { paused_by: Some(STARTUP_HOLD.into()), ..meta(1) };
+    assert_eq!(writer_line_key(Some(&boot), true), Some(1));
+}
+
+#[test]
+fn a_rule_lift_is_checked_but_the_startup_hold_is_not() {
+    use super::tick::lifts_rule;
+    let by = |t: Option<&str>| TorrentMeta { paused_by: t.map(str::to_string), ..Default::default() };
+    for t in ["wifi_only", "vpn_required", "schedule", "battery"] {
+        assert!(lifts_rule(&by(Some(t))), "{t}");
+    }
+    for t in [None, Some(PAUSED_BY_USER), Some(crate::scheduler::TAG_STORAGE_FULL), Some(STARTUP_HOLD)] {
+        assert!(!lifts_rule(&by(t)), "{t:?}");
+    }
+    let tagged = TorrentMeta { health: Some(HEALTH_FILES_MISSING.into()), ..by(Some("wifi_only")) };
+    assert!(!lifts_rule(&tagged), "a health tag holds it, not the rule");
+}
+
+// The same with a downloaded file gone since the stop (a staged copy freed once it was in the user's folder): the
+// torrent goes to Needs your choice instead of being queued to download everything again.
+#[test]
+fn a_ticked_file_with_files_gone_needs_a_choice() {
+    let (engine, base, id, h) = stopped_with_an_untouched_file("stop-when-done-unskip-gone");
+    std::fs::remove_file(h.output_folder().join("a.bin")).unwrap();
+    engine.set_included_files(&id, "[0,1,2]").unwrap();
+    let _ = engine.run(OP_TIMEOUT, engine.tick());
+    {
+        let meta = engine.meta.lock();
+        let m = meta.get(&id).unwrap();
+        assert_eq!(m.health.as_deref(), Some(HEALTH_FILES_MISSING));
+        assert!(!m.queued);
+    }
+    assert!(!is_running(rq_state(&h.stats())));
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// One file of one piece (16 KiB), named `one.bin`.
+fn single_file_torrent(piece: &[u8]) -> Vec<u8> {
+    let mut t = b"d4:infod6:lengthi16384e4:name7:one.bin12:piece lengthi16384e6:pieces20:".to_vec();
+    t.extend_from_slice(&sha1_of(piece));
+    t.extend_from_slice(b"ee");
+    t
+}
+
+#[test]
+fn new_folder_after_single_file_takeover_mismatch_restores_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let (engine, base) = debrid_test_engine("mismatch-folder-single");
+    let right = vec![1u8; 16_384];
+    let theirs = vec![9u8; 16_384];
+    let dl = base.join("dl");
+    std::fs::create_dir_all(&dl).unwrap();
+    std::fs::write(dl.join("one.bin"), &theirs).unwrap();
+    std::fs::set_permissions(dl.join("one.bin"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    let tpath = base.join("one.torrent");
+    std::fs::write(&tpath, single_file_torrent(&right)).unwrap();
+    let opts = serde_json::json!({ "output_folder": dl.to_string_lossy(), "sort": false }).to_string();
+    let added = engine.add_torrent(&tpath.to_string_lossy(), &opts).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while engine.meta.lock().get(&added.id).and_then(|m| m.health.clone()).as_deref() != Some(HEALTH_FILES_FOREIGN) {
+        assert!(Instant::now() < deadline, "never held");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let id = added.id;
+    let (_, hash) = MaglevEngine::parse_id(&id).unwrap();
+    assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 0, different: 1 });
+    wait_added(&engine, hash).expect("added after take-over");
+    engine.set_transfers_allowed(true, STARTUP_HOLD).unwrap();
+    engine.meta.lock().update(&id, |m| {
+        m.paused_by = Some(HEALTH_FILES_MISMATCH.to_string());
+        m.kept_aside = vec!["one (1).bin".into()];
+    });
+    assert_eq!(engine.find(hash).unwrap().only_files(), Some(vec![]));
+
+    // Same folder is refused without touching the old file or clearing the tag.
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", dl.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+    assert_eq!(engine.meta.lock().get(&id).unwrap().health.as_deref(), Some(HEALTH_FILES_MISMATCH));
+    assert_eq!(std::fs::read(dl.join("one.bin")).unwrap(), theirs);
+
+    // A target folder with a foreign or longer file for the restored index fails cleanly before deleting the handle.
+    let foreign_dir = base.join("foreign");
+    std::fs::create_dir_all(&foreign_dir).unwrap();
+    std::fs::write(foreign_dir.join("one.bin"), &theirs).unwrap();
+    std::fs::set_permissions(foreign_dir.join("one.bin"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", foreign_dir.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+    let longer_dir = base.join("longer");
+    std::fs::create_dir_all(&longer_dir).unwrap();
+    std::fs::write(longer_dir.join("one.bin"), vec![7u8; 20_000]).unwrap();
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", longer_dir.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+    assert_eq!(engine.find(hash).unwrap().output_folder(), dl.as_path());
+    assert_eq!(engine.meta.lock().get(&id).unwrap().health.as_deref(), Some(HEALTH_FILES_MISMATCH));
+
+    // A clean new folder restores index 0 and clears mismatch metadata and pause state.
+    let fresh = base.join("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    engine.resolve_files(&id, "folder", "[]", fresh.to_str().unwrap()).unwrap();
+    let h = engine.find(hash).expect("re-added at fresh folder");
+    assert_eq!(h.output_folder(), fresh.as_path());
+    assert_eq!(h.only_files(), Some(vec![0]), "mismatched file is restored");
+    let m = engine.meta.lock().get(&id).cloned().unwrap();
+    assert_eq!(m.health, None);
+    assert!(m.mismatch.is_empty());
+    assert!(m.kept_aside.is_empty());
+    assert_eq!(m.ready, None);
+    assert_eq!(m.paused_by, None);
+    assert_eq!(std::fs::read(dl.join("one.bin")).unwrap(), theirs, "old foreign file untouched");
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn new_folder_after_multi_file_takeover_mismatch_preserves_skipped_files_and_user_pause() {
+    use std::os::unix::fs::PermissionsExt;
+    let (engine, base) = debrid_test_engine("mismatch-folder-multi");
+    let pieces: [Vec<u8>; 3] = std::array::from_fn(|n| vec![n as u8 + 1; 16_384]);
+    let theirs = vec![9u8; 16_384];
+    let dl = base.join("dl");
+    let dir = dl.join("Show");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (f, bytes) in [("a.bin", vec![1u8; 16_384]), ("b.bin", theirs.clone())] {
+        std::fs::write(dir.join(f), bytes).unwrap();
+        std::fs::set_permissions(dir.join(f), std::fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    let tpath = base.join("s.torrent");
+    std::fs::write(&tpath, three_file_torrent(&pieces)).unwrap();
+    // User skipped c.bin (index 2) at add time.
+    let opts = serde_json::json!({
+        "output_folder": dl.to_string_lossy(),
+        "sort": false,
+        "only_files": [0, 1],
+    })
+    .to_string();
+    let added = engine.add_torrent(&tpath.to_string_lossy(), &opts).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while engine.meta.lock().get(&added.id).and_then(|m| m.health.clone()).as_deref() != Some(HEALTH_FILES_FOREIGN) {
+        assert!(Instant::now() < deadline, "never held");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let id = added.id;
+    let (_, hash) = MaglevEngine::parse_id(&id).unwrap();
+    assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 1, different: 1 });
+    wait_added(&engine, hash).expect("added after take-over");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let m = engine.meta.lock().get(&id).cloned().unwrap();
+        if m.gate.is_empty() && m.health.as_deref() == Some(HEALTH_FILES_MISMATCH) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "gate never judged");
+        let _ = engine.run(OP_TIMEOUT, engine.tick());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(engine.find(hash).unwrap().only_files(), Some(vec![0]));
+    engine.meta.lock().update(&id, |m| {
+        m.paused_by = Some(PAUSED_BY_USER.to_string());
+        m.kept_aside = vec!["a (1).bin".into()];
+    });
+
+    // Picking either the parent or the torrent folder itself is rejected while files_mismatch is active.
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", dl.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+    assert_eq!(
+        engine.resolve_files(&id, "folder", "[]", dir.to_str().unwrap()).unwrap_err().code,
+        ErrorCode::Permission,
+    );
+
+    let fresh = base.join("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    engine.resolve_files(&id, "folder", "[]", fresh.to_str().unwrap()).unwrap();
+    let h = engine.find(hash).expect("re-added at fresh folder");
+    assert_eq!(h.output_folder(), fresh.join("Show").as_path());
+    assert_eq!(h.only_files(), Some(vec![0, 1]), "mismatched b.bin restored and user-skipped c.bin stays excluded");
+    let m = engine.meta.lock().get(&id).cloned().unwrap();
+    assert_eq!(m.health, None);
+    assert!(m.mismatch.is_empty());
+    assert!(m.kept_aside.is_empty());
+    assert_eq!(m.ready, None);
+    assert_eq!(m.paused_by.as_deref(), Some(PAUSED_BY_USER), "user pause stays");
+    assert_eq!(std::fs::read(dir.join("b.bin")).unwrap(), theirs, "old foreign file untouched");
     let _ = engine.shutdown();
     let _ = std::fs::remove_dir_all(&base);
 }

@@ -19,6 +19,8 @@ import type {
   DownloadSnapshot,
   EngineErrorCode,
   EngineResult,
+  ResumeResult,
+  ResumeAllResult,
   EngineStatus,
   FeedAutomationConfig,
   FeedAutomationStatus,
@@ -70,6 +72,7 @@ import type {
   LinkQueueRequest,
   SignInMode,
   SignInUse,
+  VideoSitePeek,
   SignInStatus,
   SignInSite,
   CookiesFileInfo,
@@ -190,7 +193,7 @@ const USER_ACTION_METHODS: readonly string[] = [
   'setIncludedFiles', 'setFilePriorities', 'removeFiles', 'resolveFiles', 'takeOverFiles', 'takeOverDownload', 'cancelTakeOver', 'setHealth', 'scanFileHealth',
   'reannounce', 'addTrackers', 'removeTracker', 'moveStorage',
   // Limits
-  'setGlobalLimits', 'setTorrentLimits', 'setDownloadLimits',
+  'setGlobalLimits', 'setTorrentLimits', 'setTorrentStopWhenDone', 'setDownloadLimits',
   // Link downloads
   'pauseDownload', 'resumeDownload', 'resumeDownloadAnyway', 'resolveExistingDownload', 'retryDownload', 'removeDownload',
   'allowLanHost', 'refreshDownloadUrl',
@@ -204,7 +207,7 @@ export const READ_METHODS: readonly string[] = [
   'shutdown', 'stopMaglev', 'restartEngine', 'cancelResolve', 'getResolveActivity', 'listTorrents', 'getDetail', 'fileHealth', 'exportTorrent',
   'shareExportedTorrent', 'shareViewPng', 'getFreeSpace', 'applyConfig', 'getEffectiveConfig', 'exportDebugLog', 'shareDebugLog', 'getPieceBitfield', 'streamUrl',
   'version', 'sortPreview', 'pickDownloadFolder', 'useDefaultDownloadFolder', 'pickFolder', 'getPlaybackSupport', 'getStorageStatus', 'openFile', 'shareFile',
-  'openFolder', 'openOldFolder', 'openDownloadFolder', 'openDownload', 'shareDownload', 'getActiveBlocks', 'getNetworkState', 'setFollowed', 'getFollowed',
+  'openFolder', 'openOldFolder', 'openDefaultFolder', 'openDownloadFolder', 'openDownload', 'shareDownload', 'getActiveBlocks', 'getNetworkState', 'setFollowed', 'getFollowed',
   'getBoostStatus', 'boostStop', 'resetBoostCount',
   'openStream', 'setSchedule', 'getScheduleStatus', 'setFeedAutomation', 'getFeedAutomationStatus', 'setGovernance',
   // Debrid: account reads, and the calls that only forget or cancel
@@ -212,7 +215,7 @@ export const READ_METHODS: readonly string[] = [
 ];
 const RESTART_ON_NOT_INITIALIZED: ReadonlySet<string> = new Set(USER_ACTION_METHODS);
 
-type VideoSitePrefs = Required<Pick<GovernanceConfig, 'videoQuality' | 'videoType' | 'soundLanguage' | 'audioQuality' | 'audioFormat' | 'mp3Bitrate' | 'shareAction'>>;
+type VideoSitePrefs = Required<Pick<GovernanceConfig, 'videoQuality' | 'videoType' | 'soundLanguage' | 'audioQuality' | 'audioFormat' | 'mp3Bitrate' | 'lyrics' | 'shareAction' | 'embedInVideo'>>;
 
 export class MaglevEngineBridge implements MaglevEngineApi {
   private impl: MaglevEngineApi | null = null;
@@ -559,10 +562,10 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public pause(id: string): Promise<EngineResult> {
     return this.route('pause', id);
   }
-  public resume(id: string): Promise<EngineResult> {
+  public resume(id: string): Promise<ResumeResult> {
     return this.route('resume', id);
   }
-  public resumeAnyway(id: string): Promise<EngineResult> {
+  public resumeAnyway(id: string): Promise<ResumeResult> {
     return this.route('resumeAnyway', id);
   }
   public recheck(id: string): Promise<EngineResult> {
@@ -571,7 +574,7 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public pauseAll(): Promise<EngineResult> {
     return this.route('pauseAll');
   }
-  public resumeAll(): Promise<EngineResult> {
+  public resumeAll(): Promise<ResumeAllResult> {
     return this.route('resumeAll');
   }
   public delete(id: string, deleteFiles: boolean): Promise<EngineResult> {
@@ -656,6 +659,11 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public shareDebugLog(uri: string): Promise<EngineResult> {
     return this.route('shareDebugLog', uri);
   }
+  /** Pure file work in Kotlin: it neither needs the torrent engine nor waits for its start, so it skips route(). */
+  public readZipEntryText(uri: string, nameContains: string, maxBytes: number): Promise<EngineResult<{ name: string; text: string }>> {
+    if (NativeModule) return this.callNative('readZipEntryText', uri, nameContains, maxBytes);
+    return Promise.resolve(unavailable('Reading a ZIP is not available in this build.', 'UNSUPPORTED') as EngineResult<{ name: string; text: string }>);
+  }
   public restartEngine(): Promise<EngineResult> {
     return this.route('restartEngine');
   }
@@ -719,6 +727,9 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public openOldFolder(id: string): Promise<EngineResult> {
     return this.route('openOldFolder', id);
   }
+  public openDefaultFolder(): Promise<EngineResult> {
+    return this.route('openDefaultFolder');
+  }
   public openDownloadFolder(id: string): Promise<EngineResult> {
     return this.route('openDownloadFolder', id);
   }
@@ -761,6 +772,17 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public videoSitesSubtitles(url: string, languages: string[], downloadId: string, signIn?: 'auto' | 'off'): Promise<EngineResult<{}>> {
     if (NativeModule) return this.callNative('videoSitesSubtitles', url, languages, downloadId, signIn ?? null);
     return Promise.resolve({ ok: true });
+  }
+  // Plain: null when there is no native module, so the simulator never shows a made-up title.
+  public async videoSitesPeek(url: string): Promise<VideoSitePeek | null> {
+    if (!NativeModule || typeof NativeModule.videoSitesPeek !== 'function') return null;
+    try {
+      const p = await NativeModule.videoSitesPeek(url);
+      if (!p || typeof p.title !== 'string' || !p.title || typeof p.thumbnail !== 'string') return null;
+      return { title: p.title, channel: typeof p.channel === 'string' && p.channel ? p.channel : null, thumbnail: p.thumbnail };
+    } catch {
+      return null;
+    }
   }
   public videoSitesCancel(readId: string): Promise<EngineResult<{ killed: boolean }>> {
     if (NativeModule) return this.callNative('videoSitesCancel', readId);
@@ -857,6 +879,9 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public videoQueueRetryWithAccount(id: string): Promise<EngineResult<{}>> {
     return this.signInCall('videoQueueRetryWithAccount', id);
   }
+  public videoQueueRetryFailed(id: string, entryId?: string | null): Promise<EngineResult<{}>> {
+    return this.signInCall('videoQueueRetryFailed', id, entryId ?? null);
+  }
   public videoQueueStopAccount(id: string): Promise<EngineResult<{}>> {
     return this.signInCall('videoQueueStopAccount', id);
   }
@@ -900,6 +925,36 @@ export class MaglevEngineBridge implements MaglevEngineApi {
       return none;
     }
   }
+  public async setTransfersOnScreen(onScreen: boolean): Promise<void> {
+    // An older native build has no such function: notifications then behave as before, which is safe.
+    if (!NativeModule || typeof NativeModule.setTransfersOnScreen !== 'function') return;
+    try {
+      await NativeModule.setTransfersOnScreen(onScreen);
+    } catch {
+      // Only a hint for notifications; nothing on screen depends on it.
+    }
+  }
+
+  public async takeNeedsYouNote(): Promise<boolean> {
+    // An older native build has no such function and no note to give.
+    if (!NativeModule || typeof NativeModule.takeNeedsYouNote !== 'function') return false;
+    try {
+      return (await NativeModule.takeNeedsYouNote()) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  public async animationsOff(): Promise<boolean> {
+    // An older native build has no such function: React Native's own reduce-motion flag still applies.
+    if (!NativeModule || typeof NativeModule.animationsOff !== 'function') return false;
+    try {
+      return (await NativeModule.animationsOff()) === true;
+    } catch {
+      return false;
+    }
+  }
+
   public async videoSitesConfigure(enabled: boolean, mobileData: boolean): Promise<void> {
     if (!NativeModule || typeof NativeModule.videoSitesConfigure !== 'function') return;
     try {
@@ -920,16 +975,16 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public pauseDownload(id: string): Promise<EngineResult> {
     return this.route('pauseDownload', id);
   }
-  public resumeDownload(id: string): Promise<EngineResult> {
+  public resumeDownload(id: string): Promise<ResumeResult> {
     return this.route('resumeDownload', id);
   }
-  public resumeDownloadAnyway(id: string): Promise<EngineResult> {
+  public resumeDownloadAnyway(id: string): Promise<ResumeResult> {
     return this.route('resumeDownloadAnyway', id);
   }
   public resolveExistingDownload(id: string, action: ExistingAnswer): Promise<EngineResult> {
     return this.route('resolveExistingDownload', id, action);
   }
-  public retryDownload(id: string): Promise<EngineResult> {
+  public retryDownload(id: string): Promise<ResumeResult> {
     return this.route('retryDownload', id);
   }
   public removeDownload(id: string, deleteFiles: boolean): Promise<EngineResult> {
@@ -1047,6 +1102,9 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   }
   public setTorrentLimits(id: string, limits: TorrentLimits): Promise<EngineResult> {
     return this.route('setTorrentLimits', id, limits);
+  }
+  public setTorrentStopWhenDone(id: string, value: boolean | null): Promise<EngineResult> {
+    return this.route('setTorrentStopWhenDone', id, value);
   }
   public moveStorage(id: string, target: MoveTarget): Promise<EngineResult> {
     return this.route('moveStorage', id, target);
@@ -1234,7 +1292,7 @@ export class MaglevEngineBridge implements MaglevEngineApi {
     q: string,
     type: 'video' | 'audio',
     soundLanguage: 'original' | 'phone',
-    audio: Pick<VideoSitePrefs, 'audioQuality' | 'audioFormat' | 'mp3Bitrate'> & Partial<Pick<VideoSitePrefs, 'shareAction'>>,
+    audio: Pick<VideoSitePrefs, 'audioQuality' | 'audioFormat' | 'mp3Bitrate'> & Partial<Pick<VideoSitePrefs, 'lyrics' | 'shareAction' | 'embedInVideo'>>,
   ): Promise<void> {
     const quality = q === 'ask' ? 'ask' : `${q}p`;
     const next: VideoSitePrefs = {
@@ -1244,7 +1302,10 @@ export class MaglevEngineBridge implements MaglevEngineApi {
       audioQuality: audio.audioQuality,
       audioFormat: audio.audioFormat,
       mp3Bitrate: audio.mp3Bitrate,
+      // Lyrics are on unless turned off.
+      lyrics: audio.lyrics !== false,
       shareAction: audio.shareAction === 'download' ? 'download' : 'card',
+      embedInVideo: audio.embedInVideo !== false,
     };
     const prev = this.videoPrefs;
     if (
@@ -1255,7 +1316,9 @@ export class MaglevEngineBridge implements MaglevEngineApi {
       prev.audioQuality === next.audioQuality &&
       prev.audioFormat === next.audioFormat &&
       prev.mp3Bitrate === next.mp3Bitrate &&
-      prev.shareAction === next.shareAction
+      prev.lyrics === next.lyrics &&
+      prev.shareAction === next.shareAction &&
+      prev.embedInVideo === next.embedInVideo
     ) {
       return;
     }

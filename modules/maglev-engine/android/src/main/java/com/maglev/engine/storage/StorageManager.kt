@@ -30,6 +30,7 @@ object StorageManager {
     private const val KEY_MODE = "tree_mode"
     private const val KEY_NAME = "tree_name"
     private const val KEY_COPIED = "copied_ids"
+    private const val KEY_FREED_AT_STOP = "freed_at_stop_ids"
     private const val KEY_SORT_FALLBACK = "saf_sort_fallback_ids"
     private const val PROBE_PREFIX = ".maglev_probe_"
 
@@ -170,17 +171,64 @@ object StorageManager {
         }
     }
 
+    /**
+     * A finished torrent whose staged copy was freed when it stopped sharing (a seed limit or Stop when done). Its
+     * files are only in the user's folder now, which librqbit can't read, so it can never share again: Resume says so
+     * instead of finding the files missing. Set before the free starts and taken back when nothing was freed; cleared
+     * when the torrent is removed, and by Resume once the torrent has left that stop or its staged files are back.
+     */
+    // Each write reads the set, changes it and writes it back. Two torrents freed at once (the poll, a copy finishing
+    // on the IO scope, a delete on the module thread) would otherwise lose one mark.
+    private val freedAtStopLock = Any()
+
+    fun markFreedAtStop(context: Context, id: String) {
+        synchronized(freedAtStopLock) {
+            val p = prefs(context)
+            val next = HashSet(p.getStringSet(KEY_FREED_AT_STOP, emptySet()) ?: emptySet())
+            next.add(id)
+            p.edit().putStringSet(KEY_FREED_AT_STOP, next).apply()
+        }
+    }
+
+    fun freedAtStop(context: Context, id: String): Boolean =
+        prefs(context).getStringSet(KEY_FREED_AT_STOP, emptySet())?.contains(id) == true
+
+    fun clearFreedAtStop(context: Context, id: String) {
+        synchronized(freedAtStopLock) {
+            val p = prefs(context)
+            val now = p.getStringSet(KEY_FREED_AT_STOP, emptySet()) ?: return
+            if (id !in now) return
+            p.edit().putStringSet(KEY_FREED_AT_STOP, HashSet(now).apply { remove(id) }).apply()
+        }
+    }
+
     private fun copiedKey(id: String, folder: String, tree: String) = "$id|$folder|$tree"
 
     /** A marker is valid only for the same torrent, output folder and destination tree. */
     fun isCopied(context: Context, id: String, folder: String, tree: String): Boolean =
-        prefs(context).getStringSet(KEY_COPIED, emptySet())?.contains(copiedKey(id, folder, tree)) == true
+        copiedSet(context).contains(copiedKey(id, folder, tree))
 
-    fun markCopied(context: Context, id: String, folder: String, tree: String) {
+    /**
+     * The copied markers, read once and kept: the poll asks for every finished row on every tick. Dropped on each write
+     * (see [markCopied] and the cleanup below), so a reader never keeps an old set.
+     */
+    @Volatile private var copiedCache: Set<String>? = null
+    private fun copiedSet(context: Context): Set<String> = synchronized(copiedSetLock) {
+        copiedCache ?: HashSet(prefs(context).getStringSet(KEY_COPIED, emptySet()) ?: emptySet<String>()).also { copiedCache = it }
+    }
+
+    /**
+     * Guards the cached set against a reader that loaded the old prefs value just before a write and stored it after the
+     * write cleared the cache, which would hide the new marker. A write installs the new set itself.
+     */
+    private val copiedSetLock = Any()
+
+    fun markCopied(context: Context, id: String, folder: String, tree: String) = synchronized(copiedSetLock) {
         val p = prefs(context)
         val next = HashSet(p.getStringSet(KEY_COPIED, emptySet()) ?: emptySet())
         next.add(copiedKey(id, folder, tree))
         p.edit().putStringSet(KEY_COPIED, next).apply()
+        copiedCache = next
     }
 
     private fun copiedUriKey(id: String) = "copied_uri:$id"
@@ -348,10 +396,14 @@ object StorageManager {
         }
         if (p.contains(copiedUriKey(id))) { ed.remove(copiedUriKey(id)); touched = true }
         if (p.contains(copiedPrefixKey(id))) { ed.remove(copiedPrefixKey(id)); touched = true }
-        val next = HashSet(p.getStringSet(KEY_COPIED, emptySet()) ?: emptySet())
-        if (next.removeAll { it.startsWith("$id|") }) { ed.putStringSet(KEY_COPIED, next); touched = true }
-        val fb = HashSet(p.getStringSet(KEY_SORT_FALLBACK, emptySet()) ?: emptySet())
-        if (fb.remove(id)) { ed.putStringSet(KEY_SORT_FALLBACK, fb); touched = true }
-        if (touched) ed.apply()
+        synchronized(copiedSetLock) {
+            val next = HashSet(p.getStringSet(KEY_COPIED, emptySet()) ?: emptySet())
+            if (next.removeAll { it.startsWith("$id|") }) { ed.putStringSet(KEY_COPIED, next); touched = true; copiedCache = null }
+            val fb = HashSet(p.getStringSet(KEY_SORT_FALLBACK, emptySet()) ?: emptySet())
+            if (fb.remove(id)) { ed.putStringSet(KEY_SORT_FALLBACK, fb); touched = true }
+            // Applied under the lock, like markCopied, so a racing mark cannot be overwritten by this stale set.
+            if (touched) ed.apply()
+            copiedCache = null
+        }
     }
 }

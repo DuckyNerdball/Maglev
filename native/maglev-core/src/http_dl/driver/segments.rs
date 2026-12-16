@@ -17,6 +17,8 @@
 //!   that were accepted keep going, the connection cap drops to what the server accepted, and each finished part
 //!   hands its connection slot to the next waiting segment. If every part was refused, the download waits the
 //!   server's `Retry-After` and goes on one segment at a time. Nothing already written is thrown away.
+//! - A web page (or text, JSON, a 200 with no type) instead of a segment's bytes means the link now leads to a page:
+//!   every part stops, the layout is kept as it is and the download waits for a new link, which splits on from there.
 //! - Anything else unexpected on a segment (200, 401/403, 416, a Content-Range that does not match, a changed
 //!   validator) sets `split_off` for good and the download goes on over ONE connection from the contiguous prefix.
 //!   The single connection then does the judging it always did (200 on resume starts over, a changed file is
@@ -35,7 +37,7 @@ use tokio::task::{AbortHandle, Id, JoinSet};
 
 use super::*;
 use crate::boost;
-use crate::http_dl::rules::{parse_content_range, parse_retry_after, pick_validator, shown_speed, SPEED_QUIET};
+use crate::http_dl::rules::{is_page, parse_content_range, parse_retry_after, not_a_file, resume_met_a_page, shown_speed, validator_matches, SPEED_QUIET};
 use crate::http_dl::sidecar::{contiguous_prefix, held_of, Segment};
 
 /// Below this size a download is never split.
@@ -148,12 +150,32 @@ pub(super) enum PartReply {
     Retry { retry_after: Option<Duration> },
     /// The server will not take this connection now (429, 503): the segment waits for a free slot.
     Refused { retry_after: Option<Duration> },
+    /// A web page, text, JSON or no type instead of the file's bytes: the link now leads to a page (a sign in, an
+    /// address that ran out). The split stays as it is and the download waits for a new link.
+    Page,
     /// Anything else: stop splitting for good.
     Fallback,
 }
 
+/// How a share link's file address answers once it has run out: refused, gone, or a web page instead of bytes.
+pub(super) fn direct_ran_out(status: u16, h: &Headers) -> bool {
+    matches!(status, 401 | 403 | 404 | 410) || is_page(h.content_type.as_deref())
+}
+
 /// Judges the answer to `Range: bytes=start-end` + `If-Range: <validator>` (no `If-Range` when the validator is empty).
 pub(super) fn judge_part(status: u16, h: &Headers, start: u64, end: u64, total: u64, validator: &str) -> PartReply {
+    // Before the range checks: a page sent as 206 would fail them and end the split, cutting the saved parts down to
+    // the bytes that are contiguous from the start.
+    let stored = (!validator.is_empty()).then_some(validator);
+    if resume_met_a_page(status, h, start, Some(total), stored) {
+        // A 200 that looks like the file but can't prove it is the same one (a server that ignores `Range`) is no
+        // page: splitting stops and one connection takes over, as it always did. Waiting for a link here could end in
+        // a Link expired loop with no way out. Real pages, text and JSON still wait for a new link.
+        if status == 200 && !is_page(h.content_type.as_deref()) && !not_a_file(h.content_type.as_deref()) {
+            return PartReply::Fallback;
+        }
+        return PartReply::Page;
+    }
     match status {
         206 => {
             let Some((Some(a), Some(b), got_total)) = h.content_range.as_deref().and_then(parse_content_range) else {
@@ -163,13 +185,7 @@ pub(super) fn judge_part(status: u16, h: &Headers, start: u64, end: u64, total: 
                 return PartReply::Fallback;
             }
             // An empty validator is a link with no ETag or date: the total in the 206 is all there is to compare.
-            if !validator.is_empty()
-                && pick_validator(h.etag.as_deref(), h.last_modified.as_deref()).is_some_and(|v| v != validator)
-            {
-                return PartReply::Fallback;
-            }
-            let html = h.content_type.as_deref().map(|c| c.trim().to_ascii_lowercase().starts_with("text/html"));
-            if html == Some(true) {
+            if stored.is_some_and(|v| validator_matches(h, v) == Some(false)) {
                 return PartReply::Fallback;
             }
             PartReply::Body
@@ -201,11 +217,14 @@ pub(super) struct PartsShared {
     mobile_active: AtomicU32,
     /// Bytes written by mobile tasks, not yet counted by the timing pass (shared with the download's `Live`).
     mobile_bytes: Arc<AtomicU64>,
+    /// The parts ask a share link's file address, and a refusal may read the share link again (`SegEnd::Expired`).
+    refresh_direct: bool,
 }
 
 impl PartsShared {
     fn new(file: File, segs: Vec<Segment>, total: u64, validator: String, limit: u64, mobile_bytes: Arc<AtomicU64>) -> Self {
         PartsShared {
+            refresh_direct: false,
             mobile_active: AtomicU32::new(0),
             mobile_bytes,
             segs: Mutex::new(segs),
@@ -312,6 +331,11 @@ enum SegEnd {
     /// A mobile part got an answer that would be a fallback on Wi-Fi: mobile data is off for this download. Nothing of
     /// that answer was written.
     MobileRefused,
+    /// A share link's file address was refused (it ran out): the coordinator stops every part, keeps the layout and
+    /// has the share link read again.
+    Expired,
+    /// A web page (or anything that isn't the file) came back for a part: every part stops and the layout is kept.
+    Page,
 }
 
 /// What the coordinator knows about a segment task, by tokio task id.
@@ -364,11 +388,18 @@ pub(super) enum PartsEnd {
     Stop,
     /// Go on over one connection: `split_off` is set and the sidecar stands at the contiguous prefix.
     Fallback,
+    /// A share link's file address was refused. The layout is saved as it is; read the share link again and split on.
+    Expired,
+    /// A part got a web page instead of the file. The layout is saved as it is and `split_off` is untouched, so a new
+    /// link goes on splitting from every part's own offset.
+    Page,
 }
 
 enum Outcome {
     AllDone,
     Fallback,
+    Expired,
+    Page,
     Event(Event),
     Stopped,
     Stalled,
@@ -445,7 +476,8 @@ impl Downloads {
         }
     }
 
-    /// Runs a split download until it is finished, stopped, or has to fall back to one connection.
+    /// Runs a split download until it is finished, stopped, or has to fall back to one connection. With
+    /// `may_refresh`, a refused share link file address ends the run with `Expired` instead of a fallback.
     pub(super) async fn run_parts(
         self: &Arc<Self>,
         id: &str,
@@ -453,8 +485,9 @@ impl Downloads {
         segs: Vec<Segment>,
         fresh: bool,
         typed_host: &str,
+        may_refresh: bool,
     ) -> PartsEnd {
-        let Some((folder, name, total, validator, url, limit)) = self.update(id, |r, _| {
+        let Some((folder, name, total, validator, url, limit, has_direct)) = self.update(id, |r, l| {
             (
                 PathBuf::from(&r.folder),
                 r.name.clone(),
@@ -462,6 +495,7 @@ impl Downloads {
                 r.validator.clone(),
                 sidecar_url(r),
                 r.down_limit_bps,
+                l.direct.is_some(),
             )
         }) else {
             return PartsEnd::Stop;
@@ -479,11 +513,14 @@ impl Downloads {
             let ranges = complete_ranges(&segs);
             loop {
                 match self.recheck_bare(id, client, &ranges).await {
-                    Recheck::Same => break,
+                    // A resume's look never reports a refusal (`recheck_bare`): the parts that follow judge it.
+                    Recheck::Same | Recheck::Refused => break,
                     Recheck::Differs => {
                         self.dispatch(id, Event::ValidatorChanged);
                         return PartsEnd::Stop;
                     }
+                    // The link leads to a page now: every part stays where it is for a new link.
+                    Recheck::Page => return PartsEnd::Page,
                     Recheck::Unreachable => {
                         if !self.transient(id, None).await {
                             return PartsEnd::Stop;
@@ -524,7 +561,9 @@ impl Downloads {
                 live.mobile_bytes.clone()
             })
             .unwrap_or_default();
-        let shared = Arc::new(PartsShared::new(file, segs, total, validator_key, limit, mobile_bytes));
+        let mut parts = PartsShared::new(file, segs, total, validator_key, limit, mobile_bytes);
+        parts.refresh_direct = may_refresh && has_direct;
+        let shared = Arc::new(parts);
         self.update(id, |r, live| {
             live.parts = Some(shared.clone());
             r.held = held_of(&shared.snapshot());
@@ -650,12 +689,15 @@ impl Downloads {
                                 }
                             }
                             SegEnd::Fallback => break Outcome::Fallback,
+                            SegEnd::Expired => break Outcome::Expired,
+                            SegEnd::Page => break Outcome::Page,
                             SegEnd::Fatal(ev) => break Outcome::Event(ev),
                             SegEnd::Exhausted => break Outcome::Event(Event::Transient { attempts: MAX_ATTEMPTS }),
                             SegEnd::Stopped => break Outcome::Stopped,
                             SegEnd::MobileLost => {
                                 if let Some(m) = mobile.as_mut() {
-                                    m.pause_until = Some(m.pause_until.unwrap_or(now).max(Instant::now() + MOBILE_LOST_PAUSE));
+                                    // Slower while connects keep failing: asking a dead line every 5 s helps no one.
+                                    m.pause_until = Some(m.pause_until.unwrap_or(now).max(Instant::now() + boost::lost_pause(MOBILE_LOST_PAUSE)));
                                 }
                                 put_back(&shared, &mut waiting, idx, cut_it);
                             }
@@ -811,6 +853,28 @@ impl Downloads {
                     return PartsEnd::Done;
                 }
                 Outcome::Fallback => return self.fall_back(id, &shared, &mut side, &side_path),
+                Outcome::Expired => {
+                    self.flush_parts(id, &shared, &mut side, &side_path);
+                    self.update(id, |rec, live| {
+                        rec.held = held_of(&shared.snapshot());
+                        live.bps = 0;
+                    });
+                    return PartsEnd::Expired;
+                }
+                // A fresh split with nothing written has no bytes to keep: one connection judges the page as any
+                // first request does (not a file, nothing saved). Only for this run: the page says nothing about
+                // whether the file can be split, so a later run (a new link, a Retry) may split again.
+                Outcome::Page if held_of(&shared.snapshot()) == 0 => {
+                    return self.fall_back_once(id, &shared, &mut side, &side_path)
+                }
+                Outcome::Page => {
+                    self.flush_parts(id, &shared, &mut side, &side_path);
+                    self.update(id, |rec, live| {
+                        rec.held = held_of(&shared.snapshot());
+                        live.bps = 0;
+                    });
+                    return PartsEnd::Page;
+                }
                 Outcome::Event(ev) => {
                     self.flush_parts(id, &shared, &mut side, &side_path);
                     self.update(id, |rec, _| rec.held = held_of(&shared.snapshot()));
@@ -854,9 +918,27 @@ impl Downloads {
     /// Splitting is over for this download, for good. The sidecar is cut down to the contiguous prefix, which the
     /// single connection resumes from under the usual rules.
     fn fall_back(self: &Arc<Self>, id: &str, shared: &PartsShared, side: &mut Sidecar, side_path: &Path) -> PartsEnd {
+        self.fall_back_as(id, shared, side, side_path, true)
+    }
+
+    /// One connection for the rest of this run only: `split_off` stays as it was, so the next run may split again.
+    fn fall_back_once(self: &Arc<Self>, id: &str, shared: &PartsShared, side: &mut Sidecar, side_path: &Path) -> PartsEnd {
+        self.fall_back_as(id, shared, side, side_path, false)
+    }
+
+    fn fall_back_as(
+        self: &Arc<Self>,
+        id: &str,
+        shared: &PartsShared,
+        side: &mut Sidecar,
+        side_path: &Path,
+        for_good: bool,
+    ) -> PartsEnd {
         let prefix = contiguous_prefix(&shared.snapshot());
         let alive = self.update(id, |rec, live| {
-            rec.split_off = true;
+            if for_good {
+                rec.split_off = true;
+            }
             rec.held = prefix;
             live.bps = 0;
         });
@@ -872,7 +954,9 @@ impl Downloads {
             }
         });
         // The flag is saved, so a restart does not try to split again.
-        self.save();
+        if for_good {
+            self.save();
+        }
         PartsEnd::Fallback
     }
 
@@ -900,8 +984,9 @@ impl Downloads {
     ) -> Option<(reqwest::RequestBuilder, CookiePicker)> {
         self.update(id, |rec, live| {
             let hdrs = super::LinkHeaders::from_live(live);
-            let mut b = hdrs.apply(client.get(rec.url.as_str()).header(ACCEPT_ENCODING, "identity"), rec.url.as_str());
-            if let Some((u, p)) = &live.auth {
+            let url = super::target_url(rec, live);
+            let mut b = hdrs.apply(client.get(url.as_str()).header(ACCEPT_ENCODING, "identity"), url.as_str());
+            if let Some((u, p)) = super::bytes_auth(live) {
                 b = b.basic_auth(u, Some(p));
             }
             let b = match HeaderValue::from_str(validator) {
@@ -910,7 +995,7 @@ impl Downloads {
                 // Cannot happen (it came from a header), and without a range the answer is a 200: a fallback.
                 Err(_) => b,
             };
-            (b, hdrs.picker(rec.url.as_str()))
+            (b, hdrs.picker(url.as_str()))
         })
     }
 
@@ -1003,8 +1088,16 @@ impl Downloads {
             };
             let status = resp.status().as_u16();
             let headers = read_headers(resp.headers());
+            // A share link's file address that is refused, gone or answers a page has usually run out: every part
+            // stops and the share link is read again, instead of leaving the split for good.
+            if shared.refresh_direct && direct_ran_out(status, &headers) {
+                return SegEnd::Expired;
+            }
             match judge_part(status, &headers, pos, end, shared.total, &shared.validator) {
                 PartReply::Body => {}
+                // Mobile data answering with a page (a carrier's portal) is mobile data refused, not the link gone.
+                PartReply::Page if mobile => return SegEnd::MobileRefused,
+                PartReply::Page => return SegEnd::Page,
                 PartReply::Fallback if mobile => return SegEnd::MobileRefused,
                 PartReply::Fallback => return SegEnd::Fallback,
                 PartReply::Retry { .. } if mobile => return SegEnd::MobileLost,
@@ -1194,7 +1287,7 @@ mod tests {
         assert_eq!(split_count(&facts(Some("\"v\""))), Some(4));
         // No validator (a weak ETag with no Last-Modified is no validator at all).
         assert_eq!(split_count(&facts(None)), None);
-        assert_eq!(pick_validator(Some("W/\"weak\""), None), None);
+        assert_eq!(crate::http_dl::rules::pick_validator(Some("W/\"weak\""), None), None);
         // The probe was a 200, or the server did not say bytes.
         let mut f = facts(Some("\"v\""));
         f.probe_ok = false;
@@ -1293,6 +1386,21 @@ mod tests {
     }
 
     #[test]
+    fn a_segment_held_to_a_date_in_any_zone_form_goes_on_beside_a_weak_etag() {
+        let d = "Mon, 01 Jan 2024 00:00:00 -0000";
+        let h = Headers {
+            content_range: Some("bytes 100-199/1000".into()),
+            content_type: Some("application/octet-stream".into()),
+            etag: Some("W/\"weak\"".into()),
+            last_modified: Some(d.into()),
+            ..Headers::default()
+        };
+        assert_eq!(judge_part(206, &h, 100, 199, 1000, d), PartReply::Body);
+        let other = Headers { last_modified: Some("Tue, 02 Jan 2024 00:00:00 -0000".into()), ..h.clone() };
+        assert_eq!(judge_part(206, &other, 100, 199, 1000, d), PartReply::Fallback);
+    }
+
+    #[test]
     fn a_segment_needs_a_206_for_exactly_its_range() {
         let v = "\"v\"";
         let good = part_headers("bytes 100-199/1000", Some(v));
@@ -1305,14 +1413,29 @@ mod tests {
         assert_eq!(judge_part(206, &part_headers("bytes 100-199/2000", Some(v)), 100, 199, 1000, v), PartReply::Fallback);
         assert_eq!(judge_part(206, &Headers::default(), 100, 199, 1000, v), PartReply::Fallback);
         assert_eq!(judge_part(206, &part_headers("bytes 100-199/1000", Some("\"other\"")), 100, 199, 1000, v), PartReply::Fallback);
+        // A page is a page before any range check, sent as 206 or 200, and so is a 200 with no type and no proof.
+        let page = Headers { content_type: Some("text/html".into()), ..part_headers("bytes 100-199/1000", Some(v)) };
+        assert_eq!(judge_part(206, &page, 100, 199, 1000, v), PartReply::Page);
+        let json = Headers { content_type: Some("application/json".into()), ..Headers::default() };
+        assert_eq!(judge_part(200, &json, 100, 199, 1000, v), PartReply::Page);
+        assert_eq!(judge_part(200, &Headers::default(), 100, 199, 1000, v), PartReply::Page);
+        assert_eq!(judge_part(206, &json, 100, 199, 1000, v), PartReply::Page);
     }
 
     #[test]
     fn a_200_or_another_status_on_a_segment_ends_the_split() {
         let h = Headers::default();
-        for s in [200u16, 401, 403, 416, 404, 301] {
-            assert_eq!(judge_part(s, &h, 0, 9, 10, "v"), PartReply::Fallback, "{s}");
+        let file = Headers { content_type: Some("application/octet-stream".into()), ..Headers::default() };
+        for s in [401u16, 403, 416, 404, 301] {
+            assert_eq!(judge_part(s, &file, 0, 9, 10, "v"), PartReply::Fallback, "{s}");
         }
+        // A 200 ends the split when it is the whole file again, or plainly another file (another ETag). One that
+        // can't tell is file-looking, so one connection takes over (a page, text or JSON waits for a new link).
+        let whole = Headers { content_length: Some(10), etag: Some("v".into()), ..file.clone() };
+        assert_eq!(judge_part(200, &whole, 0, 9, 10, "v"), PartReply::Fallback);
+        let other = Headers { etag: Some("w".into()), ..file.clone() };
+        assert_eq!(judge_part(200, &other, 0, 9, 10, "v"), PartReply::Fallback);
+        assert_eq!(judge_part(200, &file, 0, 9, 10, "v"), PartReply::Fallback);
         for s in [408u16, 500, 502, 504] {
             assert!(matches!(judge_part(s, &h, 0, 9, 10, "v"), PartReply::Retry { .. }), "{s}");
         }

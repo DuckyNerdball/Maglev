@@ -12,6 +12,7 @@ import { afterSheetCloses } from '../components/browser/FloatingSheet';
 import { removeWithUndo } from '../components/browser/bookmarkActions';
 import { filterBookmarks, moveBookmark, useBookmarks, type Bookmark } from '../utils/browser/bookmarks';
 import { openBrowser } from '../utils/browser/openBrowser';
+import { exportBookmarksToFile, importBookmarksFromFile } from '../utils/browser/bookmarkTransfer';
 
 /** Every bookmark in stored order, with search. States: Empty (none saved), List, NoResults (search matched nothing). */
 export default function BrowserBookmarksScreen() {
@@ -23,9 +24,16 @@ export default function BrowserBookmarksScreen() {
   const [text, setText] = useState('');
   const [menuFor, setMenuFor] = useState<Bookmark | null>(null);
   const [renaming, setRenaming] = useState<Bookmark | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
   const shown = useMemo(() => filterBookmarks(bookmarks, text), [bookmarks, text]);
   const M = bookmarkCopy.menu;
+  const T = bookmarkCopy.transfer;
+  // The system picker opens over this screen, so the sheet is closed first.
+  const runAfterClose = (run: () => void) => {
+    setOptionsOpen(false);
+    afterSheetCloses(run);
+  };
 
   // A page opens in the browser (a new tab unless the current one is blank), then this screen is left.
   const open = useCallback(
@@ -42,7 +50,14 @@ export default function BrowserBookmarksScreen() {
 
   const body = () => {
     if (bookmarks.length === 0) {
-      return <EmptyBlock icon="bookmark" title={bookmarkCopy.empty.title} body={bookmarkCopy.empty.body} />;
+      return (
+        <EmptyBlock
+          icon="bookmark"
+          title={bookmarkCopy.empty.title}
+          body={bookmarkCopy.empty.body}
+          primary={{ label: T.importRow, icon: 'download', onPress: () => void importBookmarksFromFile(showNotice) }}
+        />
+      );
     }
     if (shown.length === 0) {
       return <EmptyBlock icon="search" title={bookmarkCopy.noResults.title} body={bookmarkCopy.noResults.body} />;
@@ -81,6 +96,7 @@ export default function BrowserBookmarksScreen() {
       title={bookmarkCopy.screenTitle}
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
       edges={['top', 'left', 'right', 'bottom']}
+      actions={<IconButton icon="more" accessibilityLabel={bookmarkCopy.menuButtonLabel} onPress={() => setOptionsOpen(true)} />}
     >
       {bookmarks.length > 0 ? (
         <View style={styles.search}>
@@ -100,6 +116,13 @@ export default function BrowserBookmarksScreen() {
         </View>
       ) : null}
       <View style={styles.fill}>{body()}</View>
+
+      <Sheet visible={optionsOpen} onClose={() => setOptionsOpen(false)} title={bookmarkCopy.screenTitle}>
+        <ListRow icon="download" title={T.importRow} subtitle={T.importSubtitle} onPress={() => runAfterClose(() => void importBookmarksFromFile(showNotice))} />
+        {bookmarks.length > 0 ? (
+          <ListRow icon="upload" title={T.exportRow} subtitle={T.exportSubtitle} onPress={() => runAfterClose(() => void exportBookmarksToFile(showNotice))} />
+        ) : null}
+      </Sheet>
 
       <Sheet visible={menuFor != null} onClose={() => setMenuFor(null)} title={menuFor?.title ?? bookmarkCopy.screenTitle} subtitle={menuFor?.host}>
         <ListRow

@@ -1,6 +1,7 @@
 //! File health: probing the files on disk, judging them and the user's answers.
 
 use super::*;
+use super::control::Admitted;
 
 impl MaglevEngine {
     // ---- health: files, storage, no peers ----------------------------
@@ -152,6 +153,7 @@ impl MaglevEngine {
             m.health = tag.map(str::to_string);
             if tag != Some(HEALTH_FILES_MISSING) {
                 m.lost_files.clear();
+                m.missing.clear();
             }
         });
         self.save_meta();
@@ -182,6 +184,7 @@ impl MaglevEngine {
             m.health = tag.map(str::to_string);
             if tag != Some(HEALTH_FILES_MISSING) {
                 m.lost_files.clear();
+                m.missing.clear();
             }
             written = true;
         });
@@ -246,11 +249,33 @@ impl MaglevEngine {
                 warn!("could not close the handle of file {}: {e:#}", p.index);
             }
         }
-        match health_change(health.as_deref(), rollup(&states)) {
-            HealthChange::Keep => false,
+        let found = rollup(&states);
+        let missing: Vec<u32> = states
+            .iter()
+            .filter(|(_, s)| *s == FileState::Missing)
+            .map(|(i, _)| *i)
+            .collect();
+        // Files this scan couldn't look at: a file counted as gone before stays counted only if it is one of these.
+        let unknown: Vec<u32> = probes
+            .iter()
+            .filter(|p| p.included && !p.padding && p.on_disk == OnDisk::Unknown)
+            .map(|p| p.index)
+            .collect();
+        match health_change(health.as_deref(), found) {
+            HealthChange::Keep => {
+                // Still missing: the count is what this scan found, so a file that went since the last scan joins it
+                // and one that was put back leaves it.
+                if health.as_deref() == Some(HEALTH_FILES_MISSING) && found == Some(HEALTH_FILES_MISSING) {
+                    self.remember_missing(id, &missing, &unknown);
+                }
+                false
+            }
             HealthChange::Set(tag) => {
                 if !self.set_health_if_current(id, h, health.as_deref(), Some(tag)).await {
                     return false;
+                }
+                if tag == HEALTH_FILES_MISSING {
+                    self.remember_missing(id, &missing, &unknown);
                 }
                 self.tick_soon().await;
                 true
@@ -265,7 +290,7 @@ impl MaglevEngine {
             HealthChange::ClearMissing => {
                 // Every missing file is back. Check the torrent again, then let the planner resume it.
                 let rechecked =
-                    tokio::time::timeout(DELETE_TIMEOUT, self.recheck_async(id, h.info_hash(), h, None)).await;
+                    tokio::time::timeout(DELETE_TIMEOUT, self.recheck_async(id, h.info_hash(), h, None, None, false)).await;
                 match rechecked {
                     Ok(Ok(())) => {
                         self.set_meta_health(id, None);
@@ -278,6 +303,20 @@ impl MaglevEngine {
                     }
                 }
             }
+        }
+    }
+
+    /// Counts files found gone while `files_missing` holds the torrent, so the snapshot can say how many ("2 files
+    /// missing") for files deleted while Maglev was open too. Only the count (`missing`) is written, never
+    /// `lost_files`, and only while the tag still holds: a Recheck that cleared it must not get the count back.
+    /// `unknown` are the files the scan couldn't look at (see `refresh_missing`).
+    pub(super) fn remember_missing(&self, id: &str, missing: &[u32], unknown: &[u32]) {
+        let mut changed = false;
+        self.meta.lock().update(id, |m| {
+            changed = refresh_missing(m, missing, unknown);
+        });
+        if changed {
+            self.save_meta();
         }
     }
 
@@ -317,7 +356,11 @@ impl MaglevEngine {
     }
 
     /// `nativeSetHealth`: `tag` is a health tag, or `""` to clear it.
-    pub fn set_health(self: &Arc<Self>, id: &str, tag: &str) -> Result<(), EngineError> {
+    /// Clearing `storage_full` goes through the resume admission like a Resume: without room for this torrent and the
+    /// other writers on its volume the tag stays and the answer says `held`. Kotlin's free-space poll asks only for
+    /// torrents that fit together; this check, under the admission lock, is what makes that hold when a resume or
+    /// another clear lands between its reading and this call.
+    pub fn set_health(self: &Arc<Self>, id: &str, tag: &str) -> Result<Admitted, EngineError> {
         let (id, hash) = Self::parse_id(id)?;
         // A moving torrent is paused by the move and its files are being copied. Clearing a full disk
         // here would restart it in the middle of the copy (the copy frees space on the source).
@@ -351,17 +394,34 @@ impl MaglevEngine {
         if restart_lock.is_some() {
             self.reject_if_moving(&id)?;
         }
+        let clearing_full = tag.is_empty()
+            && self.meta.lock().get(&id).is_some_and(|m| m.health.as_deref() == Some(HEALTH_STORAGE_FULL));
+        let admission = clearing_full.then(|| self.downloads.admission());
+        if clearing_full {
+            if let Some(hh) = &h {
+                let room = self.torrent_resume_room(&id, hh);
+                if room.held {
+                    return Ok(room);
+                }
+            }
+        }
         let previous: Option<String> = self
             .meta
             .lock()
             .update(&id, |m| {
                 let before = m.health.take();
                 m.health = if tag.is_empty() { None } else { Some(tag.to_string()) };
+                // The room is back: whatever error the hold sat on must not keep the planner off the torrent now,
+                // or it would never start again. One that still applies comes back when it runs.
+                if tag.is_empty() && before.as_deref() == Some(HEALTH_STORAGE_FULL) {
+                    m.last_error = None;
+                }
                 // Keep trying (and any health change) starts the stall clock over.
                 m.stalled_since_ms = None;
                 before
             })
             .flatten();
+        drop(admission);
 
         if tag.is_empty() {
             match previous.as_deref() {
@@ -369,10 +429,12 @@ impl MaglevEngine {
                     // The files_missing check runs before the torrent may resume: if files are still
                     // gone the torrent stays stopped, now under the files_missing tag.
                     if let Some(hh) = &h {
-                        if self.files_missing(&id, hh).is_some() {
-                            self.meta
-                                .lock()
-                                .update(&id, |m| m.health = Some(HEALTH_FILES_MISSING.to_string()));
+                        let gone = self.missing_files_now(&id, hh);
+                        if !gone.is_empty() {
+                            self.meta.lock().update(&id, |m| {
+                                m.health = Some(HEALTH_FILES_MISSING.to_string());
+                                grow_missing(m, &gone);
+                            });
                         }
                     }
                 }
@@ -393,7 +455,7 @@ impl MaglevEngine {
         // tick_soon takes the tick lock itself.
         drop(restart_lock);
         let _ = self.run(OP_TIMEOUT, self.tick_soon());
-        Ok(())
+        Ok(Admitted::GO)
     }
 
     /// `nativeReleaseToHealth`: hands a user-paused torrent with a storage health tag (SD card gone, disk full)
@@ -448,23 +510,25 @@ impl MaglevEngine {
     }
 
     /// A torrent that librqbit stopped with a write error needs a restart once the space is back.
-    /// A user-paused one stays as it is until the user resumes it.
+    /// A user-paused or seed-limit stopped one stays as it is until the user resumes it.
     fn restart_after_disk_full(&self, id: &str, h: &Handle20) -> Result<(), EngineError> {
-        let user_paused = self
+        // A torrent the user paused, or a finished one stopped by a seed limit or "Stop when done", stays as it is:
+        // restarting it would download or share against the user's choice.
+        let held = self
             .meta
             .lock()
             .get(id)
-            .map(|m| m.paused_by.as_deref() == Some(PAUSED_BY_USER))
+            .map(|m| matches!(m.paused_by.as_deref(), Some(PAUSED_BY_USER) | Some(PAUSED_BY_SEED_LIMIT)))
             .unwrap_or(false);
         // A move owns the torrent until it ends; the move's re-add starts it again.
         let moving = self.moves.lock().contains_key(id);
-        if rq_state(&h.stats()) != RqState::Error || user_paused || moving {
+        if rq_state(&h.stats()) != RqState::Error || held || moving {
             return Ok(());
         }
         let restarted = self.run(OP_TIMEOUT, async {
             let r = self.session.unpause(h).await;
             if r.is_ok() {
-                self.repause_if_user_paused(id, h).await;
+                self.repause_if_held(id, h).await;
             }
             r
         })?;

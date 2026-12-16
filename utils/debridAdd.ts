@@ -119,8 +119,12 @@ export function metadataFromCheck(
   return { meta: { infoHash: hash, name, totalBytes: list.reduce((n, f) => n + f.length, 0), files: list }, sizesKnown };
 }
 
-/** The keys `addDebridTorrent` takes for a partial choice: the files' paths. Undefined means all of them. */
+/**
+ * The keys `addDebridTorrent` takes for what the user ticked on the file list: the files' paths. Ticking every file
+ * still sends every path, because no pick at all means "not chosen yet" and the job would ask again on its own page.
+ * Undefined only when there was no list to choose from.
+ */
 export function onlyFilesFor(meta: Metadata, selected: ReadonlySet<number>): string[] | undefined {
-  if (meta.files.length === 0 || selected.size >= meta.files.length) return undefined;
+  if (meta.files.length === 0) return undefined;
   return meta.files.filter((f) => selected.has(f.index)).map((f) => f.path);
 }

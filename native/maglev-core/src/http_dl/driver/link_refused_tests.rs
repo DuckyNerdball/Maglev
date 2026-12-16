@@ -274,14 +274,33 @@ async fn browser_cookies_alone_do_not_make_a_403_a_sign_in() {
 // ---- a link that dies in the middle of the file ----
 
 /// What the flaky server does: the first full GET sends `CUT` bytes and drops the connection, and from then on
-/// every request answers 404 until `alive` is set again. `ranges` logs the Range header of each GET.
+/// every request answers 404 (or, with `page` set, what a host sends once the link has run out) until `dead` is
+/// cleared. `ranges` logs the Range header of each GET. Ranges may be open (`bytes=N-`) or closed (`bytes=A-B`,
+/// what a part asks for).
 struct Flaky {
     dead: std::sync::atomic::AtomicBool,
+    /// What a dead link answers: `PAGE_NONE` (404), `PAGE_HTML`, `PAGE_JSON` or `PAGE_FILE200`.
+    page: std::sync::atomic::AtomicU8,
+    /// A dead link still answers the probe (`bytes=0-0`) as the file, so only the requests for bytes meet the page.
+    probe_alive: std::sync::atomic::AtomicBool,
     cut_armed: std::sync::atomic::AtomicBool,
     ranges: std::sync::Mutex<Vec<String>>,
+    len: usize,
 }
 
 const CUT: usize = 1000;
+const PAGE_NONE: u8 = 0;
+/// A sign-in page sent as 200 whatever the Range asked.
+const PAGE_HTML: u8 = 1;
+/// An API's error as 200, chunked, with no length and no ETag.
+const PAGE_JSON: u8 = 2;
+/// A server that ignores `Range` and sends file bytes as 200, chunked, with no length and no ETag: nothing proves it
+/// is the same file, and the same link answers the same way every time.
+const PAGE_FILE200: u8 = 3;
+
+fn flaky_body(len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i % 251) as u8).collect()
+}
 
 async fn flaky_answer(mut sock: TcpStream, st: Arc<Flaky>) -> std::io::Result<()> {
     use std::sync::atomic::Ordering::SeqCst;
@@ -302,51 +321,95 @@ async fn flaky_answer(mut sock: TcpStream, st: Arc<Flaky>) -> std::io::Result<()
         let (k, v) = l.split_once(':')?;
         k.trim().eq_ignore_ascii_case("range").then(|| v.trim().to_string())
     });
-    if st.dead.load(SeqCst) {
+    let len = st.len;
+    let probe = range.as_deref() == Some("bytes=0-0") && st.probe_alive.load(SeqCst);
+    if st.dead.load(SeqCst) && !probe {
+        let page = st.page.load(SeqCst);
+        if page == PAGE_FILE200 {
+            st.ranges.lock().unwrap().push(range.clone().unwrap_or_default());
+            let body = flaky_body(len);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n{:x}\r\n",
+                body.len()
+            );
+            sock.write_all(head.as_bytes()).await?;
+            sock.write_all(&body).await?;
+            sock.write_all(b"\r\n0\r\n\r\n").await?;
+            return sock.shutdown().await;
+        }
+        if page != PAGE_NONE {
+            st.ranges.lock().unwrap().push(range.clone().unwrap_or_default());
+            let head_and_body = if page == PAGE_JSON {
+                let json = r#"{"error":"link expired"}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{:x}\r\n{json}\r\n0\r\n\r\n",
+                    json.len()
+                )
+            } else {
+                let html = "<html><body>Sign in to continue</body></html>";
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n{html}",
+                    html.len()
+                )
+            };
+            sock.write_all(head_and_body.as_bytes()).await?;
+            return sock.shutdown().await;
+        }
         sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await?;
         return sock.shutdown().await;
     }
-    let body: Vec<u8> = (0..FILE_LEN).map(|i| (i % 251) as u8).collect();
+    let body = flaky_body(len);
     if range.as_deref() == Some("bytes=0-0") {
         let head = format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Length: 1\r\nContent-Range: bytes 0-0/{FILE_LEN}\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: 1\r\nContent-Range: bytes 0-0/{len}\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
         );
         sock.write_all(head.as_bytes()).await?;
         sock.write_all(&body[..1]).await?;
         return sock.shutdown().await;
     }
     st.ranges.lock().unwrap().push(range.clone().unwrap_or_default());
-    let start = range
-        .as_deref()
-        .and_then(|r| r.strip_prefix("bytes="))
-        .and_then(|r| r.strip_suffix('-'))
-        .and_then(|n| n.parse::<usize>().ok())
-        .unwrap_or(0);
-    let head = if start == 0 {
-        format!("HTTP/1.1 200 OK\r\nContent-Length: {FILE_LEN}\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n")
+    // (start, end): an open range ends at the last byte; no range is the whole file.
+    let asked = range.as_deref().and_then(|r| r.strip_prefix("bytes=")).and_then(|r| {
+        let (a, b) = r.split_once('-')?;
+        let a: usize = a.parse().ok()?;
+        let b = if b.is_empty() { None } else { Some(b.parse::<usize>().ok()?.min(len - 1)) };
+        Some((a, b))
+    });
+    let (start, end, whole) = match asked {
+        Some((0, None)) | None => (0, len - 1, true),
+        Some((a, b)) => (a, b.unwrap_or(len - 1), false),
+    };
+    let head = if whole {
+        format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n")
     } else {
         format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{}/{FILE_LEN}\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
-            FILE_LEN - start,
-            FILE_LEN - 1
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{len}\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+            end + 1 - start
         )
     };
     sock.write_all(head.as_bytes()).await?;
-    if start == 0 && st.cut_armed.swap(false, SeqCst) {
+    if whole && st.cut_armed.swap(false, SeqCst) {
         sock.write_all(&body[..CUT]).await?;
         sock.flush().await?;
         st.dead.store(true, SeqCst);
         return sock.shutdown().await;
     }
-    sock.write_all(&body[start..]).await?;
+    sock.write_all(&body[start..=end]).await?;
     sock.shutdown().await
 }
 
 async fn serve_flaky() -> (u16, Arc<Flaky>) {
+    serve_flaky_len(FILE_LEN).await
+}
+
+async fn serve_flaky_len(len: usize) -> (u16, Arc<Flaky>) {
     let st = Arc::new(Flaky {
         dead: std::sync::atomic::AtomicBool::new(false),
+        page: std::sync::atomic::AtomicU8::new(PAGE_NONE),
+        probe_alive: std::sync::atomic::AtomicBool::new(false),
         cut_armed: std::sync::atomic::AtomicBool::new(true),
         ranges: std::sync::Mutex::new(Vec::new()),
+        len,
     });
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -404,6 +467,279 @@ async fn a_download_that_is_not_a_secret_link_stays_failed_on_a_404() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A one-connection download at `path` whose resume gets `page` back, then a new link to the same file at `fresh`.
+async fn page_on_resume_case(tag: &str, page: u8, path: &str, fresh: &str) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let dir = tmpdir(tag);
+    let (port, st) = serve_flaky().await;
+    st.page.store(page, SeqCst);
+    let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
+    let url = format!("http://127.0.0.1:{port}{path}");
+    let id = d.add(&url, r#"{"segments":1}"#).unwrap().id;
+    // The connection drops after CUT bytes and the resume gets a page: never the whole file again, never deleted.
+    let snap = wait_state(&d, "needs_link").await;
+    // An expired link, also for a link whose secret query would make a lost restart ask for a sign in.
+    assert_eq!(snap["error"]["code"], "LINK_EXPIRED", "{tag}");
+    let held = snap["downloaded"].as_u64().unwrap() as usize;
+    assert!(held > 0 && held <= CUT, "{tag}: held {held}");
+    let want = flaky_body(FILE_LEN);
+    let part = std::fs::read(part_path(&dir, "a.bin")).unwrap();
+    assert_eq!(&part[..held], &want[..held], "{tag}");
+    assert_eq!(st.ranges.lock().unwrap().last().cloned().unwrap(), format!("bytes={held}-"), "{tag}");
+
+    // A new link to the same file goes on from the bytes held.
+    st.dead.store(false, SeqCst);
+    d.refresh_url(&id, &format!("http://127.0.0.1:{port}{fresh}"), "{}").await.unwrap();
+    wait_state(&d, "finished").await;
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), want, "{tag}");
+    assert_eq!(st.ranges.lock().unwrap().last().cloned().unwrap(), format!("bytes={held}-"), "{tag}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resume_answered_with_a_web_page_keeps_its_bytes_and_waits_for_a_new_link() {
+    page_on_resume_case("page-on-resume", PAGE_HTML, "/a.bin", "/a.bin?fresh=1").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_signed_link_answered_with_a_web_page_has_expired_not_asked_for_a_sign_in() {
+    page_on_resume_case("page-signed", PAGE_HTML, "/a.bin?token=old", "/a.bin?token=new").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resume_answered_with_chunked_json_keeps_its_bytes() {
+    // No length, no ETag, no page type: nothing proves the same file, so nothing is written over the bytes held.
+    page_on_resume_case("json-on-resume", PAGE_JSON, "/a.bin", "/a.bin?fresh=1").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_split_download_answered_with_a_web_page_keeps_every_part() {
+    use std::sync::atomic::Ordering::SeqCst;
+    use crate::http_dl::sidecar::{held_of, sidecar_path, Sidecar};
+    let dir = tmpdir("page-split");
+    let len = 9 * 1024 * 1024 + 123;
+    let total = len as u64;
+    let (port, st) = serve_flaky_len(len).await;
+    st.cut_armed.store(false, SeqCst);
+    st.page.store(PAGE_HTML, SeqCst);
+    st.dead.store(true, SeqCst);
+    let url = format!("http://127.0.0.1:{port}/big.bin");
+    let data = flaky_body(len);
+    // Four parts part-way, as a split download leaves them: the first done, the others at their own offsets.
+    let mut segs = super::segments::plan_split(total, 4);
+    segs[0].pos = segs[0].end + 1;
+    segs[1].pos = segs[1].start + 1000;
+    segs[3].pos = segs[3].start + 777_777;
+    let mut part = vec![0xAAu8; len];
+    for s in &segs {
+        let (a, b) = (s.start as usize, s.pos as usize);
+        part[a..b].copy_from_slice(&data[a..b]);
+    }
+    std::fs::write(part_path(&dir, "big.bin"), &part).unwrap();
+    let mut sc = Sidecar::new(&url, "big.bin", Some(total), Some("\"v1\"".into()));
+    sc.segments = segs.clone();
+    sc.save(&sidecar_path(&dir, "big.bin")).unwrap();
+
+    let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
+    let rec = DlRecord {
+        id: "dl_1".into(),
+        url: url.clone(),
+        final_url: Some(url.clone()),
+        name: "big.bin".into(),
+        folder: dir.to_string_lossy().into_owned(),
+        state: State::Downloading,
+        size: Some(total),
+        held: held_of(&segs),
+        validator: Some("\"v1\"".into()),
+        resumable: true,
+        parts_ok: true,
+        segments: 4,
+        ..DlRecord::default()
+    };
+    {
+        let mut inner = d.inner.lock();
+        inner.live.insert("dl_1".into(), Live::default());
+        inner.records.insert("dl_1".into(), rec);
+    }
+    d.clone().transfer("dl_1".into()).await;
+    let snap = wait_state(&d, "needs_link").await;
+    assert_eq!(snap["error"]["code"], "LINK_EXPIRED");
+    // Every part keeps its own offset: no fallback cut the layout down to the bytes contiguous from the start.
+    assert_eq!(Sidecar::load(&sidecar_path(&dir, "big.bin")).unwrap().segments, segs);
+    assert!(!d.inner.lock().records["dl_1"].split_off);
+    assert_eq!(snap["downloaded"].as_u64(), Some(held_of(&segs)));
+    let on_disk = std::fs::read(part_path(&dir, "big.bin")).unwrap();
+    for s in &segs {
+        let (a, b) = (s.start as usize, s.pos as usize);
+        assert!(on_disk[a..b] == data[a..b], "part {a}..{b} changed");
+    }
+
+    // A new link to the same file goes on splitting from each part's own offset.
+    st.dead.store(false, SeqCst);
+    // Only what the new link asks for counts: the requests that met the page are dropped.
+    st.ranges.lock().unwrap().clear();
+    d.refresh_url("dl_1", &format!("{url}?fresh=1"), "{}").await.unwrap();
+    wait_state(&d, "finished").await;
+    assert!(std::fs::read(dir.join("big.bin")).unwrap() == data);
+    let asked = st.ranges.lock().unwrap().clone();
+    for s in &segs[1..] {
+        assert!(asked.contains(&format!("bytes={}-{}", s.pos, s.end)), "part at {} not asked: {asked:?}", s.pos);
+    }
+    let prefix = crate::http_dl::sidecar::contiguous_prefix(&segs);
+    assert!(!asked.iter().any(|r| r == &format!("bytes={prefix}-")), "fell back: {asked:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A one-connection download whose resume gets file bytes as a 200 with no length and no ETag: it waits for a new link
+/// with its bytes, marked as a link that can't prove them.
+async fn unproven_whole_case(tag: &str) -> (PathBuf, u16, Arc<Flaky>, Arc<Downloads>, String, usize) {
+    unproven_whole_at(tag, "/a.bin", true).await
+}
+
+/// `unproven_whole_case` at `path`; `offered`: whether the snapshot offers Start over on the link it has.
+async fn unproven_whole_at(tag: &str, path: &str, offered: bool) -> (PathBuf, u16, Arc<Flaky>, Arc<Downloads>, String, usize) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let dir = tmpdir(tag);
+    let (port, st) = serve_flaky().await;
+    st.page.store(PAGE_FILE200, SeqCst);
+    let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
+    let id = d.add(&format!("http://127.0.0.1:{port}{path}"), r#"{"segments":1}"#).unwrap().id;
+    let snap = wait_state(&d, "needs_link").await;
+    assert_eq!(snap["error"]["code"], "LINK_EXPIRED", "{tag}");
+    let held = snap["downloaded"].as_u64().unwrap() as usize;
+    assert!(held > 0 && held <= CUT, "{tag}: held {held}");
+    assert!(d.inner.lock().records[&id].unproven_whole, "{tag}");
+    assert_eq!(snap["unproven_whole"], offered, "{tag}");
+    // Never written over: the part still holds the file's first bytes.
+    let part = std::fs::read(part_path(&dir, "a.bin")).unwrap();
+    assert_eq!(&part[..held], &flaky_body(FILE_LEN)[..held], "{tag}");
+    (dir, port, st, d, id, held)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_over_from_link_expired_finishes_a_file_no_link_can_prove() {
+    let (dir, _port, st, d, id, _held) = unproven_whole_case("unproven-start-over").await;
+    // Start over (the card's button runs Retry): the bytes go and the same link downloads the file from 0.
+    st.dead.store(false, std::sync::atomic::Ordering::SeqCst);
+    d.retry(&id).unwrap();
+    wait_state(&d, "finished").await;
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), flaky_body(FILE_LEN));
+    let last = st.ranges.lock().unwrap().last().cloned().unwrap();
+    assert!(last.is_empty() || last == "bytes=0-", "asked {last}");
+    assert!(!d.inner.lock().records[&id].unproven_whole);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn start_over_is_refused_for_a_signed_link_and_the_bytes_stay() {
+    use std::sync::atomic::Ordering::SeqCst;
+    // A signed link is saved without its secret, so after a restart a probe of it would fail with the bytes gone:
+    // Start over on the link it has is not offered, Retry is refused, and the bytes wait for a new link.
+    let (dir, port, st, d, id, held) = unproven_whole_at("unproven-signed", "/a.bin?token=old", false).await;
+    st.dead.store(false, SeqCst);
+    assert_eq!(d.retry(&id).unwrap_err().code, ErrorCode::InvalidState);
+    assert_eq!(d.state_of(&id), Some(State::NeedsLink));
+    assert_eq!(std::fs::read(part_path(&dir, "a.bin")).unwrap()[..held], flaky_body(FILE_LEN)[..held]);
+    // A fresh link to the same file still goes on, or starts over when it too can't prove the bytes.
+    st.page.store(PAGE_NONE, SeqCst);
+    d.refresh_url(&id, &format!("http://127.0.0.1:{port}/a.bin?token=new"), "{}").await.unwrap();
+    wait_state(&d, "finished").await;
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), flaky_body(FILE_LEN));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pasting_the_same_link_that_cannot_prove_the_file_starts_over() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let (dir, port, st, d, id, held) = unproven_whole_case("unproven-same-link").await;
+    // The same link pasted again would only meet the same answer: it starts over from 0 instead of waiting again.
+    st.page.store(PAGE_NONE, SeqCst);
+    st.dead.store(false, SeqCst);
+    d.refresh_url(&id, &format!("http://127.0.0.1:{port}/a.bin"), "{}").await.unwrap();
+    wait_state(&d, "finished").await;
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), flaky_body(FILE_LEN));
+    let asked = st.ranges.lock().unwrap().clone();
+    assert_ne!(asked.last().cloned().unwrap(), format!("bytes={held}-"), "resumed: {asked:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bare_download_whose_look_before_resume_meets_a_page_keeps_its_bytes() {
+    use std::sync::atomic::Ordering::SeqCst;
+    use crate::http_dl::sidecar::{sidecar_path, Sidecar};
+    let dir = tmpdir("bare-page");
+    let (port, st) = serve_flaky().await;
+    st.cut_armed.store(false, SeqCst);
+    st.page.store(PAGE_HTML, SeqCst);
+    st.dead.store(true, SeqCst);
+    let url = format!("http://127.0.0.1:{port}/a.bin");
+    let data = flaky_body(FILE_LEN);
+    // A record with no ETag or date (taken on the strength of equal bytes): every resume looks at the link first.
+    std::fs::write(part_path(&dir, "a.bin"), &data[..CUT]).unwrap();
+    let mut sc = Sidecar::new(&url, "a.bin", Some(FILE_LEN as u64), None);
+    sc.set_single_pos(CUT as u64);
+    sc.save(&sidecar_path(&dir, "a.bin")).unwrap();
+    let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
+    let rec = DlRecord {
+        id: "dl_1".into(),
+        url: url.clone(),
+        final_url: Some(url.clone()),
+        name: "a.bin".into(),
+        folder: dir.to_string_lossy().into_owned(),
+        state: State::Downloading,
+        size: Some(FILE_LEN as u64),
+        held: CUT as u64,
+        validator: None,
+        resumable: true,
+        segments: 1,
+        ..DlRecord::default()
+    };
+    {
+        let mut inner = d.inner.lock();
+        inner.live.insert("dl_1".into(), Live::default());
+        inner.records.insert("dl_1".into(), rec);
+    }
+    d.clone().transfer("dl_1".into()).await;
+    let snap = wait_state(&d, "needs_link").await;
+    assert_eq!(snap["error"]["code"], "LINK_EXPIRED");
+    assert_eq!(snap["downloaded"].as_u64(), Some(CUT as u64));
+    // A page is a real page: the bytes stay for a new link, and the same link pasted again would not start over.
+    assert!(!d.inner.lock().records["dl_1"].unproven_whole);
+    assert_eq!(std::fs::read(part_path(&dir, "a.bin")).unwrap()[..CUT], data[..CUT]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fresh_split_that_meets_a_page_falls_back_for_this_run_only() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let dir = tmpdir("fresh-split-page");
+    let len = 9 * 1024 * 1024 + 123;
+    let (port, st) = serve_flaky_len(len).await;
+    st.cut_armed.store(false, SeqCst);
+    st.page.store(PAGE_HTML, SeqCst);
+    st.dead.store(true, SeqCst);
+    // The probe sees the file; every request for its bytes gets a sign-in page.
+    st.probe_alive.store(true, SeqCst);
+    let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
+    let id = d.add(&format!("http://127.0.0.1:{port}/big.bin"), r#"{"segments":4}"#).unwrap().id;
+    let snap = wait_state(&d, "error").await;
+    // Nothing was written, so one connection judged the page as a first request does: not a file, nothing kept.
+    assert_eq!(snap["error"]["code"], "NOT_A_FILE");
+    // The part goes just after the state changes.
+    let t0 = Instant::now();
+    while part_path(&dir, "big.bin").exists() {
+        assert!(t0.elapsed() < Duration::from_secs(5), "the part file stayed");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // The parts did ask for their ranges before the fallback.
+    assert!(st.ranges.lock().unwrap().iter().any(|r| r.starts_with("bytes=") && r.contains('-') && !r.ends_with('-')));
+    // Splitting is not turned off for good: a page says nothing about whether the file can be split.
+    assert!(!d.inner.lock().records[&id].split_off);
+    let saved = std::fs::read_to_string(dir.join("maglev-downloads.json")).unwrap_or_default();
+    assert!(!saved.contains("\"split_off\":true"), "{saved}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn converted_name_ends_in_its_extension_whatever_the_link_or_caller_named_it() {
     let mp3 = |n: &str| with_extension(n, "mp3");
@@ -418,7 +754,7 @@ fn converted_name_ends_in_its_extension_whatever_the_link_or_caller_named_it() {
     assert_eq!(with_extension("Song.Opus", "opus"), "Song.opus");
     assert_eq!(convert_ext(Some("opus")), Some("opus"));
     assert_eq!(convert_ext(Some("mp3")), Some("mp3"));
-    assert_eq!(convert_ext(Some("m4a")), None);
+    assert_eq!(convert_ext(Some("m4a")), Some("m4a"));
     assert_eq!(convert_ext(None), None);
 }
 
@@ -460,6 +796,46 @@ async fn mp3_download_is_named_mp3_even_from_an_mp4_link() {
     let snap = wait_state(&d, "verifying").await;
     assert_eq!(snap["name"], "a.mp3");
     assert!(dir.join("a.mp3.part").is_file());
+}
+
+#[test]
+fn m4a_is_a_tag_post_step_that_knows_a_plain_sound_file() {
+    // A plain file is the sound itself: if the tags can't be written it is kept as it is.
+    let plain = parse_options(r#"{"audio_format":"m4a"}"#).unwrap();
+    assert!(plain.extract_audio);
+    assert!(plain.audio_as_is);
+    // The sound of a video or of a stream is copied out first, as before.
+    let video = parse_options(r#"{"audio_format":"m4a","extract_audio":true}"#).unwrap();
+    assert!(video.extract_audio && !video.audio_as_is);
+    let stream = parse_options(r#"{"audio_format":"m4a","stream":{"kind":"hls","variant_id":"v1"}}"#).unwrap();
+    assert!(stream.extract_audio && !stream.audio_as_is);
+    // The flag is the engine's own, never taken from the caller.
+    assert!(!parse_options(r#"{"audio_as_is":true}"#).unwrap().audio_as_is);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m4a_download_waits_for_its_tags_with_album_and_track() {
+    let dir = tmpdir("m4a_tags");
+    let port = serve().await;
+    let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
+    let opts = r#"{"segments":1,"audio_format":"m4a","name":"Song.mp4","audio_title":"T","audio_artist":"A","audio_album":"Al","audio_track":4,"audio_track_total":12,"headers":{"User-Agent":"PageUA/1","Referer":"https://page.test/v","Origin":"https://page.test","Cookies":[{"host":"127.0.0.1","cookie":"sid=abc"}]}}"#;
+    d.add(&format!("http://127.0.0.1:{port}/a.mp4"), opts).unwrap();
+    let snap = wait_state(&d, "verifying").await;
+    assert_eq!(snap["name"], "Song.m4a");
+    assert_eq!(snap["extract_audio"], true);
+    assert_eq!(snap["mux_needed"], true);
+    assert_eq!(snap["audio_convert"]["format"], "m4a");
+    assert_eq!(snap["audio_convert"]["album"], "Al");
+    assert_eq!(snap["audio_convert"]["track"], 4);
+    assert_eq!(snap["audio_convert"]["track_total"], 12);
+    assert_eq!(snap["audio_convert"]["as_is"], true);
+    assert!(dir.join("Song.m4a.part").is_file());
+}
+
+#[test]
+fn a_record_saved_before_m4a_tags_still_loads() {
+    let old: AudioConvert = serde_json::from_str(r#"{"format":"opus","kbps":0,"title":"T","artist":"A","cover_path":""}"#).unwrap();
+    assert_eq!((old.album.as_str(), old.track, old.track_total, old.as_is), ("", 0, 0, false));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

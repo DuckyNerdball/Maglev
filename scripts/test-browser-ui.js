@@ -246,7 +246,7 @@ async function main() {
     }
     {
       const idx = read('utils/filters/index.ts');
-      check('wiring: Update now asks native first and sends no catalog request when Wi-Fi-only or VPN-only forbids it (BLOCKED)', /const res = await filtersUpdateNow\(\);\s*if \(!res\.ok && res\.code === 'BLOCKED'\) return res;\s*await refreshUboCatalog\(catalogFeed\)/.test(idx) && !/Promise\.all\(\[refreshUboCatalog/.test(idx));
+      check('wiring: Update now asks native first and sends no catalog request when Wi-Fi-only or VPN-only forbids it (BLOCKED)', /const res = await filtersUpdateNow\(opts\.background === true\);\s*if \(!res\.ok && \(res\.code === 'BLOCKED' \|\| res\.code === 'WAITS_FOR_BROWSER'\)\) return res;\s*await refreshUboCatalog\(catalogFeed\)/.test(idx) && !/Promise\.all\(\[refreshUboCatalog/.test(idx));
       const kt = (f) => read('modules/maglev-engine/android/src/main/java/com/maglev/engine/browser/' + f);
       check('wiring: a catalog list\'s first download may have a wider share of unreadable lines (uBO URL tracking list is 6.7%), later copies are held to the copy in use', /FIRST_CATALOG_UNREADABLE = 0\.25/.test(kt('filters/FilterStore.kt')) && /firstCatalog = old == null && list\.pinnedFirst/.test(kt('filters/FilterStore.kt')));
       {
@@ -326,8 +326,8 @@ async function main() {
   }
   check('stream links are told by path', sc.streamKindOfLink('https://a.test/x/v.m3u8?t=1') === 'hls' && sc.streamKindOfLink('https://a.test/v.MPD#x') === 'dash' && sc.streamKindOfLink('https://a.test/v.mp4') === null && sc.streamKindOfLink('https://a.test/m3u8/file.zip') === null);
   check('add download sends an IS_STREAM answer to the stream sheet', /'IS_STREAM'/.test(read('app/add-download.tsx')));
-  check('a probe answer that lands after the save sheet closed is dropped', /const mine = \+\+token\.current;\s*if \(!url \|\| !target\) return;/.test(read('components/browser/FoundDownload.tsx')));
-  check('a playlist handed from the save sheet keeps its referer and user agent', /openStreamFor\(t\.url, kind, \{[^}]*referer: t\.referer, userAgent: t\.userAgent/.test(read('app/browser.tsx')) && /openStreamFor\(e\.url, streamKind, \{[^}]*referer: e\.referer, userAgent: e\.userAgent/.test(read('app/browser.tsx')));
+  check('a probe answer that lands after the save sheet closed is dropped', /const mine = \+\+token\.current;\s*if \(!url \|\| !target\) \{[^}]*setPhase\('probing'\);\s*return;\s*\}/.test(read('components/browser/FoundDownload.tsx')));
+  check('a playlist handed from the save sheet keeps its referer and user agent', /openStreamFor\(t\.url, kind, \{[^}]*referer: t\.referer, noReferer: t\.noReferer, userAgent: t\.userAgent/.test(read('app/browser.tsx')) && /openStreamFor\(e\.url, streamKind, \{[^}]*referer: e\.referer, noReferer: e\.noReferer, userAgent: e\.userAgent/.test(read('app/browser.tsx')));
   check('add download probes streams and opens the stream sheet', /streamKindOfLink\(input\)/.test(read('app/add-download.tsx')) && /<StreamSheet item=\{streamItem\}/.test(read('app/add-download.tsx')));
   check('no height falls back to bandwidth tiers', sc.qualityName(blind[0], blind) === 'Low quality' && sc.qualityName(blind[1], blind) === 'Medium quality' && sc.qualityName(blind[2], blind) === 'High quality' && sc.qualityName(blind[0], [blind[0]]) === 'Medium quality');
   const tr = [{ id: 't1', lang: 'en', name: 'English', bandwidth: null }, { id: 't2', lang: 'fr', name: null, bandwidth: null }, { id: 't3', lang: null, name: null, bandwidth: null }];

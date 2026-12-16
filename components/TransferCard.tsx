@@ -10,14 +10,14 @@ import { formatEta } from "../utils/rates";
 import { PixelIcon } from "./PixelIcon";
 import { IconButton, PressableScale, ProgressBar, ProgressTone } from "./ui";
 import { useMotion } from "./ui/useMotion";
-import { torrentBoosting, torrentCardAction, torrentProgressPercent, torrentStatus, type TorrentCardAction } from "./transfers/model";
+import { hasMissingFiles, torrentBoosting, torrentCardAction, torrentProgressPercent, torrentStatus, type TorrentCardAction } from "./transfers/model";
 import { useBlockContext } from "../utils/blocks/useActiveBlocks";
 import { cardCanPlay } from "./detail/play";
 import { playCopy } from "../constants/copy";
 import { maglevEngine } from "maglev-engine";
 import { useRouter } from "expo-router";
 import { SwipeRow } from "./transfers/SwipeRow";
-import { swipePlan } from "./transfers/swipe";
+import { swipePlan, SELECT_HOLD_MS } from "./transfers/swipe";
 import { SubtitleCardIcon } from "./subtitles/SubtitleCardIcon";
 import { sameCardIcon, type CardIconModel } from "./subtitles/flow";
 import { torrentCardGlyph } from "../utils/cardIcon";
@@ -77,6 +77,9 @@ export interface TransferCardProps {
 }
 
 function toneFor(t: TransferTelemetry): ProgressTone {
+  // Files deleted outside Maglev: the bar still counts the bytes checked before the delete, so it never shows the
+  // finished colour while it waits for the fix.
+  if (hasMissingFiles(t)) return "paused";
   switch (t.state) {
     case "SEEDING":
     case "COMPLETED":
@@ -183,6 +186,7 @@ function TransferCardImpl({
       <PressableScale
         onPress={() => onPress(t.id)}
         onLongPress={() => onLongPress(t.id)}
+        delayLongPress={SELECT_HOLD_MS}
         scaleTo={0.99}
         accessibilityRole="button"
         accessibilityLabel={a11yLabel}
@@ -359,6 +363,7 @@ function sameCard(a: TransferCardProps, b: TransferCardProps): boolean {
     x.readyFiles?.ready === y.readyFiles?.ready &&
     x.takingOver === y.takingOver &&
     x.allSkipped === y.allSkipped &&
+    x.missingFiles === y.missingFiles &&
     x.finishedAt === y.finishedAt
   );
 }

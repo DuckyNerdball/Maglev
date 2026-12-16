@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useMaglevEngine } from '../../context/EngineContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
-import { Banner, Button, Chip, EmptyBlock, Screen, Sheet } from '../../components/ui';
+import { Banner, Button, ButtonPair, Chip, EDGES_NO_BOTTOM, EmptyBlock, Screen, Sheet } from '../../components/ui';
 import { FeedItemRow } from '../../components/feeds/FeedItemRow';
 import { NewFeedSheet } from '../../components/feeds/NewFeedSheet';
 import { MobileDataSheet } from '../../components/search/MobileDataSheet';
@@ -29,7 +29,7 @@ import {
 } from '../../utils/feeds';
 import { syncFeedAutomationToNative } from '../../utils/prefs/feedAutomation';
 import { banners, empty } from '../../constants/copy';
-import { RefreshTrain } from '../../components/transfers/RefreshTrain';
+import { RefreshTrain, renderRefreshScroll } from '../../components/transfers/RefreshTrain';
 import { DEBRID_SERVICES, useDebridAccounts, usableServices } from '../../utils/debridAccounts';
 import { peerReadAllowed, unusableDefault } from '../../utils/debridAdd';
 
@@ -67,7 +67,6 @@ export default function FeedsScreen() {
   const [states, setStates] = useState<Record<string, FeedState>>({});
   const [selected, setSelected] = useState<string>(ALL);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [seen, setSeen] = useState<Record<string, string[]>>(() => loadSeen());
   const [sessionAdded, setSessionAdded] = useState<Set<string>>(() => new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -147,9 +146,7 @@ export default function FeedsScreen() {
 
   const onRefresh = useCallback(async () => {
     lastRefresh.current = Date.now();
-    setRefreshing(true);
     await refreshAll(feeds);
-    setRefreshing(false);
   }, [feeds, refreshAll]);
 
   const addFeed = useCallback(
@@ -302,8 +299,10 @@ export default function FeedsScreen() {
       <NewFeedSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} onSubmit={addFeed} />
       <Sheet visible={!!removing} onClose={() => setRemoving(null)} title={`Remove ${removing?.name ?? 'feed'}?`} subtitle="Torrents you already added stay in your list.">
         <View style={styles.stack}>
-          <Button label="Remove feed" variant="danger" fullWidth onPress={() => removing && removeFeed(removing)} />
-          <Button label="Cancel" variant="ghost" fullWidth onPress={() => setRemoving(null)} />
+          <ButtonPair>
+            <Button label="Remove feed" variant="danger" fullWidth onPress={() => removing && removeFeed(removing)} />
+            <Button label="Cancel" variant="ghost" fullWidth onPress={() => setRemoving(null)} />
+          </ButtonPair>
         </View>
       </Sheet>
       <MobileDataSheet
@@ -320,7 +319,7 @@ export default function FeedsScreen() {
 
   if (feeds.length === 0) {
     return (
-      <Screen title="Feeds">
+      <Screen title="Feeds" edges={EDGES_NO_BOTTOM}>
         <EmptyBlock
           icon="feeds"
           title={empty.feeds.none.title}
@@ -346,6 +345,7 @@ export default function FeedsScreen() {
             body={states[f.id]?.error}
             actionLabel="Retry"
             onAction={() => void loadOne(f)}
+            actionBeside
           />
         </View>
       ))}
@@ -353,7 +353,7 @@ export default function FeedsScreen() {
   );
 
   return (
-    <Screen title="Feeds">
+    <Screen title="Feeds" edges={EDGES_NO_BOTTOM}>
       <View style={styles.sub}>
         <Text style={styles.subText} accessibilityLiveRegion="polite">
           {`${feeds.length} ${feeds.length === 1 ? 'feed' : 'feeds'} · ${newCount} new`}
@@ -384,7 +384,7 @@ export default function FeedsScreen() {
           <Button label="Remove feed" variant="danger" onPress={() => setRemoving(selectedFeed)} />
         </View>
       ) : null}
-      <RefreshTrain refreshing={refreshing} />
+      <RefreshTrain onRefresh={onRefresh}>
       <FlatList
         data={items}
         keyExtractor={(i) => `${i.feedId}:${i.id}`}
@@ -398,14 +398,13 @@ export default function FeedsScreen() {
           )
         }
         contentContainerStyle={styles.list}
-        refreshControl={
-          // The platform spinner is invisible: the Maglev train above the list is the indicator, as in Transfers.
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['transparent']} progressBackgroundColor="transparent" tintColor="transparent" />
-        }
+        // The pull is the train's own gesture, as in Transfers; this scroll view lets it start at the top.
+        renderScrollComponent={renderRefreshScroll}
         keyboardShouldPersistTaps="handled"
         initialNumToRender={12}
         windowSize={7}
       />
+      </RefreshTrain>
       {sheet}
     </Screen>
   );

@@ -279,7 +279,7 @@ async function runSource(
   // Settles when the controller aborts, even if a fetch ignores the signal.
   let gateListener: (() => void) | undefined;
   const gate = new Promise<never>((_, reject) => {
-    const fire = () => reject(timedOut ? new ProviderError('timeout', `No answer in ${Math.round((waitMs / 1000) * 10) / 10}s`) : new ProviderError('cancelled', 'Cancelled'));
+    const fire = () => reject(timedOut ? new ProviderError('timeout', `No answer in ${Math.round((waitMs / 1000) * 10) / 10}s`) : new ProviderError('cancelled', 'Canceled'));
     if (controller.signal.aborted) fire();
     else {
       gateListener = fire;
@@ -315,7 +315,7 @@ async function runSource(
     return finish(rows.length ? 'done' : 'empty', rows);
   } catch (e) {
     if (e instanceof ProviderError) {
-      if (e.kind === 'cancelled') return finish('error', [], 'Cancelled');
+      if (e.kind === 'cancelled') return finish('error', [], 'Canceled');
       if (e.kind === 'challenge') return finish('blocked', [], 'Blocked by a bot check');
       recordFailure(src.id);
       if (e.kind === 'timeout') return finish('timeout', [], e.message);

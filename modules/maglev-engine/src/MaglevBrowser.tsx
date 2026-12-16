@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Platform, requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
-import { StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 /**
@@ -31,6 +31,8 @@ export type FoundItem = {
   pageTitle: string;
   /** Referer header of the intercepted network request (e.g. an embedded player iframe), when captured. */
   referer?: string | null;
+  /** A typed file address: a download of it sends no Referer, even though another page was showing. */
+  noReferer?: boolean;
   /** User-Agent header of the intercepted network request (or the WebView's active UA), when captured. */
   userAgent?: string | null;
   /**
@@ -61,6 +63,10 @@ export type BrowserPageEvent = {
   visitExempt?: boolean;
   /** The last main-frame load was refused for its certificate (the page shown is the one before it). */
   sslRefused?: boolean;
+  /** The last main-frame load failed and no page came; stays true until the next load starts. */
+  loadFailed?: boolean;
+  /** The current load has a page on screen. False from the start of a load, and for a failed one. */
+  committed?: boolean;
 };
 
 /**
@@ -68,6 +74,13 @@ export type BrowserPageEvent = {
  * null when Maglev can't tell which). `couldntStart`: the first filter engine didn't come within two compile budgets.
  */
 export type BrowserBlockedPageEvent = { url: string; reason: 'list' | 'couldntStart'; list: string | null };
+
+/**
+ * A main-frame load failed. `notFound`: the name doesn't exist; `redirectNotFound`: a site sent you to a name that doesn't;
+ * `offline`: no connection; `timeout`: the site took too long; `refused`: the site didn't accept the connection; `other`.
+ */
+export type BrowserLoadErrorKind = 'notFound' | 'redirectNotFound' | 'offline' | 'timeout' | 'refused' | 'other';
+export type BrowserLoadErrorEvent = { url: string; kind: BrowserLoadErrorKind };
 
 export type BrowserFoundEvent = { items: FoundItem[] };
 /** `page` is the count for this page load; `total` is the count since the browser opened. */
@@ -81,6 +94,8 @@ export type BrowserDownloadRequestEvent = {
   name: string | null;
   userAgent: string;
   referer: string | null;
+  /** The address was typed or opened by Maglev with no Referer: the tab's previous page asked for nothing, so no Referer goes with the file. */
+  noReferer?: boolean;
   /** The page built this file itself (a blob or data link): `url` is a one-off address on this phone for the finished copy. */
   handed?: boolean;
   /** The file is an installer or script, so the save sheet warns. Set for page-built files only. */
@@ -137,6 +152,11 @@ export type MaglevBrowserProps = {
    */
   urlSource?: 'typed' | 'link';
   /**
+   * The Referer for the first load of `url`: the page that opened this tab. Sent only with that address (also when a
+   * reload or the https try loads it again), and never on a move from https to http. Absent for a typed address.
+   */
+  referrer?: string;
+  /**
    * The tab this view shows. When the view is destroyed it keeps the page's back/forward list and scroll
    * position in memory under this id; a later view with the same id restores it instead of loading `url`.
    */
@@ -192,6 +212,7 @@ export type MaglevBrowserProps = {
   onMediaHit?: (e: BrowserMediaHitEvent) => void;
   onReloadState?: (e: BrowserReloadStateEvent) => void;
   onBlockedPage?: (e: BrowserBlockedPageEvent) => void;
+  onLoadError?: (e: BrowserLoadErrorEvent) => void;
 };
 
 export type MaglevBrowserRef = {
@@ -230,6 +251,7 @@ type NativeEvent<T> = { nativeEvent: T };
 type NativeProps = {
   url?: string;
   urlSource?: 'typed' | 'link';
+  referrer?: string;
   tabId?: string;
   active?: boolean;
   popupPolicy?: 'ask' | 'block' | 'allow';
@@ -269,6 +291,8 @@ type NativeProps = {
   onMediaHit?: (e: NativeEvent<BrowserMediaHitEvent>) => void;
   onReloadState?: (e: NativeEvent<BrowserReloadStateEvent>) => void;
   onBlockedPage?: (e: NativeEvent<BrowserBlockedPageEvent>) => void;
+  onLoadError?: (e: NativeEvent<BrowserLoadErrorEvent>) => void;
+  onNoWebView?: (e: NativeEvent<object>) => void;
 };
 
 let Native: any = null;
@@ -285,9 +309,142 @@ const NativeBrowser: React.ComponentType<NativeProps & React.RefAttributes<Magle
   browserAvailable ? requireNativeViewManager<NativeProps>('MaglevEngine', 'MaglevBrowserView') : null;
 
 const NOT_AVAILABLE = "The browser isn't available in this build.";
+/** The screens show their own copy first (constants/copy.ts `noWebView`); this is the last guard. */
+const NO_WEBVIEW = "Maglev's browser needs Android System WebView or Chrome.";
+
+/**
+ * False when this phone has no working WebView: Chrome and Android System WebView are both turned off or broken (seen on
+ * Android 7 to 9, where Chrome provides it). Then the native view can't be made, so nothing that needs a WebView may
+ * mount: the browser, its sign-in tab and the Cloudflare check. Downloads, torrents and video links don't need one.
+ * True where there is no such answer (web, the dev simulator, an older build). Sync and cheap: Kotlin keeps the answer.
+ */
+export function webViewAvailable(): boolean {
+  if (viewFailed) return false;
+  try {
+    if (typeof Native?.webViewAvailable !== 'function') return true;
+    return Native.webViewAvailable() !== false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Asks Kotlin to probe the WebView again on the main thread, even after a load failure was kept, and clears the kept
+ * answer on both sides when it now works. Resolves the fresh answer; never throws.
+ */
+export async function recheckWebView(): Promise<boolean> {
+  try {
+    if (typeof Native?.recheckWebView !== 'function') return webViewAvailable();
+    const ok = (await Native.recheckWebView()) === true;
+    if (ok) viewFailed = false;
+    return ok;
+  } catch {
+    return webViewAvailable();
+  }
+}
+
+/** A browser view reported that its WebView couldn't be made in this run (native keeps the same answer). */
+let viewFailed = false;
+const webViewListeners = new Set<() => void>();
+
+function markNoWebView() {
+  if (viewFailed) return;
+  viewFailed = true;
+  for (const l of webViewListeners) {
+    try {
+      l();
+    } catch {
+      // A screen that went away.
+    }
+  }
+}
+
+// The first WebView check runs a moment after start (`onWebViewChanged`); screens that mounted before it read an open
+// answer, so an unavailable result is pushed to them here.
+try {
+  Native?.addListener?.('onWebViewChanged', (p: { available?: boolean }) => {
+    if (p?.available === false) markNoWebView();
+  });
+} catch {
+  // No events without the native module.
+}
+
+/**
+ * `webViewAvailable()` as React state. Read again when Maglev comes back to the front (the person may have turned
+ * Chrome or Android System WebView on in Settings) and when a browser view reports that it couldn't make its WebView.
+ */
+export function useWebViewAvailable(): boolean {
+  const [ok, setOk] = React.useState(webViewAvailable);
+  React.useEffect(() => {
+    let alive = true;
+    const recheck = () => setOk(webViewAvailable());
+    // A kept failure is asked again on the main thread when Maglev returns to the front.
+    const reprobe = () => {
+      if (webViewAvailable()) return;
+      void recheckWebView().then((v) => {
+        if (alive && v) setOk(true);
+      });
+    };
+    webViewListeners.add(recheck);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') {
+        recheck();
+        reprobe();
+      }
+    });
+    recheck();
+    return () => {
+      alive = false;
+      webViewListeners.delete(recheck);
+      sub.remove();
+    };
+  }, []);
+  return ok;
+}
+
+/**
+ * Whether only a new process can bring the browser back: `none` (no), `ready` (yes, and Maglev can restart now) or
+ * `busy` (yes, but downloads, seeding or a video job are running, so Maglev won't restart itself). A WebView class that
+ * broke while no WebView was turned on stays broken until the process ends. `none` where there is no answer.
+ */
+export type WebViewRestartState = 'none' | 'ready' | 'busy';
+
+export function webViewRestartState(): WebViewRestartState {
+  try {
+    if (typeof Native?.webViewRestartState !== 'function') return 'none';
+    const s = Native.webViewRestartState();
+    return s === 'ready' || s === 'busy' ? s : 'none';
+  } catch {
+    return 'none';
+  }
+}
+
+/**
+ * Ends Maglev's process and opens it again, only while nothing is running. Resolves only on refusal: `BUSY` when
+ * downloads started meanwhile, `FAILED` when the restart couldn't start. Never throws.
+ */
+export async function restartMaglev(): Promise<{ ok: boolean; code?: 'BUSY' | 'FAILED' }> {
+  try {
+    if (typeof Native?.restartMaglev !== 'function') return { ok: false, code: 'FAILED' };
+    const r = await Native.restartMaglev();
+    return r?.code === 'BUSY' ? { ok: false, code: 'BUSY' } : { ok: false, code: 'FAILED' };
+  } catch {
+    return { ok: false, code: 'FAILED' };
+  }
+}
+
+/** Opens the system page of Chrome or Android System WebView (whichever is installed), else the list of apps. */
+export async function openWebViewSettings(): Promise<boolean> {
+  try {
+    if (typeof Native?.openWebViewSettings !== 'function') return false;
+    return (await Native.openWebViewSettings()) === true;
+  } catch {
+    return false;
+  }
+}
 
 export const MaglevBrowser = React.forwardRef<MaglevBrowserRef, MaglevBrowserProps>(function MaglevBrowser(
-  { onPage, onFound, onBlockedCount, onDownloadRequest, onMagnet, onRefused, onCrashed, onPageNote, onNewWindow, onPopupRequest, onPopupBlocked, onLongPress, onFindResult, onMediaHit, onReloadState, onBlockedPage, ...rest },
+  { onPage, onFound, onBlockedCount, onDownloadRequest, onMagnet, onRefused, onCrashed, onPageNote, onNewWindow, onPopupRequest, onPopupBlocked, onLongPress, onFindResult, onMediaHit, onReloadState, onBlockedPage, onLoadError, ...rest },
   ref,
 ) {
   const nativeRef = React.useRef<MaglevBrowserRef | null>(null);
@@ -321,10 +478,13 @@ export const MaglevBrowser = React.forwardRef<MaglevBrowserRef, MaglevBrowserPro
     [],
   );
 
-  if (!NativeBrowser) {
+  // The answer can turn false once the WebView's first load failed, and then the view must not mount again.
+  const hasWebView = useWebViewAvailable();
+  const noWebView = NativeBrowser != null && !hasWebView;
+  if (!NativeBrowser || noWebView) {
     return (
       <View style={[styles.fallback, rest.style]}>
-        <Text style={styles.fallbackText}>{NOT_AVAILABLE}</Text>
+        <Text style={styles.fallbackText}>{noWebView ? NO_WEBVIEW : NOT_AVAILABLE}</Text>
       </View>
     );
   }
@@ -348,6 +508,8 @@ export const MaglevBrowser = React.forwardRef<MaglevBrowserRef, MaglevBrowserPro
       onMediaHit={onMediaHit ? (e) => onMediaHit(e.nativeEvent) : undefined}
       onReloadState={onReloadState ? (e) => onReloadState(e.nativeEvent) : undefined}
       onBlockedPage={onBlockedPage ? (e) => onBlockedPage(e.nativeEvent) : undefined}
+      onLoadError={onLoadError ? (e) => onLoadError(e.nativeEvent) : undefined}
+      onNoWebView={markNoWebView}
     />
   );
 });
@@ -369,6 +531,8 @@ export type FilterErrorCode =
   | 'INVALID_STATE'
   | 'INVALID_ARGUMENT'
   | 'ENGINE_UNAVAILABLE'
+  | 'NO_WEBVIEW'
+  | 'WAITS_FOR_BROWSER'
   | 'INTERNAL';
 
 export type FilterResult<T> = ({ ok: true } & T) | { ok: false; code: FilterErrorCode; message: string };
@@ -402,6 +566,8 @@ export type FilterStatus = {
   reverted: string[] | null;
   revertCount: number;
   lastUpdate: FilterUpdateResult | null;
+  /** No engine was started: this phone (no working WebView, or 2 GB) loads it when the browser first opens. */
+  loadsWithBrowser?: boolean;
 };
 
 export type FilterConfig = {
@@ -431,8 +597,11 @@ async function call<T>(name: string, ...args: unknown[]): Promise<FilterResult<T
 /** The lists switched on and the addresses added before 1.4. Native applies them 500 ms after the last call. */
 export const filtersConfigure = (config: FilterConfig) => call<FilterStatus>('filtersConfigure', config);
 export const filtersStatus = () => call<FilterStatus>('filtersStatus');
-/** Update now: every list that is on, the checks, one compile and the canaries. Resolves when it ends. */
-export const filtersUpdateNow = () => call<{ result: FilterUpdateResult }>('filtersUpdateNow');
+/**
+ * Update now: every list that is on, the checks, one compile and the canaries. Resolves when it ends. `background` is
+ * true only for the automatic daily check, so a low-memory phone doesn't load the engine for a run nobody asked for.
+ */
+export const filtersUpdateNow = (background = false) => call<{ result: FilterUpdateResult }>('filtersUpdateNow', background);
 
 /** Every change of the filter engine's status. Returns the unsubscribe; a no-op without the native module. */
 export function addFilterStatusListener(listener: (s: FilterStatus) => void): () => void {

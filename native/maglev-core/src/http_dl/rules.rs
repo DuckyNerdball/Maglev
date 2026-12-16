@@ -99,13 +99,31 @@ pub fn url_looks_like_file(url: &str) -> bool {
     )
 }
 
-fn is_html(content_type: Option<&str>) -> bool {
+/// A web page: HTML or XHTML. Never the file, whatever the link looks like (an HTML file download is rare).
+pub fn is_page(content_type: Option<&str>) -> bool {
     content_type
         .map(|c| {
             let c = c.trim().to_ascii_lowercase();
             c.starts_with("text/html") || c.starts_with("application/xhtml")
         })
         .unwrap_or(false)
+}
+
+/// An answer that does not look like file bytes: a page, any text, JSON (an API's `{"error": ...}`), XML (an S3 or
+/// CDN error), or no type at all. Only used on an answer to a resume, where the probe already said what the file is: a host whose link ran
+/// out answers with one of these, often as 200 and often with no length or validator.
+pub fn not_a_file(content_type: Option<&str>) -> bool {
+    let Some(c) = content_type else {
+        return true;
+    };
+    let main = c.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    main.is_empty()
+        || is_page(Some(main.as_str()))
+        || main.starts_with("text/")
+        || main == "application/json"
+        || main.ends_with("+json")
+        || main == "application/xml"
+        || main.ends_with("+xml")
 }
 
 /// An HLS or DASH playlist, by its type or by the end of the link's path.
@@ -123,7 +141,7 @@ pub fn classify_probe(status: u16, h: &Headers, url: &str) -> ProbeVerdict {
     match status {
         200 | 206 => {
             // A web page is never the file, whatever the URL looks like (an HTML file download is rare).
-            if is_html(h.content_type.as_deref()) {
+            if is_page(h.content_type.as_deref()) {
                 return ProbeVerdict::Html;
             }
             if is_playlist(h.content_type.as_deref(), url) {
@@ -232,6 +250,11 @@ pub fn judge_response(status: u16, h: &Headers, held: u64, total: Option<u64>, r
 /// Judges the response to a GET against what the probe taught us (`total` and `validator` as stored).
 /// A page instead of the file is `NotAFile`; a fresh 200 whose length or validator differs from the probe is a
 /// changed file. A header the GET does not send cannot be compared and is let through.
+///
+/// A 200 to a resume empties the part file and starts over, so it is taken only when it can still be the same file:
+/// a length or validator that differs from the stored one is a changed file instead, and the bytes held stay until
+/// the user picks Start over. The driver asks `resume_met_a_page` first, which sends every such 200 that does not
+/// carry another validator to a new link instead. A server that ignores `Range` and sends the same file again still starts over.
 pub fn judge_get(
     status: u16,
     h: &Headers,
@@ -241,26 +264,140 @@ pub fn judge_get(
     ranged: bool,
 ) -> Reply {
     let reply = judge_response(status, h, held, total, ranged);
+    // Writing from 0 over bytes already held needs proof that it is the same file; with nothing held, only a header
+    // that disagrees stops it.
+    let same_file = || if held > 0 { proves_same_file(h, total, validator) } else { may_be_same_file(h, total, validator) };
     let offset = match &reply {
         Reply::Body { offset, .. } => *offset,
+        Reply::Event(Event::Got200OnResume) if !same_file() => return Reply::Event(Event::ValidatorChanged),
         _ => return reply,
     };
-    if is_html(h.content_type.as_deref()) {
+    if is_page(h.content_type.as_deref()) {
         return Reply::Event(Event::NotAFile);
     }
-    if offset == 0 {
-        if let (Some(a), Some(b)) = (total, h.content_length) {
-            if a != b {
-                return Reply::Event(Event::ValidatorChanged);
-            }
-        }
-        if let (Some(a), Some(b)) = (validator, pick_validator(h.etag.as_deref(), h.last_modified.as_deref())) {
-            if a != b {
-                return Reply::Event(Event::ValidatorChanged);
-            }
-        }
+    if offset == 0 && !same_file() {
+        return Reply::Event(Event::ValidatorChanged);
     }
     reply
+}
+
+/// A whole-file answer still matches the stored size and validator. A header the answer does not send, or a value
+/// never stored, cannot be compared and counts as a match.
+fn may_be_same_file(h: &Headers, total: Option<u64>, validator: Option<&str>) -> bool {
+    if let (Some(a), Some(b)) = (total, h.content_length) {
+        if a != b {
+            return false;
+        }
+    }
+    validator.is_none_or(|v| validator_matches(h, v) != Some(false))
+}
+
+/// A whole-file answer proves it is the stored file: every value stored is sent back and equal. Starting over
+/// empties the part file, so a missing header is no proof (an expired link's chunked JSON or plain text error has no
+/// length and no ETag), and a record with nothing stored to compare has no proof either.
+fn proves_same_file(h: &Headers, total: Option<u64>, validator: Option<&str>) -> bool {
+    if total.is_none() && validator.is_none() {
+        return false;
+    }
+    if total.is_some() && h.content_length != total {
+        return false;
+    }
+    validator.is_none_or(|v| validator_matches(h, v) == Some(true))
+}
+
+/// A stored validator is a strong ETag or a date (`pick_validator`). A quoted one is an ETag and is compared with the
+/// answer's ETag (a weak `W/` mark is dropped, since a CDN in front of the server adds it to the same tag). An
+/// unquoted one may be a date in any form a server writes (`GMT`, `+0000`, `-0000`, `UTC`) or an ETag sent without
+/// quotes, and the text alone can't always tell which, so it matches when it equals either header. It differs only
+/// when the answer sends the header of the kind it looks like and that header is another value: a date that is not
+/// in the answer's `Last-Modified`, or a bare tag that is not its ETag. Reading an odd date as a tag would compare it
+/// with a weak ETag and call the same file changed for good. None when the answer sends nothing to compare with.
+pub(crate) fn validator_matches(h: &Headers, stored: &str) -> Option<bool> {
+    let stored = stored.trim();
+    let etag = h
+        .etag
+        .as_deref()
+        .map(|e| {
+            let e = e.trim();
+            e.strip_prefix("W/").or_else(|| e.strip_prefix("w/")).unwrap_or(e)
+        })
+        .filter(|e| !e.is_empty());
+    let last_modified = h.last_modified.as_deref().map(str::trim).filter(|d| !d.is_empty());
+    let quoted = stored.starts_with('"') || stored.starts_with("W/") || stored.starts_with("w/");
+    if quoted {
+        return etag.map(|e| e == stored);
+    }
+    if etag == Some(stored) || last_modified == Some(stored) {
+        return Some(true);
+    }
+    // Not equal to anything sent: another value only when the answer sends the header of the kind it looks like.
+    let other_kind_sent = if looks_like_date(stored) { last_modified.is_some() } else { etag.is_some() };
+    other_kind_sent.then_some(false)
+}
+
+/// Text that reads as a date rather than a tag: an HTTP date in any of its forms, or anything with a space and a
+/// clock time (`08:49:37`), which a server's own date format always has and an ETag never does.
+fn looks_like_date(s: &str) -> bool {
+    is_http_date(s)
+        || (s.contains(' ')
+            && s.split_whitespace().any(|t| {
+                let p: Vec<&str> = t.split(':').collect();
+                p.len() == 3 && p.iter().all(|n| (1..=2).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+            }))
+}
+
+/// An HTTP date in any of the three forms a server may send: `Sun, 06 Nov 1994 08:49:37 GMT` (the usual one),
+/// `Sunday, 06-Nov-94 08:49:37 GMT` (RFC 850) and `Sun Nov  6 08:49:37 1994` (asctime). Only the shape is checked:
+/// telling a date from an ETag needs no calendar.
+fn is_http_date(s: &str) -> bool {
+    const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    let lower = s.to_ascii_lowercase();
+    let t: Vec<&str> = lower.split_whitespace().collect();
+    let num = |x: &str, min: usize, max: usize| (min..=max).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit());
+    let day = |x: &str| x.len() >= 3 && x.bytes().all(|b| b.is_ascii_alphabetic()) && DAYS.contains(&&x[..3]);
+    let month = |x: &str| MONTHS.contains(&x);
+    let time = |x: &str| {
+        let p: Vec<&str> = x.split(':').collect();
+        p.len() == 3 && p.iter().all(|n| num(n, 2, 2))
+    };
+    match t[..] {
+        [d, dd, mon, yyyy, hms, "gmt"] => {
+            d.strip_suffix(',').is_some_and(day) && num(dd, 1, 2) && month(mon) && num(yyyy, 4, 4) && time(hms)
+        }
+        [d, dmy, hms, "gmt"] => {
+            let p: Vec<&str> = dmy.split('-').collect();
+            d.strip_suffix(',').is_some_and(day)
+                && p.len() == 3
+                && num(p[0], 1, 2)
+                && month(p[1])
+                && num(p[2], 2, 4)
+                && time(hms)
+        }
+        [d, mon, dd, hms, yyyy] => day(d) && month(mon) && num(dd, 1, 2) && time(hms) && num(yyyy, 4, 4),
+        _ => false,
+    }
+}
+
+/// A ranged request that holds bytes from `start` got something that is not the file. A page always counts. Text or
+/// JSON (and, on a 200, no type at all) counts unless the answer is plainly the file: a 200 that proves it is the
+/// stored file (a server that ignores `Range`), or a 206 whose `Content-Range` starts where we asked (a `.txt` or
+/// `.csv` file is text too).
+pub fn resume_met_a_page(status: u16, h: &Headers, start: u64, total: Option<u64>, validator: Option<&str>) -> bool {
+    let ct = h.content_type.as_deref();
+    let starts_at = || matches!(h.content_range.as_deref().and_then(parse_content_range), Some((Some(a), _, _)) if a == start);
+    match status {
+        // Starting over empties the part file and a changed file's only way on deletes it, so a 200 that can't prove
+        // it is the stored file is taken for a link that ran out (a new link can still prove the file), unless it
+        // looks like file bytes and sends a validator that is plainly another one: that is a changed file.
+        200 => {
+            let other_validator = validator.is_some_and(|v| validator_matches(h, v) == Some(false));
+            is_page(ct) || (!proves_same_file(h, total, validator) && (not_a_file(ct) || !other_validator))
+        }
+        // A 206 with no type at all is left to the range checks, which keep the bytes when it does not fit.
+        206 => is_page(ct) || (ct.is_some() && not_a_file(ct) && !starts_at()),
+        _ => false,
+    }
 }
 
 /// A record with no validator has no `If-Range` to say "still the same file", so the 206 to its plain `Range` must
@@ -277,17 +414,66 @@ pub fn overruns(pos: u64, len: u64, total: Option<u64>) -> bool {
     total.map(|t| pos.saturating_add(len) > t).unwrap_or(false)
 }
 
-/// Free space kept back for the system and the user.
+/// Free and total bytes of the volume a download is written to (`driver::space_at`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Space {
+    pub free: u64,
+    pub total: u64,
+}
+
+/// The least free space a download leaves behind: 200 MB. Only a floor, so the engine never fills the phone to
+/// the last byte. The storage reserve (500 MiB to 1 GiB) belongs to the storage guard (StorageGuard.kt), which pauses
+/// every download under it and resumes them 200 MiB above it; checking that reserve here too would refuse resumes
+/// the guard allows and flap against its hysteresis. The app keeps the full reserve when it admits a NEW download
+/// (utils/admission.ts). See handbook/engine-boundary.md, "Free space and admission".
 pub const RESERVE_BYTES: u64 = 200 * 1024 * 1024;
 
-/// Does the rest of the file fit with the reserve left over? `free` of `None` (unknown) says yes.
-/// With an unknown `size` only the reserve is checked.
+/// Does the rest of the file fit with the 200 MB floor left over? `free` of `None` (unknown) says yes.
+/// With an unknown `size` only the floor is checked. Only for writes already under way (the size becoming known,
+/// preallocating, flushing an unknown size): starting again after a pause goes through [`resume_fits_space`].
 pub fn fits(size: Option<u64>, held: u64, free: Option<u64>) -> bool {
     let Some(free) = free else {
         return true;
     };
     let need = size.map(|s| s.saturating_sub(held)).unwrap_or(0);
     need <= free.saturating_sub(RESERVE_BYTES) && (size.is_some() || free >= RESERVE_BYTES)
+}
+
+/// Resume admission for a paused download or torrent (`storage_guard::resume_fits`): what is still to write (`size`
+/// less `held`; an unknown size counts as nothing), plus `others`, what the other transfers on the same volume will
+/// still write on their own, must leave the storage guard's reserve free on `space`, the volume it writes to, with
+/// the guard's hysteresis while the guard's `storage_full` tag holds. Unknown free space lets it go, like [`fits`].
+/// See handbook/engine-boundary.md, "Free space and admission".
+pub fn resume_fits_space(size: Option<u64>, held: u64, others: u64, space: Option<Space>, guard_blocked: bool) -> bool {
+    let Some(s) = space else {
+        return true;
+    };
+    let need = size.map(|z| z.saturating_sub(held)).unwrap_or(0).saturating_add(others);
+    crate::storage_guard::resume_fits(need, s.free, s.total, guard_blocked)
+}
+
+/// What a resume did: `held` is true when the resume admission kept the transfer stopped as Storage full for room, so
+/// the app can say why it didn't start, and `for_others` when the transfer alone would have fit: the room is taken by
+/// the other transfers writing on its volume, so pausing one of them makes room as well as freeing space does
+/// (`{ok: true, held: true, for_others: true}` on the boundary, `forOthers` in JS).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+pub struct Admitted {
+    pub held: bool,
+    pub for_others: bool,
+}
+
+impl Admitted {
+    /// Let go: nothing held.
+    pub const GO: Admitted = Admitted { held: false, for_others: false };
+}
+
+/// The resume admission's answer: [`resume_fits_space`], and when that says no, whether the transfer would have fit
+/// without `others`.
+pub fn resume_room(size: Option<u64>, held: u64, others: u64, space: Option<Space>, guard_blocked: bool) -> Admitted {
+    if resume_fits_space(size, held, others, space, guard_blocked) {
+        return Admitted::GO;
+    }
+    Admitted { held: true, for_others: others > 0 && resume_fits_space(size, held, 0, space, guard_blocked) }
 }
 
 fn v4_is_local(a: Ipv4Addr) -> bool {
@@ -750,6 +936,11 @@ pub fn has_secret_query(url: &str) -> bool {
     let Ok(u) = reqwest::Url::parse(url) else {
         return false;
     };
+    u.query_pairs().any(|(k, _)| is_secret_key(&k))
+}
+
+/// Does this query key look like it names a token or a signature (`has_secret_query`)?
+pub fn is_secret_key(key: &str) -> bool {
     const WORDS: [&str; 22] = [
         "token", "secret", "password", "passwd", "pwd", "signature", "sig", "credential", "credentials", "session",
         "sessionid", "apikey", "key", "auth", "authorization", "jwt", "sas", "expires", "expire", "sign",
@@ -757,13 +948,11 @@ pub fn has_secret_query(url: &str) -> bool {
         "hm", "rlkey",
     ];
     const PARTS: [&str; 5] = ["token", "apikey", "signature", "secret", "password"];
-    u.query_pairs().any(|(k, _)| {
-        let k = k.to_ascii_lowercase();
-        k.starts_with("x-amz-")
-            || k.starts_with("x-goog-")
-            || PARTS.iter().any(|p| k.contains(p))
-            || k.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| WORDS.contains(&w))
-    })
+    let k = key.to_ascii_lowercase();
+    k.starts_with("x-amz-")
+        || k.starts_with("x-goog-")
+        || PARTS.iter().any(|p| k.contains(p))
+        || k.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| WORDS.contains(&w))
 }
 
 #[cfg(test)]
@@ -1013,8 +1202,125 @@ mod tests {
             judge_get(206, &ranged_206(1000, 5000), 1000, Some(5000), Some("\"v\""), true),
             Reply::Body { offset: 1000, total: Some(5000) }
         );
-        assert_eq!(judge_get(200, &h(), 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
+        let same = Headers { content_length: Some(5000), etag: Some("\"v\"".into()), ..h() };
+        assert_eq!(judge_get(200, &same, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
         assert_eq!(judge_get(404, &h(), 0, None, None, false), Reply::Event(Event::HttpFatal));
+    }
+
+    #[test]
+    fn a_200_to_a_resume_starts_over_only_for_the_same_file() {
+        // The same length and validator: a server that ignores Range sent the whole file again.
+        let same = Headers { content_length: Some(5000), etag: Some("\"v\"".into()), ..h() };
+        assert_eq!(judge_get(200, &same, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
+        // Another length or validator is another file: the bytes held are kept for Start over.
+        let longer = Headers { content_length: Some(6000), ..h() };
+        assert_eq!(judge_get(200, &longer, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::ValidatorChanged));
+        let other = Headers { etag: Some("\"v2\"".into()), ..h() };
+        assert_eq!(judge_get(200, &other, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::ValidatorChanged));
+        let lm = Headers { last_modified: Some("Tue, 02 Jan 2024 00:00:00 GMT".into()), ..h() };
+        assert_eq!(
+            judge_get(200, &lm, 1000, None, Some("Mon, 01 Jan 2024 00:00:00 GMT"), true),
+            Reply::Event(Event::ValidatorChanged)
+        );
+        // No length and no validator (an expired link's chunked JSON, a plain text error): nothing proves the same
+        // file, so the bytes held stay.
+        assert_eq!(judge_get(200, &h(), 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::ValidatorChanged));
+        let length_only = Headers { content_length: Some(5000), ..h() };
+        assert_eq!(
+            judge_get(200, &length_only, 1000, Some(5000), Some("\"v\""), true),
+            Reply::Event(Event::ValidatorChanged)
+        );
+        // Nothing stored to compare is no proof either.
+        assert_eq!(judge_get(200, &same, 1000, None, None, true), Reply::Event(Event::ValidatorChanged));
+        // A whole-file answer to a chunk request (read unranged) over held bytes needs the same proof.
+        assert_eq!(judge_get(200, &h(), 1000, Some(5000), Some("\"v\""), false), Reply::Event(Event::ValidatorChanged));
+        assert_eq!(
+            judge_get(200, &same, 1000, Some(5000), Some("\"v\""), false),
+            Reply::Body { offset: 0, total: Some(5000) }
+        );
+    }
+
+    #[test]
+    fn validators_are_compared_by_kind() {
+        let date = "Mon, 01 Jan 2024 00:00:00 GMT";
+        // A CDN that marks the same tag weak is the same file.
+        let weak = Headers { etag: Some("W/\"v\"".into()), last_modified: Some("Tue, 02 Jan 2024 00:00:00 GMT".into()), ..h() };
+        assert_eq!(validator_matches(&weak, "\"v\""), Some(true));
+        // A stored date is held to Last-Modified, even when the answer now has an ETag too.
+        let both = Headers { etag: Some("\"new\"".into()), last_modified: Some(date.into()), ..h() };
+        assert_eq!(validator_matches(&both, date), Some(true));
+        // A header of the other kind cannot be compared.
+        let lm_only = Headers { last_modified: Some(date.into()), ..h() };
+        assert_eq!(validator_matches(&lm_only, "\"v\""), None);
+        // Every form of HTTP date is a date, compared with Last-Modified; a bare ETag is still an ETag.
+        for d in ["Sun Nov  6 08:49:37 1994", "Sunday, 06-Nov-94 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:37 GMT"] {
+            let lm = Headers { etag: Some("\"x\"".into()), last_modified: Some(d.into()), ..h() };
+            assert_eq!(validator_matches(&lm, d), Some(true), "{d}");
+            assert_eq!(validator_matches(&Headers { last_modified: Some("Mon, 07 Nov 1994 08:49:37 GMT".into()), ..h() }, d), Some(false), "{d}");
+        }
+        let bare = Headers { etag: Some("abc, 123".into()), last_modified: Some(date.into()), ..h() };
+        assert_eq!(validator_matches(&bare, "abc, 123"), Some(true));
+        let same = Headers { content_length: Some(5000), etag: Some("W/\"v\"".into()), ..h() };
+        assert_eq!(judge_get(200, &same, 1000, Some(5000), Some("\"v\""), true), Reply::Event(Event::Got200OnResume));
+    }
+
+    #[test]
+    fn a_date_in_any_zone_form_is_matched_beside_a_weak_etag() {
+        // Servers write their date with "-0000", "+0000" or "UTC" too. Stored as it was sent, and the answer
+        // carries a weak ETag (never stored), the date still proves the same file.
+        for d in ["Mon, 01 Jan 2024 00:00:00 -0000", "Mon, 01 Jan 2024 00:00:00 +0000", "Mon, 01 Jan 2024 00:00:00 UTC"] {
+            let same = Headers { etag: Some("W/\"weak\"".into()), last_modified: Some(d.into()), ..h() };
+            assert_eq!(validator_matches(&same, d), Some(true), "{d}");
+            let other = Headers { etag: Some("W/\"weak\"".into()), last_modified: Some("Tue, 02 Jan 2024 00:00:00 -0000".into()), ..h() };
+            assert_eq!(validator_matches(&other, d), Some(false), "{d}");
+            // Only a weak ETag to compare with: a date is no tag, so it can't be told apart.
+            let etag_only = Headers { etag: Some("W/\"weak\"".into()), ..h() };
+            assert_eq!(validator_matches(&etag_only, d), None, "{d}");
+            assert_eq!(validator_matches(&h(), d), None, "{d}");
+            // A fresh download from 0, and a resume answered with its 206, both go on.
+            let whole = Headers { content_length: Some(5000), content_type: Some("application/octet-stream".into()), ..same.clone() };
+            assert_eq!(judge_get(200, &whole, 0, Some(5000), Some(d), false), Reply::Body { offset: 0, total: Some(5000) }, "{d}");
+            let part = Headers {
+                content_length: Some(4000),
+                content_range: Some("bytes 1000-4999/5000".into()),
+                content_type: Some("application/octet-stream".into()),
+                ..same.clone()
+            };
+            assert!(matches!(judge_get(206, &part, 1000, Some(5000), Some(d), true), Reply::Body { offset: 1000, .. }), "{d}");
+            assert!(!resume_met_a_page(206, &part, 1000, Some(5000), Some(d)), "{d}");
+        }
+        // A bare tag sent without quotes is still held to the ETag.
+        let bare = Headers { etag: Some("abc123".into()), ..h() };
+        assert_eq!(validator_matches(&bare, "abc123"), Some(true));
+        assert_eq!(validator_matches(&bare, "abc999"), Some(false));
+        assert_eq!(validator_matches(&Headers { last_modified: Some("Mon, 01 Jan 2024 00:00:00 GMT".into()), ..h() }, "abc999"), None);
+    }
+
+    #[test]
+    fn a_resume_that_gets_anything_but_the_file_met_a_page() {
+        let ct = |t: Option<&str>| Headers { content_type: t.map(str::to_string), ..h() };
+        for t in [Some("text/html"), Some("application/xhtml+xml"), Some("text/plain"), Some("application/json"), None] {
+            assert!(resume_met_a_page(200, &ct(t), 1000, Some(5000), Some("\"v\"")), "{t:?}");
+        }
+        // A page is a page even as 206.
+        let page_206 = Headers { content_range: Some("bytes 1000-4999/5000".into()), ..ct(Some("text/html")) };
+        assert!(resume_met_a_page(206, &page_206, 1000, Some(5000), Some("\"v\"")));
+        // A text file's own range, and a whole file the server sent again, are the file.
+        let txt = Headers { content_range: Some("bytes 1000-4999/5000".into()), ..ct(Some("text/csv")) };
+        assert!(!resume_met_a_page(206, &txt, 1000, Some(5000), Some("\"v\"")));
+        let again = Headers { content_length: Some(5000), etag: Some("\"v\"".into()), ..ct(None) };
+        assert!(!resume_met_a_page(200, &again, 1000, Some(5000), Some("\"v\"")));
+        // File bytes that can't prove they are the stored file wait for a new link; another validator is a changed file.
+        assert!(resume_met_a_page(200, &ct(Some("application/octet-stream")), 1000, Some(5000), Some("\"v\"")));
+        let other = Headers { etag: Some("\"w\"".into()), ..ct(Some("application/octet-stream")) };
+        assert!(!resume_met_a_page(200, &other, 1000, Some(5000), Some("\"v\"")));
+        let other_page = Headers { etag: Some("\"w\"".into()), ..ct(Some("application/json")) };
+        assert!(resume_met_a_page(200, &other_page, 1000, Some(5000), Some("\"v\"")));
+        // An S3 or CDN error is XML.
+        for t in ["application/xml", "text/xml", "application/problem+xml"] {
+            assert!(resume_met_a_page(200, &ct(Some(t)), 1000, Some(5000), Some("\"v\"")), "{t}");
+        }
+        assert!(!resume_met_a_page(404, &ct(Some("text/html")), 1000, Some(5000), Some("\"v\"")));
     }
 
     // ---- overrun and free space ----
@@ -1041,6 +1347,25 @@ mod tests {
         assert!(!fits(None, 0, Some(RESERVE_BYTES - 1)));
         // Unknown free space does not block.
         assert!(fits(Some(gb), 0, None));
+    }
+
+    #[test]
+    fn a_resume_in_the_band_between_the_floor_and_the_reserve_is_refused() {
+        let mib = 1024 * 1024u64;
+        let gib = 1024 * mib;
+        // 64 GiB volume: the reserve is the 1 GiB cap. 1.5 GiB free, 800 MiB still to write: 736 MiB left over.
+        let space = Some(Space { free: 1536 * mib, total: 64 * gib });
+        assert!(fits(Some(800 * mib), 0, space.map(|s| s.free)), "the engine floor alone would let it write");
+        assert!(!resume_fits_space(Some(800 * mib), 0, 0, space, false));
+        // Bytes already held count: 300 MiB left to write leaves 1.2 GiB, over the reserve.
+        assert!(resume_fits_space(Some(800 * mib), 500 * mib, 0, space, false));
+        // Unknown size: only the reserve itself must be free.
+        assert!(resume_fits_space(None, 0, 0, space, false));
+        assert!(!resume_fits_space(None, 0, 0, Some(Space { free: gib - 1, total: 64 * gib }), false));
+        // Unknown free space lets it go.
+        assert!(resume_fits_space(Some(800 * mib), 0, 0, None, true));
+        // What other transfers will still write counts too: the same 300 MiB fits alone, not after another 900 MiB.
+        assert!(!resume_fits_space(Some(800 * mib), 500 * mib, 900 * mib, space, false));
     }
 
     // ---- redirects to the local network ----

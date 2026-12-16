@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -36,6 +36,11 @@ pub const LEASE_BYTES: u64 = 16 * 1024 * 1024;
 const OVERHEAD_PCT: u64 = 3;
 /// Socket binds that fail in a row before the handle is dropped (a VPN that forbids bypass, a network gone).
 const BIND_FAILS_MAX: u32 = 3;
+/// Mobile connects that fail in a row with no mobile byte between them before the status says mobile data isn't
+/// reaching the server.
+const FAILING_AFTER: u32 = 3;
+/// Once it is failing, nothing new starts on mobile data this often, so a dead line is asked gently.
+const FAILING_PAUSE: Duration = Duration::from_secs(30);
 const COUNT_FILE: &str = "boost.json";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -89,13 +94,105 @@ struct Registry {
 /// The OS error of the last socket bind to the mobile network that failed, 0 for none, so a phone log says why.
 static LAST_BIND_ERRNO: AtomicI32 = AtomicI32::new(0);
 
+/// Mobile connects for link and video downloads that failed since the last byte came back over mobile data (or the
+/// last change of handle).
+static CONNECT_FAILS: AtomicU32 = AtomicU32::new(0);
+/// One bit per `FailKind` already logged in this run of failures, so a dead line writes one line per kind and not one
+/// per retry.
+static FAIL_LOGGED: AtomicU32 = AtomicU32::new(0);
+
+#[derive(Clone, Copy)]
+enum FailKind {
+    Timeout,
+    Refused,
+    Dns,
+    Other,
+    /// The name gave nothing a mobile connection may use (no answer, or only local addresses). Logged, never counted:
+    /// it says nothing about the line.
+    NoAddress,
+}
+
+impl FailKind {
+    fn word(self) -> &'static str {
+        match self {
+            FailKind::Timeout => "timed out",
+            FailKind::Refused => "refused",
+            FailKind::Dns => "name lookup",
+            FailKind::Other => "other",
+            FailKind::NoAddress => "no usable address",
+        }
+    }
+
+    fn of(e: &io::Error) -> Self {
+        match e.kind() {
+            io::ErrorKind::TimedOut => FailKind::Timeout,
+            io::ErrorKind::ConnectionRefused => FailKind::Refused,
+            _ => FailKind::Other,
+        }
+    }
+}
+
+/// Counts a mobile connect that failed on the network `handle`. Binding failures count here too; `bind_result` has
+/// its own line for them. False, and nothing counted, when the handle changed while it was connecting: the failure
+/// belongs to a network that is gone, and `set_network` already started the new one at 0.
+fn count_connect_failure(handle: u64) -> bool {
+    let r = REG.lock();
+    if r.handle != handle {
+        return false;
+    }
+    // Under the registry lock, so a `set_network` can't reset the count between the check and the add.
+    CONNECT_FAILS.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+/// Logs a failed mobile connect the first time its kind shows up in a run of failures. Only the kind and the OS error
+/// are written, never the address: the same privacy as the other boost lines.
+fn log_connect_failure(kind: FailKind, e: &io::Error) {
+    let bit = 1u32 << (kind as u32);
+    if FAIL_LOGGED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+        tracing::info!("boost: mobile connect failed ({}): {e}", kind.word());
+    }
+}
+
+/// Counts and logs a failed mobile connect on the network `handle`.
+fn note_connect_failure(handle: u64, kind: FailKind, e: &io::Error) {
+    if count_connect_failure(handle) {
+        log_connect_failure(kind, e);
+    }
+}
+
+/// A byte came back over mobile data, so the line works: the run of failures ends and the next one is logged afresh.
+/// Only bytes that come back count: a carrier that drops everything after the handshake still takes the bytes sent.
+fn connect_works() {
+    if CONNECT_FAILS.load(Ordering::Relaxed) != 0 {
+        CONNECT_FAILS.store(0, Ordering::Relaxed);
+        FAIL_LOGGED.store(0, Ordering::Relaxed);
+    }
+}
+
+/// True after several mobile connects failed in a row with no mobile byte between them.
+pub fn mobile_failing() -> bool {
+    CONNECT_FAILS.load(Ordering::Relaxed) >= FAILING_AFTER
+}
+
+/// How long nothing new starts on mobile data after a mobile connection broke: `normal`, or longer while mobile data
+/// is failing.
+pub fn lost_pause(normal: Duration) -> Duration {
+    if mobile_failing() {
+        FAILING_PAUSE.max(normal)
+    } else {
+        normal
+    }
+}
+
 static REG: LazyLock<Mutex<Registry>> = LazyLock::new(|| Mutex::new(Registry::default()));
 
 /// Kotlin's word on the mobile network: its handle, or 0 for none. Any change cancels every registered mobile
 /// connection before this returns, those still connecting included.
 pub fn set_network(handle: u64) {
     let mut r = REG.lock();
-    if handle == 0 || r.handle != handle {
+    let changed = r.handle != handle;
+    if handle == 0 || changed {
         for c in r.live.values() {
             c.cancel();
         }
@@ -103,6 +200,11 @@ pub fn set_network(handle: u64) {
     r.handle = handle;
     r.bind_fails = 0;
     r.bind_failed = false;
+    // A new network, or none, is a new chance: what failed on the old one says nothing about it.
+    if handle == 0 || changed {
+        CONNECT_FAILS.store(0, Ordering::Relaxed);
+        FAIL_LOGGED.store(0, Ordering::Relaxed);
+    }
 }
 
 /// True while a handle is set: new mobile connections may start.
@@ -269,10 +371,20 @@ fn refused(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::ConnectionRefused, msg.to_string())
 }
 
+/// Who a relay connection is for. Only link and video downloads count toward "mobile data isn't reaching the server":
+/// torrent peers refuse and time out all the time on a line that works, so their failures say nothing about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayUse {
+    Downloads,
+    Peers,
+}
+
 /// Opens a TCP connection on mobile data: register first (refused without a handle), then resolve on the mobile
-/// network, make the socket, mark it for the network and connect. A cancel at any await ends it.
-pub async fn connect_on(host: &str, port: u16) -> io::Result<(TcpStream, Ticket)> {
+/// network, make the socket, mark it for the network and connect. A cancel at any await ends it. Failures count toward
+/// "mobile data isn't reaching the server" only for `RelayUse::Downloads`.
+pub async fn connect_on(host: &str, port: u16, usage: RelayUse) -> io::Result<(TcpStream, Ticket)> {
     let t = register().ok_or_else(|| refused("boost is off"))?;
+    let counted = usage == RelayUse::Downloads;
     let handle = t.handle;
     let cancel = t.cancel.clone();
     let host_owned = host.to_string();
@@ -280,13 +392,23 @@ pub async fn connect_on(host: &str, port: u16) -> io::Result<(TcpStream, Ticket)
         Ok(ip) => vec![SocketAddr::new(ip, port)],
         Err(_) => {
             let lookup = tokio::task::spawn_blocking(move || net::resolve(handle, &host_owned, port));
-            tokio::select! {
+            let found = tokio::select! {
                 _ = cancel.cancelled() => return Err(refused("boost stopped")),
-                r = lookup => r.map_err(|_| refused("lookup stopped"))??,
+                r = lookup => r.map_err(|_| refused("lookup stopped"))?,
+            };
+            match found {
+                Ok(a) => a,
+                Err(e) => {
+                    if counted {
+                        note_connect_failure(handle, FailKind::Dns, &e);
+                    }
+                    return Err(e);
+                }
             }
         }
     };
     let mut last = refused("no address");
+    let mut tried = false;
     for addr in addrs.into_iter().filter(|a| public(a.ip())).take(2) {
         let sock = if addr.is_ipv4() { tokio::net::TcpSocket::new_v4()? } else { tokio::net::TcpSocket::new_v6()? };
         #[cfg(unix)]
@@ -295,11 +417,15 @@ pub async fn connect_on(host: &str, port: u16) -> io::Result<(TcpStream, Ticket)
             if let Err(e) = net::bind(handle, sock.as_raw_fd()) {
                 LAST_BIND_ERRNO.store(e.raw_os_error().unwrap_or(-1), Ordering::Relaxed);
                 tracing::info!("boost: socket bind to the mobile network failed: {e}");
+                if counted {
+                    count_connect_failure(handle);
+                }
                 bind_result(handle, false);
                 return Err(e);
             }
         }
         bind_result(handle, true);
+        tried = true;
         // Tests tell a relay connection from any other at the far end by its port, so it is noted before connecting.
         #[cfg(test)]
         if addr.is_ipv4() && sock.bind(SocketAddr::from(([127, 0, 0, 1], 0))).is_ok() {
@@ -314,10 +440,25 @@ pub async fn connect_on(host: &str, port: u16) -> io::Result<(TcpStream, Ticket)
                     let _ = s.set_nodelay(true);
                     return Ok((s, t));
                 }
-                Ok(Err(e)) => last = e,
-                Err(_) => last = io::Error::new(io::ErrorKind::TimedOut, "connect timed out"),
+                Ok(Err(e)) => {
+                    if counted {
+                        note_connect_failure(handle, FailKind::of(&e), &e);
+                    }
+                    last = e;
+                }
+                Err(_) => {
+                    last = io::Error::new(io::ErrorKind::TimedOut, "connect timed out");
+                    if counted {
+                        note_connect_failure(handle, FailKind::Timeout, &last);
+                    }
+                }
             },
         }
+    }
+    if !tried && counted {
+        // An address mobile data may not reach (an IP literal or a name on a local network) is the link's doing, not
+        // the line's: logged under its own kind and never counted.
+        log_connect_failure(FailKind::NoAddress, &last);
     }
     Err(last)
 }
@@ -783,15 +924,29 @@ pub fn status_json() -> serde_json::Value {
         "mobile_conns": conns,
         "bind_failed": bind_failed,
         "bind_errno": LAST_BIND_ERRNO.load(Ordering::Relaxed),
+        "mobile_failing": mobile_failing(),
     })
 }
 
 // ---- the relay -----------------------------------------------------------------------------------------------------
 
+/// One user name per use, so the relay knows which connections may count toward "mobile data isn't reaching the
+/// server" (see `RelayUse`); one password for both.
 struct Relay {
-    url: String,
-    user: Vec<u8>,
-    pass: Vec<u8>,
+    port: u16,
+    downloads_user: String,
+    peers_user: String,
+    pass: String,
+}
+
+impl Relay {
+    fn url(&self, usage: RelayUse) -> String {
+        let user = match usage {
+            RelayUse::Downloads => &self.downloads_user,
+            RelayUse::Peers => &self.peers_user,
+        };
+        format!("socks5h://{user}:{}@127.0.0.1:{}", self.pass, self.port)
+    }
 }
 
 /// The running relay and its accept loop. The loop lives on the engine's runtime, so it ends when that runtime shuts
@@ -815,22 +970,23 @@ fn random_token() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// The proxy URL the mobile client uses (`socks5h://user:pass@127.0.0.1:port`), starting the relay on first use.
-pub fn relay_url(rt: &tokio::runtime::Handle) -> Option<String> {
+/// The proxy URL a mobile client uses (`socks5h://user:pass@127.0.0.1:port`) for `usage`, starting the relay on first
+/// use.
+pub fn relay_url(rt: &tokio::runtime::Handle, usage: RelayUse) -> Option<String> {
     let mut slot = RELAY.lock();
     if let Some(r) = slot.as_ref() {
         if !r.task.is_finished() {
-            return Some(r.relay.url.clone());
+            return Some(r.relay.url(usage));
         }
     }
     let std_listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     std_listener.set_nonblocking(true).ok()?;
     let port = std_listener.local_addr().ok()?.port();
-    let (user, pass) = (random_token(), random_token());
     let relay = Arc::new(Relay {
-        url: format!("socks5h://{user}:{pass}@127.0.0.1:{port}"),
-        user: user.into_bytes(),
-        pass: pass.into_bytes(),
+        port,
+        downloads_user: random_token(),
+        peers_user: random_token(),
+        pass: random_token(),
     });
     let r2 = relay.clone();
     let task = rt.spawn(async move {
@@ -843,7 +999,7 @@ pub fn relay_url(rt: &tokio::runtime::Handle) -> Option<String> {
             });
         }
     });
-    let url = relay.url.clone();
+    let url = relay.url(usage);
     *slot = Some(RelaySlot { relay, task });
     Some(url)
 }
@@ -857,8 +1013,8 @@ async fn serve(mut s: TcpStream, relay: &Relay) -> io::Result<()> {
     let target = tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake(&mut s, relay))
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "handshake"))??;
-    let (host, port) = target;
-    match connect_on(&host, port).await {
+    let (host, port, usage) = target;
+    match connect_on(&host, port, usage).await {
         Ok((up, ticket)) => {
             s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
             pipe(s, up, ticket).await;
@@ -877,7 +1033,7 @@ async fn serve(mut s: TcpStream, relay: &Relay) -> io::Result<()> {
     }
 }
 
-async fn handshake(s: &mut TcpStream, relay: &Relay) -> io::Result<(String, u16)> {
+async fn handshake(s: &mut TcpStream, relay: &Relay) -> io::Result<(String, u16, RelayUse)> {
     let bad = || io::Error::new(io::ErrorKind::InvalidData, "socks");
     let mut h = [0u8; 2];
     s.read_exact(&mut h).await?;
@@ -899,7 +1055,10 @@ async fn handshake(s: &mut TcpStream, relay: &Relay) -> io::Result<(String, u16)
     s.read_exact(&mut pl).await?;
     let mut pass = vec![0u8; pl[0] as usize];
     s.read_exact(&mut pass).await?;
-    let ok = v[0] == 1 && same(&user, &relay.user) & same(&pass, &relay.pass);
+    let downloads = same(&user, relay.downloads_user.as_bytes());
+    let peers = same(&user, relay.peers_user.as_bytes());
+    let ok = v[0] == 1 && (downloads | peers) & same(&pass, relay.pass.as_bytes());
+    let usage = if downloads { RelayUse::Downloads } else { RelayUse::Peers };
     s.write_all(&[1, if ok { 0 } else { 1 }]).await?;
     if !ok {
         return Err(bad());
@@ -932,23 +1091,25 @@ async fn handshake(s: &mut TcpStream, relay: &Relay) -> io::Result<(String, u16)
     };
     let mut p = [0u8; 2];
     s.read_exact(&mut p).await?;
-    Ok((host, u16::from_be_bytes(p)))
+    Ok((host, u16::from_be_bytes(p), usage))
 }
 
 /// Copies both ways, spending from the lease before every read (the bytes a read brings are already spent on the
-/// carrier's side). Ends at the limit, at a cancel, or when either side closes.
+/// carrier's side). Ends at the limit, at a cancel, or when either side closes. Only the mobile-to-local direction
+/// proves the line works: bytes sent out (a TLS hello, say) leave even when nothing ever comes back.
 async fn pipe(local: TcpStream, up: TcpStream, ticket: Ticket) {
     let (lr, lw) = local.into_split();
     let (ur, uw) = up.into_split();
     let cancel = ticket.cancel.clone();
     tokio::select! {
         _ = cancel.cancelled() => {}
-        _ = async { tokio::join!(copy_counted(ur, lw), copy_counted(lr, uw)) } => {}
+        _ = async { tokio::join!(copy_counted(ur, lw, true), copy_counted(lr, uw, false)) } => {}
     }
     drop(ticket);
 }
 
-async fn copy_counted<R, W>(mut r: R, mut w: W)
+/// `downstream`: the bytes come from the far side over mobile data, so each one shows the line works.
+async fn copy_counted<R, W>(mut r: R, mut w: W, downstream: bool)
 where
     R: tokio::io::AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin,
@@ -971,6 +1132,9 @@ where
             break;
         }
         MOBILE_BYTES.fetch_add(n as u64, Ordering::Relaxed);
+        if downstream {
+            connect_works();
+        }
         if w.write_all(&buf[..n]).await.is_err() {
             break;
         }
@@ -1366,6 +1530,47 @@ mod tests {
         set_network(0);
     }
 
+    /// A port that refuses every connect for as long as the returned socket lives: bound, never listening, so no
+    /// other test can take it in the meantime.
+    fn refusing_port() -> (tokio::net::TcpSocket, u16) {
+        let s = tokio::net::TcpSocket::new_v4().unwrap();
+        s.bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+        let port = s.local_addr().unwrap().port();
+        (s, port)
+    }
+
+    #[tokio::test]
+    async fn three_failed_connects_with_no_mobile_byte_say_mobile_data_is_failing() {
+        let _g = test_lock();
+        let d = tmpdir("failing");
+        fresh(&d, 100 * 1024 * 1024);
+        set_network(9);
+        let (_held, port) = refusing_port();
+        assert_eq!(status_json()["mobile_failing"], false);
+        // Torrent peers refuse all the time on a line that works: they never count.
+        for _ in 0..5 {
+            assert!(connect_on("127.0.0.1", port, RelayUse::Peers).await.is_err());
+        }
+        assert_eq!(status_json()["mobile_failing"], false, "peer connects counted");
+        for i in 0..3 {
+            assert_eq!(status_json()["mobile_failing"], false, "failing too early, after {i}");
+            assert!(connect_on("127.0.0.1", port, RelayUse::Downloads).await.is_err());
+        }
+        assert_eq!(status_json()["mobile_failing"], true);
+        assert_eq!(lost_pause(Duration::from_secs(5)), FAILING_PAUSE);
+        // A mobile byte ends the run of failures.
+        connect_works();
+        assert_eq!(status_json()["mobile_failing"], false);
+        assert_eq!(lost_pause(Duration::from_secs(5)), Duration::from_secs(5));
+        // A new network is a fresh start too.
+        for _ in 0..3 {
+            let _ = connect_on("127.0.0.1", port, RelayUse::Downloads).await;
+        }
+        assert!(mobile_failing());
+        set_network(0);
+        assert!(!mobile_failing());
+    }
+
     #[test]
     fn skip_list() {
         assert!(skip_host("rr3---sn-abc.googlevideo.com"));
@@ -1389,7 +1594,7 @@ mod tests {
                 }
             });
             set_network(9);
-            let url = relay_url(&tokio::runtime::Handle::current()).unwrap();
+            let url = relay_url(&tokio::runtime::Handle::current(), RelayUse::Downloads).unwrap();
             let proxy = reqwest::Proxy::all(&url).unwrap();
             let _ = proxy;
             // Speak SOCKS5 by hand: user and password from the URL.
@@ -1430,6 +1635,67 @@ mod tests {
         });
     }
 
+    /// Opens a SOCKS5 connection through the relay at `url` to 127.0.0.1:`port` and reads the reply.
+    async fn socks_to(url: &str, port: u16) -> TcpStream {
+        let rest = url.trim_start_matches("socks5h://");
+        let (cred, addr) = rest.split_once('@').unwrap();
+        let (user, pass) = cred.split_once(':').unwrap();
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        s.write_all(&[5, 1, 2]).await.unwrap();
+        let mut r = [0u8; 2];
+        s.read_exact(&mut r).await.unwrap();
+        let mut auth = vec![1, user.len() as u8];
+        auth.extend_from_slice(user.as_bytes());
+        auth.push(pass.len() as u8);
+        auth.extend_from_slice(pass.as_bytes());
+        s.write_all(&auth).await.unwrap();
+        s.read_exact(&mut r).await.unwrap();
+        assert_eq!(r, [1, 0]);
+        let mut req = vec![5, 1, 0, 1, 127, 0, 0, 1];
+        req.extend_from_slice(&port.to_be_bytes());
+        s.write_all(&req).await.unwrap();
+        let mut rep = [0u8; 10];
+        s.read_exact(&mut rep).await.unwrap();
+        assert_eq!(rep[1], 0);
+        s
+    }
+
+    #[test]
+    fn only_bytes_that_come_back_over_the_relay_clear_failing() {
+        let _g = test_lock();
+        let d = tmpdir("relay-back");
+        fresh(&d, 100 * 1024 * 1024);
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(2).build().unwrap();
+        rt.block_on(async {
+            let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = server.local_addr().unwrap().port();
+            let (got_tx, got_rx) = tokio::sync::oneshot::channel::<()>();
+            let (reply_tx, reply_rx) = tokio::sync::oneshot::channel::<()>();
+            tokio::spawn(async move {
+                let (mut s, _) = server.accept().await.unwrap();
+                let mut b = [0u8; 5];
+                s.read_exact(&mut b).await.unwrap();
+                let _ = got_tx.send(());
+                let _ = reply_rx.await;
+                let _ = s.write_all(b"x").await;
+            });
+            set_network(9);
+            CONNECT_FAILS.store(FAILING_AFTER, Ordering::Relaxed);
+            let url = relay_url(&tokio::runtime::Handle::current(), RelayUse::Downloads).unwrap();
+            let mut s = socks_to(&url, port).await;
+            assert!(mobile_failing(), "a connect that opens is not yet a byte back");
+            // Bytes going out leave even when the carrier drops everything after the handshake.
+            s.write_all(b"hello").await.unwrap();
+            got_rx.await.unwrap();
+            assert!(mobile_failing(), "bytes sent out cleared failing");
+            reply_tx.send(()).unwrap();
+            let mut b = [0u8; 1];
+            s.read_exact(&mut b).await.unwrap();
+            assert!(!mobile_failing(), "a byte back must clear failing");
+            set_network(0);
+        });
+    }
+
     #[test]
     fn a_new_runtime_gets_a_live_relay_after_the_old_one_shut_down() {
         let _g = test_lock();
@@ -1444,13 +1710,13 @@ mod tests {
             Ok::<_, io::Error>(r)
         };
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(1).build().unwrap();
-        let first = relay_url(rt.handle()).unwrap();
-        assert_eq!(relay_url(rt.handle()).unwrap(), first, "one relay while its runtime runs");
+        let first = relay_url(rt.handle(), RelayUse::Downloads).unwrap();
+        assert_eq!(relay_url(rt.handle(), RelayUse::Downloads).unwrap(), first, "one relay while its runtime runs");
         assert_eq!(greet(&first).unwrap(), [5, 2]);
         drop(rt); // the engine shut down: its runtime and the relay's accept loop are gone
         assert!(greet(&first).is_err(), "the old relay is dead");
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(1).build().unwrap();
-        let second = relay_url(rt.handle()).unwrap();
+        let second = relay_url(rt.handle(), RelayUse::Downloads).unwrap();
         assert_ne!(second, first);
         assert_eq!(greet(&second).unwrap(), [5, 2]);
         drop(rt);

@@ -53,6 +53,7 @@ export function toNativeConfig(settings: MaglevSettings): NativeConfig {
     upload_limit_bps: speedLimitBps(bandwidth.uploadPreset, bandwidth.uploadLimitBytesPerSec),
     seed_ratio_limit: bandwidth.seedingRatioLimit,
     seed_time_limit_mins: Math.floor(bandwidth.seedingDurationLimitSeconds / 60),
+    stop_when_done: bandwidth.stopWhenDone,
     peer_timeout_secs: bandwidth.peerTimeoutMins * 60,
     proxy_url: buildProxyUrl(network.proxy),
     ip_filter_path: network.ipFilterEnabled && network.ipFilterPath ? network.ipFilterPath : null,
@@ -109,7 +110,9 @@ export const GOVERNANCE_REASONS: Record<'wifiOnly' | 'chargingOnly' | 'batteryCu
 
 /**
  * Human labels for fields that only take effect after an engine restart
- * (port, dht, upnp, proxy in `nativeApplyConfig`).
+ * (`listen_port`, `enable_upnp`, `enable_dht`, `enable_lsd`, `proxy_url`,
+ * `ip_filter_path`, `max_connections_per_torrent`, `encryption` — matching
+ * `NativeConfig::restart_required` in `native/maglev-core/src/config.rs`).
  */
 export function restartReasons(prev: NativeConfig, next: NativeConfig): string[] {
   const reasons: string[] = [];
@@ -119,5 +122,7 @@ export function restartReasons(prev: NativeConfig, next: NativeConfig): string[]
   if (prev.proxy_url !== next.proxy_url) reasons.push('proxy');
   if (prev.enable_lsd !== next.enable_lsd) reasons.push('local peer discovery');
   if (prev.ip_filter_path !== next.ip_filter_path) reasons.push('blocklist');
+  if (prev.max_connections_per_torrent !== next.max_connections_per_torrent) reasons.push('connections per torrent');
+  if (prev.encryption !== next.encryption) reasons.push('encryption');
   return reasons;
 }

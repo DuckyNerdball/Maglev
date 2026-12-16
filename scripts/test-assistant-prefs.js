@@ -69,6 +69,7 @@ async function main() {
   console.log('private hosts');
   const privateHosts = [
     '10.0.0.1', '10.255.255.255', '172.16.0.1', '172.31.255.254', '192.168.1.20', '127.0.0.1', '127.9.9.9',
+    '127.1', '0177.0.0.1', '0x7f.1',
     '::1', '[::1]', 'fc00::1', 'fd12:3456::1', '[fdab::2]', 'localhost',
   ];
   for (const h of privateHosts) check(`private: ${h}`, m.isPrivateHost(h) === true);
@@ -84,6 +85,7 @@ async function main() {
   check('http LAN allowed', m.checkBaseUrl('http://192.168.1.50:11434/v1/').ok === true);
   check('http localhost allowed', m.checkBaseUrl('http://localhost:11434/v1/').ok === true);
   check('http IPv6 loopback allowed', m.checkBaseUrl('http://[::1]:11434/v1').ok === true);
+  check('http shorthand loopback allowed', ['http://127.1:11434/v1', 'http://0177.0.0.1:11434/v1', 'http://0x7f.0.0.1:11434/v1'].every((u) => m.checkBaseUrl(u).ok === true));
   // Android can't resolve mDNS names, so .local is refused with its own plain reason.
   for (const u of ['http://nas.local:11434/v1', 'https://nas.local/v1', 'http://PRINTER.LOCAL./v1']) {
     const r = m.checkBaseUrl(u);

@@ -92,7 +92,7 @@ export async function fetchTorrentBytes(url: string, signal: AbortSignal, userAg
   try {
     res = await fetch(url, { signal, headers: { 'User-Agent': userAgent, Accept: 'application/x-bittorrent' }, credentials: 'omit' });
   } catch (e) {
-    if (signal.aborted) throw new ProviderError('cancelled', 'Cancelled');
+    if (signal.aborted) throw new ProviderError('cancelled', 'Canceled');
     throw new ProviderError('network', e instanceof Error ? e.message : 'Network error');
   }
   if (!res.ok) throw new ProviderError('http', `HTTP ${res.status}`, res.status);
@@ -103,7 +103,7 @@ export async function fetchTorrentBytes(url: string, signal: AbortSignal, userAg
   try {
     bytes = new Uint8Array(await res.arrayBuffer());
   } catch (e) {
-    if (signal.aborted) throw new ProviderError('cancelled', 'Cancelled');
+    if (signal.aborted) throw new ProviderError('cancelled', 'Canceled');
     throw new ProviderError('network', e instanceof Error ? e.message : 'Network error');
   }
   if (bytes.length > maxBytes) throw new ProviderError('parse', 'Torrent file is too large');

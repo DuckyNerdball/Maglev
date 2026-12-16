@@ -6,7 +6,7 @@ import { haptic } from '../../constants/haptics';
 import { browserSettingsCopy } from '../../constants/browserSettingsCopy';
 import { maglevEngine } from 'maglev-engine';
 import { signInCopy } from '../../constants/copy';
-import { Button, Dialog, ListRow, Toggle } from '../../components/ui';
+import { Button, ButtonPair, Dialog, ListRow, Toggle } from '../../components/ui';
 import { Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
 import { ClearHistorySheet, type ClearMode } from '../../components/browser/ClearHistorySheet';
 import { useTheme } from '../../context/ThemeContext';
@@ -67,13 +67,16 @@ export default function BrowserPrivacySettings() {
           />
           <ListRow
             title={historyCopy.settings.save}
-            subtitle={historyCopy.settings.saveSubtitle}
-            accessory={<Toggle value={prefs.saveHistory} onValueChange={(saveHistory) => setPrefs({ saveHistory })} accessibilityLabel={historyCopy.settings.save} />}
+            subtitle={prefs.privateBrowsing ? historyCopy.settings.savePrivateNote : historyCopy.settings.saveSubtitle}
+            // The history store writes nothing while Private browsing is on, so show it off and locked.
+            disabled={prefs.privateBrowsing}
+            accessory={<Toggle value={prefs.saveHistory && !prefs.privateBrowsing} onValueChange={(saveHistory) => setPrefs({ saveHistory })} accessibilityLabel={historyCopy.settings.save} disabled={prefs.privateBrowsing} />}
           />
           <ListRow
             title={historyCopy.settings.suggest}
-            subtitle={historyCopy.settings.suggestSubtitle}
-            accessory={<Toggle value={prefs.suggestFromHistory} onValueChange={(suggestFromHistory) => setPrefs({ suggestFromHistory })} accessibilityLabel={historyCopy.settings.suggest} />}
+            subtitle={prefs.privateBrowsing ? historyCopy.settings.suggestPrivateNote : historyCopy.settings.suggestSubtitle}
+            disabled={prefs.privateBrowsing}
+            accessory={<Toggle value={prefs.suggestFromHistory && !prefs.privateBrowsing} onValueChange={(suggestFromHistory) => setPrefs({ suggestFromHistory })} accessibilityLabel={historyCopy.settings.suggest} disabled={prefs.privateBrowsing} />}
           />
           <ListRow
             title={historyCopy.settings.clearOnClose}
@@ -121,7 +124,7 @@ export default function BrowserPrivacySettings() {
         onClose={() => setAskTurnOff(false)}
         title={signInCopy.privateOffTitle}
         actions={
-          <>
+          <ButtonPair>
             <Button
               label={signInCopy.privateOffYes}
               variant="danger"
@@ -132,7 +135,7 @@ export default function BrowserPrivacySettings() {
               }}
             />
             <Button label={signInCopy.privateOffNo} variant="secondary" fullWidth onPress={() => setAskTurnOff(false)} />
-          </>
+          </ButtonPair>
         }
       >
         <Text style={{ ...type.body, fontSize: type.size.md, color: colors.textMuted }}>{signInCopy.privateOffBody}</Text>

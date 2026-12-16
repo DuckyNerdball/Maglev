@@ -88,7 +88,7 @@ export function reasonFor(key: string | null | undefined, ctx: BlockContext = {}
     case 'vpn_required':
       return fixed(key, 'Waiting for VPN', 'Waiting for VPN', 'VPN only is on, and no VPN is connected.', { label: 'VPN only', route: '/settings/network' }, false);
     case 'offline':
-      return fixed(key, 'No internet connection', 'No internet connection', "Transfers continue when you're back online.", null, false);
+      return fixed(key, 'No internet connection', 'No internet connection', "Transfers go on when the connection is back.", null, false);
     case 'schedule': {
       // A time that has already passed is stale: say the generic line instead of a past clock time.
       const at = block?.resumesAtMs != null && block.resumesAtMs > (ctx.nowMs ?? Date.now()) ? block.resumesAtMs : null;
@@ -117,7 +117,11 @@ export function reasonFor(key: string | null | undefined, ctx: BlockContext = {}
     case 'user':
       return fixed(key, 'Paused', 'Paused', 'You paused this.', null, false);
     case 'seed_limit':
-      return fixed(key, 'Done', 'Done', 'It reached your seeding limit.', null, false);
+      return fixed(key, 'Done', 'Done', 'It finished sharing, as you set it to.', null, false);
+    // The same stop on a torrent that has files to download again (ticked after it finished): not done, and Resume
+    // starts it.
+    case 'seed_limit_more':
+      return fixed(key, 'Paused', 'Paused', 'You added files after it finished. Downloads the new files when there is room.', null, false);
     case 'files_missing':
       return fixed(key, 'Needs your choice', 'Needs your choice', 'Some files were deleted outside Maglev.', null, false);
     case 'files_foreign':
@@ -159,6 +163,14 @@ export function visibleBlocks(blocks: readonly ActiveBlock[], ctx: { hasUnfinish
 }
 
 /**
+ * The holds as the message bar lists them: with no network at all ("offline") a Wi-Fi only hold says nothing more, so
+ * the two are one item, "No internet connection", and never two lines joined. With a network, Wi-Fi only stays.
+ */
+export function mergeNetworkBlocks(blocks: readonly ActiveBlock[]): readonly ActiveBlock[] {
+  return blocks.some((b) => b.tag === 'offline') ? blocks.filter((b) => b.tag !== 'wifi_only') : blocks;
+}
+
+/**
  * The number on "+N more": entries after the first. A seed-only hold (`seed_metered`) holds no download,
  * so it is left out of the count while a download-holding entry is shown. It still appears in the sheet.
  */
@@ -175,6 +187,17 @@ export function moreCount(keys: readonly string[]): number {
  */
 export function wifiOverrideAllowed(blocks: readonly ActiveBlock[] | undefined): boolean {
   return !(blocks ?? []).some((b) => b.tag !== 'wifi_only' && b.tag !== 'seed_metered');
+}
+
+/**
+ * The hold a row should name. A Wi-Fi hold with no network at all is an offline wait: the engine keeps the hold
+ * closed, only the words change. Mobile data without working internet still lists the Wi-Fi block, so Wi-Fi only
+ * stays the real reason there.
+ */
+export function displayHold(pausedBy: string | null | undefined, blocks: readonly ActiveBlock[] | undefined): string | null | undefined {
+  if (pausedBy !== 'wifi_only') return pausedBy;
+  const list = blocks ?? [];
+  return list.some((b) => b.tag === 'offline') && !list.some((b) => b.tag === 'wifi_only') ? 'offline' : pausedBy;
 }
 
 export interface HeldItem {
@@ -205,7 +228,7 @@ export function reasonsForItem(item: HeldItem, blocks: readonly ActiveBlock[], q
   const offlineRunning = item.downloading && blocks.some((b) => b.tag === 'offline');
   if (ruleHeld || offlineRunning) {
     for (const b of sortBlocks(blocks)) if (b.tag !== 'seed_metered') add(b.tag);
-    if (ruleHeld && own !== 'seed_metered') add(own as string);
+    if (ruleHeld && own !== 'seed_metered') add(displayHold(own, blocks) as string);
     out.sort((a, b) => rank(a.key) - rank(b.key));
   }
   if (item.queued) add('queued');

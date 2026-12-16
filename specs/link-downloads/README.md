@@ -14,7 +14,11 @@ Maglev checks the new link against what it saved about the file:
 
 Leaving the page, closing the browser or cancelling puts back what Update link paused: the download runs again. One you paused yourself stays paused.
 
-A link found in the browser carries the page's cookies, which are kept in memory only. When Android closes Maglev, a download on such a link waits for a new link on restart ("Sign in again"), with its bytes. A pasted link without secrets stays paused or running as it was.
+A link found in the browser carries the page's cookies, which are kept in memory only. When Android closes Maglev, a download on such a link waits for a new link on restart ("Sign in again"), with its bytes. A link from a video-site read (a signed link, often with the cookies the read set) waits the same way, but as an expired link the app fetches again from its page ("Link expired · Update"): the states are the same, only the words and the refresh differ. A pasted link without secrets stays paused or running as it was.
+
+A resume that gets anything but the file back (a sign-in page, an API's JSON error, plain text, a 200 with no type that doesn't prove it is the same file) waits for a new link with its bytes, as an expired link, also for a signed link: the answer is never written and the part file is never emptied or deleted. A split download keeps every part where it was and splits on after the new link. A server that answers a resume with the whole file starts over only when it sends back the saved size and ETag or date and they match. It is `FILE_CHANGED` (bytes kept until Start over) only when it sends a different ETag or date; any other answer that can't prove the file waits for a new link. Both reuse `LinkExpires` and the existing `FILE_CHANGED` path, so the model gains no transition.
+
+While it waits with bytes held, **Paste new link** (or Find it on the page) goes on from the bytes when the link proves the same file. A resume that got the file sent whole with no length and no ETag or date marks the wait `unproven` (`unproven_whole`, saved): no link that answers like that can prove the bytes, so two ways drop them and download from the start, as Start over from a pause does (wipe, then probe, or a pause while a rule holds it, in one step under one lock). Pasting that same link again starts over by itself instead of waiting again, and **Start over** on the card (`YouStartOverWaiting`) starts over on the link the download has. The card offers it only for such a wait, and only when the link is saved whole: a browser link's cookies or a video-site read's signed link may be gone or expired after a restart, and their probe would fail with the bytes gone. A link that sent a real page keeps the bytes and offers no Start over. A download already waiting as an expired link keeps that reason, and its mark, across a restart.
 
 Check it:
 
@@ -39,7 +43,7 @@ stateDiagram-v2
   Running --> Held: a rule holds downloads
   Held --> Running: the rule clears (probes first after Start over)
   Paused --> Running: you resume, or leave after Update link
-  Running --> NeedsLink: the server refuses the link
+  Running --> NeedsLink: the server refuses the link, or answers a resume with a web page
   Paused --> Checking: you paste a link, or use one found in the browser
   Checking --> Paused: same file, it was paused
   Checking --> Running: same file, Update link paused it
@@ -49,6 +53,9 @@ stateDiagram-v2
   Checking --> Running: start over, probes the new link
   Checking --> Held: start over while a rule holds it
   NeedsLink --> Checking: you paste a link
+  NeedsLink --> Running: Start over, or the same link pasted again (the link sent the file whole, nothing to prove it)
+  NeedsLink --> Held: the same, while a rule holds it
+  NeedsLink --> Checking: the app reads a video-site page again (an expired or refused link)
   Checking --> Changed: another file, it needed a link
   Changed --> Running: Start over
   Running --> ChangedAtEnd: no ETag or date, and the finished bytes differ from the link
@@ -63,20 +70,25 @@ stateDiagram-v2
 | `OneWriter` | At most one transfer writes the part file. |
 | `WriterOnlyWhenRunning` | Only a running download has a transfer. |
 | `PartMatchesLink` | The bytes on disk belong to the file the download's link points at: the size is known and equal on both sides, and the ETag or date agree or the overlap slices equal the bytes on disk. One exception is kept on purpose: `needs_link` still uses the old comparison, which trusts a record that never knew its size or ETag (see below). |
-| `ProgressKeptOnMismatch` | A link to another file never costs progress. Only Start over and Restart drop it. |
+| `ProgressKeptOnMismatch` | A link to another file never costs progress. Only Start over (with a link, or on the card of an `unproven` wait), Restart, and the same link pasted again on an `unproven` wait drop it. |
 | `ChoiceOnlyForPaused` | The choice is only open on a paused download, never on `needs_link`. |
 | `ChoiceMatchesField` | The choice names the link on screen. Editing the link closes it, so Start over binds the link you see. |
 | `WriteNeedsProbe` | A transfer never writes a started-over file it hasn't probed, even when a rule held it in between. |
 | `StartOverTookEffect` | Start over never answers OK without having moved the download on. |
 | `NothingPendingWhenClosed` | When Android closes Maglev, no check, choice, browser hand-off or "run it again after" is left waiting. |
-| `NeedsLinkUnchanged` | `needs_link` behaves as before: the same file queues with its bytes; another file is `FILE_CHANGED` with its bytes kept until Restart. |
+| `ExpiredReadLinkIsRead` | A link from a video-site read that a restart lost waits as an expired link (`LINK_EXPIRED`), never a sign-in (`AUTH_REQUIRED`), and an expired link of a read is always read again: the read can start whenever no other link is being checked or asked about. |
+| `NeedsLinkUnchanged` | `needs_link` behaves as before: the same file queues with its bytes; another file is `FILE_CHANGED` with its bytes kept until Restart. The one exception: the same link pasted again on an `unproven` wait starts over (to a probe, or a pause for a rule). |
+| `UnprovenWaitsWithBytes` | Only a wait for a new link that holds bytes carries the `unproven` mark, and it reads as an expired link, also after a restart. |
+| `StartOverNeedsAWorkingLink` | Start over on the card never drops bytes for a link that can't be shown to answer: a wait that isn't `unproven` (a page, a 404, a sign-in), a browser link with cookies, or a video-site read's link. |
 | `TypeOK` | Every variable holds the kind of value its comment promises. |
 
 ## Designs tried
 
 | Design | What it did | Result |
 |---|---|---|
-| `LinkRefresh.cfg` | The design above. | All rules hold in all 213,608 reachable states. |
+| `LinkRefresh.cfg` | The design above. | All rules hold in all 1,532,188 reachable states. |
+| `StartOverAnyWait.cfg` | Start over on the card of any wait for a new link with bytes (the first version of the way out of Link expired). | `StartOverNeedsAWorkingLink` breaks in 3 steps: some bytes, the link answers a resume with a page, and Start over drops the bytes for a link that only sends a page (or, after a restart, lost its secret), so the probe that follows fails with nothing kept. |
+| `ReadLostAsSignIn.cfg` | A video-site link lost to a restart waits as a sign-in, like a browser link (the first version of TikTok downloads). | `ExpiredReadLinkIsRead` breaks in 5 steps: the link expires, the app reads the page again, the read's link (with its cookies) is taken, Android closes Maglev, and on opening it waits for a sign-in that the app never refreshes. |
 | `BareNoRecheck.cfg` | A link with no ETag or date keeps its bytes after the overlap, then resumes with a plain Range and never looks at the file again. | `PartMatchesLink` breaks in 5 steps: some bytes, pause, a link to the same file with no ETag or date whose slices equal the bytes, resume, and the file on that link has changed: the new bytes are written after the old. |
 | `NoPauseFirst.cfg` | Update link on a running download without pausing it. | `OneWriter` breaks in 4 steps: you give another file's link, the choice opens, you tap Start over, and a new transfer starts while the old one still writes. |
 | `NoRecheck.cfg` | The engine applies a checked link without looking at the state again. | `OneWriter` breaks in 6 steps: you pause, give another file's link, tap Start over, resume while it is checked, and the restart starts a second transfer. |
@@ -94,7 +106,7 @@ stateDiagram-v2
 |---|---|
 | `Probe` | `native/maglev-core/src/http_dl/driver.rs` `do_probe`, from the `Probe` effect, or from `transfer` when the record has no name |
 | `ResumeWrite` | `driver.rs` `transfer`: `recheck_bare` before the first request and after every break or stall of a record with no validator (`run_parts` does it before a split layout goes on), and the strict total in `judge_get`; `finish_checked` reads the spread again at the end (`ChangedAtEnd`) |
-| `Write`, `LinkExpires` | `driver.rs` `transfer` (bytes) and the `Auth` event (`needs_link`) |
+| `Write`, `LinkExpires` | `driver.rs` `transfer` (bytes) and the `Auth` event (`needs_link`), also sent by `driver/transfer.rs` `wait_after_page` (the marks and the step under one lock) when a resume holding bytes, or a part of a split download (`driver/segments.rs`, `PartReply::Page`), gets a web page back, or the file sent whole with nothing to prove it (`unproven_whole`, the `unproven` mark) |
 | `RuleHolds`, `RuleClears` | governance: `GovBlock` and `GovClear` in `http_dl/machine.rs` |
 | `YouPause`, `YouResume` | `driver.rs` `pause`, `resume` |
 | `YouTapUpdateOnRunning` | `app/download/[id].tsx` `startUpdateLink`: pauses a downloading download and remembers to run it again (memory only) |
@@ -102,15 +114,17 @@ stateDiagram-v2
 | `YouOpenPage`, `YouUseFoundLink` | `[id].tsx` `linkFromPage` opens the browser with `relink=<id>` (`utils/browser/openBrowser.ts`); `components/browser/useRelinkHandOff.ts` keeps it in memory; `components/browser/FoundDownload.tsx` "Use this link for …" sends the page's headers and cookies |
 | `YouLeave` | `[id].tsx` on leaving the page and on Cancel; `useRelinkHandOff` when the browser loses focus, its tab closes, or the offer is cancelled |
 | `YouGiveLink`, `YouUseFoundLink` also run the probe (`probe`) | `driver.rs` `refresh_url`: `probe_request`, then `OverlapPlan::take` and `overlap_matches` (ranged GETs of the slices, compared with the part file) before any lock is taken for the swap |
-| `CheckEnds` | `driver.rs` `refresh_url`: compares and binds under the lock with the transition in the same lock (`dispatch_if`), for the same file and for `start_over`; `paused_link_fit` reads what the probe found, and `OverlapPlan::still_holds` refuses the swap when the record or the part file moved |
+| `CheckEnds` | `driver/actions.rs` `refresh_url`: compares and binds under the lock with the transition in the same lock (`dispatch_if`), for the same file, for `needs_link` (only while it still waits) and for `start_over`; `paused_link_fit` reads what the probe found, and `OverlapPlan::still_holds` refuses the swap when the record or the part file moved. The same link pasted again on an `unproven` wait goes to `start_over` |
+| `YouStartOverWaiting` | `utils/downloadCopy.ts` `downloadActions` offers Start over on `needs_link` only when the snapshot's `unprovenWhole` is true; it runs `driver/actions.rs` `retry`, which takes it only when `starts_over_in_place` holds (the same check feeds the snapshot) and starts over in `start_over_with` under one lock (`UserStartOver` or `UserStartOverBlocked` from `NeedsLink` in `http_dl/machine.rs`) |
 | `StartOverMovesOn` | Only the rejected `TwoLocks` design. |
 | `YouKeepOld`, `YouStartOver` | `components/transfers/RelinkChoice.tsx`; Start over is `refreshDownloadUrl` with `restart: true` and the link the choice shows |
 | `YouRestart` | `driver.rs` `retry` after `FILE_CHANGED`, unchanged |
-| `AndroidKillsMaglev`, `YouOpenMaglev` | Android does these. On restart a record whose link needed a cookie gets `SecretsLost` and waits for a new link. |
+| `AndroidKillsMaglev`, `YouOpenMaglev` | Android does these. On restart a record whose link needed a cookie gets `SecretsLost` and waits for a new link (`http_dl/driver/manager.rs`, restore); `needs_link_info` in `driver.rs` names the reason, `LINK_EXPIRED` for a record with `from_read`. One already waiting as `LINK_EXPIRED` keeps that error and its saved `unproven_whole`. A joined pair waits the same way unless all its parts are in and only the join is left. |
+| `AppReadsPage` | `components/transfers/useVideoSiteRefresh.ts` (`refreshVideoSiteDownload`, started by `shouldRefresh` in `utils/videoSiteRefresh.ts` for `LINK_EXPIRED` and `LINK_REFUSED` only); the new link goes to `refreshDownloadUrl` marked `fromRead`, so Kotlin adds the read's cookies (`ReadCookies`) |
 
 ## What the model leaves out
 
-- Video streams (HLS and DASH). They take a new link only when they need one, as before. Update link is offered on plain files only.
-- `needs_link` with a record that never knew its size or ETag keeps the old comparison, which accepts any link. It was asked to stay as it was; `PartMatchesLink` names it as the one exception, and the stricter comparison is the fix if it should change.
+- Video streams (HLS and DASH). They take a new link only when they need one, as before. Update link is offered on plain files only. A stream's new link from another video than its own is refused with `FILE_CHANGED` while it holds segments (a segment count can't tell two clips apart), and the page stays as it was (`stream_run.rs` `refresh_stream_url`, `another_video` in `driver.rs`, tested in Rust). Another video is another site and id from the read, or another page however it is spelled.
+- `needs_link` with a record that never knew its size or ETag keeps the old comparison, which accepts any link. It was asked to stay as it was; `PartMatchesLink` names it as the one exception, and the stricter comparison is the fix if it should change. One guard sits in front of it, outside the model since the model has no pages: while bytes are held, a link read from another video (`another_video`) is refused with `FILE_CHANGED` and nothing changes (`refresh_url` in `driver/actions.rs`, tested in Rust). Such a record never resumes (`can_resume` needs a size or a validator), so a link it takes starts at byte 0 either way.
 - The size and ETag comparison itself (`link_matches`, `paused_link_fit`, Rust unit tests) and how the slices are chosen (`overlap_slices`, `complete_ranges`). The model only needs "the probe vouched for the file" or "it did not".
 - A local-network host the user allowed: the same host, or one of its pinned addresses, keeps the permission across a new link (`driver.rs`, tested in Rust).

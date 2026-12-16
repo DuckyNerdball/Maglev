@@ -5,7 +5,7 @@
 import type { FoundItem, FoundKind } from '../../modules/maglev-engine/src/MaglevBrowser';
 import { formatBytes } from '../../constants/format.ts';
 import { hostOf } from '../../utils/browserUrl.ts';
-import { foundStreamItemName, usablePageTitle } from './defaultName.ts';
+import { foundStreamItemName, stripSiteSuffix, usablePageTitle } from './defaultName.ts';
 
 export type FoundFilter = 'all' | FoundKind;
 
@@ -45,17 +45,19 @@ export function mergeFound(existing: readonly FoundItem[], incoming: readonly Fo
     if (idx !== undefined) {
       const prev = next[idx];
       const referer = prev.referer ?? item.referer;
+      const noReferer = prev.noReferer || item.noReferer;
       const userAgents = mergeUserAgents(item.userAgents, prev.userAgents);
       const userAgent = userAgents[0] ?? prev.userAgent ?? item.userAgent;
       const sameUas = (userAgents.length === 0 && !prev.userAgents) || (prev.userAgents?.length === userAgents.length && userAgents.every((u, k) => u === prev.userAgents![k]));
       // The native side turns an entry into a stream once a response proves it is a playlist; take its new type.
       const promote = !!item.stream && !prev.stream;
-      if (promote || referer !== prev.referer || userAgent !== prev.userAgent || !sameUas) {
+      if (promote || !!noReferer !== !!prev.noReferer || referer !== prev.referer || userAgent !== prev.userAgent || !sameUas) {
         const base = promote
           ? { ...prev, kind: item.kind, ext: item.ext, stream: item.stream, mime: item.mime ?? prev.mime, source: item.source, name: foundStreamItemName(item) }
           : prev;
         next[idx] = {
           ...base,
+          ...(noReferer ? { noReferer } : {}),
           ...(referer !== undefined ? { referer } : {}),
           ...(userAgent !== undefined ? { userAgent } : {}),
           ...(userAgents.length ? { userAgents } : {}),
@@ -115,8 +117,14 @@ function registrableHost(url: string): string {
 }
 
 /** The line that says where a file came from: the page title, else the site's host. Never the CDN host. */
-export function sourceLabel(item: Pick<FoundItem, 'pageTitle' | 'pageUrl'>): string {
-  return item.pageTitle?.trim() || registrableHost(item.pageUrl);
+export function sourceLabel(item: Pick<FoundItem, 'pageTitle' | 'pageUrl'>, name?: string): string {
+  const title = item.pageTitle?.trim() ?? '';
+  // A row already named after the page says it once: the line then says which site it is.
+  if (title && name) {
+    const stem = name.replace(/\.[A-Za-z0-9]{1,5}$/, '').trim().toLowerCase();
+    if (stem && (stem === title.toLowerCase() || stem === stripSiteSuffix(title, item.pageUrl).toLowerCase())) return registrableHost(item.pageUrl);
+  }
+  return title || registrableHost(item.pageUrl);
 }
 
 const SMALL_MEDIA_BYTES = 1024 * 1024;

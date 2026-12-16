@@ -8,7 +8,7 @@ import {
   setOpenLinks,
   settingsStore,
 } from 'maglev-engine';
-import { kvGet, kvSet } from '../utils/prefs/kv';
+import { setHapticsEnabled } from '../constants/haptics';
 import { getBrowserPrefs, subscribeBrowserPrefs } from '../utils/prefs/browser';
 import { getLinkDownloadPrefs, subscribeLinkDownloadPrefs } from '../utils/prefs/linkDownloads';
 
@@ -24,22 +24,19 @@ interface SettingsContextType {
 
 const SettingsContext = createContext<SettingsContextType | null>(null);
 
-const WIFI_DEFAULT_KEY = 'maglev.defaults.wifiOnly.v1';
-
-/**
- * A fresh install defaults to Wi-Fi only. This runs once.
- * Anyone who already finished onboarding keeps their value; nothing changes silently.
- */
-function readSettingsWithFreshDefaults(): MaglevSettings {
-  const current = settingsStore.getSettings();
-  if (kvGet(WIFI_DEFAULT_KEY)) return current;
-  kvSet(WIFI_DEFAULT_KEY, '1');
-  if (current.onboarded || current.network.wifiOnly) return current;
-  return settingsStore.updateSettings({ network: { ...current.network, wifiOnly: true } });
-}
-
 export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [settings, setSettings] = useState<MaglevSettings>(readSettingsWithFreshDefaults);
+  const [settings, setSettings] = useState<MaglevSettings>(() => {
+    const initial = settingsStore.getSettings();
+    // Child effects run before this provider's effect, so set the flag now: an early buzz must obey a saved "off".
+    setHapticsEnabled(initial.appearance.vibration);
+    return initial;
+  });
+
+  // Haptics fire from handlers outside React, so they read a plain flag that follows the Vibration setting.
+  const vibration = settings.appearance.vibration;
+  useEffect(() => {
+    setHapticsEnabled(vibration);
+  }, [vibration]);
 
   useEffect(() => {
     // Subscribe to store updates (< 1ms dispatch)
@@ -59,7 +56,9 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         audioQuality: p.audioQuality,
         audioFormat: p.audioFormat,
         mp3Bitrate: p.mp3Bitrate,
+        lyrics: p.lyrics,
         shareAction: p.shareAction,
+        embedInVideo: p.embedInVideo,
       });
     };
     push();

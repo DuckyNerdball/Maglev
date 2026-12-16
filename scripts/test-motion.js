@@ -100,8 +100,12 @@ async function main() {
   const fsx = require('fs');
   const srcOf = (f) => fsx.readFileSync(require('path').join(__dirname, '..', f), 'utf8');
   check('touches: finish flip is three 90 ms frames', K.FINISH_FLIP_FRAMES === 3 && K.FINISH_FLIP_FRAME_MS === 90);
-  check('touches: every one-shot stays within 600 ms', [K.MORPH_MS, K.REFRESH_QUICK_MS, K.COUNT_UP_MS, K.FILE_CASCADE_MS, K.FINISH_FLIP_FRAMES * K.FINISH_FLIP_FRAME_MS].every((ms) => ms <= 600), String(K.FILE_CASCADE_MS));
+  check('touches: every one-shot stays within 600 ms', [K.MORPH_MS, K.REFRESH_TRAIN_MS, K.REFRESH_SPRINT_MS, K.REFRESH_BACK_MS, K.REFRESH_COLLAPSE_MS, K.COUNT_UP_MS, K.FILE_CASCADE_MS, K.FINISH_FLIP_FRAMES * K.FINISH_FLIP_FRAME_MS].every((ms) => ms <= 600), String(K.FILE_CASCADE_MS));
   check('touches: the copied check lasts 1.2 s', K.COPIED_MS === 1200);
+  check('touches: pull to refresh arms at 90 px and disarms only below 84', K.REFRESH_PULL_PX === 90 && K.REFRESH_DISARM_PX === 84 && K.refreshArmed(90, false) && !K.refreshArmed(89, false) && K.refreshArmed(84, true) && !K.refreshArmed(83.9, true));
+  check('touches: the pull follows the finger, then resists, and never passes its cap', K.refreshPull(-20) === 0 && K.refreshPull(100) === 60 && K.refreshPull(150) === 90 && K.refreshPull(200) < 120 && K.refreshPull(1e4) === K.REFRESH_PULL_MAX_PX);
+  check('touches: refresh train timings (16-step pull, 250 ms sprint in 8, 240 ms roll back in 8, 450 ms crossing in 20, 28 px band)', K.REFRESH_PULL_STEPS === 16 && K.REFRESH_SPRINT_MS === 250 && K.REFRESH_SPRINT_STEPS === 8 && K.REFRESH_BACK_MS === 240 && K.REFRESH_BACK_STEPS === 8 && K.REFRESH_TRAIN_MS === 450 && K.REFRESH_TRAIN_STEPS === 20 && K.REFRESH_STRIP_PX === 28 && K.REFRESH_HUM_MS === 60 && K.REFRESH_WORD_PX === 40);
+  check('touches: every refresh train step lasts at least one frame at 60 Hz, so none is dropped', [[K.REFRESH_TRAIN_MS, K.REFRESH_TRAIN_STEPS], [K.REFRESH_SPRINT_MS, K.REFRESH_SPRINT_STEPS], [K.REFRESH_BACK_MS, K.REFRESH_BACK_STEPS]].every(([ms, n]) => ms / n >= 16.7), String(K.REFRESH_TRAIN_MS / K.REFRESH_TRAIN_STEPS));
   check('touches: stepped holds flat levels', K.stepped(0, 4) === 0 && K.stepped(0.26, 4) === 0.25 && K.stepped(0.99, 4) === 0.75 && K.stepped(1, 4) === 1 && K.stepped(NaN, 4) === 0 && K.stepped(2, 4) === 1);
   check('touches: file rows stagger 20 ms apart', K.fileStaggerDelay(0) === 0 && K.fileStaggerDelay(3) === 60);
   check('touches: the stagger stops after the first 20 rows', K.fileStaggerDelay(19) === 380 && K.fileStaggerDelay(20) === null && K.fileStaggerDelay(-1) === null && K.fileStaggerDelay(1.5) === null);
@@ -126,9 +130,11 @@ async function main() {
   check('morph button: Add a link and the download options use it', /<MorphButton/.test(srcOf('app/add-download.tsx')) && /<MorphButton/.test(srcOf('app/download-options.tsx')));
   const train = srcOf('components/transfers/RefreshTrain.tsx');
   check('refresh train: the brand mark, never held by a minimum', /MARK_BODY/.test(train) && /useReduceMotion/.test(train) && !/setTimeout/.test(train));
-  check('refresh train: a refresh that outlasts the crossing keeps a still train until it ends', /setSettled\(true\)/.test(train) && /reduce \|\| settled \?/.test(train));
+  check('refresh train: a refresh that outlasts the crossing keeps a still train until it ends', /setSettled\(true\)/.test(train) && /\{settled \? \(/.test(train) && /if \(settledRef\.current\) scheduleOnUI\(collapse\)/.test(train));
+  check('refresh train: a refresh over during the sprint skips the crossing', /if \(!live\.value\) \{\s*collapse\(\);/.test(train));
+  check('refresh train: the pull is a gesture-handler pan on the UI thread, the list waits for it, one tick through haptics', /usePanGesture\(/.test(train) && /requireToFail=\{pull\?\.pan\}/.test(train) && /haptic\('tap'\)/.test(train) && /importantForAccessibility="no-hide-descendants"/.test(train));
   const home = srcOf('app/(tabs)/index.tsx');
-  check('Transfers: pull to refresh re-reads the list and ends with it', /<RefreshControl[^>]*onRefresh=\{pullRefresh\}/.test(home) && /refreshTransfers\(\)\.finally\(\(\) => setRefreshing\(false\)\)/.test(home));
+  check('Transfers: pull to refresh re-reads the list and ends with it', /<RefreshTrain onRefresh=\{pullRefresh\}>/.test(home) && /renderScrollComponent=\{renderRefreshScroll\}/.test(home) && /useCallback\(\(\) => refreshTransfers\(\), \[refreshTransfers\]\)/.test(home) && !/<RefreshControl/.test(home));
   const row = srcOf('components/add/AddFileRow.tsx');
   const slide = srcOf('components/ui/ArrivalSlide.tsx');
   check('file rows: stagger only while arriving, reads reduce motion', /<ArrivalSlide index=\{arrivalIndex\}>/.test(row) && /fileStaggerDelay\(index\)/.test(slide) && /m\.disabled/.test(slide) && /arrivalIndex=\{fresh \? index : undefined\}/.test(srcOf('app/add-torrent.tsx')));
@@ -136,7 +142,7 @@ async function main() {
   check('every start button becomes the bar', ['app/add-torrent.tsx', 'app/add-links.tsx', 'app/choose-videos.tsx', 'components/browser/StreamSheet.tsx'].every((f) => /<MorphButton/.test(srcOf(f)) && /settleMorph\(\)/.test(srcOf(f))));
   check('every transfer card plays the finish flip', ['components/transfers/DownloadCard.tsx', 'components/transfers/DebridCard.tsx'].every((f) => /<FinishFlip/.test(srcOf(f)) && /useFinishMoment\(/.test(srcOf(f))));
   check('Boost flow reaches torrents on the card and both detail pages', /flow=\{boosting \? "boost" : null\}/.test(srcOf('components/TransferCard.tsx')) && /torrentBoosting\(/.test(srcOf('app/torrent/[id].tsx')) && /flow=\{barFlow\}/.test(srcOf('app/download/[id].tsx')) && /flow=\{job\.phase === 'downloading'/.test(srcOf('app/debrid/[id].tsx')));
-  check('feeds refresh shows the train', /<RefreshTrain refreshing=\{refreshing\}/.test(srcOf('app/(tabs)/feeds.tsx')));
+  check('feeds refresh shows the train', /<RefreshTrain onRefresh=\{onRefresh\}>/.test(srcOf('app/(tabs)/feeds.tsx')) && /renderScrollComponent=\{renderRefreshScroll\}/.test(srcOf('app/(tabs)/feeds.tsx')));
   const stats = srcOf('app/stats.tsx');
   check('Stats: totals count up inside one provider, hero and tiles', /<CountUpProvider>/.test(stats) && /useCountUp\(fmtSize\(cards\.downloaded\)\)/.test(srcOf('components/stats/OverviewSection.tsx')) && /\{off \? '—' : total\}/.test(srcOf('components/stats/OverviewSection.tsx')) && /useCountUp/.test(srcOf('components/stats/StatCard.tsx')));
   check('Stats: the count-up clock starts when the totals load, not when the screen opens', /useStartCountUp\(loaded != null \|\| failed\)/.test(stats) && /if \(!started\) return undefined;/.test(srcOf('components/stats/CountUp.tsx')));
@@ -146,6 +152,48 @@ async function main() {
   check('add link: the recognised-link line is no hook below the early returns', /const recognised = recognisedLink\(text\);/.test(srcOf('app/add-download.tsx')));
   check('morph button: the resting height grows with the label', /rest\.value = Math\.max\(BUTTON_H/.test(srcOf('components/ui/MorphButton.tsx')));
   check('copy: the announcement goes to screen readers', /announceForAccessibility/.test(srcOf('components/motion/useCopied.ts')));
+  const messageBar = srcOf('components/transfers/MessageBar.tsx');
+  check('message bar: its content measures on its own, so the height never settles short or at nothing', /content: \{ position: 'absolute'/.test(messageBar) && /<View onLayout=\{onLayout\} style=\{styles\.content\}>/.test(messageBar));
+  check('message bar: with Remove animations on, the height is set at once', /if \(reduce\) height\.value = target;/.test(messageBar) && /entering=\{reduce \? undefined/.test(messageBar));
+  check('message bar: the train runs only in the lane right of the text', /onLayout=\{onLaneLayout\}/.test(messageBar) && /<BarTrain[^>]*left=\{lane\.x\}/.test(messageBar));
+  check('message bar: the hide Undo is kept, only an error takes its slot and it comes back after', /keep: true,\s*\},\s*UNDO_BASE_MS/.test(srcOf('components/transfers/useMessageBar.ts')) && /const held = noticeHold\.current != null/.test(srcOf('context/EngineContext.tsx')) && /cur\.next\.keep && next\.error/.test(srcOf('context/EngineContext.tsx')));
+  // One swipe hides one message: the folded bar's lead (or the arrival's line, which ends the train), or one row of the
+  // open bar, which a vertical drag still scrolls. Its Undo brings back only that message, and the Transfers menu
+  // shows every hidden one again.
+  const messageBarHook = srcOf('components/transfers/useMessageBar.ts');
+  check('message bar: a folded swipe hides only what its line shows, never mid cross-fade, and only while folded', /lineKey === null \|\| lineKey !== want\s*\? null/.test(messageBar) && /lineHeld && lineItem && hideable\(lineItem\)/.test(messageBar) && /const canSwipe = !open;/.test(messageBar) && /if \(swipeKeySV\.value !== null\) tx\.value = e\.translationX;/.test(messageBar) && /\.enabled\(canSwipe\)/.test(messageBar));
+  check('message bar: a folded swipe keeps the old words hidden while they are on screen, and a new lead clears it once it takes the line', /if \(lineKeyRef\.current === key\) flown\.current = key;/.test(messageBar) && /oldGone\.value = 1;/.test(messageBar) && /if \(flying\.current !== null\) return;/.test(messageBar) && /if \(lineKey !== swiped\.current\) oldGone\.value = 0;/.test(messageBar));
+  check('message bar: what the bar held at finger-lift goes with the swipe, hidden as it commits so the next lead is ready when the card lands', /onDismiss\(key, held\.current\)/.test(messageBar) && /hideKey\(key, keysNow\.current\)/.test(messageBar) && /dismissAll\(before, \[key\], seen\)/.test(messageBarHook));
+  check('message bar: rows after a hidden one glide up, and a hidden row never flashes back with Remove animations on', /layout=\{reduce \? undefined : ROW_MOVE\}/.test(messageBar) && !/tx\.value = reduce \? 0 : withDelay/.test(messageBar));
+  check('message bar: each open row swipes on its own and a vertical drag scrolls', /<MessageRow\s+key=\{item\.key\}/.test(messageBar) && /function MessageRow\([\s\S]*\.enabled\(canHide\)\s*\.activeOffsetX\(\[-12, 12\]\)\s*\.failOffsetY\(\[-8, 8\]\)/.test(messageBar) && /import \{ Gesture, GestureDetector, ScrollView \} from 'react-native-gesture-handler';/.test(messageBar));
+  check('message bar: a screen reader hides one message (then focus goes to the bar), and the folded bar its lead', /label: copy\.hideOne/.test(messageBar) && /copy\.hideLead/.test(messageBar) && /copy\.hideArrival\(/.test(messageBar) && /AccessibilityInfo\.setAccessibilityFocus\(tag\)/.test(messageBar));
+  check('message bar: a swipe\'s Undo brings back only that message', /dismissAll\(before, \[key\], seen\)/.test(messageBarHook) && /undoDismiss\(getDismissed\(\), \[key\]\)/.test(messageBarHook));
+  check('message bar: the Transfers menu shows hidden messages while there are any', /hiddenMessages=\{bar\.hiddenCount\}/.test(srcOf('app/(tabs)/index.tsx')) && /p\.hiddenMessages > 0/.test(srcOf('components/transfers/TransfersMenuSheet.tsx')) && /setDismissed\(NOTHING_HIDDEN\)/.test(messageBarHook));
+  check('message bar: a swipe on the arrival ends the train', /onDismissArrival=\{dismissArrival\}/.test(srcOf('app/(tabs)/index.tsx')) && /if \(key\.startsWith\('arrival:'\)\) onDismissArrival\(\);/.test(messageBar));
+
+  // The message bar's settle times and swipe rules are the model's (specs/message-bar/MessageBar.cfg): storage full
+  // never waits, only the model's Delayed keys wait, the Pinned keys can't be swiped away and the Revivers bring back
+  // what a swipe hid. Boost is not in the model; it behaves as a rule does.
+  const MB = await import('../components/transfers/messageBarModel.ts');
+  const cfg = srcOf('specs/message-bar/MessageBar.cfg');
+  const cfgSet = (name) => {
+    const m = cfg.match(new RegExp(`\\b${name} = \\{([^}]*)\\}`));
+    return m ? new Set(m[1].split(',').map((s) => s.trim().replace(/"/g, '')).filter(Boolean)) : null;
+  };
+  const pinned = cfgSet('Pinned');
+  const revivers = cfgSet('Revivers');
+  const delayed = cfgSet('Delayed');
+  const kindOf = { storage: 'danger', adding: 'adding', rule: 'rule', clip: 'clip' };
+  const item = (kind) => ({ key: kind, kind, tone: 'neutral', icon: 'bell', short: '', title: '', actions: [] });
+  check('message bar: storage full shows at once (SETTLE.danger.show is 0)', MB.SETTLE.danger.show === 0);
+  check('message bar: the model names Pinned, Revivers and Delayed', !!pinned && !!revivers && !!delayed);
+  if (pinned && revivers && delayed) {
+    const keys = Object.keys(kindOf);
+    check('message bar: hideable is the model\'s Pinned, the other way round', keys.every((k) => MB.hideable(item(kindOf[k])) === !pinned.has(k)));
+    check('message bar: revives is the model\'s Revivers', keys.every((k) => MB.revives(item(kindOf[k])) === revivers.has(k)));
+    check('message bar: only the model\'s Delayed keys wait before they show', keys.every((k) => MB.SETTLE[kindOf[k]].show > 0 === delayed.has(k)));
+    check('message bar: Boost is like a rule (waits, hideable, no revive)', MB.SETTLE.boost.show > 0 && MB.hideable(item('boost')) && !MB.revives(item('boost')));
+  }
 
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);

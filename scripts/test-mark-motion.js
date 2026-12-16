@@ -18,6 +18,7 @@ async function main() {
   const P = await import('../components/brand/markPaths.ts');
   const M = await import('../components/brand/markMotion.ts');
 
+
   // The still logo's speed lines, as [left x, width] per line.
   const still = P.MARK_LINES.split('Z').filter((s) => s.trim()).map((s) => {
     const [, x, y, x2] = s.match(/M([\d.]+) ([\d.]+) H([\d.]+)/).map(Number);
@@ -100,4 +101,7 @@ async function main() {
   }
   console.log('\nmark motion tests passed');
 }
-main();
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

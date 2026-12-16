@@ -16,7 +16,8 @@ export interface Bookmark {
 }
 
 export const BOOKMARKS_KEY = 'maglev.browser.bookmarks.v1';
-export const BOOKMARK_CAP = 500;
+/** Desktop browser libraries often hold a few thousand pages, so an import must not cut them at a few hundred. */
+export const BOOKMARK_CAP = 5000;
 const TITLE_MAX = 200;
 
 /** The host of an http(s) link without credentials or port, lower case, or ''. */
@@ -73,11 +74,29 @@ export function parseBookmarks(raw: string | null | undefined): Bookmark[] {
 
 export type AddResult = { list: Bookmark[]; added: Bookmark | null; reason: 'added' | 'exists' | 'invalid' | 'full' };
 
+/**
+ * One lookup table per list, built the first time it is asked and dropped with the list. Every change makes a new array,
+ * so it is never stale. It keeps the per-page checks (is this page saved) from scanning thousands of rows each time.
+ */
+const indexes = new WeakMap<readonly Bookmark[], Map<string, Bookmark>>();
+function indexOf(list: readonly Bookmark[]): Map<string, Bookmark> {
+  let m = indexes.get(list);
+  if (!m) {
+    m = new Map();
+    for (const b of list) {
+      const k = normalizeUrl(b.url);
+      if (k && !m.has(k)) m.set(k, b);
+    }
+    indexes.set(list, m);
+  }
+  return m;
+}
+
 /** Adds a page at the end of the list. A page already saved (same normalised address) or a non-web address is refused. */
 export function addTo(list: readonly Bookmark[], url: string, title: string, now: number, id: string): AddResult {
   const key = normalizeUrl(url);
   if (!key) return { list: [...list], added: null, reason: 'invalid' };
-  if (list.some((b) => normalizeUrl(b.url) === key)) return { list: [...list], added: null, reason: 'exists' };
+  if (indexOf(list).has(key)) return { list: [...list], added: null, reason: 'exists' };
   if (list.length >= BOOKMARK_CAP) return { list: [...list], added: null, reason: 'full' };
   const host = hostFrom(url);
   const added: Bookmark = { id, url: url.trim(), title: cleanTitle(title, host), host, addedAt: now };
@@ -104,17 +123,23 @@ export function moveIn(list: readonly Bookmark[], id: string, toIndex: number): 
 /** Puts a removed bookmark back where it was (Undo). Skipped when that page was saved again meanwhile. */
 export function restoreIn(list: readonly Bookmark[], b: Bookmark, index: number): Bookmark[] {
   const key = normalizeUrl(b.url);
-  if (list.some((x) => x.id === b.id || normalizeUrl(x.url) === key) || list.length >= BOOKMARK_CAP) return [...list];
+  if (indexOf(list).has(key) || list.some((x) => x.id === b.id) || list.length >= BOOKMARK_CAP) return [...list];
   const next = [...list];
   next.splice(Math.max(0, Math.min(next.length, index)), 0, b);
   return next;
 }
 
-/** Bookmarks whose title, host or address contains the query (case-insensitive, trimmed), in stored order. */
-export function filterBookmarks(list: readonly Bookmark[], query: string): Bookmark[] {
+/** Bookmarks whose title, host or address contains the query (case-insensitive, trimmed), in stored order. `limit` caps how many are returned. */
+export function filterBookmarks(list: readonly Bookmark[], query: string, limit: number = Infinity): Bookmark[] {
   const q = (query ?? '').trim().toLowerCase();
-  if (!q) return [...list];
-  return list.filter((b) => b.title.toLowerCase().includes(q) || b.host.includes(q) || b.url.toLowerCase().includes(q));
+  if (!q) return limit < list.length ? list.slice(0, Math.max(0, limit)) : [...list];
+  // Stops at `limit` matches: the suggestions surface shows a handful, so a 5,000-row list isn't scanned on every keystroke.
+  const out: Bookmark[] = [];
+  for (const b of list) {
+    if (out.length >= limit) break;
+    if (b.title.toLowerCase().includes(q) || b.host.includes(q) || b.url.toLowerCase().includes(q)) out.push(b);
+  }
+  return out;
 }
 
 /**
@@ -142,13 +167,59 @@ export function mergeBookmarks(existing: readonly Bookmark[], incoming: unknown)
 
 export const isBookmarkedIn = (list: readonly Bookmark[], url: string): boolean => {
   const key = normalizeUrl(url);
-  return key !== '' && list.some((b) => normalizeUrl(b.url) === key);
+  return key !== '' && indexOf(list).has(key);
 };
 
 export const findBookmark = (list: readonly Bookmark[], url: string): Bookmark | null => {
   const key = normalizeUrl(url);
-  return (key && list.find((b) => normalizeUrl(b.url) === key)) || null;
+  return (key && indexOf(list).get(key)) || null;
 };
+
+export interface ImportedLink {
+  url: string;
+  title: string;
+  /** Milliseconds, or null to use the import time. */
+  addedAt: number | null;
+}
+
+export interface ImportMerge {
+  list: Bookmark[];
+  /** New bookmarks that made it in. */
+  added: number;
+  /** Links already saved, or repeated inside the file. */
+  duplicates: number;
+  /** New links that didn't fit under BOOKMARK_CAP. */
+  overCap: number;
+}
+
+/**
+ * File import: keeps `existing` as it is, then appends each link whose address isn't saved yet, in file order, until
+ * BOOKMARK_CAP. Links are trusted only as far as normalizeUrl goes: a non-web address is dropped without a count.
+ */
+export function mergeImported(existing: readonly Bookmark[], links: readonly ImportedLink[], now: number, makeId: () => string): ImportMerge {
+  const out = [...existing];
+  const keys = new Set(indexOf(existing).keys());
+  let added = 0;
+  let duplicates = 0;
+  let overCap = 0;
+  for (const l of links) {
+    const key = normalizeUrl(l.url);
+    if (!key) continue;
+    if (keys.has(key)) {
+      duplicates++;
+      continue;
+    }
+    keys.add(key);
+    if (out.length >= BOOKMARK_CAP) {
+      overCap++;
+      continue;
+    }
+    const host = hostFrom(l.url);
+    out.push({ id: makeId(), url: l.url.trim(), title: cleanTitle(l.title, host), host, addedAt: l.addedAt ?? now });
+    added++;
+  }
+  return { list: out, added, duplicates, overCap };
+}
 
 // ---- store ----
 
@@ -224,6 +295,34 @@ export function importBookmarks(incoming: unknown): number {
   if (next.length === before.length) return 0;
   commit(next);
   return next.length - before.length;
+}
+
+/** Adds links read from a bookmarks file after the saved ones. One write and one refresh, however many. */
+export function importBookmarkLinks(
+  links: readonly ImportedLink[],
+  now: number = Date.now(),
+): Omit<ImportMerge, 'list'> & { undo: (() => number) | null } {
+  const before = listBookmarks();
+  const r = mergeImported(before, links, now, () => newId(now));
+  if (r.added > 0) commit(r.list);
+  return {
+    added: r.added,
+    duplicates: r.duplicates,
+    overCap: r.overCap,
+    // Removes just the rows this import added, by id, so renames, adds and removes made since then are kept. Returns how
+    // many were still there (0 when they are all gone already, which the caller says out loud).
+    undo:
+      r.added > 0
+        ? () => {
+            const ids = new Set(r.list.slice(before.length).map((b) => b.id));
+            const now = listBookmarks();
+            const next = now.filter((b) => !ids.has(b.id));
+            if (next.length === now.length) return 0;
+            commit(next);
+            return now.length - next.length;
+          }
+        : null,
+  };
 }
 
 export function subscribeBookmarks(l: () => void): () => void {

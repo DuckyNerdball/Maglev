@@ -60,8 +60,12 @@ object VideoSites {
         fun toMap(): Map<String, Any?> = linkedMapOf("used" to used, "site" to site, "source" to source, "stale" to stale)
     }
 
-    /** A read's answer: the trimmed JSON text and how your account was used for it. */
-    class Answer(val json: String, val signIn: SignInUse)
+    /**
+     * A read's answer: the trimmed JSON text and how your account was used for it. [keepsCookies]: its formats carried
+     * cookies, now in [ReadCookies] (memory only). Such an answer is never cached: a later read served from the cache
+     * would hand out links whose cookies are gone, and the site would refuse them.
+     */
+    class Answer(val json: String, val signIn: SignInUse, val keepsCookies: Boolean = false)
 
     /** What a read with your account sent. [cookies] are what [classify] scrubs out of yt-dlp's text. */
     class AccountUse(val site: String, val source: SignInSource, val cookies: List<Cookie>)
@@ -83,11 +87,18 @@ object VideoSites {
     }
     const val NO_VIDEO = "SITE_NO_VIDEO"
     const val FAILED = "SITE_FAILED"
+    const val NETWORK = "NETWORK"
     const val UNAVAILABLE = "VIDEO_SITES_UNAVAILABLE"
     /** A read failed while the library's built-in copy still runs: the sites refuse that copy. The screen offers Update now. */
     const val OUTDATED = "VIDEO_SITES_OUTDATED"
     private const val OUTDATED_MESSAGE =
         "Video support still runs the version that came with the app, and sites refuse it. Maglev gets the new one by itself on Wi-Fi, or tap Update now."
+    /**
+     * A YouTube read failed while the JavaScript engine (`libqjs.so`, [JsEngine]) doesn't run on this phone. A newer yt-dlp
+     * can't fix that, so it is never reported as [OUTDATED].
+     */
+    const val JS_ENGINE_FAILED = "SITE_JS_ENGINE_FAILED"
+    private const val JS_ENGINE_FAILED_MESSAGE = "YouTube needs a part of Maglev that doesn't run on this phone. Reinstalling Maglev may fix it."
 
     @Volatile
     private var ready = false
@@ -184,6 +195,12 @@ object VideoSites {
     const val CURRENT = "current"
     const val UPDATE_FAILED = "failed"
 
+    /** Why a release was marked bad (`badKind`): its test run ended in an error, or ran out of time. */
+    const val KIND_ERROR = "error"
+    const val KIND_TIMEOUT = "timeout"
+    /** The status-file keys that mark a release whose test run failed; a good install clears them all. */
+    private val BAD_KEYS = listOf("badSha", "badReason", "badKind", "badTries")
+
     /** What the Settings line and the debug log say about the last check (`result` in the status file). */
     const val RESULT_UPDATED = "updated"
     const val RESULT_CURRENT = "current"
@@ -204,10 +221,12 @@ object VideoSites {
      *
      * [manual] is "Check now" or an Update button. It may use mobile data even with "Update on mobile data" off,
      * because the person asked for it now. Both kinds honour Wi-Fi only and VPN only, as every other download does.
+     * A manual check also tries a release that failed its test run before: the cause may have been a bug that is fixed,
+     * and the person asking is the one who sees the reason if it fails again. The mark stays until a run passes, so a
+     * download that dies halfway doesn't hand the background check another go at it.
      */
     fun update(context: Context, manual: Boolean): UpdateResult = synchronized(updateLock) { updateLocked(context, manual) }
 
-    @Suppress("UNUSED_PARAMETER")
     private fun updateLocked(context: Context, manual: Boolean): UpdateResult {
         return try {
             ensureInit(context)
@@ -223,11 +242,19 @@ object VideoSites {
                 note(context, RESULT_CURRENT, null, checked = true)
                 return UpdateResult(CURRENT, versionLabel(context))
             }
-            if (latest.sha256 == YtDlpInstall.readStatus(context).optString("badSha", "")) {
+            val status = YtDlpInstall.readStatus(context)
+            val markedBad = latest.sha256 == status.optString("badSha", "")
+            val badKind = status.optString("badKind", "")
+            // A timeout may be a busy phone, not a bad release: it gets one more automatic try. A mark with no count
+            // (written before counting) had one try. An error skips at once.
+            val retryTimeout = badKind == KIND_TIMEOUT && status.optInt("badTries", 1) < 2
+            if (markedBad && !manual && !retryTimeout) {
                 // This release already failed its test run here. Keep the copy that works until a newer one is out.
-                note(context, RESULT_ROLLED_BACK, null, checked = true)
+                // The reason from that run stays, so Settings still says why. Nothing was attempted, so "checked" doesn't move.
+                note(context, RESULT_ROLLED_BACK, status.optString("badReason", "").ifEmpty { null }, checked = false, kind = badKind.ifEmpty { null })
                 return UpdateResult(UPDATE_FAILED, versionLabel(context))
             }
+            val priorTries = if (markedBad) status.optInt("badTries", 1) else 0
             val tmp = YtDlpInstall.downloadFile(context)
             val got = YtDlpRelease.download(latest.tag, tmp)
             if (got != latest.sha256) {
@@ -241,16 +268,27 @@ object VideoSites {
             } catch (t: Throwable) {
                 null
             }
-            when (YtDlpInstall.install(context, version)) {
+            val install = YtDlpInstall.install(context, version)
+            when (install.outcome) {
                 YtDlpInstall.Outcome.INSTALLED -> {
-                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256).remove("badSha") }
+                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256); for (k in BAD_KEYS) it.remove(k) }
                     Log.i(TAG, "yt-dlp ${version ?: latest.tag} installed and ran")
                     note(context, RESULT_UPDATED, null, checked = true)
                     UpdateResult(UPDATED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.ROLLED_BACK -> {
-                    YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256) }
-                    note(context, RESULT_ROLLED_BACK, "yt-dlp ${version ?: latest.tag} didn't run on this phone.", checked = true)
+                    // Every failed run marks the release. The run holds the swap lock for up to a minute, so a timeout is
+                    // retried automatically once, an error not at all; after that only Check now tries again.
+                    val kind = if (install.timedOut) KIND_TIMEOUT else KIND_ERROR
+                    val reason = "yt-dlp ${version ?: latest.tag}: ${install.reason ?: "didn't run"}"
+                    YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256).put("badReason", reason).put("badKind", kind).put("badTries", priorTries + 1) }
+                    note(context, RESULT_ROLLED_BACK, reason, checked = true, kind = kind)
+                    UpdateResult(UPDATE_FAILED, versionLabel(context))
+                }
+                YtDlpInstall.Outcome.STOPPED -> {
+                    // The old copy is back and the release isn't marked: the run ended for a reason that isn't its fault.
+                    tmp.delete()
+                    note(context, RESULT_FAILED, "The test run was stopped before it finished. It tries again later.", checked = true)
                     UpdateResult(UPDATE_FAILED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.BUSY -> {
@@ -276,10 +314,11 @@ object VideoSites {
     }
 
     /** Records the outcome; [checked] moves "checked …" only when GitHub was reached. Never throws. */
-    private fun note(context: Context, result: String, error: String?, checked: Boolean) {
+    private fun note(context: Context, result: String, error: String?, checked: Boolean, kind: String? = null) {
         YtDlpInstall.writeStatus(context) {
             it.put("result", result)
             if (error == null) it.remove("error") else it.put("error", error)
+            if (error == null || kind == null) it.remove("errorKind") else it.put("errorKind", kind)
             if (checked) it.put("checkedAt", System.currentTimeMillis())
         }
         Log.i(TAG, "yt-dlp status: ${statusLine(context)}")
@@ -291,11 +330,11 @@ object VideoSites {
     /** One line for the debug log: version in use, last check, result and error. */
     fun statusLine(context: Context): String {
         val s = YtDlpInstall.readStatus(context)
-        return "running=${versionLabel(context) ?: "built-in"} checked=${YtDlpInstall.runsCheckedDownload(context)} " +
-            "lastCheckAt=${s.optLong("checkedAt", 0L)} result=${s.optString("result", "none")} error=${s.optString("error", "")}"
+        return "running=${versionLabel(context) ?: "built-in"} checked=${YtDlpInstall.runsCheckedDownload(context)} jsEngine=${JsEngine.file(context) != null} " +
+            "lastCheckAt=${s.optLong("checkedAt", 0L)} result=${s.optString("result", "none")} error=${s.optString("error", "")} badReason=${s.optString("badReason", "")}"
     }
 
-    /** `{ version, lastCheckAt, result, error, builtIn }` for Settings. */
+    /** `{ version, lastCheckAt, result, error, errorKind, builtIn }` for Settings; errorKind is "error" or "timeout" for a rolled-back run. */
     fun report(context: Context): Map<String, Any?> {
         val s = YtDlpInstall.readStatus(context)
         val last = s.optLong("checkedAt", 0L)
@@ -304,6 +343,7 @@ object VideoSites {
             "lastCheckAt" to (if (last > 0L) last.toDouble() else null),
             "result" to (if (s.has("result")) s.optString("result") else null),
             "error" to (if (s.has("error")) s.optString("error") else null),
+            "errorKind" to (if (s.has("errorKind")) s.optString("errorKind") else null),
             "builtIn" to !YtDlpInstall.runsCheckedDownload(context),
         )
     }
@@ -459,7 +499,8 @@ object VideoSites {
         if (com.maglev.engine.browser.LocalHost.isLanHost(host)) {
             throw VideoSitesException(LAN_ADDRESS, "Maglev doesn't read video from addresses on your own network.")
         }
-        return clean
+        // A VK video opened over a feed (`?z=video-1_2`) is not a page yt-dlp can read: it reads the video's own page.
+        return VideoHosts.vkVideoLink(clean)
     }
 
     /** [resolve]'s answer as the JSON text only, for callers that don't report how your account was used. */
@@ -485,6 +526,7 @@ object VideoSites {
         signIn: String? = null, queueId: String? = null,
     ): Answer {
         val clean = validateFor(holder, url)
+        val began = android.os.SystemClock.elapsedRealtime()
         val mode = modeOf(signIn)
         // The source `on` would read from, for the join key only. A failure here is the read's own to report.
         val startSource = if (mode == SIGN_IN_ON) {
@@ -532,17 +574,26 @@ object VideoSites {
             if (takeOver != null) cancel(takeOver)
             throw e
         }
-        if (hit != null) return hit
+        if (hit != null) {
+            logReadTime(clean, began, "cache")
+            return hit
+        }
         try {
             if (starts) run(context, read) else read.done.await()
             read.error?.let { throw it }
             return read.answer ?: throw VideoSitesException(FAILED, "Couldn't read this video. Try again.")
         } finally {
+            logReadTime(clean, began, if (starts) (if (read.answer != null) "read" else "failed") else "joined")
             synchronized(readsLock) {
                 read.holders -= holder
                 if (readsByHolder[holder] === read) readsByHolder.remove(holder)
             }
         }
+    }
+
+    /** How long a read took, by host only (never the link, which can name a private video), to compare with the peek. */
+    private fun logReadTime(link: String, began: Long, how: String) {
+        Log.i(YouTubePeek.TIMING_TAG, "read ${VideoHosts.hostOf(link) ?: "?"} ${android.os.SystemClock.elapsedRealtime() - began} ms $how")
     }
 
     /** The read itself, on the caller's thread. Records the answer on [read] and wakes every holder. */
@@ -679,7 +730,7 @@ object VideoSites {
         val source = pickSource(context, site)
         if (!read.fresh) cachedAccount(context, read.url, source, site)?.let { return it }
         val answer = withAccountFile(context, read, site, need, source, body)
-        storeAccount(context, read.url, source, site, answer.json)
+        if (!answer.keepsCookies) storeAccount(context, read.url, source, site, answer.json)
         return answer
     }
 
@@ -739,13 +790,18 @@ object VideoSites {
 
     /**
      * A read with your account ended on an error: YouTube's rotation warning sets the stale flag; a refusal sets it for
-     * YouTube, and for the browser source drops the site's "signed in here" record, so the next block offers Sign in first.
+     * YouTube, and for the browser source drops the site's "signed in here" record and, for a site with a login cookie,
+     * sets that site's stale flag, so the next block offers Sign in first.
      */
     private fun afterRefusal(context: Context, site: String, source: SignInSource, e: VideoSitesException) {
         try {
             val refused = e.code == SIGN_IN_REFUSED
             if (site == SignInSites.YOUTUBE && (e.stale || refused)) noteStale(context, true)
-            if (refused && source == SignInSource.BROWSER) SignInStore.dropHere(context, listOf(site))
+            if (refused && source == SignInSource.BROWSER) {
+                SignInStore.dropHere(context, listOf(site))
+                // A login-cookie site still has its cookie in the jar after a refusal, so the cookie alone can't say "signed in" again.
+                if (SignInSites.loginCookieName(site) != null) SignInStore.setLoginStale(context, site, true)
+            }
         } catch (_: Throwable) {
             // The flag is a hint for the next block; the read's own error is what matters.
         }
@@ -767,27 +823,73 @@ object VideoSites {
      */
     private fun <T> runRequest(
         context: Context, read: Read, acct: Account?, build: (YoutubeDLRequest) -> Unit, finish: (YoutubeDLResponse, Account?) -> T,
+        onRunning: (() -> Unit)? = null,
     ): T {
         // A kill that landed before the process started: don't start it. The kill loop covers the gap after this check.
         if (read.killing) throw VideoSitesException(CANCELLED, "Stopped.")
         val request = YoutubeDLRequest(read.target ?: read.url)
         build(request)
-        if (acct == null) request.addOption("--no-warnings") else request.addOption("--cookies", acct.path)
+        if (acct != null) request.addOption("--cookies", acct.path)
         request.addOption("--socket-timeout", 20)
+        val youtube = SignInSites.siteOf(read.url) == SignInSites.YOUTUBE
+        var logRun = false
         val resp = try {
-            // The read lock keeps a swap of the yt-dlp file away while this runs.
-            YtDlpInstall.reading { YoutubeDL.execute(request, read.processId, null) }
+            // The read lock keeps a swap of the yt-dlp file away while this runs, so the version checked for the JavaScript
+            // engine is the copy that runs. The library passes the engine itself (`--js-runtimes`, see JsEngine).
+            YtDlpInstall.reading {
+                val engine = youtube && JsEngine.used(context, installedVersion(context))
+                playerClientOption(read.url, acct != null, engine)?.let { request.addOption("--extractor-args", it) }
+                // The first YouTube read with the engine keeps yt-dlp's warnings, so a failed challenge reaches the log.
+                logRun = engine && JsEngine.claimFirstRunLog()
+                if (acct == null && !logRun) request.addOption("--no-warnings")
+                // Past the file lock: the process starts now.
+                onRunning?.invoke()
+                YoutubeDL.execute(request, read.processId, null)
+            }
         } catch (e: YoutubeDL.CanceledException) {
             throw VideoSitesException(CANCELLED, "Stopped.")
         } catch (t: Throwable) {
+            if (logRun) logFirstEngineRun(t.message, acct)
             if (read.killing) throw VideoSitesException(CANCELLED, "Stopped.")
             val e = classify(t.message, acct?.use, SignInSites.siteOf(read.url))
+            // No network is the phone's problem, not the site's, and not the age of the built-in copy.
+            if (e.code == FAILED && isOffline(context)) throw VideoSitesException(NETWORK, "Connect to the internet, then try again.")
+            // YouTube without a working JavaScript engine fails whatever the yt-dlp version, so don't send people to update it.
+            if (e.code == FAILED && youtube && !JsEngine.works(context)) throw VideoSitesException(JS_ENGINE_FAILED, JS_ENGINE_FAILED_MESSAGE)
             // A plain failure on the built-in copy is almost always that copy's age, so say so instead of "Try again".
             if (e.code == FAILED && !YtDlpInstall.runsCheckedDownload(context)) throw VideoSitesException(OUTDATED, OUTDATED_MESSAGE)
             throw e
         }
+        if (logRun) logFirstEngineRun(resp.err, acct)
         if (read.killing) throw VideoSitesException(CANCELLED, "Stopped.")
         return finish(resp, acct)
+    }
+
+    /** Writes the last lines of the first engine read's yt-dlp stderr to the log (Copy debug log), cookies and links redacted. */
+    private fun logFirstEngineRun(err: String?, acct: Account?) {
+        val text = if (acct != null) SignInRedact.scrub(err, acct.use.cookies) else (err ?: "")
+        val tail = com.maglev.engine.DebugLogRedactor.redact(text).lineSequence().filter { it.isNotBlank() }.toList().takeLast(20)
+        Log.i(TAG, "first YouTube read with the JavaScript engine; yt-dlp said: " + if (tail.isEmpty()) "nothing" else "\n" + tail.joinToString("\n"))
+    }
+
+    /**
+     * The `--extractor-args` value for a read of [url], or null. With a working JavaScript engine ([engine]) yt-dlp's
+     * default YouTube clients include `tv_samsung`, which makes a read about three times slower and adds nothing Maglev
+     * uses: only the muxed 360p format 18 (the same 360p comes as separate picture and sound), 5.1 sound (the sound list
+     * prefers stereo) and dubbed kids audio. A read without your account leaves that client out. A signed-in read keeps
+     * yt-dlp's full default, because the account's own formats come through those clients, and so does any read without
+     * a working engine, whose client list is a different one. Every YouTube host (music, Shorts, youtu.be, nocookie) is
+     * youtube.com here.
+     */
+    internal fun playerClientOption(url: String, signedIn: Boolean, engine: Boolean): String? =
+        if (engine && !signedIn && SignInSites.siteOf(url) == SignInSites.YOUTUBE) "youtube:player_client=default,-tv_samsung" else null
+
+    /** True when no network reaches the internet (airplane mode, no signal), so a failed read isn't blamed on the site. */
+    private fun isOffline(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
+        val net = cm.activeNetwork ?: return true
+        val caps = cm.getNetworkCapabilities(net) ?: return true
+        return !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     /** Sites whose yt-dlp read gives a photo post's own sizes (Instagram, Pinterest): read with no video allowed. */
@@ -821,12 +923,12 @@ object VideoSites {
         if (read.killing) throw VideoSitesException(CANCELLED, "Stopped.")
         if (photos == null) {
             // The video-only answer was held back from the cache until the photos were looked for.
-            if (!answer.signIn.used) store(context, read.url, answer.json)
+            if (!answer.signIn.used && !answer.keepsCookies) store(context, read.url, answer.json)
             return answer
         }
         val text = PhotoReader.mixInto(JSONObject(answer.json), photos).toString()
-        if (!answer.signIn.used) store(context, read.url, text)
-        return Answer(text, answer.signIn)
+        if (!answer.signIn.used && !answer.keepsCookies) store(context, read.url, text)
+        return Answer(text, answer.signIn, answer.keepsCookies)
     }
 
     /** True when [photosOr] adds photos to this link's video read, so it caches the answer itself. */
@@ -857,16 +959,24 @@ object VideoSites {
         // A queue entry asked for one video; if that one is gone on this read, saving the first video under its name is wrong.
         // Only a queue read is that strict: a link someone pasted with a place that holds a photo still opens the post's choices.
         if (read.queueId != null && requestedVideoMissing(raw, position)) throw VideoSitesException(FAILED, "Couldn't read this video. Try again.")
-        val trimmed = trim(raw, position)
+        val cookies = HashMap<String, String>()
+        val trimmed = trim(raw, position, cookies)
         // A post with neither a video nor a photo: what yt-dlp would have said without --ignore-no-formats-error.
         if ((trimmed.optJSONArray("formats")?.length() ?: 0) == 0 && !trimmed.has("images") && keepsPhotos(read.url)) {
             throw VideoSitesException(NO_VIDEO, "There's no video in this post. Open it in Maglev's browser to see it.")
         }
         checkReadable(trimmed)?.let { throw it }
+        // Says the answer came from a read with your account, so nothing from it goes to a lyrics service. Only ever
+        // set here, by Maglev: yt-dlp has no such key.
+        if (acct != null) trimmed.put(READ_WITH_ACCOUNT, true)
+        // Some sites (TikTok) only serve a link with the cookies its page set: the downloader gets them from here. Only a
+        // read that is answered takes one of the kept reads, so failed reads never push out a good read's cookies.
+        val keepsCookies = ReadCookies.noteRead(cookies)
         val text = trimmed.toString()
         // A tweet's answer is cached by photosOr once its photos are looked for: caching it now would hand a video-only answer to a second reader meanwhile.
-        if (acct == null && !holdsForPhotos(read.url)) store(context, read.url, text)
-        return Answer(text, use)
+        // An answer whose links need the read's cookies is never cached (see [Answer]).
+        if (acct == null && !holdsForPhotos(read.url) && !keepsCookies) store(context, read.url, text)
+        return Answer(text, use, keepsCookies)
     }
 
     /** `signIn` for an answer: unused, or used with the source and YouTube's stale flag (recorded here too). */
@@ -876,6 +986,10 @@ object VideoSites {
         val stale = site == SignInSites.YOUTUBE && rotated(SignInRedact.scrub(resp.err, acct.use.cookies))
         if (site == SignInSites.YOUTUBE) {
             try { noteStale(context, stale) } catch (_: Throwable) { }
+        }
+        // A read that worked with the browser's account says the login cookie is good again, so an earlier refusal (a rate limit can look like one) no longer holds "Not signed in yet".
+        if (acct.use.source == SignInSource.BROWSER && SignInSites.loginCookieName(site) != null) {
+            try { SignInStore.setLoginStale(context, site, false) } catch (_: Throwable) { }
         }
         return SignInUse(true, site, acct.use.source.wire, stale)
     }
@@ -1211,7 +1325,24 @@ object VideoSites {
     private val TOP_KEYS = listOf(
         "id", "title", "uploader", "thumbnail", "duration", "extractor_key", "webpage_url", "is_live", "live_status", "_type",
         "playlist_count",
+        // A song's own tags for an M4A, MP3 or Opus save (JioSaavn and music sites list them).
+        "album", "artist", "artists", "track_number",
+        // The song's name (a music signal for lyrics) and whether the video is public (lyrics are never looked up
+        // elsewhere for one that is not).
+        "track", "availability",
+        // The video's own language: a subtitle track in it is tried as the song's lyrics.
+        "language",
+        // Written into a saved video: the day it came out. The description and chapters are trimmed in [trim].
+        "upload_date",
     )
+    /** The key [finishVideo] adds to an answer read with your account. As `READ_WITH_ACCOUNT` in utils/videoSites.ts. */
+    const val READ_WITH_ACCOUNT = "maglev_read_with_account"
+
+    /** The description kept for a saved video's tag: the file keeps 255 bytes, so a page of text is never carried. */
+    private const val DESCRIPTION_CHARS = 1000
+
+    /** `chpl`, the chapter list a saved video carries, holds at most 255. */
+    private const val MAX_CHAPTERS = 255
     private val FORMAT_KEYS = listOf(
         "format_id", "url", "ext", "vcodec", "acodec", "height", "width", "filesize", "filesize_approx",
         "tbr", "abr", "audio_channels", "protocol", "http_headers", "language", "language_preference", "format_note",
@@ -1237,9 +1368,10 @@ object VideoSites {
      * Keeps only what the app needs: title, thumbnail, duration, site, live state, the formats' addresses, codecs,
      * sizes and headers, and the subtitle languages (`{language: [ext]}`, no links: they expire, so subtitles are
      * fetched again at add time). A page with several videos gives its first one and says how many in `playlist_count`;
-     * with [position] (1-based) it gives the video at that place when there is one there.
+     * with [position] (1-based) it gives the video at that place when there is one there. yt-dlp's per-format `cookies`
+     * never go into the answer; with [cookies] each kept format's field is put there by its link, for [ReadCookies].
      */
-    fun trim(raw: JSONObject, position: Int? = null): JSONObject {
+    fun trim(raw: JSONObject, position: Int? = null, cookies: MutableMap<String, String>? = null): JSONObject {
         val entries = raw.optJSONArray("entries")
         val picked = if (!raw.has("formats") && entries != null) {
             var found: JSONObject? = position?.let { entries.optJSONObject(it - 1) }
@@ -1261,6 +1393,18 @@ object VideoSites {
         val out = JSONObject()
         for (k in TOP_KEYS) {
             if (src.has(k) && !src.isNull(k)) out.put(k, src.get(k))
+        }
+        src.optString("description", "").takeIf { it.isNotBlank() && !src.isNull("description") }?.let { out.put("description", takeCodePoints(it, DESCRIPTION_CHARS)) }
+        src.optJSONArray("chapters")?.let { list ->
+            val kept = JSONArray()
+            for (i in 0 until minOf(list.length(), MAX_CHAPTERS)) {
+                val c = list.optJSONObject(i) ?: continue
+                // A JSON number only: put() throws on NaN, and a read must never fail over a chapter.
+                val start = c.optDouble("start_time", Double.NaN)
+                if (start.isNaN() || start.isInfinite() || start < 0) continue
+                kept.put(JSONObject().put("start_time", start).put("title", if (c.isNull("title")) "" else c.optString("title", "")))
+            }
+            if (kept.length() > 0) out.put("chapters", kept)
         }
         val images = imagesOf(raw, if (picked != null) entries else null)
         if (picked != null && entries != null) {
@@ -1302,6 +1446,14 @@ object VideoSites {
                     if (f.has(k) && !f.isNull(k)) keep.put(k, f.get(k))
                 }
                 dropSecretHeaders(keep.optJSONObject("http_headers"))
+                if (cookies != null) {
+                    val link = if (f.isNull("url")) "" else f.optString("url", "")
+                    val field = if (f.isNull("cookies")) "" else f.optString("cookies", "")
+                    if (link.isNotEmpty() && field.isNotBlank()) cookies[link] = field
+                    // A DASH row is saved from its playlist, on the same site as its pieces.
+                    val manifest = if (f.isNull("manifest_url")) "" else f.optString("manifest_url", "")
+                    if (manifest.isNotEmpty() && field.isNotBlank()) cookies.putIfAbsent(manifest, field)
+                }
                 formats.put(keep)
             }
         }
@@ -1570,10 +1722,12 @@ object VideoSites {
      * Saves the site's subtitles for [languages] into [dir] with a short second yt-dlp call (the read's subtitle links
      * expire quickly). Returns the files written; an empty list when the site gave none. Throws [VideoSitesException].
      * [signIn] is `auto` or `off`: like a read, the call starts without your account and uses it only when the site asks
-     * and is listed.
+     * and is listed. [onRunning] is called on this thread right before each yt-dlp process starts, after yt-dlp is
+     * ready and its file lock is held.
      */
     fun fetchSubtitles(
         context: Context, url: String, languages: List<String>, dir: java.io.File, holder: String = newHolder(), signIn: String? = null,
+        onRunning: (() -> Unit)? = null,
     ): List<java.io.File> {
         val clean = validateFor(holder, url)
         if (languages.isEmpty()) {
@@ -1605,6 +1759,7 @@ object VideoSites {
                         it.addOption("-o", java.io.File(dir, "sub.%(ext)s").absolutePath)
                     },
                     finish = { _, _ -> dir.listFiles()?.filter { it.isFile && (it.name.endsWith(".vtt") || it.name.endsWith(".srt")) } ?: emptyList() },
+                    onRunning = onRunning,
                 )
             }
             return withPolicy(

@@ -130,15 +130,16 @@ impl MaglevEngine {
             crate::takeover::forget(&self.session_dir, &id);
             return Err(EngineError::not_found());
         }
-        let end = out?;
+        // Always clear `m.takeover` before propagating an error so a failed run never leaves the torrent stuck in Checking.
         self.meta.lock().update(&id, |m| {
             m.takeover.clear();
-            m.takeover_failed = match &end {
-                TakeoverEnd::Failed(f) => Some(f.clone()),
+            m.takeover_failed = match &out {
+                Ok(TakeoverEnd::Failed(f)) => Some(f.clone()),
                 _ => None,
             };
         });
         self.save_meta();
+        let end = out?;
         if let TakeoverEnd::Done { .. } = end {
             self.add_after_take_over(&id, pending)?;
         }
@@ -228,7 +229,7 @@ impl MaglevEngine {
         }
         // Another torrent, or a file link, may be taking over one of these very files: one run per file, or each
         // would delete what the other still needs.
-        let paths: Vec<String> = foreign.iter().map(|i| plan.dir.join(&plan.layout.files[*i].rel).to_string_lossy().into_owned()).collect();
+        let paths: Vec<String> = foreign.iter().map(|i| crate::takeover::claim_key(&plan.dir.join(&plan.layout.files[*i].rel))).collect();
         let Some(_claim) = claim(paths) else {
             return Err(EngineError::new(ErrorCode::InvalidState, "These files are already being checked."));
         };
@@ -239,154 +240,161 @@ impl MaglevEngine {
         self.save_meta();
         // Copy and hash, then swap. A file the other app changed between its copy and its delete is read again, a few
         // times at most; one that keeps changing is left as it is and asked about.
-        let mut taken = 0u32;
-        let mut todo: Vec<usize> = foreign.clone();
-        for attempt in 0..3 {
-            if todo.is_empty() {
-                break;
-            }
-            for &i in &todo {
-                let key = i as u32;
-                if journal.files.get(&key).is_some_and(|e| e.step == Step::Copied) {
-                    continue;
+        let result = (|| -> Result<TakeoverEnd, EngineError> {
+            let mut taken = 0u32;
+            let mut todo: Vec<usize> = foreign.clone();
+            for attempt in 0..3 {
+                if todo.is_empty() {
+                    break;
                 }
-                if run.cancel.load(Ordering::SeqCst) {
-                    drop_copies(&mut journal);
-                    return Ok(TakeoverEnd::Cancelled);
-                }
-                let real = plan.dir.join(&plan.layout.files[i].rel);
-                let temp = temp_path(&real, &tag);
-                let Source::Fd(fd) = &sources[i] else { continue };
-                let stamp = Stamp::of(fd).map_err(|_| EngineError::internal("Couldn't read one of the files."))?;
-                let free = crate::http_dl::driver::free_space(&plan.dir).unwrap_or(u64::MAX);
-                if free < stamp.size.saturating_add(SPACE_MARGIN) {
-                    drop_copies(&mut journal);
-                    return Ok(TakeoverEnd::Failed(TakeoverFailed::new("space", stamp.size + SPACE_MARGIN - free)));
-                }
-                if temp.symlink_metadata().is_ok() {
-                    // A copy no entry lists: it may hold the only bytes of some file, so it is never written over.
-                    drop_copies(&mut journal);
-                    return Ok(TakeoverEnd::Failed(TakeoverFailed::new("access", 0)));
-                }
-                journal.files.insert(key, Entry { path: real.to_string_lossy().into_owned(), step: Step::Copying, stamp });
-                save(&journal)?;
-                let progress = |at: u64| run.at.store(at, Ordering::Relaxed);
-                match copy_and_hash(&plan.layout, &sources, i, &temp, &run.cancel, &progress) {
-                    Ok(Some(r)) if r.is_match() => {
-                        if let Some(e) = journal.files.get_mut(&key) {
-                            e.step = Step::Copied;
-                        }
-                        save(&journal)?;
+                for &i in &todo {
+                    let key = i as u32;
+                    if journal.files.get(&key).is_some_and(|e| e.step == Step::Copied) {
+                        continue;
                     }
-                    // Too little in it matched, or nothing in it could be checked on its own: it stays as it is, asked
-                    // about.
-                    Ok(Some(_)) => {
-                        let _ = std::fs::remove_file(&temp);
-                        journal.files.remove(&key);
-                        save(&journal)?;
-                        different.push(key);
-                    }
-                    Ok(None) => {
+                    if run.cancel.load(Ordering::SeqCst) {
                         drop_copies(&mut journal);
                         return Ok(TakeoverEnd::Cancelled);
                     }
-                    Err(_) => {
+                    let real = plan.dir.join(&plan.layout.files[i].rel);
+                    let temp = temp_path(&real, &tag);
+                    let Source::Fd(fd) = &sources[i] else { continue };
+                    let stamp = Stamp::of(fd).map_err(|_| EngineError::internal("Couldn't read one of the files."))?;
+                    let free = crate::http_dl::driver::free_space(&plan.dir).unwrap_or(u64::MAX);
+                    if free < stamp.size.saturating_add(SPACE_MARGIN) {
                         drop_copies(&mut journal);
-                        let reason = if plan.dir.is_dir() { "access" } else { "removed" };
-                        return Ok(TakeoverEnd::Failed(TakeoverFailed::new(reason, 0)));
+                        return Ok(TakeoverEnd::Failed(TakeoverFailed::new("space", stamp.size + SPACE_MARGIN - free)));
                     }
-                }
-            }
-            // Swap each complete copy in. A swap past its delete always ends with its rename before Cancel is looked at.
-            let mut again: Vec<usize> = Vec::new();
-            let copied: Vec<u32> = journal.files.iter().filter(|(_, e)| e.step == Step::Copied).map(|(k, _)| *k).collect();
-            for key in copied {
-                if run.cancel.load(Ordering::SeqCst) {
-                    drop_copies(&mut journal);
-                    return Ok(TakeoverEnd::Cancelled);
-                }
-                let Some(entry) = journal.files.get(&key).cloned() else { continue };
-                let real = PathBuf::from(&entry.path);
-                let temp = temp_path(&real, &tag);
-                if real.symlink_metadata().is_ok() {
-                    // `deleting` is saved before the look, so the look and the delete follow each other with no save
-                    // between. Android closing Maglev anywhere here leaves `deleting` with the original there, which
-                    // start-up turns back into `copied`: the original is looked at again before any delete.
-                    if let Some(e) = journal.files.get_mut(&key) {
-                        e.step = Step::Deleting;
+                    if temp.symlink_metadata().is_ok() {
+                        // A copy no entry lists: it may hold the only bytes of some file, so it is never written over.
+                        drop_copies(&mut journal);
+                        return Ok(TakeoverEnd::Failed(TakeoverFailed::new("access", 0)));
                     }
+                    journal.files.insert(key, Entry { path: real.to_string_lossy().into_owned(), step: Step::Copying, stamp });
                     save(&journal)?;
-                    // Looked at again: the other app may have changed it since the copy started.
-                    // Not opened: the folder grant is gone or the provider failed. That says nothing about the file, so
-                    // it is never called different; the run stops as "No access" and the copies go.
-                    let Some(fresh) = io.open(&entry.path) else {
-                        if let Some(e) = journal.files.get_mut(&key) {
-                            e.step = Step::Copied;
+                    let progress = |at: u64| run.at.store(at, Ordering::Relaxed);
+                    match copy_and_hash(&plan.layout, &sources, i, &temp, &run.cancel, &progress) {
+                        Ok(Some(r)) if r.is_match() => {
+                            if let Some(e) = journal.files.get_mut(&key) {
+                                e.step = Step::Copied;
+                            }
+                            save(&journal)?;
                         }
-                        drop_copies(&mut journal);
-                        return Ok(TakeoverEnd::Failed(TakeoverFailed::new("access", 0)));
-                    };
-                    if !unchanged(&entry.stamp, &fresh, &temp) {
-                        let _ = std::fs::remove_file(&temp);
-                        journal.files.remove(&key);
-                        save(&journal)?;
-                        if attempt < 2 {
-                            sources[key as usize] = Source::Fd(fresh);
-                            again.push(key as usize);
-                        } else {
-                            different.push(key);
-                        }
-                        continue;
-                    }
-                    // The provider's answer alone isn't trusted (it says yes for a file it couldn't find): the name is
-                    // looked at again. The copy is dropped only while the file there still is the one it copied; a
-                    // different file there means the original went and another came back, and the copy is the only one.
-                    let _ = io.delete(&entry.path);
-                    let still_there = real.symlink_metadata().is_ok()
-                        && io.open(&entry.path).is_some_and(|f| unchanged(&entry.stamp, &f, &temp));
-                    if still_there {
-                        journal.files.remove(&key);
-                        let _ = std::fs::remove_file(&temp);
-                        drop_copies(&mut journal);
-                        return Ok(TakeoverEnd::Failed(TakeoverFailed::new("access", 0)));
-                    }
-                }
-                if let Some(e) = journal.files.get_mut(&key) {
-                    e.step = Step::Gone;
-                }
-                save(&journal)?;
-                match rename_no_replace(&temp, &real) {
-                    Ok(()) => {
-                        journal.files.remove(&key);
-                        save(&journal)?;
-                        // Read from its real name from now on, for pieces it shares with a file copied later.
-                        sources[key as usize] = Source::Own(real);
-                        taken += 1;
-                    }
-                    // A file came back at the name: the copy, now the only one of the file just deleted, goes beside it
-                    // under a free name, and the file at the name is asked about.
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                        if let Ok(to) = put_aside(&temp, &real) {
+                        // Too little in it matched, or nothing in it could be checked on its own: it stays as it is, asked
+                        // about.
+                        Ok(Some(_)) => {
+                            let _ = std::fs::remove_file(&temp);
                             journal.files.remove(&key);
                             save(&journal)?;
-                            self.keep_aside(id, vec![to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]);
+                            different.push(key);
                         }
-                        different.push(key);
+                        Ok(None) => {
+                            drop_copies(&mut journal);
+                            return Ok(TakeoverEnd::Cancelled);
+                        }
+                        Err(_) => {
+                            drop_copies(&mut journal);
+                            let reason = if plan.dir.is_dir() { "access" } else { "removed" };
+                            return Ok(TakeoverEnd::Failed(TakeoverFailed::new(reason, 0)));
+                        }
                     }
-                    // Not renamed: the entry stays `gone`, so the next start puts the copy in place.
-                    Err(_) => different.push(key),
                 }
+                // Swap each complete copy in. A swap past its delete always ends with its rename before Cancel is looked at.
+                let mut again: Vec<usize> = Vec::new();
+                let copied: Vec<u32> = journal.files.iter().filter(|(_, e)| e.step == Step::Copied).map(|(k, _)| *k).collect();
+                for key in copied {
+                    if run.cancel.load(Ordering::SeqCst) {
+                        drop_copies(&mut journal);
+                        return Ok(TakeoverEnd::Cancelled);
+                    }
+                    let Some(entry) = journal.files.get(&key).cloned() else { continue };
+                    let real = PathBuf::from(&entry.path);
+                    let temp = temp_path(&real, &tag);
+                    if real.symlink_metadata().is_ok() {
+                        // `deleting` is saved before the look, so the look and the delete follow each other with no save
+                        // between. Android closing Maglev anywhere here leaves `deleting` with the original there, which
+                        // start-up turns back into `copied`: the original is looked at again before any delete.
+                        if let Some(e) = journal.files.get_mut(&key) {
+                            e.step = Step::Deleting;
+                        }
+                        save(&journal)?;
+                        // Looked at again: the other app may have changed it since the copy started.
+                        // Not opened: the folder grant is gone or the provider failed. That says nothing about the file, so
+                        // it is never called different; the run stops as "No access" and the copies go.
+                        let Some(fresh) = io.open(&entry.path) else {
+                            if let Some(e) = journal.files.get_mut(&key) {
+                                e.step = Step::Copied;
+                            }
+                            drop_copies(&mut journal);
+                            return Ok(TakeoverEnd::Failed(TakeoverFailed::new("access", 0)));
+                        };
+                        if !unchanged(&entry.stamp, &fresh, &temp) {
+                            let _ = std::fs::remove_file(&temp);
+                            journal.files.remove(&key);
+                            save(&journal)?;
+                            if attempt < 2 {
+                                sources[key as usize] = Source::Fd(fresh);
+                                again.push(key as usize);
+                            } else {
+                                different.push(key);
+                            }
+                            continue;
+                        }
+                        // The provider's answer alone isn't trusted (it says yes for a file it couldn't find): the name is
+                        // looked at again. The copy is dropped only while the file there still is the one it copied; a
+                        // different file there means the original went and another came back, and the copy is the only one.
+                        let _ = io.delete(&entry.path);
+                        let still_there = real.symlink_metadata().is_ok()
+                            && io.open(&entry.path).is_some_and(|f| unchanged(&entry.stamp, &f, &temp));
+                        if still_there {
+                            journal.files.remove(&key);
+                            let _ = std::fs::remove_file(&temp);
+                            drop_copies(&mut journal);
+                            return Ok(TakeoverEnd::Failed(TakeoverFailed::new("access", 0)));
+                        }
+                    }
+                    if let Some(e) = journal.files.get_mut(&key) {
+                        e.step = Step::Gone;
+                    }
+                    save(&journal)?;
+                    match rename_no_replace(&temp, &real) {
+                        Ok(()) => {
+                            journal.files.remove(&key);
+                            save(&journal)?;
+                            // Read from its real name from now on, for pieces it shares with a file copied later.
+                            sources[key as usize] = Source::Own(real);
+                            taken += 1;
+                        }
+                        // A file came back at the name: the copy, now the only one of the file just deleted, goes beside it
+                        // under a free name, and the file at the name is asked about.
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            if let Ok(to) = put_aside(&temp, &real) {
+                                journal.files.remove(&key);
+                                save(&journal)?;
+                                self.keep_aside(id, vec![to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]);
+                            }
+                            different.push(key);
+                        }
+                        // Not renamed: the entry stays `gone`, so the next start puts the copy in place.
+                        Err(_) => different.push(key),
+                    }
+                }
+                todo = again;
             }
-            todo = again;
+            different.sort_unstable();
+            different.dedup();
+            self.meta.lock().update(id, |m| {
+                if let Some(p) = m.pending.as_mut() {
+                    p.foreign_left = different.clone();
+                }
+            });
+            Ok(TakeoverEnd::Done { taken, different: different.len() as u32 })
+        })();
+        if result.is_err() {
+            // Drop unswapped copies (`Copying`/`Copied`) while keeping `Deleting`/`Gone` entries intact for recovery.
+            drop_copies(&mut journal);
         }
-        different.sort_unstable();
-        different.dedup();
-        self.meta.lock().update(id, |m| {
-            if let Some(p) = m.pending.as_mut() {
-                p.foreign_left = different.clone();
-            }
-        });
-        Ok(TakeoverEnd::Done { taken, different: different.len() as u32 })
+        result
     }
 
     /// Copies put beside a file that came back at their name: listed until the question about that file is answered.

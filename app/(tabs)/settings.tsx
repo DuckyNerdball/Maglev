@@ -5,7 +5,7 @@ import Constants from 'expo-constants';
 import { maglevEngine } from 'maglev-engine';
 import { useSettings } from '../../context/SettingsContext';
 import { useMaglevEngine as useEngine } from '../../context/EngineContext';
-import { Banner, ListRow, Screen, SectionHeader } from '../../components/ui';
+import { Banner, EDGES_NO_BOTTOM, ListRow, Screen, SectionHeader } from '../../components/ui';
 import { BottomFade, MoreBelowPill } from '../../components/settings/MoreBelow';
 import { getMoreHintSeen, markMoreHintSeen, nearEnd } from '../../utils/prefs/moreHint';
 import { PixelIconName } from '../../components/PixelIcon';
@@ -57,7 +57,7 @@ const SettingsRow = React.memo(function SettingsRow({ icon, title, value, route 
   return <ListRow icon={icon} title={title} value={value} onPress={onPress} />;
 });
 
-/** Stats row: opens the Stats screen, which lives outside /settings. */
+/** Stats row: opens the Stats screen, which lives outside /settings. The year card is shared from Stats itself. */
 function StatsRow() {
   const keep = useStatsPrefs().keepStats;
   const router = useRouter();
@@ -103,6 +103,7 @@ function NeedsAttention() {
           body={banners.settings.notificationsOff.body}
           actionLabel="Open settings"
           onAction={() => void Linking.openSettings()}
+          actionBeside
         />,
       );
     }
@@ -112,7 +113,7 @@ function NeedsAttention() {
           key="battery"
           tone="warning"
           title={banners.settings.batteryRestricted.title}
-          actionLabel="Allow background"
+          actionLabel="Allow"
           onAction={() => void maglevEngine.openBatterySettings().then(refreshPermissions)}
         />,
       );
@@ -125,6 +126,7 @@ function NeedsAttention() {
           title={banners.settings.legacyStorageDenied.title}
           body={banners.settings.legacyStorageDenied.body}
           actionLabel="Grant access"
+          actionBeside
           onAction={() => void maglevEngine.requestLegacyStorage().then(refreshPermissions)}
         />,
       );
@@ -137,6 +139,7 @@ function NeedsAttention() {
           title={banners.storage.folderAccessLost.title}
           body={banners.storage.folderAccessLost.body}
           actionLabel="Pick again"
+          actionBeside
           onAction={() => router.push('/settings/storage')}
         />,
       );
@@ -144,10 +147,11 @@ function NeedsAttention() {
       items.push(
         <Banner
           key="fallback"
-          tone="warning"
+          tone="info"
           title={banners.storage.appStorageFallback.title}
           body={banners.storage.appStorageFallback.body}
-          actionLabel="Fix"
+          actionLabel="Choose folder"
+          actionBeside
           onAction={() => router.push('/settings/storage')}
         />,
       );
@@ -297,7 +301,7 @@ export default function SettingsIndex() {
   }, [dismissHint]);
 
   return (
-    <Screen title="SETTINGS" contentStyle={styles.body}>
+    <Screen title="SETTINGS" edges={EDGES_NO_BOTTOM} contentStyle={styles.body}>
       <ScrollView
         ref={scrollRef}
         style={styles.body}

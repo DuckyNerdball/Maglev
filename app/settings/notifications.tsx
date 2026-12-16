@@ -1,17 +1,24 @@
 import React from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { maglevEngine, type DownloadNoticeMode } from 'maglev-engine';
+import { spacing } from '../../constants/theme';
 import { useMaglevEngine } from '../../context/EngineContext';
 import { useSettings } from '../../context/SettingsContext';
-import { ListRow, RadioCard, Toggle } from '../../components/ui';
-import { Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
-import { FocusAnchor, rowKey } from '../../components/settings/settingsFocus';
+import { ListRow, SegmentedControl, Toggle } from '../../components/ui';
+import { Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
+import { NotificationPreview } from '../../components/settings/NotificationPreview';
 import { notificationsCopy as copy } from '../../constants/copy';
-import { spacing } from '../../constants/theme';
 
 /** Live Updates (promoted notifications) exist from Android 16 (API 36). */
 const LIVE_UPDATES_API = 36;
+
+const s = StyleSheet.create({ pick: { gap: spacing.md } });
+
+const CHOICES: readonly { value: DownloadNoticeMode; label: string }[] = [
+  { value: 'summary', label: copy.summaryTitle },
+  { value: 'each', label: copy.eachTitle },
+];
 
 export default function NotificationSettings() {
   const { permissionStatus, openLiveUpdateSettings } = useMaglevEngine();
@@ -20,19 +27,30 @@ export default function NotificationSettings() {
   const { settings, updateSettings } = useSettings();
   const notices = settings.notifications;
   const setNotices = (p: Partial<typeof notices>) => updateSettings((prev) => ({ notifications: { ...prev.notifications, ...p } }));
-  const mode = (downloads: DownloadNoticeMode) => () => setNotices({ downloads });
 
   return (
     <SettingsPage title="Notifications">
       <Stack.Screen options={{ headerShown: false }} />
       {Platform.OS === 'android' ? (
-        <Section title={copy.downloadsTitle}>
-          <FocusAnchor anchorKey={rowKey(copy.downloadsTitle)}>
-            <View accessibilityRole="radiogroup" accessibilityLabel={copy.downloadsTitle} style={{ gap: spacing.sm }}>
-              <RadioCard icon="bell" title={copy.summaryTitle} description={copy.summaryBody} selected={notices.downloads !== 'each'} onPress={mode('summary')} />
-              <RadioCard icon="copy" title={copy.eachTitle} description={copy.eachBody} selected={notices.downloads === 'each'} onPress={mode('each')} />
-            </View>
-          </FocusAnchor>
+        <>
+          <Card>
+            <ChipGroup
+              label={copy.downloadsTitle}
+              caption={notices.downloads === 'each' ? copy.eachBody : copy.summaryBody}
+              control={
+                <View style={s.pick}>
+                  <NotificationPreview kind={notices.downloads === 'each' ? 'each' : 'summary'} bigOwn={notices.downloads !== 'each' && notices.bigOwn} />
+                  <SegmentedControl<DownloadNoticeMode>
+                    options={CHOICES}
+                    value={notices.downloads === 'each' ? 'each' : 'summary'}
+                    onChange={(downloads) => setNotices({ downloads })}
+                    accessibilityLabel={copy.downloadsTitle}
+                    testID="download-notices-choice"
+                  />
+                </View>
+              }
+            />
+          </Card>
           {notices.downloads !== 'each' ? (
             <Card>
               <ListRow
@@ -42,7 +60,7 @@ export default function NotificationSettings() {
               />
             </Card>
           ) : null}
-        </Section>
+        </>
       ) : null}
       {Platform.OS === 'android' ? (
         <Card>

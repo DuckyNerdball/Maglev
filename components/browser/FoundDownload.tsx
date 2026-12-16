@@ -9,9 +9,10 @@ import { haptic } from '../../constants/haptics';
 import { banners, foundTray, mobileDataLine, notices } from '../../constants/copy';
 import { probeErrorView } from '../../utils/downloadCopy';
 import { useDownloadAdmission } from '../../utils/useDownloadAdmission';
+import { NoSpaceBanner } from '../add/NoSpaceBanner';
 import { hostOf } from '../../utils/browserUrl';
 import { buildDownloadHeaders } from './downloadHeaders';
-import { Banner, Button, TextField } from '../ui';
+import { Banner, Button, ButtonPair, TextField } from '../ui';
 import { FloatingSheet, afterSheetCloses, NoteRow } from './FloatingSheet';
 import { useSettings } from '../../context/SettingsContext';
 import { SaveToChoice, useSaveRoot } from './SaveToChoice';
@@ -38,6 +39,8 @@ export interface DownloadTarget {
   mime?: string | null;
   /** Referer header from the intercepted request (e.g. an iframe player), when different from pageUrl. */
   referer?: string | null;
+  /** The file was opened by its address with no Referer (typed): send none, even though a page was showing. */
+  noReferer?: boolean;
   /** The user agent the page used. Sent as the User-Agent. */
   userAgent: string;
   installer?: boolean;
@@ -48,12 +51,12 @@ export interface DownloadTarget {
 type Phase = 'probing' | 'ready' | 'error' | 'adding';
 
 /** Headers for a direct file or media link: cookies, referer and user agent, never `Origin` (see `buildDownloadHeaders`). */
-export function downloadHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer'>): Promise<NonNullable<DownloadOptions['headers']>> {
+export function downloadHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer' | 'noReferer'>): Promise<NonNullable<DownloadOptions['headers']>> {
   return buildDownloadHeaders(t, getCookies);
 }
 
 /** The same for a stream (HLS or DASH), whose requests also carry the page's `Origin`. */
-export function streamHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer'>): Promise<NonNullable<DownloadOptions['headers']>> {
+export function streamHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer' | 'noReferer'>): Promise<NonNullable<DownloadOptions['headers']>> {
   return buildDownloadHeaders(t, getCookies, { stream: true });
 }
 
@@ -93,6 +96,8 @@ export function FoundDownloadSheet({
   if (target) last.current = target;
   const t = target ?? last.current;
 
+  // Set before the first await, so a second tap in the same frame is ignored; a failed start clears it so Retry works.
+  const startedRef = useRef(false);
   const [phase, setPhase] = useState<Phase>('probing');
   const [name, setName] = useState('');
   const [probe, setProbe] = useState<UrlProbe | null>(null);
@@ -111,8 +116,13 @@ export function FoundDownloadSheet({
   useEffect(() => {
     // Closing the sheet counts as a new probe too, so an answer that lands after it can't open the stream sheet.
     const mine = ++token.current;
-    if (!url || !target) return;
+    if (!url || !target) {
+      // Closed: nothing is ready any more, so the space check stops reading until a file is tapped again.
+      setPhase('probing');
+      return;
+    }
     editedRef.current = false;
+    startedRef.current = false;
     setPhase('probing');
     setProbe(null);
     setMessage(null);
@@ -150,7 +160,8 @@ export function FoundDownloadSheet({
   }, [url, tries, probeUrl]);
 
   const size = probe?.size ?? t?.size ?? null;
-  const { doesntFit, noSpace } = useDownloadAdmission(size, phase === 'ready');
+  const space = useDownloadAdmission(size, target != null && phase === 'ready');
+  const { doesntFit } = space;
   const effectiveName = (name.trim() || probe?.name || t?.name || '').trim();
   const sortEnabled = settings.storage.sortByType.enabled;
   const sortFolders = settings.storage.sortByType.folders;
@@ -221,38 +232,54 @@ export function FoundDownloadSheet({
   const folderMissing = sub != null && folder == null;
 
   const start = async () => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    // A closed or re-probed sheet bumps the token and resets the ref itself, so a stale start must leave both alone.
+    const mine = token.current;
     setPhase('adding');
     setMessage(null);
-    const clean = sanitizeFileName(name.trim());
-    const edited = name.trim() !== '' && clean !== (probe?.name ?? t.name);
-    const headers = await downloadHeaders(t);
-    const categoryId = !folder && sortEnabled ? categoryIdForFolder(sortFolders, previewFolder) : null;
-    const explicitCategoryId = categoryId && categoryId !== 'other' ? categoryId : null;
-    const res = await startDownload(t.url, {
-      headers,
-      ...partsSegments(),
-      ...pageUrlOption(t.pageUrl),
-      ...statsOption(browserTag(getBrowserPrefs().privateBrowsing)),
-      ...(edited ? { name: clean } : {}),
-      ...(folder ? { folder } : {}),
-      sort: !folder && sortEnabled,
-      ...(explicitCategoryId ? { category: explicitCategoryId } : {}),
-    });
-    if (res.ok) {
-      haptic('commit');
-      // Close first: the sheet is a Modal (its own window), so a notice raised while it is still up is hidden under it.
-      onClose();
-      afterSheetCloses(() => showNotice({ message: notices.browser.addedToTransfers, actionLabel: foundTray.view, onAction: () => onView?.(res.id) }, 5000));
-      return;
+    try {
+      const clean = sanitizeFileName(name.trim());
+      const edited = name.trim() !== '' && clean !== (probe?.name ?? t.name);
+      const headers = await downloadHeaders(t);
+      if (mine !== token.current) return;
+      const categoryId = !folder && sortEnabled ? categoryIdForFolder(sortFolders, previewFolder) : null;
+      const explicitCategoryId = categoryId && categoryId !== 'other' ? categoryId : null;
+      const res = await startDownload(t.url, {
+        headers,
+        ...partsSegments(),
+        ...pageUrlOption(t.pageUrl),
+        ...statsOption(browserTag(getBrowserPrefs().privateBrowsing)),
+        ...(edited ? { name: clean } : {}),
+        ...(folder ? { folder } : {}),
+        sort: !folder && sortEnabled,
+        ...(explicitCategoryId ? { category: explicitCategoryId } : {}),
+      });
+      if (mine !== token.current) return;
+      if (res.ok) {
+        haptic('commit');
+        // Close first: the sheet is a Modal (its own window), so a notice raised while it is still up is hidden under it.
+        onClose();
+        afterSheetCloses(() => showNotice({ message: notices.browser.addedToTransfers, actionLabel: foundTray.view, onAction: () => onView?.(res.id) }, 5000));
+        return;
+      }
+      if (res.code === 'DUPLICATE') {
+        onClose();
+        afterSheetCloses(() => showNotice({ message: notices.addDownload.duplicate }));
+        return;
+      }
+      haptic('fail');
+      setMessage(res.debugMessage || notices.inline.startDownloadFailed);
+      startedRef.current = false;
+      setPhase('ready');
+    } catch {
+      // Any throw must leave Start usable again, unless the sheet moved on while it ran.
+      if (mine !== token.current) return;
+      haptic('fail');
+      setMessage(notices.inline.startDownloadFailed);
+      startedRef.current = false;
+      setPhase('ready');
     }
-    if (res.code === 'DUPLICATE') {
-      onClose();
-      afterSheetCloses(() => showNotice({ message: notices.addDownload.duplicate }));
-      return;
-    }
-    haptic('fail');
-    setMessage(res.debugMessage || notices.inline.startDownloadFailed);
-    setPhase('ready');
   };
 
   // A file that matches the download waiting for a link: the file's name, host and size, and one button. No Start, no
@@ -265,10 +292,10 @@ export function FoundDownloadSheet({
           {choice != null ? (
             <RelinkChoice message={choice} link={t.url} busy={relinking} onKeep={keepOld} onStartOver={() => void applyFoundLink(true)} />
           ) : (
-            <>
-              <Button label={RELINK.useForThis} icon="link" fullWidth loading={relinking} onPress={() => void applyFoundLink(false)} />
+            <ButtonPair>
+              <Button label={RELINK.useForThis} accessibilityLabel={RELINK.useForThisLabel} icon="link" fullWidth loading={relinking} onPress={() => void applyFoundLink(false)} />
               <Button label="Cancel" variant="ghost" fullWidth disabled={relinking} onPress={dismiss} />
-            </>
+            </ButtonPair>
           )}
         </View>
       </FloatingSheet>
@@ -297,7 +324,7 @@ export function FoundDownloadSheet({
         <SaveToChoice value={sub} onChange={setSub} root={root} previewFolder={previewFolder} disabled={adding} />
         {mobileNote ? <NoteRow text={mobileNote} /> : null}
         {t.installer ? <Banner tone="warning" title={banners.browser.installer.title} body={banners.browser.installer.body} /> : null}
-        {doesntFit ? <Banner tone="danger" title={banners.addDownload.notEnoughSpace.title} body={noSpace} /> : null}
+        <NoSpaceBanner admission={space} leave={(go) => { dismiss(); afterSheetCloses(go); }} stay={relink != null} />
         {message ? <Banner tone="danger" title={message} /> : null}
         <View style={styles.actions}>
           <Button label="Cancel" variant="ghost" onPress={dismiss} disabled={adding || relinking} />

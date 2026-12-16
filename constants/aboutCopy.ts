@@ -6,20 +6,22 @@ export const SPONSORS_URL = 'https://github.com/sponsors/Kaos599';
 export const KOFI_URL = 'https://ko-fi.com/kaos599';
 export const REDDIT_URL = 'https://www.reddit.com/r/MaglevDownloader/';
 export const UPI_ID = 'dayal.28@superyes';
-// The UPI ID stays literal: its @ must not be escaped. Name and note are escaped. No amount, so the payer chooses it.
-export const UPI_URL = `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent('Maglev')}&tn=${encodeURIComponent('Maglev tip')}&cu=INR`;
 
 export const aboutExtrasCopy = {
   tagline: 'Downloads almost any link: videos, files, magnets and torrents.',
-  licence: { title: 'Open-source licence', value: 'GPL-3.0', hint: 'Opens the licence page' },
+  licence: { title: 'Open-source license', value: 'GPL-3.0', hint: 'Opens the license page' },
+  website: { title: 'Website', hint: 'Opens the Maglev website in your browser' },
+  privacy: { title: 'Privacy policy', hint: 'Opens the privacy policy in your browser' },
   reddit: { title: 'Reddit community', subtitle: 'r/MaglevDownloader', hint: 'Opens the Maglev community on Reddit' },
+  sections: { help: 'Help', community: 'Community', legal: 'Legal' },
   releaseNotes: 'Release notes',
+  openFailed: "Couldn't open that link. Try again in a browser.",
   releaseNotesFor: (version: string) => `Release notes for ${version}`,
   licences: {
-    title: 'Licences',
+    title: 'Licenses',
     intro: 'Maglev is free software under the GNU General Public License v3.0.',
-    read: 'Read the licence',
-    readHint: 'Opens the licence text on GitHub',
+    read: 'Read the license',
+    readHint: 'Opens the license text on GitHub',
     builtWith: 'Built with',
     rowHint: 'Opens the project page',
   },
@@ -58,18 +60,15 @@ export const aboutExtrasCopy = {
     },
     upi: {
       title: 'UPI',
-      subtitle: 'Scan the code or open your UPI app',
+      subtitle: 'Scan the code or copy the ID',
       hint: 'Shows the UPI code and ID',
       back: 'Back',
       backHint: 'Returns to the support options',
-      noApp: 'No UPI app found. UPI ID copied.',
-      noAppNoCopy: `No UPI app found. UPI ID: ${UPI_ID}`,
-      copied: 'UPI ID copied',
+      copied: 'ID copied',
       copyFailed: `UPI ID: ${UPI_ID}`,
       qrLabel: `UPI QR code for ${UPI_ID}`,
-      copy: 'Copy UPI ID',
-      open: 'Open UPI app',
-      note: "If your UPI app won't pay from a link, copy the ID or scan the QR.",
+      copy: 'Copy ID',
+      note: 'Scan this code or copy the ID into your payment app.',
     },
     ticket: {
       top: 'FREE · NO ADS · OPEN SOURCE',

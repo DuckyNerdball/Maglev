@@ -3079,6 +3079,23 @@ mod tests {
         assert_eq!(j.chosen, Some(vec!["movie/b.srt".to_string()]));
     }
 
+    // Ticking every file on the add screen is a choice: it sends every path, and the job goes on without asking again.
+    // A job added with no pick at all still waits at Choose files.
+    #[test]
+    fn an_all_files_pick_is_a_choice() {
+        let sf = |p: &str| ServiceFile { id: "0".into(), path: p.into(), size: 1 };
+        let list = || vec![sf("movie/a.mkv"), sf("movie/b.srt")];
+        let mut asked = Job::new("dj_1".into(), Service::TorBox, MAGNET.into(), HASH.into(), 100);
+        DebridJobs::set_files(&mut asked, list(), "movie", 2);
+        assert!(asked.needs_choice(), "no pick: the job asks");
+
+        let mut all = Job::new("dj_2".into(), Service::TorBox, MAGNET.into(), HASH.into(), 100);
+        all.only_files = Some(vec!["movie/a.mkv".into(), "movie/b.srt".into()]);
+        DebridJobs::set_files(&mut all, list(), "movie", 2);
+        assert_eq!(all.chosen, Some(vec!["movie/a.mkv".to_string(), "movie/b.srt".to_string()]));
+        assert!(!all.needs_choice(), "every file picked: no second question");
+    }
+
     // A job that is forgotten unties its downloads at once; one forgotten by a run that died before that is untied at
     // the next start.
     #[tokio::test]
