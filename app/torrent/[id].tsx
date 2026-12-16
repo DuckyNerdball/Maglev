@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { FlatList, Linking, Share, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Linking, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { maglevEngine, type DetailFile, type FilePriority, type TorrentLimits } from 'maglev-engine';
@@ -117,6 +117,9 @@ function useMachine<S, E, F>(
 
 /** How long after a failed Resume on this screen a Needs your choice state still counts as its answer (two polls). */
 const RESUME_INVITES_CHOICE_MS = 5000;
+// Android 8.1 and older do not report the navigation bar as a bottom inset, yet the window still reaches under it.
+// Padding at the bottom never goes below this, so the last row and the buttons stay clear of the bar.
+const NAV_CLEARANCE = spacing.xxl;
 
 const TABS = [
   { value: 'files', label: 'Files' },
@@ -648,17 +651,6 @@ export default function TorrentDetailScreen() {
       showNotice({ tone: 'info', text: notices.detail.magnetCopied });
     } catch {
       showNotice({ tone: 'danger', text: notices.detail.magnetCopyFailed });
-    }
-  }, [id, snap, showNotice, trackers]);
-
-  const handleShareMagnet = useCallback(async () => {
-    setMoreOpen(false);
-    if (!id || !snap) return;
-    try {
-      // Only the magnet link goes out: no title, no url, no extra text.
-      await Share.share({ message: buildMagnet(id, snap.name, trackers.map((t) => t.url)) });
-    } catch {
-      showNotice({ tone: 'danger', text: notices.detail.magnetShareFailed });
     }
   }, [id, snap, showNotice, trackers]);
 
@@ -1464,7 +1456,7 @@ export default function TorrentDetailScreen() {
           tab === 'pieces' ? <PiecesMatrix cells={pieces} totalPieces={detail.pieceCount} /> : undefined
         }
         // The last rows end above the system navigation: this screen pads the bottom itself (Screen skips that edge here).
-        contentContainerStyle={[styles.content, { paddingBottom: spacing.xxxl + insets.bottom }]}
+        contentContainerStyle={[styles.content, { paddingBottom: spacing.xxxl + Math.max(insets.bottom, NAV_CLEARANCE) }]}
         // One list serves every tab, so after a swap it only renders what its old, small window allowed and fills the rest in
         // small timed batches. A bigger first screen and batch lets Files appear whole instead of popping in row by row.
         initialNumToRender={16}
@@ -1479,7 +1471,7 @@ export default function TorrentDetailScreen() {
       {/* Outside the list so it is on screen wherever the list is scrolled: a result of a tap in the selection bar
           (a refusal, "Freed 2 GB") would otherwise land in the header, far above the files. */}
       {notice ? (
-        <View style={[styles.noticeDock, { paddingBottom: selection ? spacing.sm : Math.max(insets.bottom, spacing.md) }]}>
+        <View style={[styles.noticeDock, { paddingBottom: selection ? spacing.sm : Math.max(insets.bottom, NAV_CLEARANCE) }]}>
           <Banner
             tone={notice.tone}
             title={notice.text}
@@ -1491,7 +1483,7 @@ export default function TorrentDetailScreen() {
       ) : null}
 
       {selection ? (
-        <View style={[styles.selectBar, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+        <View style={[styles.selectBar, { paddingBottom: Math.max(insets.bottom, NAV_CLEARANCE) }]}>
           <View style={styles.selectHead}>
             <IconButton icon="close" accessibilityLabel="Stop selecting" onPress={() => setSelection(null)} />
             <Text style={styles.selectCount}>{selection.size} selected</Text>
@@ -1604,7 +1596,6 @@ export default function TorrentDetailScreen() {
         follow={canFollow ? { on: followed, onChange: setFollowed } : undefined}
         stopWhenDone={{ on: stopOn, own: stopOwn !== null, onChange: (on) => void handleStopWhenDone(on) }}
         onCopyMagnet={handleCopyMagnet}
-        onShareMagnet={handleShareMagnet}
         onSaveTorrent={handleSaveTorrent}
         onFixProblems={() => {
           setMoreOpen(false);

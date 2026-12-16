@@ -66,6 +66,9 @@ interface DebridView {
   state: 'checking' | 'ready' | 'notThere' | 'failed' | 'willCheck' | 'fileOnly' | 'blocked';
 }
 
+// Android 8.1 and older report no bottom inset, yet the window still reaches under the navigation bar.
+// The Start download bar never pads less than this, so the button stays clear of the bar.
+const NAV_CLEARANCE = spacing.xxl;
 const RESOLVE_TIMEOUT_MS = 60_000;
 const INVALID_TEXT = "That isn't a link, magnet link or torrent file.";
 /** Android hands VIEW intents over as file:// or content:// URIs; Kotlin reads both. */
@@ -1062,7 +1065,7 @@ export default function AddTorrentScreen() {
           initialNumToRender={14}
           windowSize={7}
         />
-        <View style={[styles.bar, { paddingBottom: kbInset > 0 ? spacing.md : Math.max(insets.bottom, spacing.md) }]}>
+        <View style={[styles.bar, { paddingBottom: kbInset > 0 ? spacing.md : Math.max(insets.bottom, NAV_CLEARANCE) }]}>
           <MorphButton
             morphed={adding}
             label={
