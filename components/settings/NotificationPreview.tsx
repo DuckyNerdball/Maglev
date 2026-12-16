@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
@@ -43,7 +43,7 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
       ) : null}
       {rows.map((r) => (
         <Text key={r.file} style={s.text} numberOfLines={1}>
-          {r.file} · {r.pct}%
+          {r.pct < 0 ? r.file : `${r.file} · ${r.pct}%`}
         </Text>
       ))}
       {actions.length ? (
@@ -62,7 +62,12 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
   const avg = (rows: readonly { pct: number }[]) => Math.round(rows.reduce((n, r) => n + r.pct, 0) / rows.length);
   const summaryActions = [copy.pauseAll, copy.openMaglev];
   const [first, second, third] = copy.files;
-  // The real summary shows the title and the bar, no file lines: the rows are cut on Android 16 (ROWS_UNDER_PROGRESS_STYLE in Notifications.kt).
+  // Android 16 and newer: the real summary is the title and a segmented bar with no file lines (ROWS_UNDER_PROGRESS_STYLE
+  // in Notifications.kt). Android 15 and older keep up to three file lines, then "+N more", in the expanded text.
+  const rowsShown = !(Platform.OS === 'android' && Number(Platform.Version) >= 36);
+  const MAX_ROWS = 3;
+  const rowsFor = (list: readonly { file: string; pct: number }[]) =>
+    !rowsShown ? [] : list.length > MAX_ROWS ? [...list.slice(0, MAX_ROWS), { file: `+${list.length - MAX_ROWS} more`, pct: -1 }] : list;
 
   const bodyFor = (k: NotificationPreviewKind): React.ReactNode => {
     if (k === 'each') {
@@ -76,12 +81,12 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
     if (bigOwn) {
       return (
         <>
-          {notice(copy.bigSummaryTitle, '', avg([first, second]), summaryActions)}
+          {notice(copy.bigSummaryTitle, '', avg([first, second]), summaryActions, rowsFor([first, second]))}
           {child(third)}
         </>
       );
     }
-    return notice(copy.summaryTitle, '', avg(copy.files), summaryActions);
+    return notice(copy.summaryTitle, '', avg(copy.files), summaryActions, rowsFor(copy.files));
   };
 
   // Both choices are drawn on top of each other and cross-fade. One per download is always the taller one, so it stays
