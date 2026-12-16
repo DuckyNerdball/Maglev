@@ -117,7 +117,7 @@ object PrivateProfiles {
     }
 
     /**
-     * `ProfileDelete`, at `EngineHost`'s start before any WebView exists in the process (and only when the WebView loads:
+     * `ProfileDelete`, from [WebViewSupport.warmWhenIdle] a moment after start (and only when the WebView loads:
      * with none there are no profiles to delete, and asking would break androidx.webkit): deletes every profile whose name
      * starts with [PREFIX] (the sessions of earlier processes). Runs on the main thread (posts there from another); holds
      * no lock. A throw (a living WebView uses the profile, or it was loaded) leaves that profile for the next start.
@@ -129,6 +129,8 @@ object PrivateProfiles {
                 val store = ProfileStore.getInstance()
                 for (name in store.allProfileNames) {
                     if (!isPrivateName(name)) continue
+                    // The sweep can run after this process's first private view opened: leave its own sessions alone.
+                    if (name.startsWith("$PREFIX${android.os.Process.myPid()}-")) continue
                     try {
                         store.deleteProfile(name)
                     } catch (t: Throwable) {

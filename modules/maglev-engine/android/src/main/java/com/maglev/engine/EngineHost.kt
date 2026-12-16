@@ -6,8 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.content.Intent
-import android.os.Handler
-import android.os.Looper
 import android.os.StatFs
 import android.net.Uri
 import android.os.SystemClock
@@ -463,8 +461,8 @@ object EngineHost {
      * What sign-in for video sites needs at every start (specs/video-sites-cookies):
      * - `SignInFiles.sweep` deletes every cookies file of an earlier run and every file in `run/` no live record owns;
      * - `SignInGrants.sweep` drops the grants of queues that aren't running (nothing else drops one a start owes);
-     * - on the main thread, before any WebView exists in this process: `CookieManager` is created once, so a headless read on
-     *   a worker thread never needs the main thread to start WebView (`WebViewSupport.probe`, which also records whether this
+     * - once the main thread is idle (`WebViewSupport.warmWhenIdle`): `CookieManager` is created once, so a headless read on
+     *   a worker thread rarely needs the main thread to start WebView (`WebViewSupport.probe`, which also records whether this
      *   phone has a working WebView at all); only when that worked are the private profiles of earlier sessions deleted;
      * - on a phone without profiles, a marker left set by a private session that never cleaned up runs the full cookie cleanup now.
      * Each step is its own try: one failing never keeps the engine from starting.
@@ -484,16 +482,8 @@ object EngineHost {
         } catch (t: Throwable) {
             Log.w(TAG, "link share sweep skipped: ${t.javaClass.simpleName}")
         }
-        val warm = Runnable {
-            try {
-                // The probe first: the sweep asks androidx.webkit, which must not run before the WebView is known to load.
-                if (com.maglev.engine.browser.WebViewSupport.probe()) com.maglev.engine.browser.PrivateProfiles.sweep()
-            } catch (t: Throwable) {
-                com.maglev.engine.browser.WebViewSupport.noteBroken(t)
-                Log.w(TAG, "webview warm-up skipped: ${t.javaClass.simpleName}")
-            }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) warm.run() else Handler(Looper.getMainLooper()).post(warm)
+        // Not on the startup path: the probe and the profile sweep run once when the main thread is idle.
+        com.maglev.engine.browser.WebViewSupport.warmWhenIdle()
         try {
             com.maglev.engine.videosites.signin.PrivateMarker.runCleanup(c) { done ->
                 com.maglev.engine.browser.BrowserData.clear(c, null, true, false) { done() }
