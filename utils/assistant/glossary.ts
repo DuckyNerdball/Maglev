@@ -107,7 +107,7 @@ export const GLOSSARY: Record<TokenKey, GlossaryEntry> = {
   hdrip: {
     label: 'HDRip',
     plain: 'Re-encoded from another copy, often a streaming one. Despite the name, HDRip does not mean HDR. The picture is usually fair.',
-    tradeoff: 'Usually fair quality, with no HDR colour.',
+    tradeoff: 'Usually fair quality, with no HDR color.',
     phoneNote: 'Fine on a phone.',
     chip: true,
   },
@@ -181,7 +181,7 @@ export const GLOSSARY: Record<TokenKey, GlossaryEntry> = {
   },
   av1: {
     label: 'AV1',
-    plain: 'A newer format that makes small files and has no licence fees. Newer phones play it with their video chip. Older ones use the main processor, which is slower and drains the battery.',
+    plain: 'A newer format that makes small files and has no license fees. Newer phones play it with their video chip. Older ones use the main processor, which is slower and drains the battery.',
     tradeoff: 'Small files, but smooth playback only on newer phones.',
     phoneNote: 'Smooth only on newer phone chips.',
     chip: true,
@@ -234,14 +234,14 @@ export const GLOSSARY: Record<TokenKey, GlossaryEntry> = {
   // Bit depth.
   '8bit': {
     label: '8-bit',
-    plain: 'Each colour uses 8 bits, the standard depth for most video. Almost every player and screen handles it.',
+    plain: 'Each color uses 8 bits, the standard depth for most video. Almost every player and screen handles it.',
     tradeoff: 'Universal, but can show banding in smooth dark areas.',
     phoneNote: 'Plays on any phone.',
     chip: true,
   },
   '10bit': {
     label: '10-bit',
-    plain: 'More shades of each colour, so skies and shadows look smoother.',
+    plain: 'More shades of each color, so skies and shadows look smoother.',
     tradeoff: 'Smoother picture, though older phones and TVs may not decode 10-bit H.264.',
     phoneNote: 'Fine on most phones, especially with H.265.',
     chip: true,
@@ -249,7 +249,7 @@ export const GLOSSARY: Record<TokenKey, GlossaryEntry> = {
   hi10p: {
     label: 'Hi10P',
     plain: 'An H.264 file encoded at 10-bit, common in anime. Many phone video chips cannot play it, so the main processor does the work, which is slower and drains the battery.',
-    tradeoff: 'Smoother colour, but many phones will play it slowly.',
+    tradeoff: 'Smoother color, but many phones will play it slowly.',
     phoneNote: 'Often slow on phones. Prefer an 8-bit or H.265 copy.',
     aka: ['Hi10'],
     chip: true,
@@ -258,7 +258,7 @@ export const GLOSSARY: Record<TokenKey, GlossaryEntry> = {
   // HDR formats.
   hdr: {
     label: 'HDR',
-    plain: 'Brighter highlights and wider colours. On a screen without HDR, the player converts the picture, which usually looks fine.',
+    plain: 'Brighter highlights and wider colors. On a screen without HDR, the player converts the picture, which usually looks fine.',
     tradeoff: 'A richer picture, usually with a larger file.',
     phoneNote: 'Phone screens that support HDR show it fully.',
     chip: true,
@@ -288,14 +288,14 @@ export const GLOSSARY: Record<TokenKey, GlossaryEntry> = {
   },
   sdr: {
     label: 'SDR',
-    plain: 'Standard dynamic range, the normal brightness and colour range. It works on every screen and player.',
+    plain: 'Standard dynamic range, the normal brightness and color range. It works on every screen and player.',
     tradeoff: 'The most compatible choice, with a less vivid picture than HDR.',
     phoneNote: 'Works on every phone.',
     chip: true,
   },
   dv: {
     label: 'Dolby Vision',
-    plain: 'Dolby\'s own HDR format, in several versions. Not every phone supports it, and some files have no backup picture, so players without support show green or purple colours.',
+    plain: 'Dolby\'s own HDR format, in several versions. Not every phone supports it, and some files have no backup picture, so players without support show green or purple colors.',
     tradeoff: 'A rich picture on supported screens, but some phones and players cannot show it.',
     phoneNote: 'Needs a phone and player that support Dolby Vision. Otherwise pick a copy with HDR10.',
     aka: ['DoVi', 'DV'],
@@ -429,7 +429,7 @@ export const GLOSSARY: Record<TokenKey, GlossaryEntry> = {
   },
   remastered: {
     label: 'REMASTERED',
-    plain: 'Cleaned up from the original film. Colours may look different from older copies.',
+    plain: 'Cleaned up from the original film. Colors may look different from older copies.',
     chip: false,
   },
   hybrid: {
