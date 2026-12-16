@@ -18,11 +18,6 @@ export function defaultPlaylistQuality(setting: string | undefined, type?: strin
   return 'best';
 }
 
-/**
- * A readable name for an entry the flat read gave no title: SoundCloud's set lists tracks by id only. The last part of
- * the track's page address ("anabasis-i") is the artist's own name for it, so it is spelled out ("Anabasis I"). An API
- * address or a bare number carries no name, so the row says "Song 3" or "Video 3" and never a raw id.
- */
 function lastSegment(path: string): string {
   const last = path.replace(/\/+$/, '').split('/').pop() ?? '';
   try {
@@ -32,10 +27,21 @@ function lastSegment(path: string): string {
   }
 }
 
+/** Sites whose page address ends in the artist's own title of the track (soundcloud.com/artist/anabasis-i, artist.bandcamp.com/track/anabasis-i). */
+const TITLE_SLUG_HOST = /(^|\.)(soundcloud\.com|bandcamp\.com)$/i;
+/** Last parts of an address that name a kind of page, not the item (youtube.com/watch, /embed/ID, /shorts/ID). */
+const GENERIC_SLUG = new Set(['watch', 'embed', 'shorts', 'live', 'playlist', 'video', 'videos', 'v', 'track', 'tracks', 'sets', 'albums', 'album', 'song', 'songs', 'player']);
+
+/**
+ * A readable name for an entry the flat read gave no title: SoundCloud's set lists tracks by id only. On a site whose
+ * addresses end in the track's own name ("anabasis-i") that name is spelled out ("Anabasis I"). Everywhere else the last
+ * part of an address is an id or a page kind (youtube.com/watch?v=..., youtu.be/ID), so the row says "Song 3" or
+ * "Video 3" and never a raw id.
+ */
 function fallbackEntryTitle(entryUrl: string, position: number, music: boolean): string {
   const m = /^https?:\/\/([^/?#]+)\/([^?#]*)/i.exec(entryUrl);
-  const slug = m && !/^api[.-]/i.test(m[1]) ? lastSegment(m[2]) : '';
-  if (slug && !/^\d+$/.test(slug) && /[a-z]/i.test(slug)) {
+  const slug = m && TITLE_SLUG_HOST.test(m[1]) ? lastSegment(m[2]) : '';
+  if (slug && !/^\d+$/.test(slug) && /[a-z]/i.test(slug) && !GENERIC_SLUG.has(slug.toLowerCase())) {
     const words = slug.replace(/[-_+]+/g, ' ').trim().split(/\s+/);
     return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   }
