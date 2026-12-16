@@ -2,7 +2,7 @@
 /**
  * Builds components/brand/barTrain.generated.ts: the message bar's pixel train, read from the mark's own paths
  * (components/brand/markPaths.ts) on a 2-unit grid, so the app does no rasterising at startup. Each cell is 1 dp.
- * Run after any change to markPaths.ts (npm run build:logo or scripts/build-logo.py rewrites it):
+ * Run after any change to markPaths.ts (scripts/build-logo.py rewrites it):
  *   node scripts/gen-bar-train.js
  * scripts/test-mark-motion.js fails when the generated file is out of date.
  */
@@ -124,9 +124,9 @@ function sprite(paths) {
 function readPaths() {
   const src = fs.readFileSync(MARK, 'utf8');
   const get = (name) => {
-    const m = src.match(new RegExp(`export const ${name} = '([^']*)'`));
+    const m = src.match(new RegExp(`export const ${name}\\s*(?::\\s*string\\s*)?=\\s*(['"\`])([^'"\`]*)\\1`));
     if (!m) throw new Error(`${name} not found in markPaths.ts`);
-    return m[1];
+    return m[2];
   };
   return { MARK_BODY: get('MARK_BODY'), MARK_LINES: get('MARK_LINES'), MARK_RAILS: get('MARK_RAILS') };
 }

@@ -102,4 +102,7 @@ async function main() {
   }
   console.log('\nmark motion tests passed');
 }
-main();
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
