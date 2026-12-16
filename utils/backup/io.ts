@@ -11,7 +11,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File } from 'expo-file-system';
 import { maglevEngine, settingsStore } from 'maglev-engine';
 import { kvGet, kvSet } from '../prefs/kv';
-import { getSearchPrefs, normalizeSearchPrefs, updateSearchPrefs } from '../prefs/search';
+import { deleteTorznabApiKey, getSearchPrefs, normalizeSearchPrefs, updateSearchPrefs } from '../prefs/search';
 import { importBookmarks } from '../browser/bookmarks';
 import { getBrowserPrefs, normalizeBrowserPrefs, updateBrowserPrefs } from '../prefs/browser';
 import { updateSchedule, syncScheduleToNative } from '../prefs/schedule';
@@ -143,6 +143,8 @@ export function applyPref(key: PrefKey, value: unknown): void {
       const { clearances: _c, needsCheck: _n, recents: _r, fixHintDismissedAt: _f, ...rest } = normalizeSearchPrefs(value, []);
       // This phone's key for a source it already has goes to the address it was saved for, whatever the backup says.
       const here = new Map(getSearchPrefs().torznab.map((t) => [t.id, t.url]));
+      // A source new to this phone has no key. One left over from a source that had the same id must not go to this address.
+      for (const t of rest.torznab) if (!here.has(t.id)) void deleteTorznabApiKey(t.id);
       updateSearchPrefs({ ...rest, torznab: rest.torznab.map((t) => ({ ...t, url: here.get(t.id) ?? t.url })) });
       return;
     }
