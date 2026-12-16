@@ -91,6 +91,8 @@ code { font: 0.9em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; colo
 .strip-in { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; }
 .strip-url { font-weight: 400; color: var(--copy); }
 .strip-url::before { content: '·'; margin-right: 8px; color: var(--muted); }
+/* The band spans the viewport, so an outward ring would fall off the top of the page or under the sticky header. */
+.maker-link.strip:focus-visible { outline-offset: -3px; border-radius: 0; }
 .maker-link.strip:active .strip-in { transform: translateY(1px); }
 .maker-link { white-space: nowrap; }
 @media (max-width: 359px) { .strip-url { display: none; } }
