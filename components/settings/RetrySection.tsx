@@ -54,6 +54,7 @@ export function RetrySection() {
           format={retryWaitText}
           onChange={pick}
           customLabel={retryCopy.custom}
+          exactPosition
           typing={{
             title: retryCopy.title,
             subtitle: retryCopy.typeSubtitle,

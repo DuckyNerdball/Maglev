@@ -10,8 +10,10 @@ import { useMotion } from './useMotion';
 export interface StepSliderProps {
   /** How many stops the track has (at least 2). */
   steps: number;
-  /** Stop index of the thumb. */
+  /** Stop index of the thumb. A fraction rests the thumb between two stops, for a saved value that is not a stop. */
   index: number;
+  /** The stop named as current (lit label, screen reader value) when `index` is a fraction. Defaults to the rounded index. */
+  nearestIndex?: number;
   onChange: (index: number) => void;
   /** Screen reader name and spoken value. */
   label: string;
@@ -32,7 +34,7 @@ const THUMB = 20;
  * between stops and grows a little while a finger is down. With `stopLabels` each stop is
  * named under the track. The whole 44 dp strip is the grab area, not just the thumb; stop labels sit inside it. Meant to sit under a label.
  */
-export function StepSlider({ steps, index, onChange, label, valueText, stopLabels }: StepSliderProps) {
+export function StepSlider({ steps, index, nearestIndex, onChange, label, valueText, stopLabels }: StepSliderProps) {
   const { colors } = useTheme();
   const motion = useMotion();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -48,11 +50,13 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
   const height = touch.min;
 
   // Gesture callbacks run on the JS thread and read the latest values through a ref.
-  const live = useRef({ index, last, trackW, inset, onChange });
+  const live = useRef({ index, nearest: Math.round(index), last, trackW, inset, onChange });
   live.current.last = last;
   live.current.trackW = trackW;
   live.current.onChange = onChange;
   live.current.index = index;
+  const nearest = nearestIndex ?? Math.round(index);
+  live.current.nearest = nearest;
 
   // The thumb's centre in dp, and how pressed the slider is (0 to 1). Both drive animated styles only.
   const pos = useSharedValue(inset + (index / last) * trackW);
@@ -73,6 +77,9 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
     const l = live.current;
     const next = Math.max(0, Math.min(idx, l.last));
     if (next === l.index) return;
+    // A thumb resting between two stops stands for a saved value that is not a stop. Touching the thumb (or a drag that
+    // has not left its nearest stop) must not snap that value onto the stop.
+    if (!Number.isInteger(l.index) && next === l.nearest) return;
     haptic('select');
     l.index = next;
     l.onChange(next);
@@ -100,8 +107,8 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
   const gesture = useExclusiveGestures(pan, tap);
 
   const onAction = (e: AccessibilityActionEvent) => {
-    if (e.nativeEvent.actionName === 'increment') move(live.current.index + 1);
-    if (e.nativeEvent.actionName === 'decrement') move(live.current.index - 1);
+    if (e.nativeEvent.actionName === 'increment') move(Math.floor(live.current.index) + 1);
+    if (e.nativeEvent.actionName === 'decrement') move(Math.ceil(live.current.index) - 1);
   };
 
   const fillStyle = useAnimatedStyle(() => ({ width: Math.max(pos.value - inset, 0) }));
@@ -121,7 +128,7 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
           accessible
           accessibilityRole="adjustable"
           accessibilityLabel={label}
-          accessibilityValue={{ min: 0, max: last, now: index, text: valueText(index) }}
+          accessibilityValue={{ min: 0, max: last, now: nearest, text: valueText(nearest) }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={onAction}
           style={[styles.hit, { top: trackCy - touch.min / 2 }, hitStyle]}
@@ -134,7 +141,7 @@ export function StepSlider({ steps, index, onChange, label, valueText, stopLabel
                 key={i}
                 importantForAccessibility="no"
                 numberOfLines={1}
-                style={[styles.stopLabel, { top: trackCy + THUMB / 2 + 2, left: x(i) - labelW / 2, width: labelW }, i === index && styles.stopLabelOn]}
+                style={[styles.stopLabel, { top: trackCy + THUMB / 2 + 2, left: x(i) - labelW / 2, width: labelW }, i === nearest && styles.stopLabelOn]}
               >
                 {text}
               </Text>
