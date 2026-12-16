@@ -37,6 +37,8 @@ export interface DownloadTarget {
   pageTitle?: string;
   /** The type the page reported for the file, used to give a title an extension. */
   mime?: string | null;
+  /** The file is a video found playing on the page, so a number-only name gives way to the page's title. */
+  video?: boolean;
   /** Referer header from the intercepted request (e.g. an iframe player), when different from pageUrl. */
   referer?: string | null;
   /** The file was opened by its address with no Referer (typed): send none, even though a page was showing. */
@@ -126,7 +128,7 @@ export function FoundDownloadSheet({
     setPhase('probing');
     setProbe(null);
     setMessage(null);
-    setName(preferredFoundFileName({ pageTitle: target.pageTitle, itemName: target.name, pageUrl: target.pageUrl, mime: target.mime }));
+    setName(preferredFoundFileName({ pageTitle: target.pageTitle, itemName: target.name, pageUrl: target.pageUrl, mime: target.mime, video: target.video }));
     setSub(null);
     setChoice(null);
     void (async () => {
@@ -142,6 +144,7 @@ export function FoundDownloadSheet({
             itemName: target.name,
             pageUrl: target.pageUrl,
             mime: res.contentType || target.mime,
+            video: target.video,
           });
           if (nextName) setName(nextName);
         }
