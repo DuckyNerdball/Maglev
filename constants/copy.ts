@@ -2310,7 +2310,7 @@ export const audioCopy = {
 
 /** Download notifications: the menu row that gives one download its own notification, and Stop Maglev (the row in Settings and in the Transfers menu, and its confirmation). */
 export const notificationsCopy = {
-  downloadsTitle: 'Downloads in notifications',
+  downloadsTitle: 'How downloads look in notifications',
   summaryTitle: 'One summary',
   summaryBody: 'One notification lists everything that is downloading, with one bar for all of it.',
   eachTitle: 'One per download',

@@ -66,22 +66,40 @@ export function SliderSetting({
       <View style={s.group}>
         <View style={s.head}>
           <Text style={s.label}>{label}</Text>
-          {typing && !customLabel ? (
-            <Pressable
-              onPress={() => setOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`${label}: ${text}`}
-              accessibilityHint="Opens a field to type a value"
-              hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.md, right: spacing.lg }}
-              style={({ pressed }) => pressed && s.valuePressed}
-            >
-              <Text style={[s.valueText, s.valueTap]}>{text}</Text>
-            </Pressable>
-          ) : (
-            <Text style={s.valueText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              {text}
-            </Text>
-          )}
+          <View style={s.valueRow}>
+            {typing && !customLabel ? (
+              <Pressable
+                onPress={() => setOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}: ${text}`}
+                accessibilityHint="Opens a field to type a value"
+                hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.md, right: spacing.lg }}
+                style={({ pressed }) => pressed && s.valuePressed}
+              >
+                <Text style={[s.valueText, s.valueTap]}>{text}</Text>
+              </Pressable>
+            ) : (
+              <Text style={s.valueText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                {text}
+              </Text>
+            )}
+            {typing && customLabel ? (
+              <>
+                <Text style={s.dot} importantForAccessibility="no">
+                  ·
+                </Text>
+                <Pressable
+                  onPress={() => setOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${customLabel} ${label.toLowerCase()}`}
+                  hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.sm, right: spacing.lg }}
+                  style={({ pressed }) => pressed && s.valuePressed}
+                >
+                  <Text style={s.customText}>{customLabel}</Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
         </View>
         <StepSlider
           steps={stops.length}
@@ -92,17 +110,6 @@ export function SliderSetting({
           valueText={(i) => (i === at ? text : format(stops[i]))}
           stopLabels={labels}
         />
-        {typing && customLabel ? (
-          <Pressable
-            onPress={() => setOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`${customLabel} ${label.toLowerCase()}`}
-            hitSlop={{ top: spacing.sm, bottom: spacing.sm, left: spacing.md, right: spacing.md }}
-            style={({ pressed }) => [s.custom, pressed && s.valuePressed]}
-          >
-            <Text style={s.customText}>{customLabel}</Text>
-          </Pressable>
-        ) : null}
         {caption ? <Caption>{caption}</Caption> : null}
       </View>
       {typing ? (
@@ -133,8 +140,9 @@ const makeStyles = (c: ThemeColors) =>
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
     label: { ...type.bodyStrong, fontSize: type.size.base, color: c.text, flexShrink: 1 },
     valuePressed: { opacity: 0.7 },
-    custom: { alignSelf: 'flex-end', marginTop: -spacing.xs },
-    customText: { ...type.bodyStrong, fontSize: type.size.md, color: c.accentText },
+    valueRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    dot: { ...type.mono, fontSize: type.size.base, color: c.textMuted },
+    customText: { ...type.bodyStrong, fontSize: type.size.base, color: c.accentText },
     valueTap: { color: c.accentText },
     valueText: { ...type.mono, fontSize: type.size.base, color: c.text },
   });

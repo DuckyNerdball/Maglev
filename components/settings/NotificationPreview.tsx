@@ -1,9 +1,14 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { notificationPreviewCopy as copy } from '../../constants/copy';
 import { MaglevMark } from '../brand/MaglevMark';
+import { useMotion } from '../ui/useMotion';
+
+/** Height before the two layers are measured; close to the taller one so the card barely moves on first draw. */
+const FRAME_GUESS = 300;
 
 export type NotificationPreviewKind = 'summary' | 'each';
 
@@ -17,6 +22,7 @@ type File = (typeof copy.files)[number];
 export function NotificationPreview({ kind, bigOwn = false }: { kind: NotificationPreviewKind; bigOwn?: boolean }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
+  const motion = useMotion();
 
   const notice = (title: string, text: string, pct?: number, actions: readonly string[] = [], rows: readonly { file: string; pct: number }[] = []) => (
     <View style={s.notice} key={title}>
@@ -59,36 +65,64 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
   const summaryActions = [copy.pauseAll, copy.openMaglev];
   const [first, second, third] = copy.files;
 
-  let body: React.ReactNode;
-  if (kind === 'each') {
-    body = (
-      <>
-        {notice(copy.eachSummaryTitle, copy.eachSummaryText)}
-        {child(first)}
-        {child(second)}
-      </>
-    );
-  } else if (bigOwn) {
-    body = (
-      <>
-        {notice(copy.bigSummaryTitle, '', avg([first, second]), summaryActions, [first, second])}
-        {child(third)}
-      </>
-    );
-  } else {
-    body = notice(copy.summaryTitle, '', avg(copy.files), summaryActions, copy.files);
-  }
+  const bodyFor = (k: NotificationPreviewKind): React.ReactNode => {
+    if (k === 'each') {
+      return (
+        <>
+          {notice(copy.eachSummaryTitle, copy.eachSummaryText)}
+          {child(first)}
+          {child(second)}
+        </>
+      );
+    }
+    if (bigOwn) {
+      return (
+        <>
+          {notice(copy.bigSummaryTitle, '', avg([first, second]), summaryActions, [first, second])}
+          {child(third)}
+        </>
+      );
+    }
+    return notice(copy.summaryTitle, '', avg(copy.files), summaryActions, copy.files);
+  };
+
+  // Both choices are drawn on top of each other, top-aligned, in a frame as tall as the taller one, so switching
+  // never moves what is below and the two cross-fade. Heights are measured from the drawn layers.
+  const [heights, setHeights] = useState<Record<NotificationPreviewKind, number>>({ summary: 0, each: 0 });
+  const frame = Math.max(heights.summary, heights.each, FRAME_GUESS);
+  const fade = useSharedValue(kind === 'each' ? 1 : 0);
+  useEffect(() => {
+    const to = kind === 'each' ? 1 : 0;
+    fade.value = motion.disabled ? to : withTiming(to, { duration: motion.base, easing: motion.easing });
+  }, [kind, motion, fade]);
+  const summaryFade = useAnimatedStyle(() => ({ opacity: 1 - fade.value }));
+  const eachFade = useAnimatedStyle(() => ({ opacity: fade.value }));
+  const layer = (k: NotificationPreviewKind, fadeStyle: object) => (
+    <Animated.View
+      style={[s.layer, fadeStyle]}
+      onLayout={(e) => {
+        const h = Math.ceil(e.nativeEvent.layout.height);
+        setHeights((prev) => (prev[k] === h ? prev : { ...prev, [k]: h }));
+      }}
+    >
+      {bodyFor(k)}
+    </Animated.View>
+  );
 
   return (
     <View style={s.shade} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {body}
+      <View style={{ height: frame }}>
+        {layer('summary', summaryFade)}
+        {layer('each', eachFade)}
+      </View>
     </View>
   );
 }
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    shade: { flex: 1, gap: spacing.xs + 2, padding: spacing.sm, borderRadius: radius.md, backgroundColor: c.bg, borderWidth: 1, borderColor: c.border },
+    layer: { position: 'absolute', top: 0, left: 0, right: 0, gap: spacing.xs + 2 },
+    shade: { gap: spacing.xs + 2, padding: spacing.sm, borderRadius: radius.md, backgroundColor: c.bg, borderWidth: 1, borderColor: c.border },
     notice: { gap: 2, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
     head: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2 },
     app: { ...type.body, fontSize: type.size.sm, color: c.textFaint },

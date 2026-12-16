@@ -1709,10 +1709,11 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "notifications-downloads",
-    "Downloads in notifications",
+    "How downloads look in notifications",
     "notifications",
     "Notifications",
     [
+      "downloads in notifications",
       "one summary",
       "one per download",
       "each download",
