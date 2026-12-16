@@ -242,6 +242,8 @@ export const banners = {
 // ---------------------------------------------------------------------------------------------
 /** Prompt shown when switched-off sources could have answered. */
 export const SEARCH_TURN_ON_MORE = 'Turn on more sources';
+/** The button on the idle Search screen that opens Settings → Search sources. */
+export const SEARCH_ADD_SOURCES = 'Add sources';
 export const offSourcesSentence = (k: number): string => (k === 1 ? '1 more source is off.' : `${k} more sources are off.`);
 
 export const empty = {
@@ -267,9 +269,10 @@ export const empty = {
     noSource: { title: 'No source covers this category', body: 'Turn on a source that searches it.' },
     /** Every source is off, so no category (including All) can be searched. */
     noneOn: { title: 'No sources are on', body: 'Turn on a source in Settings → Search sources.' },
-    idle: (sources: number | string) => ({
+    /** `canAdd`: some source is still off and can be turned on, so the body points at the Add sources button. */
+    idle: (sources: number | string, canAdd = false) => ({
       title: `Search ${toName(sources)} ${Number(sources) === 1 ? 'source' : 'sources'} at once`,
-      body: 'Tap the box to see your recent searches.',
+      body: canAdd ? 'Add more sources for wider results. Tap the box for recent searches.' : 'Tap the box to see your recent searches.',
     }),
     noAnswer: { title: 'No source answered', body: 'Check your connection or try other sources.' },
     /** `off`: the sources that are switched off and could have answered. */
