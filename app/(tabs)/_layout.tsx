@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Animated, BackHandler, StyleSheet, View } from 'react-native';
 import { DebugPressable as Pressable } from '../../components/ui/DebugPressable';
-import { Tabs, useFocusEffect, useSegments } from 'expo-router';
+import { Tabs, useFocusEffect } from 'expo-router';
 import type { BottomTabBarButtonProps } from 'expo-router/build/layouts/Tabs';
 import { TAB_BAR_HEIGHT, useTabBarStyle } from '../../components/tabBarStyle';
 import { haptic } from '../../constants/haptics';
@@ -178,9 +178,6 @@ export default function TabLayout() {
   // so a hidden tab opened on purpose (Search from the + menu) is left alone.
   const current = useRef<{ name: string; go: (name: string) => void } | null>(null);
   const was = useRef<TabId[]>(shown);
-  // False while a stack screen (a Settings page opened from a tab) is on top of the tab bar.
-  const barOnTop = useRef(true);
-  barOnTop.current = (useSegments() as string[])[0] === '(tabs)';
   useEffect(() => {
     const open = current.current;
     if (open && was.current.includes(open.name as TabId) && !shown.includes(open.name as TabId)) open.go('index');
@@ -197,8 +194,7 @@ export default function TabLayout() {
     useCallback(() => {
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         const open = current.current;
-        // A page opened from a tab (Search sources from Search) must go back to that tab, not to Transfers.
-        if (!barOnTop.current || !open || open.name === 'index') return false;
+        if (!open || open.name === 'index') return false;
         open.go('index');
         return true;
       });
