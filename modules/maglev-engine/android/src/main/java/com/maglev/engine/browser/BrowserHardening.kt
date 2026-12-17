@@ -104,12 +104,12 @@ object BackRules {
 class HistoryFlags {
     private val urls = ArrayList<String>()
     private val made = ArrayList<Boolean>()
-    // Addresses whose entry is only the error page of a failed https try. Back never lands on one.
-    private val failed = HashSet<String>()
+    // Positions whose entry is only the error page of a failed https try. Back never lands on one.
+    private val failed = HashSet<Int>()
     private var index = -1
 
     /** A copy of the flags, kept with a slept tab's saved page state (TabStates). */
-    class Snapshot(val urls: List<String>, val made: List<Boolean>, val index: Int, val failed: Set<String> = emptySet())
+    class Snapshot(val urls: List<String>, val made: List<Boolean>, val index: Int, val failed: Set<Int> = emptySet())
 
     /** One flag per entry, oldest first. */
     fun flags(): List<Boolean> = made
@@ -122,7 +122,7 @@ class HistoryFlags {
     }
 
     /** False when every entry before the page on screen is a failed https try, so there is no page to go back to. */
-    fun hasStopBehind(): Boolean = failed.isEmpty() || (0 until index).any { i -> urls.getOrNull(i)?.let { it !in failed } ?: true }
+    fun hasStopBehind(): Boolean = failed.isEmpty() || (0 until index).any { it !in failed }
 
     fun snapshot(): Snapshot = Snapshot(ArrayList(urls), ArrayList(made), index, HashSet(failed))
 
@@ -143,7 +143,6 @@ class HistoryFlags {
      */
     fun visited(url: String, current: Int, userMade: Boolean) {
         if (current < 0) return
-        if (userMade) failed.remove(url)
         val prev = index
         index = current
         if (current == prev + 1 && (current >= made.size || urls[current] != url)) {
@@ -153,6 +152,7 @@ class HistoryFlags {
             }
             urls.add(url)
             made.add(userMade)
+            failed.removeAll { it >= current }
             return
         }
         while (made.size <= current) {
@@ -161,7 +161,10 @@ class HistoryFlags {
         }
         if (current == prev) {
             urls[current] = url
-            if (userMade) made[current] = true
+            if (userMade) {
+                made[current] = true
+                failed.remove(current)
+            }
         }
     }
 
@@ -169,7 +172,7 @@ class HistoryFlags {
     fun skipIfUrl(url: String) {
         if (index in 0 until made.size && urls[index] == url) {
             made[index] = false
-            failed.add(url)
+            failed.add(index)
         }
     }
 }
