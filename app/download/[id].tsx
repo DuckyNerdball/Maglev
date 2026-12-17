@@ -563,14 +563,10 @@ export default function DownloadScreen() {
           />
         ))}
         {fileThere ? (
-          <View style={styles.row}>
-            <View style={styles.half}>
-              <Button label="Share" icon="share" variant="secondary" fullWidth onPress={() => actions.share(d.id)} />
-            </View>
-            <View style={styles.half}>
-              <Button label="Open folder" icon="folder" variant="secondary" fullWidth onPress={() => actions.openFolder(d.id)} />
-            </View>
-          </View>
+          <ButtonPair keepOrder>
+            <Button label="Share" icon="share" variant="secondary" fullWidth onPress={() => actions.share(d.id)} />
+            <Button label="Open folder" icon="folder" variant="secondary" fullWidth onPress={() => actions.openFolder(d.id)} />
+          </ButtonPair>
         ) : noFile ? null : (
           <Button label="Open folder" icon="folder" variant="secondary" fullWidth onPress={() => actions.openFolder(d.id)} />
         )}
@@ -760,8 +756,6 @@ const makeStyles = (c: ThemeColors) =>
     block: { marginBottom: spacing.md },
     nameRow: { paddingTop: spacing.xs, marginBottom: spacing.md },
     stack: { gap: spacing.sm },
-    row: { flexDirection: 'row', gap: spacing.sm },
-    half: { flex: 1 },
     hint: { ...type.body, fontSize: type.size.md, color: c.textMuted },
     hintTight: { marginTop: -spacing.xs, marginBottom: spacing.md },
     // Same look as WhyHeld: a heading, then each reason's title and text. No side stripe.

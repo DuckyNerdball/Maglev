@@ -8,7 +8,7 @@ import { OPEN_FOLDER_FAILED_TEXT } from '../../utils/downloadCopy';
 import { fileKind, openLabel } from '../../utils/fileKind';
 import { openWithHelp } from '../../utils/openFile';
 import { pickMainFile } from '../../utils/mainFile';
-import { Button, ListRow, Sheet } from '../ui';
+import { Button, ButtonPair, ListRow, Sheet } from '../ui';
 import { fileName } from './torrentLabels';
 
 interface DoneActionsProps {
@@ -59,14 +59,10 @@ export function DoneActions({ id, files, onNotice }: DoneActionsProps) {
   return (
     <View style={styles.wrap}>
       <Button label={openLabel(target?.path ?? '')} icon={isVideo ? 'play' : openLabel(target?.path ?? '') === 'Install' ? 'file-app' : 'file'} size="lg" fullWidth onPress={onOpen} />
-      <View style={styles.row}>
-        <View style={styles.half}>
-          <Button label="Share" icon="share" variant="secondary" fullWidth onPress={onShare} />
-        </View>
-        <View style={styles.half}>
-          <Button label="Open folder" icon="folder" variant="secondary" fullWidth onPress={() => void folder()} />
-        </View>
-      </View>
+      <ButtonPair keepOrder>
+        <Button label="Share" icon="share" variant="secondary" fullWidth onPress={onShare} />
+        <Button label="Open folder" icon="folder" variant="secondary" fullWidth onPress={() => void folder()} />
+      </ButtonPair>
       <Sheet visible={chooser !== null} onClose={() => setChooser(null)} title={chooser === 'share' ? 'Share which file?' : 'Open which file?'}>
         <Text style={styles.hint}>This torrent has several videos.</Text>
         {pick.videos.map((f) => (
@@ -80,8 +76,6 @@ export function DoneActions({ id, files, onNotice }: DoneActionsProps) {
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     wrap: { marginBottom: spacing.md, gap: spacing.sm },
-    row: { flexDirection: 'row', gap: spacing.sm },
-    half: { flex: 1 },
     hint: { ...type.body, fontSize: type.size.md, color: c.textMuted, paddingVertical: spacing.sm },
   });
 
