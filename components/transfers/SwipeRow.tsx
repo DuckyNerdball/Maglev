@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import ReanimatedSwipeable, { SwipeDirection, type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -9,8 +9,11 @@ import { haptic } from '../../constants/haptics';
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
 import { panelOpacity, type SwipeRight } from './swipe';
 
-/** Width of the revealed panel, margin included (rows sit inside a spacing.lg margin). */
-const PANEL = spacing.lg + 96;
+/**
+ * Width of the revealed panel, margin included (rows sit inside a spacing.lg margin). It grows with the text so
+ * "Remove" is never cut, up to the width that holds it at Android's largest font size.
+ */
+const panelWidth = (fontScale: number) => spacing.lg + Math.round(96 * Math.min(Math.max(1, fontScale), 1.6));
 /** Past this drag distance a release runs the action, and the phone ticks once. */
 const TRIGGER = 72;
 /** Horizontal travel before the swipe claims the touch; a vertical drag scrolls the list instead. */
@@ -44,6 +47,7 @@ function Panel({
 }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
+  const { fontScale } = useWindowDimensions();
   // One tick as the drag crosses the trigger distance, in either direction.
   useAnimatedReaction(
     () => sign * translation.value >= TRIGGER,
@@ -54,7 +58,7 @@ function Panel({
   const lit = useAnimatedStyle(() => ({ opacity: panelOpacity(sign * translation.value, TRIGGER) }));
   return (
     // Always hidden from screen readers: the card itself exposes Pause, Resume and Remove as accessibility actions.
-    <View style={[s.panel, sign === 1 ? s.panelLeft : s.panelRight]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+    <View style={[s.panel, { width: panelWidth(fontScale) }, sign === 1 ? s.panelLeft : s.panelRight]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
       <Animated.View style={[s.fill, { backgroundColor: fill, alignItems: align }, lit]}>
         <View style={s.content}>
           <PixelIcon name={icon} size={24} color={ink} />
@@ -161,10 +165,10 @@ export const SwipeRow = memo(SwipeRowImpl);
 // Rebuilt with the theme: the font style applies live and `type` reads it when the styles are made.
 const makeStyles = (_c: ThemeColors) =>
   StyleSheet.create({
-    panel: { width: PANEL, height: '100%' },
+    panel: { height: '100%' },
     panelLeft: { paddingLeft: spacing.lg },
     panelRight: { paddingRight: spacing.lg },
-    fill: { flex: 1, justifyContent: 'center', borderRadius: radius.lg, paddingHorizontal: spacing.lg },
-    content: { alignItems: 'center', gap: 2, minWidth: touch.min },
+    fill: { flex: 1, justifyContent: 'center', borderRadius: radius.lg, paddingHorizontal: spacing.md },
+    content: { alignItems: 'center', gap: spacing.xs, minWidth: touch.min },
     label: { ...type.mono, fontSize: type.size.sm, lineHeight: 16 },
   });
