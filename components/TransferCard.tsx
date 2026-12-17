@@ -190,8 +190,11 @@ function TransferCardImpl({
   // only one of them keeps that one centred (the action) or at the top (the icon).
   const hasSub = !!subtitle && !!onSubtitles && !selectionMode;
   const hasAct = (!!action || finishing) && !selectionMode;
-  const stacked = hasSub && hasAct;
-  const heights = useMemo(() => cardMinHeights(nameLines, stacked), [nameLines, stacked]);
+  // Play counts as the lower item too: without an action it takes the action's place, right under the icon.
+  const stacked = hasSub && (hasAct || showPlay);
+  // The height follows the icon alone, so a card does not jump when its button goes or a selection starts.
+  const tall = !!subtitle && !!onSubtitles;
+  const heights = useMemo(() => cardMinHeights(nameLines, tall), [nameLines, tall]);
   const a11yLabel = `${t.name}, ${status.text}, ${pct.toFixed(0)} percent${selectionMode && selected ? ", selected" : ""}`;
 
   const card = (
@@ -276,7 +279,7 @@ function TransferCardImpl({
         </View>
       ) : null}
       {hasSub || hasAct ? (
-        <View pointerEvents="box-none" style={[styles.actionColumn, hasSub && !hasAct && styles.columnTop]}>
+        <View pointerEvents="box-none" style={[styles.actionColumn, hasSub && !stacked && styles.columnTop]}>
           {hasSub && subtitle && onSubtitles ? <SubtitleCardIcon model={subtitle} onPress={() => onSubtitles(t.id)} /> : null}
           {hasAct ? (
         <View style={styles.actionSlot}>
@@ -311,6 +314,9 @@ function TransferCardImpl({
           ) : null}
           {finishing ? <FinishFlip key={t.id} color={colors.accentText} cover={colors.surface} onDone={endFinish} /> : null}
         </View>
+          ) : stacked ? (
+            // Play is drawn in its own column, so this holds its place under the icon.
+            <View pointerEvents="none" style={styles.actionSlot} />
           ) : null}
         </View>
       ) : null}

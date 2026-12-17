@@ -81,7 +81,7 @@ export function StatusLine({ status, overlay }: { status: StatusLineModel; overl
             ) : null}
             <View
               style={[styles.speedGroup, chars > 0 && !status.amount ? { minWidth: slotWidth } : null]}
-              onLayout={hasAmount ? (e) => setWrapped(e.nativeEvent.layout.y > 0.5) : undefined}
+              onLayout={(e) => setWrapped(e.nativeEvent.layout.y > 0.5)}
             >
               {status.bolt ? <View style={styles.bolt}><BoltGlyph /></View> : null}
               <View style={status.amount && chars > 0 ? { minWidth: slotWidth - boltW, flexShrink: 1 } : styles.speedText}>

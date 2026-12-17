@@ -98,7 +98,9 @@ function DownloadCardImpl({ download: d, onPress, onAction: onActionProp, select
   // The subtitle icon and the action button share one column, each with its own 44 dp touch area.
   const hasSub = !!subtitle && !!onSubtitles && !selectionMode;
   const hasAct = (!!action || finishing) && !selectionMode;
-  const heights = useMemo(() => cardMinHeights(nameLines, hasSub && hasAct), [nameLines, hasSub, hasAct]);
+  // The height follows the icon alone, so a card does not jump when its button goes or a selection starts.
+  const tall = !!subtitle && !!onSubtitles;
+  const heights = useMemo(() => cardMinHeights(nameLines, tall), [nameLines, tall]);
   const swipe = swipePlan({ action, busy: false, selectionMode, enabled: swipeEnabled });
   const onSwipeRight = () => {
     if (action) onAction(d, action);
