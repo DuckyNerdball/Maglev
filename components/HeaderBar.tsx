@@ -90,7 +90,8 @@ export function HeaderBar({ actions, selection, cruising = false }: HeaderBarPro
     <View style={styles.bar}>
       <View style={styles.brand}>
         <MaglevMark height={22} cruising={dash} tappable arrive />
-        <Text style={styles.brandTitle} accessibilityRole="header">
+        {/* A logo, not reading text: past this size it would run into the buttons on a narrow phone. */}
+        <Text style={styles.brandTitle} numberOfLines={1} maxFontSizeMultiplier={1.35} accessibilityRole="header">
           MAGLEV
         </Text>
       </View>
