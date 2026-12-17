@@ -752,7 +752,7 @@ A torrent that needs your choice (`health` `files_missing`, `files_foreign` or `
 
 ### Adding from Search and Feeds (`utils/addErrorNotice.ts`)
 
-Search and Feeds use a short notice instead of a screen.
+Feeds adds in one tap and uses a short notice instead of a screen. Search never adds by itself: Add opens Add torrent (above), and Search shows a notice only when it can't read a magnet from the result's page.
 
 | Code | What the user sees |
 |---|---|

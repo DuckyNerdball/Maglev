@@ -267,9 +267,6 @@ async function main() {
     ], []) === 6 * GB,
   );
   check('pendingNeed counts a torrent with unknown included bytes as 0', adm.pendingNeedOf([{ finished: false, downloadedBytes: 5 }], []) === 0);
-  check('one-tap Fits adds', adm.oneTapDecision('Fits') === 'add');
-  check('one-tap Tight adds with a notice', adm.oneTapDecision('Tight') === 'addWithNotice');
-  check('one-tap DoesntFit opens the file sheet', adm.oneTapDecision('DoesntFit') === 'openSheet');
 
   if (failed) {
     console.error(`\n${failed} failed`);

@@ -35,7 +35,6 @@ import { SubtitlesAutoRow, useSubtitlesAuto } from '../components/search/Subtitl
 import { askSubtitles, markNotThisOne } from '../utils/subtitles/requests';
 import { buildAsk } from '../utils/addedTray';
 import { videoSitesCopy } from '../constants/selfUpdateCopy';
-import { joinTrayIfShowing } from '../components/search/AddedTray';
 import {
   applySoundQuality, baseNameProblem, buildVideoSiteInfo, defaultSoundQuality, defaultVideoOption, engineHeaders, errorEndsHere, errorOffersBrowser,
   isMusicLink, isNoVideoError, videoSiteErrorAction, isPostLink, isVideoLink, offersReaderUpdate, partsOption, suggestedBaseName, videoSiteErrorMessage,
@@ -565,11 +564,9 @@ export default function AddDownloadScreen() {
         haptic('commit');
         if (probe && subs.show) {
           const ask = buildAsk({ infoHash: '', key: `d:${res.id}`, name: renamed ?? probe.name, sizeBytes: probe.size ?? undefined });
-          // A link added while the Added message is on screen joins it; otherwise Auto asks on its own.
-          const joined = joinTrayIfShowing({ hash: ask.key, name: renamed ?? probe.name, ask, auto: subs.on });
-          if (!joined && subs.on) askSubtitles([ask], { auto: true });
+          if (subs.on) askSubtitles([ask], { auto: true });
           // Settings auto is on and this screen's switch is off: "not this one".
-          else if (!joined && !subs.on && subs.settingsOn) markNotThisOne([ask]);
+          else if (subs.settingsOn) markNotThisOne([ask]);
         }
         await settleMorph();
         if (leftRef.current) return;

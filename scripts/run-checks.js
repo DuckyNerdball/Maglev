@@ -161,7 +161,6 @@ test-browser-hardening|browser|No downloads without a tap, Back-hijack guard, HT
 test-engine-restart|engine|Notification and tile actions start the engine first if Android killed it.
 test-settings-coverage|settings|Every settings row has a search entry and every entry has a row.
 test-ui-edges|ui|Undo window, search leaving, highlight dialog height, plain launches, light mode edges.
-test-added-tray|downloads,browser|The Added message: merge, counts, words, timer, action choice.
 test-off-sources|search|No-results hint points to sources that are off, with the right count and words.
 test-subtitle-season|subtitles|Subtitles for a season: rows per file, best match rule, bulk save.
 test-engine-context|engine,ui|A telemetry tick does not re-render the app; fonts are embedded at build time.

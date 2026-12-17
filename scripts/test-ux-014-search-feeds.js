@@ -50,13 +50,12 @@ if (exists('components/search/ResultPreviewSheet.tsx')) {
   check('preview has Add and Open page', /Add/.test(p) && /Open page/.test(p));
 }
 check('search wires the preview', /ResultPreviewSheet/.test(search));
-check('added feedback names Transfers with a View action', /Added to Transfers/.test(read('utils/addedTray.ts')) && /useAddedTray\(/.test(search) && />View</.test(read('components/search/AddedTray.tsx')));
+check('search opens Add torrent for every torrent', /pathname: '\/add-torrent'/.test(search) && !/startTorrent|useAddedTray|MobileDataSheet|oneTapAddNote/.test(search));
 const sortSheet = read('components/search/SortFilterSheet.tsx');
 check('sort labels have no "seeders"', !/Most seeders|Seeders'/.test(search + sortSheet) && /Most shared/.test(sortSheet));
 check('header filter is labelled Sources', /accessibilityLabel=\{`Sources,/.test(search));
 check('sort sheet has a result filter', /Hide torrents no one is sharing/.test(sortSheet) && /SortFilterSheet/.test(search));
-check('search uses oneTapAddNote', /oneTapAddNote/.test(search) && /MobileDataSheet/.test(search));
-check('mobile data sheet exists', exists('components/search/MobileDataSheet.tsx'));
+check('mobile data sheet exists (Feeds uses it)', exists('components/search/MobileDataSheet.tsx'));
 
 // --- Feeds ---------------------------------------------------------------------------------
 const feeds = read('app/(tabs)/feeds.tsx');
