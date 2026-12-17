@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { maglevEngine, type FreeSpace } from 'maglev-engine';
 import { useEngineTelemetry } from '../context/EngineContext';
-import { admissionFree, admit, biggestPending, pendingNeedOf, usableEstimate, type AdmissionOutcome, type PendingHolder } from './admission';
+import { admissionFree, admit, biggestPending, pendingNeedOf, pendingOnDrive, usableEstimate, type AdmissionOutcome, type PendingHolder } from './admission';
 import { noSpaceBody } from './admissionCopy';
 
 /** How often a sheet that says "Not enough space" looks again, so space freed in another app lets the download go. */
@@ -85,8 +85,9 @@ export function useDownloadAdmission(size: number | null | undefined, active: bo
   const { telemetry, downloads } = useEngineTelemetry();
   const { free, recheck } = useFreeSpace(active, opts?.folder);
   const freeBytes = free ? admissionFree(free) : null;
-  const pendingNeed = pendingNeedOf(telemetry.torrents, downloads);
-  const holder = useMemo(() => biggestPending(telemetry.torrents, downloads), [telemetry.torrents, downloads]);
+  const pending = useMemo(() => pendingOnDrive(free?.path, telemetry.torrents, downloads), [free?.path, telemetry.torrents, downloads]);
+  const pendingNeed = pendingNeedOf(pending.torrents, pending.downloads);
+  const holder = useMemo(() => biggestPending(pending.torrents, pending.downloads), [pending]);
   const selection = opts?.estimate ? usableEstimate(size, free?.totalBytes) : size;
   const outcome =
     freeBytes !== null && selection

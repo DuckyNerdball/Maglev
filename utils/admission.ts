@@ -63,6 +63,8 @@ export interface PendingTorrent {
   state?: string;
   includedBytes?: number;
   downloadedBytes: number;
+  /** The folder it writes to. */
+  outputFolder?: string;
 }
 
 /** A link download (or saved stream) as pending need sees it. `DownloadSnapshot` fits. */
@@ -76,6 +78,30 @@ export interface PendingDownload {
   size: number | null;
   downloaded: number;
   error?: { code: string; httpStatus?: number | null } | null;
+  /** The folder it writes to. */
+  folder?: string;
+}
+
+/** The drive a path is on: `internal`, an SD card's or USB drive's name, or null when the path doesn't say. */
+function driveOf(path: string | null | undefined): string | null {
+  if (!path) return null;
+  if (/^\/(data|sdcard|storage\/(emulated|self))(\/|$)/.test(path)) return 'internal';
+  return /^\/(?:storage|mnt\/media_rw)\/([^/]+)/.exec(path)?.[1].toLowerCase() ?? null;
+}
+
+/**
+ * The unfinished work that shares a drive with `path`, where free space was measured: 10 GB still going to the phone
+ * takes nothing from an SD card. A row or a path whose drive is unknown counts, so a doubt never lets too much in.
+ */
+export function pendingOnDrive<T extends PendingTorrent, D extends PendingDownload>(
+  path: string | null | undefined,
+  torrents: readonly T[],
+  downloads: readonly D[],
+): { torrents: readonly T[]; downloads: readonly D[] } {
+  const drive = driveOf(path);
+  if (!drive) return { torrents, downloads };
+  const here = (folder: string | undefined) => (driveOf(folder) ?? drive) === drive;
+  return { torrents: torrents.filter((t) => here(t.outputFolder)), downloads: downloads.filter((d) => here(d.folder)) };
 }
 
 /** Same set as Kotlin `AutoRetry.RETRY_STATUSES`: an error worth another try. */
