@@ -57,3 +57,72 @@ export function resumableIds<T extends { id: string; state: string; pausedBy?: s
     .filter((t) => t.state === 'PAUSED' && (!t.pausedBy || t.pausedBy === 'user') && !isHeldByFiles(t) && !skip(t.id))
     .map((t) => t.id);
 }
+
+/**
+ * The fields of a torrent row or a link download that tell whether it ever ran. A torrent says `PAUSED` and counts
+ * `downloadedBytes`; a link download says `paused` and counts `downloaded`.
+ */
+export interface NotStartedRow {
+  state: string;
+  pausedBy?: string | null;
+  finished?: boolean;
+  allSkipped?: boolean;
+  health?: string | null;
+  downloadedBytes?: number;
+  heldBytes?: number;
+  downloaded?: number;
+  sessionBytes?: number;
+  activeSecs?: number;
+  stream?: { segmentsDone: number } | null;
+  debridJobId?: string | null;
+  existing?: unknown;
+}
+
+/**
+ * True for a transfer that was added to the queue and has never run: paused by the user (or by nothing), with no byte
+ * downloaded and no second spent downloading. It is worked out from the row, not stored, so it needs no new engine
+ * state: the first byte or the first second of work moves the row out of the group by itself, and a transfer the user
+ * paused after it ran keeps its bytes or seconds and never matches. Seeding, finished, skip-all, file-health-held,
+ * waiting-for-a-choice and debrid rows never match. A stream or joined video counts its parts as bytes too.
+ */
+export function isNotStarted(row: NotStartedRow): boolean {
+  if (row.state !== 'PAUSED' && row.state !== 'paused') return false;
+  if (row.pausedBy && row.pausedBy !== 'user') return false;
+  if (row.finished || row.allSkipped || row.health || row.debridJobId || row.existing) return false;
+  const bytes = Math.max(row.downloadedBytes ?? 0, row.heldBytes ?? 0, row.downloaded ?? 0, row.sessionBytes ?? 0);
+  return bytes === 0 && (row.activeSecs ?? 0) === 0 && (row.stream?.segmentsDone ?? 0) === 0;
+}
+
+/** The "Not started" header row of the Transfers list, with what Start all acts on. */
+export interface NotStartedHeader {
+  kind: 'notStarted';
+  key: 'g:not-started';
+  count: number;
+  torrentIds: string[];
+  downloadIds: string[];
+}
+
+type ListRow = { kind: string; key: string; torrent?: NotStartedRow & { id: string }; download?: NotStartedRow & { id: string } };
+
+/**
+ * Moves the not-started rows to the top of the list, in their current order, under one header row. Rows that follow
+ * the filter, search and sort are already the only ones passed in, so the group does too. With none, the list is
+ * returned as it came (same array, so nothing re-renders).
+ */
+export function groupNotStarted<T extends ListRow>(items: readonly T[]): readonly (T | NotStartedHeader)[] {
+  const group: T[] = [];
+  const rest: T[] = [];
+  for (const it of items) {
+    const row = it.kind === 'torrent' ? it.torrent : it.kind === 'download' ? it.download : undefined;
+    (row && isNotStarted(row) ? group : rest).push(it);
+  }
+  if (group.length === 0) return items;
+  const header: NotStartedHeader = {
+    kind: 'notStarted',
+    key: 'g:not-started',
+    count: group.length,
+    torrentIds: group.flatMap((g) => (g.kind === 'torrent' && g.torrent ? [g.torrent.id] : [])),
+    downloadIds: group.flatMap((g) => (g.kind === 'download' && g.download ? [g.download.id] : [])),
+  };
+  return [header, ...group, ...rest];
+}

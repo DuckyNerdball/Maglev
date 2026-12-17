@@ -6,7 +6,7 @@ import { useMaglevEngine } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
-import { banners, foundTray, mobileDataLine, notices } from '../../constants/copy';
+import { banners, foundTray, mobileDataLine, notices, queueCopy } from '../../constants/copy';
 import { probeErrorView } from '../../utils/downloadCopy';
 import { useDownloadAdmission } from '../../utils/useDownloadAdmission';
 import { duplicateNotice } from '../../utils/duplicateNotice';
@@ -235,7 +235,8 @@ export function FoundDownloadSheet({
   const folder = sub != null && root ? saveFolder(root, sub) : null;
   const folderMissing = sub != null && folder == null;
 
-  const start = async () => {
+  // `queued` adds the file paused ("Add to queue"): it waits on Transfers under Not started.
+  const start = async (queued = false) => {
     if (startedRef.current) return;
     startedRef.current = true;
     // A closed or re-probed sheet bumps the token and resets the ref itself, so a stale start must leave both alone.
@@ -258,13 +259,15 @@ export function FoundDownloadSheet({
         ...(folder ? { folder } : {}),
         sort: !folder && sortEnabled,
         ...(explicitCategoryId ? { category: explicitCategoryId } : {}),
+        ...(queued ? { paused: true } : {}),
       });
       if (mine !== token.current) return;
       if (res.ok) {
         haptic('commit');
         // Close first: the sheet is a Modal (its own window), so a notice raised while it is still up is hidden under it.
         onClose();
-        afterSheetCloses(() => showNotice({ message: notices.browser.addedToTransfers, actionLabel: foundTray.view, onAction: () => onView?.(res.id) }, 5000));
+        if (queued) afterSheetCloses(() => showNotice({ message: queueCopy.added, actionLabel: foundTray.view, onAction: () => onView?.(res.id) }, 5000));
+        else afterSheetCloses(() => showNotice({ message: notices.browser.addedToTransfers, actionLabel: foundTray.view, onAction: () => onView?.(res.id) }, 5000));
         return;
       }
       if (res.code === 'DUPLICATE') {
@@ -335,12 +338,16 @@ export function FoundDownloadSheet({
           {phase === 'error' ? (
             <Button label="Try again" onPress={() => setTries((n) => n + 1)} />
           ) : (
-            <Button
-              label="Start"
-              loading={adding}
-              disabled={phase !== 'ready' || doesntFit || folderMissing || relinking}
-              onPress={() => void start()}
-            />
+            <>
+              {/* Not for a file that replaces a waiting download's link (that sheet is the one above). It downloads nothing, so a full phone still allows it. */}
+              <Button label={queueCopy.addToQueue} variant="secondary" disabled={phase !== 'ready' || folderMissing || relinking || adding} onPress={() => void start(true)} />
+              <Button
+                label="Start"
+                loading={adding}
+                disabled={phase !== 'ready' || doesntFit || folderMissing || relinking}
+                onPress={() => void start()}
+              />
+            </>
           )}
         </View>
       </View>
@@ -352,5 +359,5 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     body: { gap: spacing.sm },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.md },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.md },
   });

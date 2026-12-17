@@ -30,6 +30,8 @@ import { StopMaglevDialog } from '../../components/settings/StopMaglev';
 import { TransfersMenuSheet } from '../../components/transfers/TransfersMenuSheet';
 import { SortSheet } from '../../components/transfers/SortSheet';
 import { TeachingEmptyState } from '../../components/transfers/TeachingEmptyState';
+import { NotStartedHeader } from '../../components/transfers/NotStartedHeader';
+import { groupNotStarted, type NotStartedHeader as NotStartedItem } from '../../components/transfers/resumeRules';
 import { FILTERS, TransferFilter, countByFilter, debridMatchesFilter, downloadMatchesFilter, finishedTransfers, isHeldByFiles, magnetHash, matchesFilter, mergeTransfers, sortTorrents, splitDebridChildren, type DebridRow, type TransferItem } from '../../components/transfers/model';
 import { Button, EmptyBlock, IconButton, TextField } from '../../components/ui/index';
 import { ProgressMotionContext, type ProgressMotion } from '../../components/ui/ProgressBar';
@@ -61,15 +63,16 @@ import type { DownloadAction } from '../../utils/downloadCopy';
 import { BulkVerb, bulkSummary, selectionKey, splitSelection } from '../../utils/bulkSummary';
 import { useSearchPrefs } from '../../utils/prefs/search';
 import { TransferSort, loadTransferSort, saveTransferSort, useTransferNameLines } from '../../utils/prefs/transfers';
-import { empty, messageBarCopy, notices, playCopy, transfersMenuCopy } from '../../constants/copy';
+import { empty, messageBarCopy, notices, playCopy, queueCopy, transfersMenuCopy } from '../../constants/copy';
 import { clipboardRoute, clipboardUsesCard } from '../../constants/clipboardCopy';
 import { dismissClip, isDismissedClip } from '../../utils/prefs/clipboard';
 import { isAddableLink } from '../../utils/addableLink';
 import { openBrowser } from '../../utils/browser/openBrowser';
 
 const Separator = () => <View style={{ height: CARD_GAP }} />;
-const keyOfItem = (item: TransferItem<TransferTelemetry>) => item.key;
-const typeOfItem = (item: TransferItem<TransferTelemetry>) => item.kind;
+type ListItem = TransferItem<TransferTelemetry> | NotStartedItem;
+const keyOfItem = (item: ListItem) => item.key;
+const typeOfItem = (item: ListItem) => item.kind;
 /**
  * Off: the list is re-sorted by live values (speed, progress), and FlashList's default anchoring
  * would scroll to follow whichever card was on top. FlatList never did that; neither does this.
@@ -760,16 +763,37 @@ export default function TransfersScreen() {
     [selectionMode, selectedIds, onCardPress, startSelection, onPause, onResume, onKeepTrying, onOpenTorrent, onResumeAnyway, onPlay, onSwipeRemove, swipeEnabled, subtitleIcon, onTorrentSubtitles, showFileIcons, nameLines],
   );
   // One list: torrents and link downloads, ordered by the current sort.
-  const items = useMemo(() => mergeTransfers(visible, shownDownloads, sort, shownDebrid), [visible, shownDownloads, sort, shownDebrid]);
+  const rows = useMemo(() => mergeTransfers(visible, shownDownloads, sort, shownDebrid), [visible, shownDownloads, sort, shownDebrid]);
+  // Rows added with "Add to queue" and never run sit first under their own header; the rest keep the sort order.
+  const items = useMemo(() => groupNotStarted(rows), [rows]);
+  const notStartedRef = useRef<NotStartedItem | null>(null);
+  notStartedRef.current = items[0]?.kind === 'notStarted' ? (items[0] as NotStartedItem) : null;
+  const [startingAll, setStartingAll] = useState(false);
+  // Start all runs the same resume as bulk Resume (so Storage full holds and notices are the same), for this group only.
+  const startAll = useCallback(async () => {
+    const group = notStartedRef.current;
+    if (!group || startingAll) return;
+    setStartingAll(true);
+    try {
+      const results = await Promise.all([
+        ...group.torrentIds.map((id) => resumeTorrent(id).catch(() => false)),
+        ...group.downloadIds.map((id) => resumeDownload(id).catch(() => false)),
+      ]);
+      const summary = bulkSummary('Resumed', results);
+      if (summary) showNotice({ message: summary });
+    } finally {
+      setStartingAll(false);
+    }
+  }, [startingAll, resumeTorrent, resumeDownload, showNotice]);
   // Select… from the menu starts a selection on the top row, because selection mode here means "at least one row
   // chosen" and the bulk bar needs a row to act on; the person taps more rows or Select all from there.
   const selectFirstRow = useCallback(() => {
-    const first = items[0];
+    const first = rows[0];
     if (!first) return;
     if (first.kind === 'torrent') startSelection(first.torrent.id);
     else if (first.kind === 'download') startDownloadSelection(first.download.id);
     else startDebridSelection(first.row.job.id);
-  }, [items, startSelection, startDownloadSelection, startDebridSelection]);
+  }, [rows, startSelection, startDownloadSelection, startDebridSelection]);
   // The folder new downloads go to, in the system file manager. A phone with no file manager gets a notice, not silence.
   const openDownloadFolder = useCallback(() => {
     void maglevEngine
@@ -780,8 +804,10 @@ export default function TransfersScreen() {
       .catch(() => showNotice({ message: transfersMenuCopy.openFolderFailed }));
   }, [showNotice]);
   const renderItem = useCallback(
-    ({ item }: { item: TransferItem<TransferTelemetry> }) =>
-      item.kind === 'torrent' ? (
+    ({ item }: { item: ListItem }) =>
+      item.kind === 'notStarted' ? (
+        <NotStartedHeader count={item.count} canStart={!selectionMode} busy={startingAll} onStartAll={() => void startAll()} />
+      ) : item.kind === 'torrent' ? (
         renderTorrent(item)
       ) : item.kind === 'debrid' ? (
         <DebridCard
@@ -813,7 +839,7 @@ export default function TransfersScreen() {
         />
       ),
     // A new nameLines re-renders the list, so FlashList measures the new card heights in the same pass.
-    [renderTorrent, onDownloadPress, onDownloadAction, onDebridPress, onDebridAction, startDebridSelection, selectionMode, selectedIds, startDownloadSelection, onSwipeRemoveDownload, swipeEnabled, subtitleIcon, onDownloadSubtitles, showFileIcons, nameLines],
+    [renderTorrent, startingAll, startAll, onDownloadPress, onDownloadAction, onDebridPress, onDebridAction, startDebridSelection, selectionMode, selectedIds, startDownloadSelection, onSwipeRemoveDownload, swipeEnabled, subtitleIcon, onDownloadSubtitles, showFileIcons, nameLines],
   );
   const progressMotion = useMemo<ProgressMotion>(() => ({ active: focused, sweeps: null }), [focused]);
 

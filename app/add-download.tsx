@@ -17,10 +17,11 @@ import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, ProgressBar, 
 import { openBugReport } from '../utils/update/reportBug';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
 import { duplicateNotice } from '../utils/duplicateNotice';
+import { queuedNotice } from '../utils/queueNotice';
 import { SaveToRow } from '../components/add/SaveToRow';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { actionRoute, probeErrorView } from '../utils/downloadCopy';
-import { banners, empty, mobileDataLine, notices, recognisedCopy } from '../constants/copy';
+import { banners, empty, mobileDataLine, notices, queueCopy, recognisedCopy } from '../constants/copy';
 import { isCloudShareLink, recognisedLink } from '../utils/linkRecognised';
 import { pickFolderForThisDownload } from '../utils/downloadFolder';
 import { buildSavePreview, categoryIdForFolder } from '../utils/sortDestination';
@@ -548,7 +549,8 @@ export default function AddDownloadScreen() {
   const already = phase === 'ready' || phase === 'adding' ? findFinishedDownload(urlRef.current, downloads) : null;
   const alreadyNote = already ? <Banner tone="info" title={notices.addDownload.alreadyDownloaded} body={already.name} /> : null;
 
-  const start = async (fromError = false) => {
+  // `queued` adds the link paused ("Add to queue"): nothing downloads until it is started from Transfers.
+  const start = async (fromError = false, queued = false) => {
     if (startingRef.current) return;
     startingRef.current = true;
     try {
@@ -567,15 +569,18 @@ export default function AddDownloadScreen() {
         sort: !folderPath && sortEnabled,
         ...(explicitCategoryId ? { category: explicitCategoryId } : {}),
         segments: parts,
+        ...(queued ? { paused: true } : {}),
       });
       if (res.ok) {
         haptic('commit');
-        if (probe && subs.show) {
+        // A queued link asks for subtitles when it is started, not now.
+        if (probe && subs.show && !queued) {
           const ask = buildAsk({ infoHash: '', key: `d:${res.id}`, name: renamed ?? probe.name, sizeBytes: probe.size ?? undefined });
           if (subs.on) askSubtitles([ask], { auto: true });
           // Settings auto is on and this screen's switch is off: "not this one".
           else if (subs.settingsOn) markNotThisOne([ask]);
         }
+        if (queued) showNotice(queuedNotice());
         await settleMorph();
         if (leftRef.current) return;
         router.dismissTo('/');
@@ -603,7 +608,7 @@ export default function AddDownloadScreen() {
   };
 
   // A video page: add the picked quality. Two files (video and audio) are fetched and joined by the engine.
-  const startSite = async () => {
+  const startSite = async (queued = false) => {
     if (!site || !picked || startingRef.current) return;
     startingRef.current = true;
     try {
@@ -641,6 +646,7 @@ export default function AddDownloadScreen() {
         name: `${sanitizeFileName(baseName.trim()) || 'Video'}.${picked.ext}`,
         ...(folderPath ? { folder: folderPath } : {}),
         sort: !folderPath && sortEnabled,
+        ...(queued ? { paused: true } : {}),
       };
       // A site that only streams: the row is a playlist, saved by the same stream path the browser's stream sheet uses.
       let res;
@@ -657,6 +663,7 @@ export default function AddDownloadScreen() {
       }
       if (res.ok) {
         haptic('commit');
+        if (queued) showNotice(queuedNotice());
         await settleMorph();
         if (leftRef.current) return;
         router.dismissTo('/');
@@ -945,6 +952,7 @@ export default function AddDownloadScreen() {
         ) : null}
         <View style={styles.gap}>
           <MorphButton label="Start" morphed={adding} disabled={doesntFit || nameInvalid} onPress={() => void startSite()} />
+          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth disabled={adding || nameInvalid} onPress={() => void startSite(true)} />
           <Button label="Cancel" variant="ghost" size="lg" fullWidth disabled={adding} onPress={close} />
         </View>
       </Screen>
@@ -1004,6 +1012,7 @@ export default function AddDownloadScreen() {
         ) : null}
         <View style={styles.gap}>
           <MorphButton label="Start" morphed={adding} disabled={doesntFit || nameInvalid} onPress={() => void start()} />
+          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth disabled={adding || nameInvalid} onPress={() => void start(false, true)} />
           <Button label="Cancel" variant="ghost" size="lg" fullWidth disabled={adding} onPress={close} />
         </View>
       </Screen>

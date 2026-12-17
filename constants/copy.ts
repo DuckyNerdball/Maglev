@@ -1292,6 +1292,10 @@ export const quickShareCopy = {
   copyDetails: 'Copy details',
   detailsCopied: 'Copied. Paste it into your bug report.',
   alreadyIn: 'Already in Maglev',
+  /** Add to queue: the same add, paused. Mirrored in share/QuickShareText.kt. */
+  addToQueue: 'Add to queue',
+  addedToQueue: 'Added to queue',
+  addingToQueue: 'Adding to queue',
   added: 'Added to Maglev',
   addedServiceLater: 'Added to Maglev. It starts when you open the app.',
   couldNotAdd: "Couldn't add that. Try again.",
@@ -2404,6 +2408,22 @@ export const feedsTabOffCopy = {
   show: 'Show Feeds tab',
   notNow: 'Not now',
 } as const;
+
+/**
+ * The queue: links added with "Add to queue" wait on Transfers, under "Not started", until Start all or their own
+ * Start. "Queued" already means waiting for a free slot, so it is never used for this. The share popup has its own
+ * words in `quickShareCopy`.
+ */
+export const queueCopy = {
+  addToQueue: 'Add to queue',
+  added: 'Added to queue',
+  view: 'View',
+  groupTitle: (n: number) => `Not started · ${n}`,
+  startAll: 'Start all',
+  startAllLabel: (n: number) => (n === 1 ? 'Start the 1 download that has not started' : `Start all ${n} downloads that have not started`),
+  /** Said when Start all could not start every row. */
+  startAllFailed: "Couldn't start those. Try again.",
+};
 
 /** The header menu on the Transfers tab. */
 export const transfersMenuCopy = {

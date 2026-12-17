@@ -170,6 +170,10 @@ class QuickVideoFlow(
     private fun shareLines(): List<String> = listOfNotNull(shareNote, if (asks) QuickShareText.ASK_HINT else null)
 
     /** Change, beside the Ask each time hint: Settings › Video sites with Video quality in view. */
+    /** Add to queue: the same job as Download, saved paused. Only while a single video is in view (not a post's photos or All). */
+    private fun queueButton(): List<VButton> =
+        if (photo || all) emptyList() else listOf(VButton(CardAction.ADD_TO_QUEUE, QuickShareText.ADD_TO_QUEUE, primary = false, enabled = downloadEnabled()))
+
     private fun changeButton(): List<VButton> = if (asks) listOf(VButton(CardAction.CHANGE_SETTINGS, QuickShareText.CHANGE, primary = false)) else emptyList()
 
     fun changeSettings() {
@@ -334,8 +338,9 @@ class QuickVideoFlow(
      * `YouTapDownload`. The job is written to disk before the card closes. A read still running goes to the job; a
      * fresh answer is added as it is; a stale one (10 minutes old) is read again by the job.
      */
-    fun download(anyway: Boolean = false) {
+    fun download(anyway: Boolean = false, queued: Boolean = false) {
         if (!downloadEnabled()) return
+        // Add to queue is not offered for a post's photos or All: they go to the playlist queue, which has its own list.
         if (photo || all) { downloadItems(all); return }
         leaving = true
         addFailed = false
@@ -350,12 +355,12 @@ class QuickVideoFlow(
         val link = url
         host.render()
         worker.execute {
-            val id = VideoJobs.create(app, link, title, q, cardHolder, answer, at, anyway = anyway)
+            val id = VideoJobs.create(app, link, title, q, cardHolder, answer, at, anyway = anyway, queued = queued)
             ui.post {
                 if (id != null) {
                     // The read is the job's now: closing the card must not kill it.
                     if (cardHolder != null) { holder = null; readId = 0 }
-                    host.toast(QuickShareText.ADDING_TO_MAGLEV)
+                    host.toast(if (queued) QuickShareText.ADDING_TO_QUEUE else QuickShareText.ADDING_TO_MAGLEV)
                     host.finishCard()
                 } else {
                     leaving = false
@@ -746,7 +751,7 @@ class QuickVideoFlow(
                         VButton(CardAction.TRY_AGAIN, QuickShareText.TRY_AGAIN, primary = false),
                         VButton(CardAction.OPEN_BROWSER, QuickShareText.OPEN_IN_BROWSER, primary = false),
                     // A guess on an unlisted page can be called off: Close stops the read with the card.
-                    ) else if (via == "page") listOf(VButton(CardAction.CLOSE, QuickShareText.CANCEL, primary = false)) else changeButton(),
+                    ) else if (via == "page") listOf(VButton(CardAction.CLOSE, QuickShareText.CANCEL, primary = false)) else (if (list) emptyList() else queueButton()) + changeButton(),
                     null,
                     if (list) emptyList() else segment(),
                     channel = if (list) null else peeked?.channel,
@@ -790,7 +795,7 @@ class QuickVideoFlow(
                     if (ask) null else if (audio && v.plan != null) QuickShareText.youllGetLine(v.plan.line) else pick?.let { QuickShareText.youllGet(if (it.audioOnly) (if (audioPrefs.format == "mp3") QuickShareText.MP3_AUDIO else QuickShareText.M4A_AUDIO) else (it.height?.let { h -> "${h}p video" } ?: "video") + (info.soundName?.let { n -> ", $n sound" } ?: ""), it.estBytes?.let { b -> if (it.extractAudio) "downloads ${VideoSiteInfo.sizeLabel(b, false)}" else VideoSiteInfo.sizeLabel(b, it.sizeExact) }) }, lines,
                     if (ask) askIndexes().map { i -> VChip(chipLabel(info.options[i]), picked == i) } else emptyList(),
                     warning, folder, row,
-                    if (low != null) listOf(VButton(CardAction.MORE_OPTIONS, QuickShareText.MORE_OPTIONS, primary = false, enabled = !leaving)) else changeButton(),
+                    if (low != null) listOf(VButton(CardAction.MORE_OPTIONS, QuickShareText.MORE_OPTIONS, primary = false, enabled = !leaving)) + queueButton() else queueButton() + changeButton(),
                     if (playlistOf(url) != null) VButton(CardAction.GET_PLAYLIST, QuickShareText.GET_PLAYLIST, primary = false) else null,
                     // One choice isn't a switch: a read with only pictures or only audio leaves it out.
                     if (hasSwitch()) segment() else emptyList(),
