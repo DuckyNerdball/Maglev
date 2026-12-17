@@ -8,7 +8,7 @@ import { File as FsFile } from 'expo-file-system';
 import { getCookies, maglevEngine, isDownloadLink, infoHashToMagnet, parseSource, type DebridService, type FilePriority, type Metadata, type MetadataFile } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
 import { useMaglevEngine } from '../context/EngineContext';
-import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
+import { ThemeColors, spacing, type } from '../constants/theme';
 import { formatBytes } from '../constants/format';
 import { haptic } from '../constants/haptics';
 import { Banner, Button, EDGES_NO_BOTTOM, EmptyBlock, MorphButton, Screen, TextField, useBottomBarPadding, useMorphSettle, type TextFieldRef } from '../components/ui';
@@ -18,6 +18,7 @@ import { FolderRow, folderLine, folderSpoken } from '../components/files/FolderR
 import { UpRow } from '../components/files/UpRow';
 import { useFileBrowser } from '../components/files/useFileBrowser';
 import { dirName, tickState, tickTotals, toggleFiles } from '../utils/fileTree';
+import { SaveToRow } from '../components/add/SaveToRow';
 import { SelectionCard } from '../components/add/SelectionCard';
 import { DebridChoice, type DebridStatus } from '../components/add/DebridChoice';
 import { Card } from '../components/settings/SettingsParts';
@@ -112,6 +113,8 @@ export default function AddTorrentScreen() {
   // The engine could not open the file another app handed over (FILE_UNREADABLE), so Retry would fail the same way.
   const [fileUnreadable, setFileUnreadable] = useState(false);
   const lastAdd = useRef<(() => void) | null>(null);
+  /** The newest doAdd and startNow, so a retry sends the folder and files on screen, not the ones of the failed try. */
+  const latestAdd = useRef<{ doAdd: (onlyAll: boolean, paused?: boolean) => Promise<void>; startNow: () => Promise<void> }>({ doAdd: async () => {}, startNow: async () => {} });
   const [previewFolder, setPreviewFolder] = useState<string | null>(null);
   /** Files marked "Download first". Skip is an unchecked file. */
   const [firsts, setFirsts] = useState<Set<number>>(new Set());
@@ -696,6 +699,11 @@ export default function AddTorrentScreen() {
     }
   };
 
+  const clearFolder = () => {
+    haptic('tap');
+    setFolder(null);
+  };
+
   /** Message for a failed add result. Marks a stopped engine so the banner can offer "Start engine". */
   const failAdd = (res: { code?: string; debugMessage?: string }): string | undefined => {
     const stopped = isEngineStopped(res);
@@ -712,7 +720,7 @@ export default function AddTorrentScreen() {
   };
 
   const doAdd = async (onlyAll: boolean, paused = false) => {
-    lastAdd.current = () => void doAdd(onlyAll, paused);
+    lastAdd.current = () => void latestAdd.current.doAdd(onlyAll, paused);
     setAddError(null);
     setAddStopped(false);
     setPhase('adding');
@@ -767,7 +775,7 @@ export default function AddTorrentScreen() {
 
   /** Stop the wait, add the magnet with every file, and let Transfers show it. */
   const startNow = async () => {
-    lastAdd.current = () => void startNow();
+    lastAdd.current = () => void latestAdd.current.startNow();
     const source = sourceRef.current;
     const hash = parseSource(source)?.infoHash;
     if (!hash || starting) return;
@@ -808,6 +816,7 @@ export default function AddTorrentScreen() {
     haptic('fail');
     setPhase('timeout');
   };
+  latestAdd.current = { doAdd, startNow };
 
   const toggleFile = useCallback((index: number, next: boolean) => {
     haptic('select');
@@ -996,14 +1005,13 @@ export default function AddTorrentScreen() {
 
     const footer = (
       <View style={styles.footer}>
-        <View style={styles.destRow}>
-          <View style={styles.destText}>
-            <Text style={styles.meta}>Save to</Text>
-            <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`Save to ${savePreview.destination}`}>{savePreview.destination}</Text>
-            {savePreview.note ? <Text style={styles.meta}>{savePreview.note}</Text> : null}
-          </View>
-          <Button label="Change" variant="secondary" disabled={adding} onPress={handleChangeFolder} />
-        </View>
+        <SaveToRow
+          destination={savePreview.destination}
+          note={savePreview.note}
+          onChange={handleChangeFolder}
+          disabled={adding}
+          onUseDefault={folder ? clearFolder : undefined}
+        />
         {canSaveRaw ? <Button label={torrentLinkCopy.saveFile} icon="download" variant="secondary" fullWidth loading={savingRaw} disabled={adding} onPress={() => void saveRawTorrent()} /> : null}
         {subs.show && !debridOn ? <SubtitlesAutoRow on={subs.on} onChange={subs.setOn} disabled={adding} /> : null}
         {debridOn ? null : subs.node}
@@ -1334,19 +1342,6 @@ const makeStyles = (c: ThemeColors) =>
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     footer: { marginTop: spacing.sm, gap: spacing.md },
-    destRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.md,
-      padding: spacing.md,
-      minHeight: touch.min,
-    },
-    destText: { flex: 1 },
-    dest: { ...type.mono, fontSize: type.size.md, color: c.text, marginTop: 2 },
     bar: {
       paddingHorizontal: spacing.lg,
       paddingTop: spacing.md,

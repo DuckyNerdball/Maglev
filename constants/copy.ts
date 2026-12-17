@@ -707,6 +707,16 @@ export const addMenu = {
   multipleHint: 'Paste a list or import a .txt file',
 } as const;
 
+/** The "Save to" row on the add screens (components/add/SaveToRow.tsx). */
+export const saveToRowCopy = {
+  title: 'Save to',
+  change: 'Change',
+  /** The wide label on the stacked row, where the button has a whole line to itself. */
+  changeFolder: 'Change folder',
+  /** Clears the folder picked for this add only. */
+  useDefault: 'Use default folder',
+} as const;
+
 /** Add multiple links: the Add a link field's count, the review screen, and what Add says. */
 export const linkBatchCopy = {
   title: 'Review links',
@@ -755,8 +765,6 @@ export const linkBatchCopy = {
     row: (folder: string, videos: string | null, paused: boolean) =>
       ['Options', folder, videos, paused ? 'Add paused' : 'Start now'].filter(Boolean).join(' · '),
     title: 'Options for these links',
-    saveTo: 'Save to',
-    change: 'Change',
     videoPages: 'Video pages',
     videoNote: (q: string) => `Each video gets the tallest picture up to ${q}. Sound follows your Audio settings.`,
     audioNote: 'Each video is saved as sound only, in your Audio settings format.',
