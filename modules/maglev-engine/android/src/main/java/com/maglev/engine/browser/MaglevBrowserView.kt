@@ -309,6 +309,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     // is destroyed and restored instead of the first load when the tab wakes. restoreTried: only before the first load.
     private var tabId = ""
     private var restoreTried = false
+    private var pageForgotten = false
 
     // Fullscreen video.
     private var customView: View? = null
@@ -913,7 +914,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private fun saveForWake() {
         if (tabId.isEmpty() || privateMode) return
         try {
-            if (webView.copyBackForwardList().size == 0) {
+            if (pageForgotten || webView.copyBackForwardList().size == 0) {
                 TabStates.drop(tabId)
                 return
             }
@@ -927,6 +928,14 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         } catch (_: Throwable) {
             TabStates.drop(tabId)
         }
+    }
+
+    /**
+     * Go back on a failed or blocked first page turns the tab into the start page. This view goes away without saving
+     * its page: the next address typed in the tab would otherwise bring the failed page back instead of loading.
+     */
+    fun forgetPage() {
+        pageForgotten = true
     }
 
     /** Loads the url prop the way its source says: a link through the link-tap refusals, a typed address as typed. */

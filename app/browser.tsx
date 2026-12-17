@@ -1335,9 +1335,10 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     view()?.setVisitExempt(on);
   };
 
-  // Nothing to go back to: the tab becomes the start page. Its view unmounts, and a kept address or referrer would come
-  // back with the next page typed.
+  // Nothing to go back to: the tab becomes the start page. Its view unmounts, and a kept page, address or referrer would
+  // come back with the next page typed.
   const blankTab = (id: string) => {
+    view(id)?.forgetPage();
     initialUrls.delete(id);
     initialReferrers.delete(id);
     tabs.update(id, { url: '', title: '' });
