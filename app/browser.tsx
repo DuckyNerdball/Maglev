@@ -1342,7 +1342,11 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     const id = activeIdRef.current;
     patch(id, (d) => void (d.blockedPage = null));
     if (page?.canGoBack) view()?.goBack();
-    else tabs.update(id, { url: '', title: '' });
+    else {
+      // The blanked tab unmounts its view; a kept address would reload this page when the next one is typed.
+      initialUrls.delete(id);
+      tabs.update(id, { url: '', title: '' });
+    }
   };
   const openBlockedAnyway = () => {
     if (!blockedPage) return;
@@ -1363,7 +1367,10 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     const id = activeIdRef.current;
     patch(id, (d) => void ((d.loadError = null), (d.loadRetrying = false)));
     if (page?.canGoBack) view()?.goBack();
-    else tabs.update(id, { url: '', title: '' });
+    else {
+      initialUrls.delete(id);
+      tabs.update(id, { url: '', title: '' });
+    }
   };
   const retryLoadError = () => {
     haptic('tap');
