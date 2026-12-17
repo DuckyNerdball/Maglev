@@ -1921,6 +1921,11 @@ export class MaglevMockEngine implements MaglevEngineApi {
 
   public async useDefaultDownloadFolder(): Promise<void> {}
 
+  /** Mock: every plain folder can be written. */
+  public async folderWritable(_path: string): Promise<EngineResult<{ writable: boolean }>> {
+    return { ok: true, writable: true };
+  }
+
   public async pickFolder(_initialPath: string | null = null): Promise<PickFolderResult> {
     return this.pickDownloadFolder();
   }

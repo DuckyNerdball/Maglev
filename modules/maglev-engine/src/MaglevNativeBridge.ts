@@ -206,7 +206,7 @@ const USER_ACTION_METHODS: readonly string[] = [
 export const READ_METHODS: readonly string[] = [
   'shutdown', 'stopMaglev', 'restartEngine', 'cancelResolve', 'getResolveActivity', 'listTorrents', 'getDetail', 'fileHealth', 'exportTorrent',
   'shareExportedTorrent', 'shareViewPng', 'getFreeSpace', 'applyConfig', 'getEffectiveConfig', 'exportDebugLog', 'shareDebugLog', 'getPieceBitfield', 'streamUrl',
-  'version', 'sortPreview', 'pickDownloadFolder', 'useDefaultDownloadFolder', 'pickFolder', 'getPlaybackSupport', 'getStorageStatus', 'openFile', 'shareFile',
+  'version', 'sortPreview', 'pickDownloadFolder', 'useDefaultDownloadFolder', 'pickFolder', 'getPlaybackSupport', 'getStorageStatus', 'folderWritable', 'openFile', 'shareFile',
   'openFolder', 'openOldFolder', 'openDefaultFolder', 'openDownloadFolder', 'openDownload', 'shareDownload', 'getActiveBlocks', 'getNetworkState', 'setFollowed', 'getFollowed',
   'getBoostStatus', 'boostStop', 'resetBoostCount',
   'openStream', 'setSchedule', 'getScheduleStatus', 'setFeedAutomation', 'getFeedAutomationStatus', 'setGovernance',
@@ -698,6 +698,9 @@ export class MaglevEngineBridge implements MaglevEngineApi {
     const res = await this.route<any>('pickFolder', initialPath);
     if (res && res.ok === false) return { cancelled: true };
     return res;
+  }
+  public folderWritable(path: string): Promise<EngineResult<{ writable: boolean }>> {
+    return this.route('folderWritable', path);
   }
   public async getPlaybackSupport(): Promise<PlaybackSupport> {
     const unknown: PlaybackSupport = {

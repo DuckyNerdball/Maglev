@@ -627,6 +627,9 @@ class MaglevEngineModule : Module() {
         AsyncFunction("getStorageStatus") { promise: Promise ->
             engine(promise) { EngineHost.storageStatus() }
         }
+        AsyncFunction("folderWritable") { path: String, promise: Promise ->
+            io(promise) { EngineHost.folderWritable(path) }
+        }
         AsyncFunction("getFreeSpace") { promise: Promise ->
             io(promise) { EngineHost.freeSpace() }
         }

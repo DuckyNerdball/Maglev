@@ -2147,6 +2147,18 @@ object EngineHost {
         return m
     }
 
+    /**
+     * Whether a download can be written into [path]. A folder that is not there yet counts by the nearest folder above
+     * it, because the engine makes the folder at its first write. Makes no folder itself, so looking at a saved folder
+     * never brings back one the person deleted. [StorageManager.probeWritable] answers for a folder that exists.
+     */
+    fun folderWritable(path: String): Map<String, Any?> {
+        var dir: File? = File(path)
+        while (dir != null && !dir.exists()) dir = dir.parentFile
+        val writable = dir != null && dir.isDirectory && StorageManager.probeWritable(dir)
+        return linkedMapOf("ok" to true, "writable" to writable)
+    }
+
     /** (available, total) bytes for the nearest existing directory at or above [dir], or null. */
     private fun statOf(dir: File): Pair<Long, Long>? {
         var d: File? = dir

@@ -1479,6 +1479,12 @@ export interface MaglevEngineApi {
    */
   pickFolder(initialPath?: string | null): Promise<PickFolderResult>;
   getStorageStatus(): Promise<StorageStatus>;
+  /**
+   * Whether a file can be written for a download into `path` (a plain folder path). A folder that is not there yet counts
+   * as writable when the nearest folder above it is, because the engine makes it at the first write. False means the
+   * folder was moved or deleted with nothing to write into, or access was removed. Makes no folder itself.
+   */
+  folderWritable(path: string): Promise<EngineResult<{ writable: boolean }>>;
   openFile(id: string, fileIndex: number): Promise<EngineResult>;
   shareFile(id: string, fileIndex: number): Promise<EngineResult>;
   openFolder(id: string): Promise<EngineResult>;
