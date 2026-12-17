@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, type Href } from 'expo-router';
 import Constants from 'expo-constants';
@@ -69,20 +69,19 @@ export default function AboutSettings() {
   };
 
   const [supportOpen, setSupportOpen] = useState(false);
-  const releaseCarousel = useRef<(() => void) | null>(null);
   const failedOpen = () => showNotice({ message: aboutExtrasCopy.openFailed });
   const openLink = (url: string) => void Linking.openURL(url).catch(failedOpen);
   const external = <PixelIcon name="external" size={16} color={colors.textFaint} />;
 
   return (
-    <SettingsPage title="About" onScrollBeginDrag={() => releaseCarousel.current?.()}>
+    <SettingsPage title="About">
       <Stack.Screen options={{ headerShown: false }} />
       <View style={s.brand}>
         <MaglevMark height={64} cruising tappable />
         <Wordmark />
         <Text style={s.tagline}>{aboutExtrasCopy.tagline}</Text>
       </View>
-      <AboutCarousel onSupport={() => setSupportOpen(true)} releaseRef={releaseCarousel} />
+      <AboutCarousel onSupport={() => setSupportOpen(true)} />
       <Card>
         <ListRow
           title={aboutExtrasCopy.support.row.title}

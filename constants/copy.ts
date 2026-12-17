@@ -856,6 +856,12 @@ export const tabsCopy = {
   label: 'Tabs',
   hint: 'Choose which tabs show and their order. Applies as soon as you change it.',
   reorderHint: 'Hold a tab and drag to reorder.',
+  reorder: {
+    title: 'Reorder tabs',
+    position: (n: number, total: number) => `Position ${n} of ${total}`,
+    moveUp: (name: string) => `Move ${name} up`,
+    moveDown: (name: string) => `Move ${name} down`,
+  },
   alwaysShown: 'Always shown',
   assistantNote: 'Turn the Assistant on in Settings to add its tab here.',
   names: {
