@@ -410,7 +410,8 @@ object VideoJobs {
         val hold: Map<String, Any?> = if (j.optBoolean("queued")) mapOf("paused" to true, "queued" to true) else emptyMap()
         val (audio, option) = if (info == null) null to null else kindFor(info, quality, QuickSharePrefs.audio(c), QuickSharePrefs.videoQuality(c))
         if (info == null || (audio == null && option == null)) { fail(c, id, "SITE_NO_FORMAT"); return false }
-        if (!j.optBoolean("anyway")) (audio?.needBytes ?: option?.estBytes)?.let { need ->
+        // A queued video writes nothing until it is started, and starting it checks the room.
+        if (!j.optBoolean("anyway") && !j.optBoolean("queued")) (audio?.needBytes ?: option?.estBytes)?.let { need ->
             QuickShareAdd.lowSpace(need)?.let { low -> fail(c, id, NO_SPACE, VideoSiteInfo.bytes(low.shortfallBytes)); return false }
         }
         // The engine's own duplicate check compares file links, and a video site's file links change on every read, so a
