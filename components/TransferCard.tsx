@@ -125,11 +125,11 @@ function TransferCardImpl({
   const etaLabel = formatEta(t.state === "DOWNLOADING" ? t.etaSeconds : -1, prevEta);
   etaRef.current = etaLabel === "—" ? null : { id: t.id, label: etaLabel };
   const blockCtx = useBlockContext();
-  // A resume you just tapped offers Pause at once, so a quick second tap undoes it (a tapped pause
-  // already shows the row as paused, with Resume).
-  const action = t.pendingAction === "resume" ? PAUSE_ACTION : torrentCardAction(t, blockCtx, !!onPlay && !selectionMode && cardCanPlay(t));
   // Play sits left of the state button; the card has no file list, so it needs a media file name (cardCanPlay).
   const showPlay = !!onPlay && !selectionMode && cardCanPlay(t);
+  // A resume you just tapped offers Pause at once, so a quick second tap undoes it (a tapped pause
+  // already shows the row as paused, with Resume).
+  const action = t.pendingAction === "resume" ? PAUSE_ACTION : torrentCardAction(t, blockCtx, showPlay);
   const statusOpts = useStatusOpts(t.id, t.state === "DOWNLOADING" && !t.lastKnown ? t.downloadSpeedBytes : 0, {
     hasRail: selectionMode || showFileIcon,
     hasPlay: showPlay,
