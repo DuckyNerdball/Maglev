@@ -494,15 +494,11 @@ object Notifications {
 
     /** Opens the system settings page for a channel, or the app notification page below API 26. Null on success. */
     fun openChannelSettings(context: Context, channel: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return openAppSettings(context)
         ensureChannels(context)
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, channel)
-        } else {
-            // Literals of Settings.ACTION_APP_NOTIFICATION_SETTINGS and EXTRA_APP_PACKAGE (both API 26).
-            Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", context.packageName)
-        }
+        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, channel)
         return try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             null

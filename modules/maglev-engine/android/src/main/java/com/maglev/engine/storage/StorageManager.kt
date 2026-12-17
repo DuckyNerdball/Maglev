@@ -46,7 +46,7 @@ object StorageManager {
 
     /** Public `Download/Maglev`, only when it exists or can be created, and a write probe passes. */
     fun resolveDefaultDownloadDir(context: Context): Pair<File, Boolean> {
-        val canTryPublic = Build.VERSION.SDK_INT > Build.VERSION_CODES.P ||
+        val canTryPublic = Build.VERSION.SDK_INT > Build.VERSION_CODES.Q ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
             PackageManager.PERMISSION_GRANTED
         if (canTryPublic) {
