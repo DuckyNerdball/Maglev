@@ -19,6 +19,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.youtubedl_android.YoutubeDLResponse
 import java.io.BufferedInputStream
+import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 import org.json.JSONArray
@@ -365,7 +366,14 @@ object VideoSites {
             if (ready) return
             try {
                 YtDlpInstall.recover(context)
-                YoutubeDL.init(context)
+                try {
+                    YoutubeDL.init(context)
+                } catch (e: NoSuchMethodError) {
+                    // Replacing an older app version's Python, the library deletes it with a call that needs API 26. Gone
+                    // already, there is nothing to delete, and the library unpacks its own.
+                    File(File(context.noBackupFilesDir, YoutubeDL.baseName), "packages/python").deleteRecursively()
+                    YoutubeDL.init(context)
+                }
             } catch (t: Throwable) {
                 throw VideoSitesException(UNAVAILABLE, "Video sites aren't available in this build.")
             }
