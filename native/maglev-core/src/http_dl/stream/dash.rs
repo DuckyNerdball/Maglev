@@ -121,7 +121,9 @@ pub fn parse_iso_duration(s: &str) -> Option<f64> {
 
 fn parse_width(fmt: &str) -> Option<usize> {
     let f = fmt.strip_suffix('d')?.trim_start_matches('0');
-    f.parse().ok()
+    // A manifest picks the width, and `{:0>width$}` panics above 65535 and allocates that much below it.
+    // A u64 never needs more than 20 digits, so a wider pad is clamped.
+    f.parse::<usize>().ok().map(|w| w.min(20))
 }
 
 /// Fills `$RepresentationID$`, `$Number$`, `$Time$` and `$Bandwidth$` (the numbers may carry `%05d`). `$$` is a
