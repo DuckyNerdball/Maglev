@@ -55,7 +55,7 @@ function Row({
   const { probeStream } = useMaglevEngine();
   const [thumbFailed, setThumbFailed] = useState(false);
   const installer = isInstaller(item);
-  // While ticking, a stream can't be ticked (it is saved from its own sheet): it stays dimmed and says so.
+  // While ticking, a stream can't be ticked (it is saved from its own sheet): it is dimmed and takes no tap.
   const unavailable = selecting && !canSelect(item);
   const probed = useFoundSize(item, userAgent, probeStream);
   const detail = foundDetail({ ...item, height: item.height ?? probed.height });
@@ -68,6 +68,7 @@ function Row({
       <PressableScale
         onPress={onPress}
         onLongPress={onLongPress}
+        disabled={unavailable}
         accessibilityRole="button"
         accessibilityLabel={`${item.name}, ${meta}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
         accessibilityHint={selecting ? undefined : 'Long-press to select several files'}
