@@ -223,15 +223,16 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
               <PressableScale onPress={stopSelecting} haptic="select" accessibilityRole="button" style={styles.selectButton}>
                 <Text style={styles.selectText}>{foundTray.cancelSelect}</Text>
               </PressableScale>
-              <View style={styles.selectSpacer} />
-              <Button
-                label={foundTray.downloadN(pickedItems.length)}
-                disabled={pickedItems.length === 0}
-                onPress={() => {
-                  onDownloadSelected(pickedItems);
-                  stopSelecting();
-                }}
-              />
+              <View style={styles.selectDownload}>
+                <Button
+                  label={foundTray.downloadN(pickedItems.length)}
+                  disabled={pickedItems.length === 0}
+                  onPress={() => {
+                    onDownloadSelected(pickedItems);
+                    stopSelecting();
+                  }}
+                />
+              </View>
             </View>
           ) : null}
           {selecting && picked && picked.size >= BATCH_CAP ? <Text style={styles.capNote}>{foundTray.capNote(BATCH_CAP)}</Text> : null}
@@ -335,11 +336,12 @@ const makeStyles = (c: ThemeColors) =>
     chips: { flexDirection: 'row', gap: spacing.sm },
     clear: { minWidth: touch.min, minHeight: touch.min, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center' },
     clearText: { ...type.mono, fontSize: type.size.md, color: c.danger },
-    selectBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingBottom: spacing.sm },
+    // Wraps, so with large text on a narrow phone Download drops to its own line instead of running off the edge.
+    selectBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, paddingBottom: spacing.sm },
     selectButton: { minWidth: touch.min, minHeight: touch.min, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center' },
     selectText: { ...type.mono, fontSize: type.size.md, color: c.accent },
     rowUnavailable: { opacity: 0.45 },
-    selectSpacer: { flex: 1 },
+    selectDownload: { marginLeft: 'auto' },
     capNote: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, paddingBottom: spacing.sm },
     hidden: { display: 'none' },
     thumbChecked: { backgroundColor: c.selBg, borderColor: c.selBorder },
