@@ -16,6 +16,7 @@ import { ChipGroup } from '../components/settings/SettingsParts';
 import { pickFolderForThisDownload } from '../utils/downloadFolder';
 import { buildSavePreview } from '../utils/sortDestination';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
+import { SaveToRow } from '../components/add/SaveToRow';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
 import { effectiveLanguages } from '../utils/subtitles/prefs';
@@ -473,6 +474,13 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
     }
   };
 
+  // Back to the default folder: the label and the path go together, so sorting and its note return as well.
+  const clearFolder = () => {
+    haptic('tap');
+    setFolderPath(null);
+    setFolderLabel(null);
+  };
+
   const nameProblem = baseNameProblem(baseName);
   // Save subtitles is on but no language is picked: nothing would be saved, so Download waits and says why.
   const needsLanguage = activeMode === 'video' && subsOn && (info?.subtitles.length ?? 0) > 0 && subLangs.length === 0;
@@ -757,16 +765,14 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
       rootDisplay: settings.downloadFolder?.displayName ?? storageStatus?.path ?? defaultStoragePath,
     });
   const destBlock = (savePreview: ReturnType<typeof buildSavePreview>) => (
-    <View style={styles.destRow}>
-      <View style={styles.destText}>
-        <Text style={styles.meta}>{C.saveTo}</Text>
-        <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`${C.saveTo} ${savePreview.destination}`}>
-          {savePreview.destination}
-        </Text>
-        {savePreview.note ? <Text style={styles.meta}>{savePreview.note}</Text> : null}
-      </View>
-      <Button label="Change" variant="secondary" disabled={adding} onPress={() => void changeFolder()} />
-    </View>
+    <SaveToRow
+      destination={savePreview.destination}
+      note={savePreview.note}
+      onChange={() => void changeFolder()}
+      disabled={adding}
+      textFont="body"
+      onUseDefault={folderPath ? clearFolder : undefined}
+    />
   );
   const addErrorBlock = addError ? (
     addStopped ? (
@@ -1148,18 +1154,6 @@ const makeStyles = (c: ThemeColors) =>
     label: { ...type.bodyStrong, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.sm },
     cards: { gap: spacing.sm },
     ext: { ...type.mono, fontSize: type.size.lg, color: c.textMuted },
-    destRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.md,
-      padding: spacing.md,
-    },
-    destText: { flex: 1 },
-    dest: { ...type.mono, fontSize: type.size.md, color: c.text, marginTop: 2 },
     footer: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
     footerSize: { ...type.body, fontSize: type.size.sm, color: c.textMuted, textAlign: 'center' },
     subRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 },

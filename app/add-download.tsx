@@ -7,7 +7,7 @@ import * as Clipboard from 'expo-clipboard';
 import { consumeTrustedShare, getLinkHeaders, maglevEngine, infoHashToMagnet, isDownloadLink, isShareOpen, isTorrentSource, normalizeIncoming, sanitizeFileName, type SignInMode, type SignInUse, type UrlProbe } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
 import { useMaglevEngine } from '../context/EngineContext';
-import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
+import { ThemeColors, radius, spacing, type } from '../constants/theme';
 import { formatBytes } from '../constants/format';
 import { haptic } from '../constants/haptics';
 import { StreamSheet } from '../components/browser/StreamSheet';
@@ -17,6 +17,7 @@ import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, ProgressBar, 
 import { openBugReport } from '../utils/update/reportBug';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
 import { duplicateNotice } from '../utils/duplicateNotice';
+import { SaveToRow } from '../components/add/SaveToRow';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { actionRoute, probeErrorView } from '../utils/downloadCopy';
 import { banners, empty, mobileDataLine, notices, recognisedCopy } from '../constants/copy';
@@ -533,6 +534,13 @@ export default function AddDownloadScreen() {
     }
   };
 
+  // Back to the default folder: the label and the path go together, so sorting and its note return as well.
+  const clearFolder = () => {
+    haptic('tap');
+    setFolderPath(null);
+    setFolderLabel(null);
+  };
+
   const nameProblem = baseNameProblem(baseName);
   const nameInvalid = nameProblem !== null;
   const nameError = nameProblem === 'empty' ? 'Enter a file name.' : nameProblem === 'slash' ? "A file name can't contain a slash." : null;
@@ -912,16 +920,13 @@ export default function AddDownloadScreen() {
           </Pressable>
           <Text style={styles.caption}>.</Text>
         </View>
-        <View style={styles.destRow}>
-          <View style={styles.destText}>
-            <Text style={styles.meta}>Save to</Text>
-            <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`Save to ${savePreview.destination}`}>
-              {savePreview.destination}
-            </Text>
-            {savePreview.note ? <Text style={styles.meta}>{savePreview.note}</Text> : null}
-          </View>
-          <Button label="Change" variant="secondary" disabled={adding} onPress={() => void handleChangeFolder()} />
-        </View>
+        <SaveToRow
+          destination={savePreview.destination}
+          note={savePreview.note}
+          onChange={() => void handleChangeFolder()}
+          disabled={adding}
+          onUseDefault={folderPath ? clearFolder : undefined}
+        />
         {mobileNote ? <Banner tone="info" title={mobileNote} /> : null}
         <NoSpaceBanner admission={space} />
         {addError ? (
@@ -971,16 +976,13 @@ export default function AddDownloadScreen() {
         <Text style={styles.meta}>
           {probe.resumable ? 'You can pause and resume this one.' : "This server can't resume. It starts over if it stops."}
         </Text>
-        <View style={styles.destRow}>
-          <View style={styles.destText}>
-            <Text style={styles.meta}>Save to</Text>
-            <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`Save to ${savePreview.destination}`}>
-              {savePreview.destination}
-            </Text>
-            {savePreview.note ? <Text style={styles.meta}>{savePreview.note}</Text> : null}
-          </View>
-          <Button label="Change" variant="secondary" disabled={adding} onPress={() => void handleChangeFolder()} />
-        </View>
+        <SaveToRow
+          destination={savePreview.destination}
+          note={savePreview.note}
+          onChange={() => void handleChangeFolder()}
+          disabled={adding}
+          onUseDefault={folderPath ? clearFolder : undefined}
+        />
         {subs.show ? <SubtitlesAutoRow on={subs.on} onChange={subs.setOn} disabled={adding} /> : null}
         {subs.node}
         <ChipGroup label="Parts" options={PART_OPTIONS} value={parts} onChange={(v) => setPartsOverride(v)} />
@@ -1057,17 +1059,4 @@ const makeStyles = (c: ThemeColors) =>
     peekChannel: { ...type.body, fontSize: type.size.sm, color: c.textMuted, textAlign: 'center' },
     ext: { ...type.mono, fontSize: type.size.lg, lineHeight: Math.round(type.size.lg * 1.4), color: c.textMuted },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    destRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.md,
-      padding: spacing.md,
-      minHeight: touch.min,
-    },
-    destText: { flex: 1 },
-    dest: { ...type.mono, fontSize: type.size.md, color: c.text, marginTop: 2 },
   });

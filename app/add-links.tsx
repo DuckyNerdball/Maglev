@@ -6,11 +6,12 @@ import { useTheme } from '../context/ThemeContext';
 import { useSettings } from '../context/SettingsContext';
 import { effectiveDefault } from '../utils/debridAdd';
 import { useMaglevEngine } from '../context/EngineContext';
-import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
+import { ThemeColors, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { PLAYLIST_COPY, empty, linkBatchCopy as C, mobileDataCountLine, notices } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Banner, Button, Chip, EmptyBlock, MorphButton, PressableScale, Screen, Sheet, useMorphSettle } from '../components/ui';
+import { SaveToRow } from '../components/add/SaveToRow';
 import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
 import { useBrowserPrefs } from '../utils/prefs/browser';
 import { PLAYLIST_QUALITIES, defaultPlaylistQuality, type PlaylistQuality } from '../utils/videoPlaylist';
@@ -251,6 +252,12 @@ export default function AddLinksScreen() {
     }
   };
 
+  const useDefaultFolder = () => {
+    haptic('tap');
+    setFolder(null);
+    setFolderError(null);
+  };
+
   const add = useCallback(async () => {
     if (adding || !pickedRows.length) return;
     setAdding(true);
@@ -379,14 +386,14 @@ export default function AddLinksScreen() {
       </View>
       <Sheet visible={optionsOpen} onClose={() => setOptionsOpen(false)} title={C.options.title} returnFocusRef={optionsRowRef}>
         <View style={styles.sheetBody}>
-          <View style={styles.destRow}>
-            <View style={styles.destText}>
-              <Text style={styles.line}>{C.options.saveTo}</Text>
-              <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`${C.options.saveTo} ${folderLabel}`}>{folderLabel}</Text>
-            </View>
-            <Button label={C.options.change} variant="secondary" onPress={() => void changeFolder()} />
-          </View>
-          {folderError ? <Text style={styles.error}>{folderError}</Text> : null}
+          <SaveToRow
+            plain
+            textFont="body"
+            destination={folderLabel}
+            onChange={() => void changeFolder()}
+            error={folderError}
+            onUseDefault={folder ? useDefaultFolder : undefined}
+          />
           {hasVideo ? (
             <>
               <ChipGroup label={C.options.videoPages} options={QUALITY_OPTIONS} value={chosen} onChange={(q) => { haptic('select'); setQuality(q); }} />
@@ -419,8 +426,4 @@ const makeStyles = (c: ThemeColors) =>
     optionsRow: { flexDirection: 'row', alignItems: 'center', minHeight: touch.min, gap: spacing.sm },
     optionsText: { ...type.body, fontSize: type.size.md, color: c.text, flex: 1 },
     sheetBody: { gap: spacing.md, paddingBottom: spacing.lg },
-    destRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    destText: { flex: 1 },
-    dest: { ...type.mono, fontSize: type.size.md, color: c.text },
-    error: { ...type.body, fontSize: type.size.md, color: c.danger },
   });

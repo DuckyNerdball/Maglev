@@ -33,9 +33,10 @@ check('input label is "Link" and the help names videos, pages, files and torrent
 check('placeholder is not a magnet URI', !/placeholder="magnet:/.test(addTorrent) && /placeholder="Paste a link"/.test(addTorrent));
 check('Open .torrent file is kept', addTorrent.includes('Open .torrent file'));
 
-check('add-download has a Save to row', addDownload.includes('Save to'));
+const saveToRow = read('components', 'add', 'SaveToRow.tsx');
+check('add-download has a Save to row', /<SaveToRow/.test(addDownload) && /title: 'Save to'/.test(read('constants', 'copy.ts')));
 check('add-download can change the folder', /maglevEngine\.pickFolder\(\)/.test(addDownload) && /Change/.test(addDownload));
-check('add-download keeps 44px row', /touch\.min/.test(addDownload));
+check('the Save to row keeps its 44px row', /touch\.min/.test(saveToRow));
 
 check('empty state copy mentions links and torrents', /Nothing downloading/.test(copy) && /link/i.test(copy.match(/none:\s*\{[^}]*\}/)[0]) && /torrent/i.test(copy.match(/none:\s*\{[^}]*\}/)[0]));  // 0.15: new title
 // 0.15: Search and Browser are now always-shown tiles (required props), not optional quiet buttons.
