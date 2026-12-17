@@ -22,6 +22,8 @@ export interface FloatingSheetProps {
 
 /** Points the card travels while it fades in and out. */
 const RISE = 24;
+/** The card's smallest height limit, for a landscape or split-screen window with the keyboard up. */
+const MIN_CARD = 160;
 
 /**
  * A compact card that floats above the bottom edge, inset from the sides, over a dimmed scrim. Its height
@@ -47,8 +49,9 @@ export function FloatingSheet({ visible, onClose, title, subtitle, children, tes
     else kbPad.value = withTiming(kb, { duration: m.fast, easing: m.easing });
   }, [kb, m, kbPad]);
   const kbPadStyle = useAnimatedStyle(() => ({ paddingBottom: kbPad.value }));
-  // Between the top of the screen and the keyboard, with the same gap above the card as below it.
-  const maxH = Math.min(height * 0.8, height - kb - insets.top - spacing.lg * 2);
+  // Between the top of the screen and the keyboard, with the same gap above the card as below it. In a short window the
+  // card keeps room for its title and one field.
+  const maxH = Math.max(MIN_CARD, Math.min(height * 0.8, height - kb - insets.top - spacing.lg * 2));
   useOverlayTracking(visible, 'card', testID);
 
   // The Modal stays mounted while the card fades out.
