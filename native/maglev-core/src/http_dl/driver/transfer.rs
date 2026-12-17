@@ -184,42 +184,46 @@ impl Downloads {
         // A download restored before its probe ran has no name yet.
         let probed = self.update(&id, |r, _| !r.name.is_empty()).unwrap_or(false);
         if !probed {
-            match self.do_probe(&id).await {
-                Ok(()) => {}
-                Err(ProbeFail::Auth(s)) | Err(ProbeFail::Refused(s)) => {
-                    self.update(&id, |r, _| r.status = Some(s));
-                    self.dispatch(&id, Event::Auth);
-                    return;
-                }
-                Err(ProbeFail::Status(s, _)) => {
-                    self.update(&id, |r, _| r.status = Some(s));
-                    self.dispatch(&id, Event::HttpFatal);
-                    return;
-                }
-                Err(ProbeFail::Html) | Err(ProbeFail::Playlist) => {
-                    self.dispatch(&id, Event::NotAFile);
-                    return;
-                }
-                Err(ProbeFail::LocalRedirect) => {
-                    self.dispatch(&id, Event::LocalRedirect);
-                    return;
-                }
-                Err(ProbeFail::LanAddress) => {
-                    self.dispatch(&id, Event::LanAddress);
-                    return;
-                }
-                Err(ProbeFail::Enospc) => {
-                    self.dispatch(&id, Event::Enospc);
-                    return;
-                }
-                Err(ProbeFail::Stream(_)) => return,
-                Err(ProbeFail::Share(p, _)) => {
-                    self.dispatch(&id, Event::ShareRefused(p.dl_error()));
-                    return;
-                }
-                Err(ProbeFail::Net) => {
-                    if !self.transient(&id, None).await {
+            // A network error waits out its backoff and probes again: going on would write a part file with no name,
+            // size or validator.
+            loop {
+                match self.do_probe(&id).await {
+                    Ok(()) => break,
+                    Err(ProbeFail::Auth(s)) | Err(ProbeFail::Refused(s)) => {
+                        self.update(&id, |r, _| r.status = Some(s));
+                        self.dispatch(&id, Event::Auth);
                         return;
+                    }
+                    Err(ProbeFail::Status(s, _)) => {
+                        self.update(&id, |r, _| r.status = Some(s));
+                        self.dispatch(&id, Event::HttpFatal);
+                        return;
+                    }
+                    Err(ProbeFail::Html) | Err(ProbeFail::Playlist) => {
+                        self.dispatch(&id, Event::NotAFile);
+                        return;
+                    }
+                    Err(ProbeFail::LocalRedirect) => {
+                        self.dispatch(&id, Event::LocalRedirect);
+                        return;
+                    }
+                    Err(ProbeFail::LanAddress) => {
+                        self.dispatch(&id, Event::LanAddress);
+                        return;
+                    }
+                    Err(ProbeFail::Enospc) => {
+                        self.dispatch(&id, Event::Enospc);
+                        return;
+                    }
+                    Err(ProbeFail::Stream(_)) => return,
+                    Err(ProbeFail::Share(p, _)) => {
+                        self.dispatch(&id, Event::ShareRefused(p.dl_error()));
+                        return;
+                    }
+                    Err(ProbeFail::Net) => {
+                        if !self.transient(&id, None).await {
+                            return;
+                        }
                     }
                 }
             }
@@ -228,8 +232,10 @@ impl Downloads {
             }
         }
         // An allowed host is pinned before the first request (a restored download may not be yet).
-        if self.pin_lan_host(&id).await.is_err() && !self.transient(&id, None).await {
-            return;
+        while self.pin_lan_host(&id).await.is_err() {
+            if !self.transient(&id, None).await {
+                return;
+            }
         }
         let client = match self.client_for_id(&id) {
             Ok(c) => c,
