@@ -306,13 +306,13 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
 
   /**
    * Forget history: every row, day, month, part, record and milestone goes, and so does every meta value except the baseline, which
-   * becomes "everything listed now is already seen" (what `planWrites(null, items)` gives) so nothing that was running is counted
+   * becomes "everything listed now is already seen" (what `planWrites(null, items)` gives, with `resumed` on so bytes moved before the wipe stay uncounted at the finish) so nothing that was running is counted
    * again. `items` null means the engine's lists were never seen: the baseline is then cleared and the first look sets it.
    * The recorder raises the generation before calling this.
    */
   const forget = (items: readonly StatsItem[] | null): Promise<void> =>
     serial(async () => {
-      const baseline = items === null ? null : planWrites(null, items, { now: Date.now(), origin: () => ({ source: null, category: null }) }).baseline;
+      const baseline = items === null ? null : planWrites(null, items, { now: Date.now(), resumed: true, origin: () => ({ source: null, category: null }) }).baseline;
       await db.tx(async (t) => {
         for (const tbl of ['stats', 'stats_daily', 'stats_monthly', 'stats_monthly_part', 'stats_monthly_best', 'stats_milestones']) await t.run(`DELETE FROM ${tbl}`);
         await t.run("DELETE FROM stats_meta WHERE key <> 'baseline'");

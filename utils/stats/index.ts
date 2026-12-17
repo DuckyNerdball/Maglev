@@ -86,6 +86,7 @@ export async function recordSnapshot(torrents: readonly Snapshot[], downloads?: 
         origin: (kind, id, urlDisplay) => originTags.lookup(kind, id, urlDisplay),
         now: () => Date.now(),
         removed: removedIds,
+        startedOff: offCleared,
       });
       recorder.subscribeLive(() => liveListeners.forEach((l) => l()));
     }

@@ -216,6 +216,8 @@ export interface RecorderDeps {
   removed?: Set<string>;
   /** Snapshot interval in ms, for the 2x cap on one tick's seconds. Default 1000. */
   tickMs?: number;
+  /** Keep stats was off before this recorder was made, so its first look must not count what moved meanwhile. */
+  startedOff?: boolean;
 }
 
 /** What is counted but not yet written, by local day, for the Stats screen to show now. `running`: something downloaded on the last tick. */
@@ -246,7 +248,7 @@ export function createRecorder(deps: RecorderDeps) {
   let lastFlushAt = 0;
   let lastTickAt = 0;
   /** Keep stats was off since the last look: the next first look must not count what moved meanwhile. */
-  let wasOff = false;
+  let wasOff = deps.startedOff ?? false;
   let downloadingNow = 0;
   let busy: Promise<void> = Promise.resolve();
   /** Item-seconds counted but not written, by local day. Whole seconds are written; the fraction stays. */
