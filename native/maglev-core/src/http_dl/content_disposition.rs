@@ -106,6 +106,19 @@ fn params(header: &str) -> Vec<(String, String)> {
     out
 }
 
+/// A plain `filename` value with its `%XX` escapes decoded once. A value with no valid escape (`100% done.mp4`) or one
+/// that does not decode to UTF-8 is returned as it is. `+` is never a space here.
+fn decode_plain_value(v: &str) -> String {
+    if !v.contains('%') {
+        return v.to_string();
+    }
+    let bytes = percent_decode(v);
+    if bytes == v.as_bytes() {
+        return v.to_string();
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| v.to_string())
+}
+
 /// The raw file name from a `Content-Disposition` value (`filename*` wins over `filename`). Not sanitised.
 pub fn parse_filename(header: &str) -> Option<String> {
     let ps = params(header);
@@ -118,8 +131,9 @@ pub fn parse_filename(header: &str) -> Option<String> {
     }
     if let Some((_, v)) = ps.iter().find(|(k, _)| k == "filename") {
         if !v.trim().is_empty() {
-            // Some servers send raw UTF-8 bytes read as Latin-1, others percent-encode inside the quotes.
-            return Some(v.clone());
+            // Some servers percent-encode inside the quotes, even the slash of a folder name. Decode once, and only a
+            // value that holds a real escape and decodes to UTF-8; `sanitize_filename` still keeps the last part only.
+            return Some(decode_plain_value(v));
         }
     }
     None
