@@ -185,7 +185,7 @@ object PageFileName {
             if (v.isNotEmpty()) return v
         }
         Regex("filename\\s*=\\s*(\"([^\"]*)\"|[^;]+)", RegexOption.IGNORE_CASE).find(d)?.let {
-            val v = clean((it.groups[2]?.value ?: it.groupValues[1]).trim())
+            val v = clean(decodePlain((it.groups[2]?.value ?: it.groupValues[1]).trim()))
             if (v.isNotEmpty()) return v
         }
         return null
@@ -206,6 +206,16 @@ object PageFileName {
         val ext = extForMime(mime)
         if (name.isNotEmpty()) return if (extOf(name) == null && ext != null) "$name.$ext" else name
         return if (ext != null) "download.$ext" else "download"
+    }
+
+    /** A plain filename with its %XX escapes decoded once. Kept as it is when it has no valid escape or is not UTF-8 after decoding. */
+    private fun decodePlain(s: String): String {
+        if ('%' !in s) return s
+        val decoded = pctDecode(s)
+        if (decoded == s) return s
+        // pctDecode is lenient: a bad byte sequence becomes the replacement character, which a real name never holds.
+        val bad = 0xFFFD.toChar()
+        return if (bad in decoded && bad !in s) s else decoded
     }
 
     private fun pctDecode(s: String): String {
