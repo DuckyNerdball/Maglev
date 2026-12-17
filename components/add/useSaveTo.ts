@@ -74,7 +74,7 @@ export interface SaveTo {
   pickFromPhone: () => Promise<void>;
   /** Uses `<download folder>/<name>`. False when the name is empty after cleaning or there is no folder to put it in. */
   useNewFolder: (name: string) => boolean;
-  /** Call once an add worked: a folder in use moves to the front of the saved list. */
+  /** Call once an add worked: a folder in use moves to the front of the saved list. A new pick is saved when it is made. */
   remember: () => void;
   /** Call with the code of a failed add: a refused write into the chosen folder blocks it. */
   noteAddFailure: (code?: string) => void;
@@ -92,6 +92,8 @@ export function useSaveTo(input: SaveToInput = {}): SaveTo {
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [probe, setProbe] = useState<{ path: string; writable: boolean } | null>(null);
+  // Goes up with every pick, so picking the same folder again after putting it back looks at it again.
+  const [picks, setPicks] = useState(0);
 
   const sortEnabled = settings.storage.sortByType.enabled;
   const typeFolders = settings.storage.sortByType.folders;
@@ -140,11 +142,12 @@ export function useSaveTo(input: SaveToInput = {}): SaveTo {
 
   const select = useCallback((next: SaveChoice | null) => {
     setPicked(next);
+    setPicks((n) => n + 1);
     setError(null);
     setRefused(null);
   }, []);
 
-  // A saved folder is looked at once when it is chosen, not on a timer. A probe that can't answer counts as fine: the
+  // A saved folder is looked at each time it is chosen, not on a timer. A probe that can't answer counts as fine: the
   // add itself still reports a real refusal.
   const folderPath = choice.kind === 'folder' ? choice.path : null;
   useEffect(() => {
@@ -164,7 +167,7 @@ export function useSaveTo(input: SaveToInput = {}): SaveTo {
     return () => {
       alive = false;
     };
-  }, [folderPath]);
+  }, [folderPath, picks]);
   const blocked = folderPath != null && ((probe?.path === folderPath && !probe.writable) || refused === folderPath);
 
   // The folders that already have a chip of their own are never saved: the download folder and the type folders.

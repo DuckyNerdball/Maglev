@@ -164,8 +164,6 @@ export function FoundDownloadSheet({
   }, [url, tries, probeUrl]);
 
   const size = probe?.size ?? t?.size ?? null;
-  const space = useDownloadAdmission(size, target != null && phase === 'ready');
-  const { doesntFit } = space;
   const effectiveName = (name.trim() || probe?.name || t?.name || '').trim();
   const sortEnabled = settings.storage.sortByType.enabled;
   const sortFolders = settings.storage.sortByType.folders;
@@ -173,6 +171,8 @@ export function FoundDownloadSheet({
   // Where this file goes. The card shows it and Start sends exactly that (`save.target`). Every hook runs before the
   // early return below, and the choice starts again for each file tapped.
   const save = useSaveTo({ detectedFolder: previewFolder });
+  const space = useDownloadAdmission(size, target != null && phase === 'ready', { folder: save.target.folder });
+  const { doesntFit } = space;
   const resetSave = useRef(() => {});
   resetSave.current = () => save.select(null);
 

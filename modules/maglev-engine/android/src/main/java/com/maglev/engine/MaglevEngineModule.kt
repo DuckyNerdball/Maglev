@@ -630,8 +630,8 @@ class MaglevEngineModule : Module() {
         AsyncFunction("folderWritable") { path: String, promise: Promise ->
             io(promise) { EngineHost.folderWritable(path) }
         }
-        AsyncFunction("getFreeSpace") { promise: Promise ->
-            io(promise) { EngineHost.freeSpace() }
+        AsyncFunction("getFreeSpace") { folder: String?, promise: Promise ->
+            io(promise) { EngineHost.freeSpace(folder) }
         }
         AsyncFunction("openFile") { id: String, fileIndex: Int, promise: Promise ->
             engine(promise) { EngineHost.openFile(id, fileIndex) }

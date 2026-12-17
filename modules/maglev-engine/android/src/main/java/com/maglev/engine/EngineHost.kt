@@ -2172,9 +2172,14 @@ object EngineHost {
     /**
      * Free space of the directory Rust writes into (default, direct SAF path or staging).
      * In staging mode, `targetFreeBytes` is the SAF target volume when the tree resolves to a readable path, else null.
+     * With [folder], the volume of a folder picked for one download, which can be another one (an SD card).
      */
-    fun freeSpace(): Map<String, Any?> {
+    fun freeSpace(folder: String? = null): Map<String, Any?> {
         val c = requireCtx() ?: return Json.failure("ENGINE_UNAVAILABLE", "Module is not attached")
+        if (folder != null) {
+            val own = statOf(File(folder)) ?: return Json.failure("INTERNAL", "Could not read free space")
+            return linkedMapOf("ok" to true, "path" to folder, "freeBytes" to own.first, "totalBytes" to own.second, "mode" to "direct")
+        }
         val t = StorageManager.activeTarget(c)
         val own = statOf(File(t.path)) ?: return Json.failure("INTERNAL", "Could not read free space")
         val m = linkedMapOf<String, Any?>(
@@ -2195,12 +2200,13 @@ object EngineHost {
     /**
      * Whether a download can be written into [path]. A folder that is not there yet counts by the nearest folder above
      * it, because the engine makes the folder at its first write. Makes no folder itself, so looking at a saved folder
-     * never brings back one the person deleted. [StorageManager.probeWritable] answers for a folder that exists.
+     * never brings back one the person deleted. [StorageManager.probeNow] answers for a folder that exists: never from
+     * the cache, because the person may have just put the folder or its access back.
      */
     fun folderWritable(path: String): Map<String, Any?> {
         var dir: File? = File(path)
         while (dir != null && !dir.exists()) dir = dir.parentFile
-        val writable = dir != null && dir.isDirectory && StorageManager.probeWritable(dir)
+        val writable = dir != null && dir.isDirectory && StorageManager.probeNow(dir)
         return linkedMapOf("ok" to true, "writable" to writable)
     }
 

@@ -79,8 +79,12 @@ object StorageManager {
         val key = dir.absolutePath
         val now = android.os.SystemClock.elapsedRealtime()
         probeCache[key]?.let { (ok, at) -> if (now - at < PROBE_TTL_MS) return ok }
-        return probeUncached(dir).also { probeCache[key] = it to now }
+        return probeNow(dir)
     }
+
+    /** [probeWritable] without the cached answer. */
+    fun probeNow(dir: File): Boolean =
+        probeUncached(dir).also { probeCache[dir.absolutePath] = it to android.os.SystemClock.elapsedRealtime() }
 
     private fun probeUncached(dir: File): Boolean {
         return try {

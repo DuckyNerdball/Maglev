@@ -164,6 +164,11 @@ export default function AddTorrentScreen() {
   // The callbacks below outlive a render (a retry after "Start engine"), so they read the newest choice through this.
   const saveRef = useRef(save);
   saveRef.current = save;
+  // A pick is for one torrent: the next one entered here starts from the settings again.
+  const resetSave = save.select;
+  useEffect(() => {
+    if (phase === 'input') resetSave(null);
+  }, [phase, resetSave]);
   const settleMorph = useMorphSettle();
   // autoFocus runs while the screen is still sliding in, and Android then focuses the field without raising the
   // keyboard. Focus by ref once the transition ends; the timer covers a transition that reports no end.

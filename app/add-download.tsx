@@ -449,8 +449,6 @@ export default function AddDownloadScreen() {
   const picked = displayedOptions.find((o) => o.id === optionId) ?? null;
   const activeSoundTier: SoundQuality = soundOverride ?? defaultSoundQuality(picked, site?.audioOptions ?? []);
   // A size from the server is exact; a site's format size is a guess (an absurd one is treated as unknown).
-  const space = useDownloadAdmission(probe?.size ?? picked?.estBytes ?? null, phase === 'ready', { estimate: probe?.size == null });
-  const { doesntFit } = space;
   const sortEnabled = settings.storage.sortByType.enabled;
   const sortFolders = settings.storage.sortByType.folders;
   const previewInputName =
@@ -481,6 +479,13 @@ export default function AddDownloadScreen() {
 
   // Where this download goes. The card shows it and the add sends exactly that (`save.target`).
   const save = useSaveTo({ detectedFolder: previewFolder });
+  const space = useDownloadAdmission(probe?.size ?? picked?.estBytes ?? null, phase === 'ready', { estimate: probe?.size == null, folder: save.target.folder });
+  const { doesntFit } = space;
+  // A pick is for one link: the next one typed here starts from the settings again.
+  const resetSave = save.select;
+  useEffect(() => {
+    if (phase === 'input') resetSave(null);
+  }, [phase, resetSave]);
 
   const onChangeText = (next: string) => {
     token.current++;

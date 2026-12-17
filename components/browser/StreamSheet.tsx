@@ -162,14 +162,14 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
   }, [pageTitle, item?.pageTitle, probe?.title, item?.name, item?.pageUrl, pageUrl, item]);
 
   const variant = probe?.variants.find((v) => v.id === variantId) ?? null;
-  const space = useDownloadAdmission(variant?.estBytes ?? null, item != null && phase === 'ready', { estimate: true });
-  const { doesntFit } = space;
   const sortEnabled = settings.storage.sortByType.enabled;
   const sortFolders = settings.storage.sortByType.folders;
   const previewFolder = sortEnabled ? (variant && isAudioOnly(variant) ? sortFolders.music : sortFolders.videos) : null;
 
   // Where this stream goes. The card shows it and Start sends exactly that (`save.target`).
   const save = useSaveTo({ detectedFolder: previewFolder });
+  const space = useDownloadAdmission(variant?.estBytes ?? null, item != null && phase === 'ready', { estimate: true, folder: save.target.folder });
+  const { doesntFit } = space;
   resetSave.current = () => save.select(null);
 
   // Declared before the early return: the sheet mounts with no item and gets one later, so a hook below it would change the hook count.

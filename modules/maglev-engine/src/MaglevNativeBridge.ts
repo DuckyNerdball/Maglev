@@ -632,8 +632,8 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public shareViewPng(viewTag: number, widthPx: number, fileName: string): Promise<EngineResult> {
     return this.route('shareViewPng', viewTag, widthPx, fileName);
   }
-  public getFreeSpace(): Promise<EngineResult<FreeSpace>> {
-    return this.route('getFreeSpace');
+  public getFreeSpace(folder: string | null = null): Promise<EngineResult<FreeSpace>> {
+    return this.route('getFreeSpace', folder);
   }
   public async openLiveUpdateSettings(): Promise<void> {
     if (this.usingNative) await this.callNative('openLiveUpdateSettings');
