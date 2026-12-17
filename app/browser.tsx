@@ -1335,6 +1335,14 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     view()?.setVisitExempt(on);
   };
 
+  // Nothing to go back to: the tab becomes the start page. Its view unmounts, and a kept address or referrer would come
+  // back with the next page typed.
+  const blankTab = (id: string) => {
+    initialUrls.delete(id);
+    initialReferrers.delete(id);
+    tabs.update(id, { url: '', title: '' });
+  };
+
   // The blocked page's ways out. Go back returns to the page before, or to the start page when there is none.
   const blockedPage = data.blockedPage;
   const leaveBlockedPage = () => {
@@ -1342,11 +1350,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     const id = activeIdRef.current;
     patch(id, (d) => void (d.blockedPage = null));
     if (page?.canGoBack) view()?.goBack();
-    else {
-      // The blanked tab unmounts its view; a kept address would reload this page when the next one is typed.
-      initialUrls.delete(id);
-      tabs.update(id, { url: '', title: '' });
-    }
+    else blankTab(id);
   };
   const openBlockedAnyway = () => {
     if (!blockedPage) return;
@@ -1367,10 +1371,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     const id = activeIdRef.current;
     patch(id, (d) => void ((d.loadError = null), (d.loadRetrying = false)));
     if (page?.canGoBack) view()?.goBack();
-    else {
-      initialUrls.delete(id);
-      tabs.update(id, { url: '', title: '' });
-    }
+    else blankTab(id);
   };
   const retryLoadError = () => {
     haptic('tap');
