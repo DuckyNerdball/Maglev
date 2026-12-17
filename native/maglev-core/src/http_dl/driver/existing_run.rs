@@ -60,20 +60,24 @@ impl Downloads {
         let side_path = sidecar_path(&folder, wanted);
         if let (Some(mut side), true) = (Sidecar::load(&side_path), part.is_file()) {
             let same_link = links.iter().chain(std::iter::once(&final_link)).any(|l| may_adopt(&side, l, origin.as_deref()));
-            let held = side.resume_offset();
+            // A split download has holes between its parts: its bytes are summed, and the file must reach the end of
+            // the last range it claims.
+            let held = side.held();
+            let (last_start, last_end) = complete_ranges(&side.segments).last().copied().unwrap_or((0, 0));
             let len = part.metadata().map(|m| m.len()).unwrap_or(0);
             // A stream record of the same video is a different layout, never a single file's offset.
-            if same_link && side.stream.is_none() && held > 0 && len >= held && side.total == reply.info.size {
+            if same_link && side.stream.is_none() && held > 0 && len >= last_end && side.total == reply.info.size {
                 if origin.is_none() {
                     return Inspect::Adopt;
                 }
-                // A video's media link is signed anew on every read, so its validator may differ: the bytes just
-                // before the resume point are compared with the new link instead. Two links without a validator prove
+                // A video's media link is signed anew on every read, so its validator may differ: the last bytes of
+                // the last finished range are compared with the new link instead. Two links without a validator prove
                 // nothing either.
                 let ok = if side.validator.is_some() && side.validator == reply.info.validator {
                     true
                 } else {
-                    let (off, n) = (held.saturating_sub(existing::SAMPLE_LEN), held.min(existing::SAMPLE_LEN));
+                    let n = (last_end - last_start).min(existing::SAMPLE_LEN);
+                    let off = last_end - n;
                     match (fetch_slice(client, &url, auth.as_ref(), &hdrs, off, n).await, read_local(&part, off, n)) {
                         (Some(a), Ok(b)) => a == b,
                         _ => false,
