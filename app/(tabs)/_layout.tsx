@@ -21,6 +21,8 @@ import { useUnseenReply } from '../../utils/assistantApp/unseenReply';
 const PILL_W = 56;
 const PILL_H = 28;
 const ICON = 20;
+/** The tabs share one row of fixed width, so past this the labels would touch or be cut. The icon names the tab as well. */
+const LABEL_MAX_SCALE = 1.15;
 
 type TabIcon = PixelIconName | TabGlyphName;
 type TabButtonProps = BottomTabBarButtonProps & { icon: TabIcon; title: string; badge?: number; dot?: boolean };
@@ -112,7 +114,7 @@ function TabButton({
         </View>
         {badgeText ? (
           <View style={styles.badge} pointerEvents="none" importantForAccessibility="no-hide-descendants">
-            <Animated.Text numberOfLines={1} style={styles.badgeText}>
+            <Animated.Text numberOfLines={1} allowFontScaling={false} style={styles.badgeText}>
               {badgeText}
             </Animated.Text>
           </View>
@@ -122,10 +124,10 @@ function TabButton({
       </Animated.View>
       {/* Bold sits in flow (it is the wider of the two) so the regular copy always fits over it. */}
       <View style={styles.labelWrap}>
-        <Animated.Text numberOfLines={1} style={[styles.label, styles.labelOn, { opacity: focus }]}>
+        <Animated.Text numberOfLines={1} maxFontSizeMultiplier={LABEL_MAX_SCALE} style={[styles.label, styles.labelOn, { opacity: focus }]}>
           {title}
         </Animated.Text>
-        <Animated.Text numberOfLines={1} style={[styles.label, styles.labelOff, { opacity: anim.off }]}>
+        <Animated.Text numberOfLines={1} maxFontSizeMultiplier={LABEL_MAX_SCALE} style={[styles.label, styles.labelOff, { opacity: anim.off }]}>
           {title}
         </Animated.Text>
       </View>

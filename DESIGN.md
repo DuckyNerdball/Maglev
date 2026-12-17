@@ -262,6 +262,10 @@ Do: put the reason a transfer is not moving in the phrase ("Waiting for Wi-Fi").
 
 From font scale 1.3 up the status line stacks, left-aligned in the text column: the phrase and percent first (it may wrap, the percent stays with the last word), then the amount and the speed, which wrap onto a second line when they do not fit side by side. The value line keeps its height when it has no value.
 
+### Text that does not grow with the font size
+
+Text follows the phone's font size everywhere, and layouts make room for it. The exceptions are the tab labels (at most 1.15 times, because the tabs share one row), the count in a tab's fixed badge, the MAGLEV wordmark (at most 1.35 times) and the Stats year ticket, which is a picture to share. Do: let a row stack or wrap. Don't: cap text to save a layout.
+
 ### Sheet, dialog, banner, notice
 
 | You need | Use | Example |
