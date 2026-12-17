@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Sheet, ListRow } from '../ui';
 import { spacing } from '../../constants/theme';
@@ -35,8 +35,15 @@ function clipboardHint(clip?: string): string | null {
 /** What the + button opens: six ways to add something, one tap each. */
 export function AddMenuSheet({ visible, onClose, clipboard, onPaste, onType, onAddMultiple, onOpenFile, onSearch, onBrowse, returnFocusRef }: AddMenuSheetProps) {
   const hint = clipboardHint(clipboard);
+  // One choice per opening: the rows still take taps while the sheet slides away, and a second one would open a second screen.
+  const picked = useRef(false);
+  useEffect(() => {
+    if (visible) picked.current = false;
+  }, [visible]);
   // Close first so the sheet slides away while the next screen opens.
   const pick = (fn: () => void) => () => {
+    if (picked.current) return;
+    picked.current = true;
     onClose();
     fn();
   };
