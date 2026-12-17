@@ -134,6 +134,8 @@ export default function SearchScreen() {
   const followCache = useRef(new Map<string, FollowTarget | null>());
   const { notice, show, dismiss } = useNotice();
   const tabFocused = useIsFocused();
+  const tabFocusedRef = useRef(tabFocused);
+  tabFocusedRef.current = tabFocused;
   const reqId = useRef(0);
   const controller = useRef<AbortController | null>(null);
   // Stable order while sources answer (components/search/stableOrder.ts): the keys last shown, and
@@ -296,14 +298,21 @@ export default function SearchScreen() {
     return ready.magnet;
   }, []);
 
-  // Adds that are opening Add torrent, by row. A second tap while the screen is still sliding in must not open a second one.
+  // Adds still reading their link, by row, and whether an add screen was just opened: a second tap while it slides in must
+  // not open another. Coming back to this tab lets adds through again.
   const opening = useRef(new Set<string>());
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (tabFocused) leaving.current = false;
+  }, [tabFocused]);
   // Every torrent from Search goes through Add torrent: files, folder and options are chosen there, and it holds the
   // free-space, mobile-data, subtitle, already-in-Transfers and stopped-engine checks. Back from it lands on this tab as it was.
   const handleAdd = useCallback(
     async (r: MergedResult) => {
+      if (leaving.current) return;
       const direct = directAddRoute(r);
       if (direct) {
+        leaving.current = true;
         // A plain file: the link flow probes, names and starts it.
         remember(trimmed);
         router.push(direct);
@@ -321,26 +330,25 @@ export default function SearchScreen() {
       remember(trimmed);
       const wait = new AbortController();
       const timer = setTimeout(() => wait.abort(), 15000);
-      let pushed = false;
       try {
         // Some sources only show the magnet on a detail page: read it now.
         const cached = r.magnet ? undefined : resolvedMagnets.current.get(r.infoHash);
         const ready = cached ? { ...r, magnet: cached } : await resolveResult(r, wait.signal);
         if (!r.magnet && !cached && ready.magnet) resolvedMagnets.current.set(r.infoHash, ready.magnet);
+        // Reading the link can take seconds: someone who has moved on doesn't get a screen over the one they are on.
+        if (!tabFocusedRef.current || leaving.current) return;
         // Stats: remember which source this came from for when it finishes.
         // A cached magnet comes with the stand-in key again, so the real hash is read from the magnet itself.
         noteAddedFrom(infoHashFromMagnet(ready.magnet) ?? ready.infoHash, { pageUrl: r.detailUrl, torrentUrl: r.torrentUrl });
         noteOrigin(ready.magnet, { source: r.sources?.[0] ?? r.providerId, category: (r.category ?? category) === 'all' ? null : (r.category ?? category) });
+        leaving.current = true;
         router.push({ pathname: '/add-torrent', params: { source: ready.magnet } });
-        pushed = true;
       } catch (e) {
         show(addErrorNotice(e).notice);
       } finally {
         clearTimeout(timer);
         setBusy(busyKey, false);
-        // Keep the guard a moment after the push: the screen takes a beat to cover this one.
-        if (pushed) setTimeout(() => opening.current.delete(busyKey), 1000);
-        else opening.current.delete(busyKey);
+        opening.current.delete(busyKey);
       }
     },
     [remember, show, category, setBusy, trimmed, router],
