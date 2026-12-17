@@ -8,7 +8,6 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
 import java.net.Proxy
-import java.net.URL
 
 /** Downloads `http://` and `https://` .torrent files in Kotlin, so a link can be read once and that one copy used for both its hash and its add. */
 object TorrentFetcher {
@@ -71,12 +70,7 @@ object TorrentFetcher {
         var conn: HttpURLConnection? = null
         try {
             val deadline = System.currentTimeMillis() + TIMEOUT_MS
-            conn = (URL(url).let { if (socks != null) it.openConnection(socks.proxy) else it.openConnection() } as HttpURLConnection).apply {
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Maglev")
-            }
+            conn = OwnNetwork.open(url, socks?.proxy, TIMEOUT_MS)
             val code = conn.responseCode
             if (code !in 200..299) return null to Json.failure("NETWORK", "The server answered with error $code.")
             val out = ByteArrayOutputStream()
@@ -99,6 +93,9 @@ object TorrentFetcher {
             val f = File(dir, "${url.hashCode().toUInt()}-${System.currentTimeMillis()}.torrent")
             f.writeBytes(bytes)
             return f.absolutePath to null
+        } catch (e: OwnNetwork.Refused) {
+            // Not a network error: a feed match is kept for retry after one, and this link would be refused every time.
+            return null to Json.failure("INVALID_SOURCE", "That link sent Maglev to a device on your own network or to this phone, so it was not followed.")
         } catch (e: java.net.SocketTimeoutException) {
             return null to Json.failure("NETWORK", "The server took too long to answer.")
         } catch (e: java.net.MalformedURLException) {
