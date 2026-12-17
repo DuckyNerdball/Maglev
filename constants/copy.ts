@@ -649,14 +649,54 @@ export const foundTray = {
   cleared: (n: string | number) => `Cleared ${n} files.`,
 } as const;
 
-/** Labels for the one-download folder choice in the browser's download sheet. Short field names. */
-export const saveTo = {
+/**
+ * The "Save to" card on every add screen and the browser's download card (components/add/SaveToCard.tsx): the chips,
+ * the More sheet and the New folder sheet. A pick is for one download and never changes the default folder.
+ */
+export const saveToCard = {
   title: 'Save to',
+  chipDefault: 'Default',
+  /** The type chip while Maglev can't tell the type yet, and for a batch, where each file has its own. */
+  chipByType: 'By type',
+  chipMore: 'More',
+  noteDefault: 'Straight into your download folder',
+  noteOnlyThis: 'Only for this download',
+  noteBatchByType: 'Each file goes in its type folder',
+  sheetSubtitle: 'Only for this download.',
   defaultFolder: 'Default folder',
-  subfolder: 'Subfolder',
-  namePlaceholder: 'Folder name',
-  onlyThis: 'Only for this download.',
-  nameNeeded: 'Type a folder name to continue.',
+  typeFolders: 'Type folders',
+  yourFolders: 'Your folders',
+  newFolder: 'New folder',
+  newFolderHint: (root: string) => `Made inside ${root}`,
+  choosePhone: 'Choose from phone',
+  choosePhoneHint: "Opens Android's folder picker",
+  nameTitle: 'New folder',
+  nameHint: 'Maglev remembers it under Your folders.',
+  nameLabel: 'Folder name',
+  useFolder: 'Use folder',
+  cancel: 'Cancel',
+  missingTitle: (name: string) => `Maglev can't save to ${name}`,
+  missingBody: 'The folder was moved or deleted, or access was removed.',
+  pickAgain: 'Pick again',
+  /** Spoken for the radio group of chips. */
+  groupLabel: 'Choose where to save',
+} as const;
+
+/** Settings, Storage, Saved folders: the list of folders Maglev remembers from the Save to card. */
+export const savedFoldersCopy = {
+  title: 'Saved folders',
+  subtitle: 'Folders you picked for one download',
+  caption: 'Removing a folder only takes it off this list. Your files stay where they are.',
+  clearAll: 'Clear all',
+  clearTitle: 'Clear all saved folders?',
+  clearBody: 'Maglev forgets these folders. Your files stay where they are.',
+  keep: 'Keep them',
+  remove: (name: string) => `Remove ${name}`,
+  removed: (name: string) => `Removed ${name}.`,
+  cleared: (n: number) => (n === 1 ? 'Cleared 1 saved folder.' : `Cleared ${n} saved folders.`),
+  undo: 'Undo',
+  emptyTitle: 'No saved folders yet',
+  emptyBody: 'Pick a folder from More when you add a download. Maglev keeps your last ones here.',
 } as const;
 
 /** Labels on the browser's stream sheet. Not linted as notices; they are short field names. */
@@ -705,16 +745,6 @@ export const addMenu = {
   browseHint: 'Find a file or video on a web page',
   multipleTitle: 'Add multiple links',
   multipleHint: 'Paste a list or import a .txt file',
-} as const;
-
-/** The "Save to" row on the add screens (components/add/SaveToRow.tsx). */
-export const saveToRowCopy = {
-  title: 'Save to',
-  change: 'Change',
-  /** The wide label on the stacked row, where the button has a whole line to itself. */
-  changeFolder: 'Change folder',
-  /** Clears the folder picked for this add only. */
-  useDefault: 'Use default folder',
 } as const;
 
 /** Add multiple links: the Add a link field's count, the review screen, and what Add says. */

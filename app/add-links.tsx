@@ -11,11 +11,11 @@ import { haptic } from '../constants/haptics';
 import { PLAYLIST_COPY, empty, linkBatchCopy as C, mobileDataCountLine, notices } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Banner, Button, Chip, EmptyBlock, MorphButton, PressableScale, Screen, Sheet, useMorphSettle } from '../components/ui';
-import { SaveToRow } from '../components/add/SaveToRow';
+import { SaveToCard, SaveBlockedBanner } from '../components/add/SaveToCard';
+import { useSaveTo } from '../components/add/useSaveTo';
 import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
 import { useBrowserPrefs } from '../utils/prefs/browser';
 import { PLAYLIST_QUALITIES, defaultPlaylistQuality, type PlaylistQuality } from '../utils/videoPlaylist';
-import { pickFolderForThisDownload } from '../utils/downloadFolder';
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
 import { refreshBatchUndoTimeout } from '../utils/batchUndoNative';
 import { PixelIcon, type PixelIconName } from '../components/PixelIcon';
@@ -192,10 +192,13 @@ export default function AddLinksScreen() {
   const [addError, setAddError] = useState<string | null>(null);
   const [addStopped, setAddStopped] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [folder, setFolder] = useState<{ path: string; label: string } | null>(null);
-  const [folderError, setFolderError] = useState<string | null>(null);
   const [quality, setQuality] = useState<PlaylistQuality | null>(null);
   const [paused, setPaused] = useState(false);
+  // Where this batch goes. A batch is added as a whole, so the card offers "By type" (each file its own) and the saved
+  // folders, and the add can only name a folder (`save.queue()`).
+  const save = useSaveTo({ batch: true, folderOnly: true });
+  const saveRef = useRef(save);
+  saveRef.current = save;
 
   const toggle = useCallback(
     (key: string, on: boolean) => {
@@ -230,33 +233,8 @@ export default function AddLinksScreen() {
   // Quality only matters when a ticked row is read by a video tool; the default follows Settings, as Choose videos does.
   const hasVideo = pickedRows.some((r) => r.link.kind === 'video' || r.link.kind === 'stream');
   const chosen: PlaylistQuality = quality ?? defaultPlaylistQuality(prefs.streamQuality, prefs.videoType);
-  const rootDisplay = settings.downloadFolder?.displayName ?? friendlyPath(storageStatus?.path || defaultStoragePath);
-  const folderLabel = folder ? friendlyPath(folder.label) : rootDisplay;
-  const optionsLine = C.options.row(folderLabel, hasVideo ? `Videos ${PLAYLIST_COPY.qualities[chosen]}` : null, paused);
+  const optionsLine = C.options.row(save.destination, hasVideo ? `Videos ${PLAYLIST_COPY.qualities[chosen]}` : null, paused);
   const mobileNote = mobileDataCountLine(onMeteredNetwork, settings.network.wifiOnly, n);
-
-  const changeFolder = async () => {
-    haptic('tap');
-    setFolderError(null);
-    try {
-      // This batch only: the default folder is untouched.
-      const res = await pickFolderForThisDownload(() => maglevEngine.pickFolder());
-      if (res.kind === 'cancelled') return;
-      if (res.kind === 'unsupported') {
-        setFolderError(notices.inline.folderNotDirect);
-        return;
-      }
-      setFolder({ path: res.path, label: res.label });
-    } catch {
-      setFolderError(notices.inline.folderPickerFailed);
-    }
-  };
-
-  const clearFolder = () => {
-    haptic('tap');
-    setFolder(null);
-    setFolderError(null);
-  };
 
   const add = useCallback(async () => {
     if (adding || !pickedRows.length) return;
@@ -272,7 +250,7 @@ export default function AddLinksScreen() {
         quality: chosen,
         // Snapshotted now, so a change in Settings mid-batch doesn't change later videos.
         ...(chosen === 'audio' ? { audio: { audioFormat: prefs.audioFormat, audioQuality: prefs.audioQuality, mp3Bitrate: prefs.mp3Bitrate } } : {}),
-        folder: folder?.path ?? null,
+        folder: saveRef.current.queue().folder,
         paused,
       });
     } catch {
@@ -281,6 +259,7 @@ export default function AddLinksScreen() {
     if (!res || !res.ok) {
       setAdding(false);
       haptic('fail');
+      saveRef.current.noteAddFailure(res?.code);
       if (res && isEngineStopped(res)) {
         setAddStopped(true);
         setAddError(engineStoppedBody(res));
@@ -290,12 +269,13 @@ export default function AddLinksScreen() {
       return;
     }
     haptic('commit');
+    saveRef.current.remember();
     // The button has become the bar: let it finish before the screen goes.
     await settleMorph();
     if (leftRef.current) return;
     // No toast: the batch's row in Transfers says it is adding, with Stop adding and the one Undo.
     router.dismissTo('/');
-  }, [adding, pickedRows, chosen, prefs.audioFormat, prefs.audioQuality, prefs.mp3Bitrate, folder, paused, router, settleMorph]);
+  }, [adding, pickedRows, chosen, prefs.audioFormat, prefs.audioQuality, prefs.mp3Bitrate, paused, router, settleMorph]);
 
   const renderItem = useCallback(
     ({ item, index }: { item: Row; index: number }) => {
@@ -378,23 +358,16 @@ export default function AddLinksScreen() {
             <Banner tone="danger" title={addError} />
           )
         ) : null}
+        <SaveBlockedBanner save={save} />
         <PressableScale pressableRef={optionsRowRef} style={styles.optionsRow} onPress={() => setOptionsOpen(true)} haptic="tap" accessibilityRole="button" accessibilityLabel={optionsLine} disabled={adding}>
           <Text style={styles.optionsText} numberOfLines={1} ellipsizeMode="middle">{optionsLine}</Text>
           <PixelIcon name="chevron-right" size={20} color={colors.textMuted} />
         </PressableScale>
-        <MorphButton label={n ? C.add(n) : C.addNone} morphed={adding} disabled={!n} onPress={() => void add()} />
+        <MorphButton label={n ? C.add(n) : C.addNone} morphed={adding} disabled={!n || save.blocked} onPress={() => void add()} />
       </View>
       <Sheet visible={optionsOpen} onClose={() => setOptionsOpen(false)} title={C.options.title} returnFocusRef={optionsRowRef}>
         <View style={styles.sheetBody}>
-          <SaveToRow
-            plain
-            textFont="body"
-            destination={folderLabel}
-            onChange={() => void changeFolder()}
-            error={folderError}
-            disabled={adding}
-            onUseDefault={folder ? clearFolder : undefined}
-          />
+          <SaveToCard save={save} plain textFont="body" disabled={adding} showBlocked={false} />
           {hasVideo ? (
             <>
               <ChipGroup label={C.options.videoPages} options={QUALITY_OPTIONS} value={chosen} onChange={(q) => { haptic('select'); setQuality(q); }} />
