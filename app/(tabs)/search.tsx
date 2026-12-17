@@ -731,7 +731,7 @@ export default function SearchScreen() {
                   </View>
                 ) : null}
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={styles.resultTools}>
                 <Button
                   label={watchCopy.watchButton}
                   icon="alarm"
@@ -984,6 +984,7 @@ const makeStyles = (c: ThemeColors) =>
     fixBody: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     sources: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.sm },
     summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+    resultTools: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' },
     summaryText: { flex: 1, minWidth: 0, justifyContent: 'center', minHeight: touch.min },
     count: { ...type.bodyStrong, fontVariant: ['tabular-nums'], fontSize: type.size.md, lineHeight: 18, color: c.text },
     noteRow: { flexDirection: 'row' },

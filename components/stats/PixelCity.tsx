@@ -403,7 +403,7 @@ export function PixelCity({ kind, buckets, busiest, selected, minIndex, peakHour
       </GestureDetector>
       <View style={s.axis} pointerEvents="none" importantForAccessibility="no-hide-descendants">
         {axis.map((a) => (
-          <Text key={a.key} style={[s.axisText, a.centre ? [s.centre, { left: offsetX + a.left - 16 }] : { left: offsetX + a.left }]}>
+          <Text key={a.key} maxFontSizeMultiplier={1.15} style={[s.axisText, a.centre ? [s.centre, { left: offsetX + a.left - 16 }] : { left: offsetX + a.left }]}>
             {a.text}
           </Text>
         ))}

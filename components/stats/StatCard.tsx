@@ -1,14 +1,15 @@
 /**
  * One anatomy for every Stats card: the title top-left, a chevron top-right only when it opens a sheet, the value block
  * bottom-left and a picture in a fixed box bottom-right, bottoms aligned. Half tiles all share one height and keep a
- * sub-line row (empty or not) so values in a row share a baseline.
+ * sub-line row (empty or not) so values in a row share a baseline. With large text each tile takes the whole row, and
+ * the text rows grow with the font.
  */
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
-import { PressableScale } from '../ui';
+import { PressableScale, useNarrowText } from '../ui';
 import type { Parts } from '../../utils/stats/format';
 import { useCountUp } from './CountUp';
 
@@ -63,6 +64,7 @@ const BOX = { half: PIC_BOX, full: PIC_BOX, dial: PIC_BOX, none: { width: 0, hei
 export function StatCard({ title, onPress, value, pre, sub, picture, box = 'half', full = false, icon, iconColor, accessibilityLabel }: StatCardProps) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
+  const wide = useNarrowText() && !full;
   const body = (
     <>
       <View style={s.titleRow}>
@@ -97,7 +99,7 @@ export function StatCard({ title, onPress, value, pre, sub, picture, box = 'half
       )}
     </>
   );
-  const style = [s.card, full ? s.full : s.half];
+  const style = [s.card, full ? s.full : s.half, wide && s.wide];
   if (!onPress) {
     return (
       <View style={style} accessible accessibilityLabel={accessibilityLabel}>
@@ -108,7 +110,7 @@ export function StatCard({ title, onPress, value, pre, sub, picture, box = 'half
   return (
     <PressableScale
       onPress={onPress}
-      containerStyle={full ? s.fullWrap : s.halfWrap}
+      containerStyle={full ? s.fullWrap : [s.halfWrap, wide && s.wide]}
       style={[s.card, full ? s.stretchFull : s.stretch]}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
@@ -131,20 +133,21 @@ export const makeStyles = (c: ThemeColors) =>
       justifyContent: 'space-between',
     },
     half: { flexBasis: '45%', flexGrow: 1, minHeight: 122 },
+    wide: { flexBasis: '100%' },
     full: { flexBasis: '100%' },
     halfWrap: { flexBasis: '45%', flexGrow: 1, minHeight: 122 },
     fullWrap: { flexBasis: '100%' },
     stretch: { flexGrow: 1, minHeight: 122 },
     // A full card is as tall as its content: the value block never drops away from the title.
     stretchFull: { flexGrow: 1 },
-    titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 16, paddingRight: spacing.xxl },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 16, paddingRight: spacing.xxl },
     title: { ...type.bodyStrong, fontSize: type.size.sm, lineHeight: 16, color: c.textMuted, flexShrink: 1 },
     chev: { position: 'absolute', top: 14, right: 14 },
     body: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.md, marginTop: 'auto' },
     left: { flexShrink: 1, minWidth: 0, gap: spacing.xs },
     box: { alignItems: 'flex-end', justifyContent: 'flex-end' },
-    big: { ...type.monoBold, fontSize: type.size.xxl, lineHeight: 28, height: 28 },
+    big: { ...type.monoBold, fontSize: type.size.xxl, lineHeight: 28, minHeight: 28 },
     unit: { ...type.bodyStrong, fontSize: type.size.sm },
-    subRow: { height: 16, marginTop: -4, justifyContent: 'center' },
+    subRow: { minHeight: 16, marginTop: -4, justifyContent: 'center' },
     sub: { ...type.body, fontSize: type.size.sm, lineHeight: 16, color: c.textMuted },
   });

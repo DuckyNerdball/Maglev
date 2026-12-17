@@ -264,7 +264,7 @@ From font scale 1.3 up the status line stacks, left-aligned in the text column: 
 
 ### Text that does not grow with the font size
 
-Text follows the phone's font size everywhere, and layouts make room for it. The exceptions are the tab labels (at most 1.15 times, because the tabs share one row), the count in a tab's fixed badge, the MAGLEV wordmark (at most 1.35 times) and the Stats year ticket, which is a picture to share. Do: let a row stack or wrap. Don't: cap text to save a layout.
+Text follows the phone's font size everywhere, and layouts make room for it. The exceptions are the tab labels (at most 1.15 times, because the tabs share one row), the count in a tab's fixed badge, the day labels under the Stats city (at most 1.15 times, because each sits under its own building), the MAGLEV wordmark (at most 1.35 times) and the Stats year ticket, which is a picture to share. Do: let a row stack or wrap. `useNarrowText()` is true when large text leaves too little room for columns side by side; stack there. Give a text row `minHeight`, never `height`: the line height grows with the font and a fixed height cuts it. Don't: cap text to save a layout.
 
 ### Sheet, dialog, banner, notice
 
