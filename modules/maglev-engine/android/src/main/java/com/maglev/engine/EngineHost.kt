@@ -2919,7 +2919,8 @@ object EngineHost {
         scope.launch {
             val c = ctx ?: return@launch
             if (!initialized) {
-                val res = startEngine("")
+                // Under the lifecycle lock, so a shutdown in flight cannot be undone by this start.
+                val res = ensureStarted()
                 if (!isOk(res)) {
                     Log.w(TAG, "feed drain: engine did not start: ${res["code"]}")
                     stopService()
@@ -3369,7 +3370,7 @@ object EngineHost {
         if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) {
             return@withContext false
         }
-        if (!initialized && !isOk(startEngine(""))) return@withContext null
+        if (!initialized && !isOk(ensureStarted())) return@withContext null
         val list = call { NativeCore.nativeListTorrents() }
         if (!isOk(list)) return@withContext null
         val d = Json.list(list["downloads"]).firstOrNull { it["id"] == id }
@@ -4148,7 +4149,7 @@ object EngineHost {
             val c = ctx ?: return@launch
             // A worker started the service for this: when there is nothing to do the service must not stay up on its own.
             if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) { stopService(); return@launch }
-            if (!initialized && !isOk(startEngine(""))) { stopService(); return@launch }
+            if (!initialized && !isOk(ensureStarted())) { stopService(); return@launch }
             val list = call { NativeCore.nativeListTorrents() }
             for (t in Json.list(list["torrents"])) {
                 if (t["health"] == "no_peers") (t["id"] as? String)?.let { setHealth(it, "") }
