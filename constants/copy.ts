@@ -68,6 +68,7 @@ export const notices = {
     notTorrentFile: "That isn't a .torrent file.",
     openFileFailed: "Couldn't open that file.",
     clipboardEmpty: 'Your clipboard is empty.',
+    clipboardNoLink: "What you copied isn't a link.",
     startDownloadFailed: "Couldn't start this download.",
     folderPickerFailed: "Couldn't open the folder picker. Try again.",
     folderNotDirect: "Maglev can't save straight into that folder. Pick another one.",
@@ -693,7 +694,7 @@ export const onboarding = {
 export const addMenu = {
   title: 'Add',
   magnet: 'Magnet link',
-  copyFirst: 'Copy a link first',
+  pasteHint: 'Use the link you copied',
   typeHint: 'Enter any link, including a magnet link',
   fileHint: 'Pick one from your phone',
   searchHint: 'Look in your sources',

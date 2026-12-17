@@ -7,7 +7,7 @@ import { addMenu } from '../../constants/copy';
 export interface AddMenuSheetProps {
   visible: boolean;
   onClose: () => void;
-  /** Text on the clipboard, if any. A web link or magnet enables Paste link. */
+  /** The copied link when it is already known: it only names the link under Paste link, which reads the clipboard itself. */
   clipboard?: string;
   onPaste: () => void;
   onType: () => void;
@@ -43,7 +43,7 @@ export function AddMenuSheet({ visible, onClose, clipboard, onPaste, onType, onA
   return (
     <Sheet visible={visible} onClose={onClose} title={addMenu.title} testID="add-menu-sheet" returnFocusRef={returnFocusRef}>
       <View style={styles.stack}>
-        <ListRow icon="clipboard" title="Paste link" subtitle={hint ?? addMenu.copyFirst} disabled={!hint} onPress={pick(onPaste)} />
+        <ListRow icon="clipboard" title="Paste link" subtitle={hint ?? addMenu.pasteHint} onPress={pick(onPaste)} />
         <ListRow icon="link" title="Type a link" subtitle={addMenu.typeHint} onPress={pick(onType)} />
         <ListRow icon="queue" title={addMenu.multipleTitle} subtitle={addMenu.multipleHint} onPress={pick(onAddMultiple)} />
         <ListRow icon="file" title="Open a .torrent file" subtitle={addMenu.fileHint} onPress={pick(onOpenFile)} />

@@ -15,6 +15,7 @@ import { useDownloadActions } from '../../components/transfers/useDownloadAction
 import { FloatingActionButton } from '../../components/FloatingActionButton';
 import { SpeedTelemetryHeader } from '../../components/SpeedTelemetryHeader';
 import { BulkBar } from '../../components/transfers/BulkBar';
+import { afterSheetCloses } from '../../components/browser/FloatingSheet';
 import { SubtitleSheet } from '../../components/subtitles/SubtitleSheet';
 import { useSubtitleAvailability } from '../../components/subtitles/useSubtitleEntry';
 import { useSubtitleStateVersion } from '../../components/subtitles/useSubtitleStates';
@@ -45,6 +46,7 @@ import { WorkRows, filterRows, rowShown, useWorkRows } from '../../components/tr
 import { TRAIN_MS } from '../../components/brand/BarTrain';
 import { batchUndoWindowMs } from '../../utils/undoWindow';
 import { BlockContextProvider, queueLimitOf, useActiveBlocks } from '../../utils/blocks/useActiveBlocks';
+import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { maglevEngine, openQuickShare, type DownloadSnapshot, type VideoQueue } from 'maglev-engine';
 import { haptic } from '../../constants/haptics';
@@ -62,6 +64,7 @@ import { TransferSort, loadTransferSort, saveTransferSort, useTransferNameLines 
 import { empty, messageBarCopy, notices, playCopy, transfersMenuCopy } from '../../constants/copy';
 import { clipboardRoute, clipboardUsesCard } from '../../constants/clipboardCopy';
 import { dismissClip, isDismissedClip } from '../../utils/prefs/clipboard';
+import { isAddableLink } from '../../utils/addableLink';
 import { openBrowser } from '../../utils/browser/openBrowser';
 
 const Separator = () => <View style={{ height: CARD_GAP }} />;
@@ -658,14 +661,29 @@ export default function TransfersScreen() {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const addFabRef = useRef<any>(null);
   const goAdd = useCallback(() => router.push('/add-torrent'), [router]);
-  const addClipboard = useCallback(() => {
-    if (!clipboardMagnet) return;
-    dismissClip(clipboardMagnet);
+  const openCopied = useCallback((link: string) => {
+    dismissClip(link);
     clearClipboardMagnet();
     // A plain file link opens the same quick share card as a share from another app: one tap to Download.
-    if (clipboardUsesCard(clipboardMagnet) && openQuickShare(clipboardMagnet)) return;
-    router.push(clipboardRoute(clipboardMagnet));
-  }, [clipboardMagnet, clearClipboardMagnet, router]);
+    if (clipboardUsesCard(link) && openQuickShare(link)) return;
+    router.push(clipboardRoute(link));
+  }, [clearClipboardMagnet, router]);
+  const addClipboard = useCallback(() => {
+    if (clipboardMagnet) openCopied(clipboardMagnet);
+  }, [clipboardMagnet, openCopied]);
+  // Paste link in the + menu reads the clipboard on the tap: the last foreground read misses a link copied inside
+  // Maglev (its browser), and there is none at all while the offer to download copied links is off.
+  const pasteLink = useCallback(async () => {
+    let clip = '';
+    try {
+      clip = (await Clipboard.getStringAsync()).trim();
+    } catch {
+      // No clipboard access reads as empty.
+    }
+    if (isAddableLink(clip)) openCopied(clip);
+    // The menu is its own window while it closes, so a notice raised now would show under it.
+    else afterSheetCloses(() => showNotice({ message: clip ? notices.inline.clipboardNoLink : notices.inline.clipboardEmpty }));
+  }, [openCopied, showNotice]);
   const dismissClipboard = useCallback(() => {
     if (clipboardMagnet) dismissClip(clipboardMagnet);
     clearClipboardMagnet();
@@ -941,7 +959,7 @@ export default function TransfersScreen() {
             returnFocusRef={addFabRef}
             onClose={() => setAddMenuOpen(false)}
             clipboard={clipboardMagnet ?? undefined}
-            onPaste={addClipboard}
+            onPaste={() => void pasteLink()}
             onType={goAdd}
             onAddMultiple={() => router.push({ pathname: '/add-torrent', params: { multiple: '1' } })}
             onOpenFile={() => void openFile()}
