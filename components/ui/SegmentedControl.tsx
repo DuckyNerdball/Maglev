@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, type, touch } from '../../constants/theme';
@@ -38,16 +38,18 @@ export function SegmentedControl<T extends string>({
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { fontScale } = useWindowDimensions();
   // Side by side while every label fits its segment; one full-width row per option once any label would wrap.
-  const [stack, setStack] = useState(false);
-  const wrap = () => setStack(true);
-  // Measure again when the font size, the width or the labels change. A stacked control keeps the width it was given,
-  // so a new width is the cue to try the row again.
-  const labelsKey = options.map((o) => o.label).join('|');
-  useEffect(() => setStack(false), [fontScale, labelsKey]);
+  // The report carries the font size and labels it was made for, so it goes stale by itself when those change. A reset
+  // in an effect would also run after the first layout and throw away a report that had just come in.
+  const labelsKey = `${fontScale}|${options.map((o) => o.label).join('|')}`;
+  const [wrappedAt, setWrappedAt] = useState<string | null>(null);
+  const stack = wrappedAt === labelsKey;
+  const wrap = () => setWrappedAt(labelsKey);
+  // A stacked control keeps the width it was given, so a new width is the cue to try the row again. Side by side the
+  // labels report by themselves.
   const width = useRef<number | null>(null);
   const onLayout = (e: LayoutChangeEvent) => {
     const w = Math.round(e.nativeEvent.layout.width);
-    if (width.current !== null && w !== width.current) setStack(false);
+    if (stack && width.current !== null && w !== width.current) setWrappedAt(null);
     width.current = w;
   };
   return (
