@@ -201,6 +201,9 @@ struct Live {
     /// `options.parts` of a video-site download (the audio link is signed, so it is memory only).
     two_files: Option<PartsSpec>,
     task: Option<JoinHandle<()>>,
+    /// Held by the task that works on this download's files. An aborted task stops only at its next await, so the
+    /// next one waits here for it: two tasks never write the same part file, and no progress is read too early.
+    turn: Arc<tokio::sync::Mutex<()>>,
     attempts: u32,
     denied: u32,
     bps: u64,
