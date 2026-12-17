@@ -11,9 +11,7 @@ export function ProgressBadge({ label, tint }: { label: string; tint: string }) 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={[styles.badge, { borderColor: tint, backgroundColor: alpha(tint, 0.12) }]}>
-      <Text style={[styles.badgeText, { color: tint }]} numberOfLines={1}>
-        {label}
-      </Text>
+      <Text style={[styles.badgeText, { color: tint }]}>{label}</Text>
     </View>
   );
 }
