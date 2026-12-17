@@ -58,7 +58,7 @@ export function TorrentMoreSheet({
       <IconActionRow
         actions={[
           { key: 'share', icon: 'share', label: 'Share magnet', onPress: onShareMagnet },
-          { key: 'copy', icon: 'magnet', label: 'Copy link', onPress: onCopyMagnet },
+          { key: 'copy', icon: 'magnet', label: 'Copy magnet', onPress: onCopyMagnet },
           { key: 'delete', icon: 'trash', label: 'Delete', destructive: true, onPress: onDelete },
         ]}
       />
