@@ -549,7 +549,7 @@ export default function AddDownloadScreen() {
           else if (subs.settingsOn) markNotThisOne([ask]);
         }
         if (queued) showNotice(queuedNotice());
-        await settleMorph();
+        else await settleMorph();
         if (leftRef.current) return;
         router.dismissTo('/');
         return;
@@ -634,7 +634,7 @@ export default function AddDownloadScreen() {
         haptic('commit');
         save.remember();
         if (queued) showNotice(queuedNotice());
-        await settleMorph();
+        else await settleMorph();
         if (leftRef.current) return;
         router.dismissTo('/');
         return;

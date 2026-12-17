@@ -70,17 +70,16 @@ object NotStarted {
     }
 
     /**
-     * True when [row] has bytes or a state only a started item reaches. The states an add goes through by itself
-     * (`resolving` and `queued` for a link download, `INITIALIZING` and `CHECKING` for a torrent) say nothing.
+     * True when [row] has moved bytes or is in a state only a started item reaches. The states an add goes through by
+     * itself (`resolving` and `queued` for a link download, `INITIALIZING` and `CHECKING` for a torrent) say nothing, and
+     * neither do bytes held: adding something again finds what an earlier download left in the folder.
      */
     private fun hasRun(row: Map<String, Any?>): Boolean {
         if (row["finished"] == true) return true
-        if (BYTES.any { Json.long(row[it]) > 0 }) return true
-        if (Json.long((row["stream"] as? Map<*, *>)?.get("segments_done")) > 0) return true
+        if (Json.long(row["session_bytes"]) > 0) return true
         return (row["state"] as? String) in RUN_STATES
     }
 
-    private val BYTES = listOf("progress_bytes", "held_bytes", "downloaded", "session_bytes")
     private val RUN_STATES = setOf("DOWNLOADING", "SEEDING", "QUEUED", "COMPLETED", "downloading", "verifying", "finished")
 
     /** True while the item under [key] still waits for its first start: Resume all and Pause all leave it alone. */

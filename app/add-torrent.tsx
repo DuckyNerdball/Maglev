@@ -748,7 +748,7 @@ export default function AddTorrentScreen() {
         if (subs.on) askSubtitles([ask], { auto: true });
         else if (subs.settingsOn) markNotThisOne([ask]);
       }
-      await settleMorph();
+      if (!queued) await settleMorph();
       if (leftRef.current) return;
       if (queued) {
         setPhase('added');

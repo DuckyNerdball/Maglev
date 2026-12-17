@@ -641,7 +641,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         // The subtitles are fetched in the background and saved next to the video when it finishes.
         if (activeMode === 'video' && subsOn && subLangs.length > 0) void maglevEngine.videoSitesSubtitles(url, subLangs, res.id, accountModeRef.current === 'off' ? 'off' : 'auto');
         if (queued) showNotice(queuedNotice());
-        await settleMorph();
+        else await settleMorph();
         if (leftRef.current) return;
         router.dismissTo('/');
         return;
