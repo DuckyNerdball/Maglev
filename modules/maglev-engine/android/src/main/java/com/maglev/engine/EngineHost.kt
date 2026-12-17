@@ -1978,8 +1978,14 @@ object EngineHost {
                     }
                 }
             }
-            if (staged != null) freeStagedAsync(id, staged.first, staged.second)
-            ctx?.let { StorageManager.clearCopied(it, id) }
+            // The free reads the copy record to know which staged files Maglev wrote, so the record is cleared only
+            // after that job ends; with no such job it is cleared at once. A re-add of this id cannot have written a
+            // new record by then: its staged files were just freed, so it has to download again before any copy.
+            if (staged != null) {
+                freeStagedAsync(id, staged.first, staged.second) { ctx?.let { StorageManager.clearCopied(it, id) } }
+            } else {
+                ctx?.let { StorageManager.clearCopied(it, id) }
+            }
             if (copying.contains(id)) cancelledCopies.add(id)
             copyFailedAt.remove(id)
             forgetPausedByAll(DownloadNoticeModel.keyOfTorrent(id))
@@ -2002,14 +2008,20 @@ object EngineHost {
     }
 
     /** Frees the staged files whose copy in the user's folder matches by size. Runs off the control thread. */
-    private fun freeStagedAsync(id: String, folder: String, rels: List<String>) {
-        val c = ctx ?: return
+    private fun freeStagedAsync(id: String, folder: String, rels: List<String>, whenDone: () -> Unit = {}) {
+        val c = ctx
+        if (c == null) {
+            whenDone()
+            return
+        }
         ioScope.launch {
             try {
                 val freed = StorageManager.freeStagedFiles(c, folder, rels, id)
                 if (freed > 0) Log.i(TAG, "freed $freed bytes of staged files")
             } catch (t: Throwable) {
                 Log.w(TAG, "could not free staged files", t)
+            } finally {
+                try { whenDone() } catch (t: Throwable) { Log.w(TAG, "could not clear the copy record", t) }
             }
         }
     }
