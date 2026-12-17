@@ -712,17 +712,31 @@ impl Downloads {
                 State::Resolving => true,
                 _ => continue,
             };
-            // Cancel the old task first, so two tasks never write the same part file at once.
+            // Cancel the old task first, so two tasks never write the same part file at once. An abort only takes
+            // effect when the old task next yields, so the new task waits for its handle to resolve (its
+            // destructors have then run and its last progress is saved) before it starts. The wait happens inside
+            // the spawned task: no lock is held across it and this caller never blocks.
             let live = inner.live.entry(id.clone()).or_default();
-            if let Some(old) = live.task.take() {
+            let old = live.task.take();
+            if let Some(old) = &old {
                 old.abort();
             }
             let me = self.clone();
             let id2 = id.clone();
             let jh = if resolving {
-                self.handle.spawn(async move { me.run_probe(id2).await })
+                self.handle.spawn(async move {
+                    if let Some(old) = old {
+                        let _ = old.await;
+                    }
+                    me.run_probe(id2).await
+                })
             } else {
-                self.handle.spawn(async move { me.transfer(id2).await })
+                self.handle.spawn(async move {
+                    if let Some(old) = old {
+                        let _ = old.await;
+                    }
+                    me.transfer(id2).await
+                })
             };
             live.task = Some(jh);
         }
