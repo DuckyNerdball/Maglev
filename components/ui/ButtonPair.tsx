@@ -5,6 +5,8 @@ import { spacing } from '../../constants/theme';
 export interface ButtonPairProps {
   /** Two `Button`s, the main one first (it sits on the right), then Cancel or Close (on the left). */
   children: React.ReactNode;
+  /** Keep the written order: the first child on the left, and on top once stacked. Default is the main action first, on the right. */
+  keepOrder?: boolean;
 }
 
 /** The narrowest a half gets, in points at the default font size, before the two buttons stack. */
@@ -17,7 +19,7 @@ const MIN_HALF = 132;
  * lines), the two wrap into a full-width stack with the main action on top, which is how they used to look. Screen readers meet the main action first in
  * both layouts, as before.
  */
-export function ButtonPair({ children }: ButtonPairProps) {
+export function ButtonPair({ children, keepOrder = false }: ButtonPairProps) {
   const { fontScale } = useWindowDimensions();
   const [stack, setStack] = useState(false);
   useEffect(() => setStack(false), [fontScale]);
@@ -31,7 +33,7 @@ export function ButtonPair({ children }: ButtonPairProps) {
     width.current = w;
   };
   return (
-    <View style={styles.row} onLayout={onLayout}>
+    <View style={[styles.row, keepOrder && styles.inOrder]} onLayout={onLayout}>
       {React.Children.map(children, (child) => (child ? <View style={[styles.half, { flexBasis: basis }]}>{React.isValidElement(child) ? React.cloneElement(child as React.ReactElement<any>, { compact: !stack, onLabelWrap: wrap }) : child}</View> : null))}
     </View>
   );
@@ -40,5 +42,6 @@ export function ButtonPair({ children }: ButtonPairProps) {
 const styles = StyleSheet.create({
   // row-reverse: the first child (the main action) lands on the right, and on top once the pair wraps.
   row: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: spacing.sm },
+  inOrder: { flexDirection: 'row' },
   half: { flexGrow: 1 },
 });

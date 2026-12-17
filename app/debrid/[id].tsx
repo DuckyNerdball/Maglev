@@ -9,7 +9,7 @@ import { useEngineActions, useEngineTelemetry } from '../../context/EngineContex
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
-import { Banner, Button, EmptyBlock, IconButton, ListRow, LongName, Screen, SectionHeader, Sheet } from '../../components/ui';
+import { Banner, Button, ButtonPair, EmptyBlock, IconButton, ListRow, LongName, Screen, SectionHeader, Sheet } from '../../components/ui';
 import { toneColor } from '../../components/transfers/StatusLine';
 import { ProgressBadge, ProgressCard } from '../../components/detail/ProgressCard';
 import { AddFileRow } from '../../components/add/AddFileRow';
@@ -309,14 +309,10 @@ export default function DebridScreen() {
                   <Button key={a.kind} label={a.label} icon={a.icon} variant={i === 0 ? 'primary' : 'secondary'} size={job.phase === 'done' && i === 0 ? 'lg' : undefined} fullWidth disabled={busy} onPress={() => void run(a.kind)} />
                 ))}
                 {doneOne ? (
-                  <View style={styles.row}>
-                    <View style={styles.half}>
-                      <Button label="Share" icon="share" variant="secondary" fullWidth disabled={busy} onPress={() => void run('share')} />
-                    </View>
-                    <View style={styles.half}>
-                      <Button label="Open folder" icon="folder" variant="secondary" fullWidth disabled={busy} onPress={() => void run('openFolder')} />
-                    </View>
-                  </View>
+                  <ButtonPair keepOrder>
+                    <Button label="Share" icon="share" variant="secondary" fullWidth disabled={busy} onPress={() => void run('share')} />
+                    <Button label="Open folder" icon="folder" variant="secondary" fullWidth disabled={busy} onPress={() => void run('openFolder')} />
+                  </ButtonPair>
                 ) : null}
               </View>
             ) : null}
@@ -396,7 +392,5 @@ const makeStyles = (c: ThemeColors) =>
     via: { ...type.body, fontSize: type.size.md, color: c.textMuted },
     stack: { gap: spacing.sm },
     fileGap: { marginBottom: spacing.sm },
-    row: { flexDirection: 'row', gap: spacing.sm },
-    half: { flex: 1 },
     hint: { ...type.body, fontSize: type.size.md, color: c.textMuted },
   });
