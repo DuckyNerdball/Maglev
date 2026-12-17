@@ -1215,17 +1215,17 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
 
   // Each file goes through the single-download path. One failure never stops the rest; Retry runs the failed ones.
   const runBatchFor = useCallback(
-    async (items: FoundItem[]) => {
+    async (items: FoundItem[], queued: boolean) => {
       const deps = { headersFor: downloadHeaders, probeUrl, startDownload };
       const userAgent = page?.userAgent ?? '';
       const result = await runBatch(items, (item) =>
-        startFound(deps, { url: item.url, pageUrl: item.pageUrl || page?.url || '', userAgent: item.userAgent || userAgent, referer: item.referer, noReferer: item.noReferer }, statsOption(browserTag(getBrowserPrefs().privateBrowsing))),
+        startFound(deps, { url: item.url, pageUrl: item.pageUrl || page?.url || '', userAgent: item.userAgent || userAgent, referer: item.referer, noReferer: item.noReferer }, { ...statsOption(browserTag(getBrowserPrefs().privateBrowsing)), ...(queued ? { paused: true, queued: true } : {}) }),
       );
       haptic(result.failed.length === 0 ? 'commit' : 'fail');
       showNotice(
         {
-          message: notices.browser.batchDone(result.added, result.duplicate, result.failed.length),
-          ...(result.failed.length > 0 ? { actionLabel: 'Retry', onAction: () => void runBatchFor(result.failed) } : {}),
+          message: notices.browser.batchDone(result.added, result.duplicate, result.failed.length, queued),
+          ...(result.failed.length > 0 ? { actionLabel: 'Retry', onAction: () => void runBatchFor(result.failed, queued) } : {}),
         },
         result.failed.length > 0 ? 8000 : 5000,
       );
@@ -1819,7 +1819,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       </View>
 
       <FoundTray visible={trayOpen} items={found} userAgent={page?.userAgent ?? ''} onRemove={removeOne} onClear={clearAll} transfers={transfers} onOpenTransfer={openTransfer} onScanAgain={scanAgain} onDownloadSelected={(items) => { setTrayOpen(false); setBatchItems(items); }} undo={undo} onUndo={undoDismiss} onClose={() => setTrayOpen(false)} onPick={pickFile} onPickStream={(item) => { setTrayOpen(false); setStreamItem(item); }} />
-      <BatchSheet items={batchItems} onClose={() => setBatchItems(null)} onStart={(items) => void runBatchFor(items)} />
+      <BatchSheet items={batchItems} onClose={() => setBatchItems(null)} onStart={(items, queued) => void runBatchFor(items, queued)} />
       <FoundDownloadSheet target={target} onClose={() => setTarget(null)} onStream={(t, kind) => { setTarget(null); openStreamFor(t.url, kind, { pageUrl: t.pageUrl, pageTitle: t.pageTitle ?? '', referer: t.referer, noReferer: t.noReferer, userAgent: t.userAgent }); }} onView={openTransfer} relink={relink.target} onRelinkDone={relink.end} />
 
       <StreamSheet

@@ -102,6 +102,8 @@ export function FoundDownloadSheet({
   // Set before the first await, so a second tap in the same frame is ignored; a failed start clears it so Retry works.
   const startedRef = useRef(false);
   const [phase, setPhase] = useState<Phase>('probing');
+  /** The add in flight is Add to queue, so that button shows the wait and not Start. */
+  const [queuedAdd, setQueuedAdd] = useState(false);
   const [name, setName] = useState('');
   const [probe, setProbe] = useState<UrlProbe | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -241,6 +243,7 @@ export function FoundDownloadSheet({
     startedRef.current = true;
     // A closed or re-probed sheet bumps the token and resets the ref itself, so a stale start must leave both alone.
     const mine = token.current;
+    setQueuedAdd(queued);
     setPhase('adding');
     setMessage(null);
     try {
@@ -259,7 +262,7 @@ export function FoundDownloadSheet({
         ...(folder ? { folder } : {}),
         sort: !folder && sortEnabled,
         ...(explicitCategoryId ? { category: explicitCategoryId } : {}),
-        ...(queued ? { paused: true } : {}),
+        ...(queued ? { paused: true, queued: true } : {}),
       });
       if (mine !== token.current) return;
       if (res.ok) {
@@ -340,11 +343,11 @@ export function FoundDownloadSheet({
           ) : (
             <>
               {/* Not for a file that replaces a waiting download's link (that sheet is the one above). It downloads nothing, so a full phone still allows it. */}
-              <Button label={queueCopy.addToQueue} variant="secondary" disabled={phase !== 'ready' || folderMissing || relinking || adding} onPress={() => void start(true)} />
+              <Button label={queueCopy.addToQueue} variant="secondary" loading={adding && queuedAdd} disabled={(phase !== 'ready' && !(adding && queuedAdd)) || folderMissing || relinking} onPress={() => void start(true)} />
               <Button
                 label="Start"
-                loading={adding}
-                disabled={phase !== 'ready' || doesntFit || folderMissing || relinking}
+                loading={adding && !queuedAdd}
+                disabled={(phase !== 'ready' && !(adding && !queuedAdd)) || doesntFit || folderMissing || relinking}
                 onPress={() => void start()}
               />
             </>

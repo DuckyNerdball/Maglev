@@ -82,6 +82,8 @@ export interface TorrentTelemetry {
   sequential?: boolean;
   seedDurationSeconds?: number;
   pausedBy?: PausedBy | null;
+  /** Added with Add to queue and never started. Set by Kotlin; absent means false. */
+  notStarted?: boolean;
   /** "Resume anyway" is active, so the Wi-Fi, battery, charging, schedule and seeding rules do not pause it. */
   allowedAnyway?: boolean;
   error?: { code: string; message: string } | null;
@@ -493,6 +495,8 @@ export interface Snapshot {
   name: string;
   state: TorrentState;
   pausedBy: PausedBy | null;
+  /** Added with Add to queue and never started. Kotlin sets it on list rows only; absent means false. */
+  notStarted?: boolean;
   /** True once every included piece is present. Completion edges key off this, not the state string. */
   finished: boolean;
   progressBytes: number;
@@ -688,6 +692,8 @@ export interface Detail {
 export interface AddTorrentOptions {
   onlyFiles?: number[] | null;
   paused?: boolean;
+  /** Add to queue: adds it paused and marks it `notStarted` until it is started. Kotlin reads it, Rust never sees it. */
+  queued?: boolean;
   outputFolder?: string | null;
   sequential?: boolean;
   /** When present, overrides `onlyFiles`. Covers every file. */
@@ -864,6 +870,8 @@ export interface DownloadSnapshot {
   state: DownloadState;
   /** Why a `paused` download is stopped: `user`, `storage_full`, or a governance tag. */
   pausedBy: string | null;
+  /** Added with Add to queue and never started. Kotlin sets it; absent means false. */
+  notStarted?: boolean;
   /** "Resume anyway" is active for this download. Absent means false. */
   allowedAnyway?: boolean;
   /** The page a browser download was found on, or null. Saved without the query keys that look like a secret. */
@@ -1126,6 +1134,8 @@ export interface DownloadOptions {
   name?: string | null;
   folder?: string | null;
   paused?: boolean;
+  /** Add to queue: adds it paused and marks it `notStarted` until it is started. Kotlin reads it, Rust never sees it. */
+  queued?: boolean;
   /** 1 to 32 connections. Left out, the engine uses the Parts setting Kotlin was last given (8 before the first push). */
   segments?: number;
   headers?: {

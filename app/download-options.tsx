@@ -160,6 +160,8 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [addStopped, setAddStopped] = useState(false);
+  /** The last tap was Add to queue: that button shows the wait, and "Start the engine" tries the same add again. */
+  const [queuedAdd, setQueuedAdd] = useState(false);
   // A read again behind the open form: `checking` while it runs, `updated` when Download asked for it and it landed.
   const [refresh, setRefresh] = useState<'checking' | null>(null);
   // Your account: what the last read said, whether the Your account row shows, and the person's pick for this screen.
@@ -554,6 +556,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const download = async (queued = false) => {
     if (!info || (!picked && !itemMode) || addingRef.current || needsLanguage) return;
     if (itemMode && itemCount === 0) return;
+    setQueuedAdd(queued);
     if (refreshingRef.current) {
       // The answer is being checked again: wait for it, then start (see the effect below).
       queuedAfterReadRef.current = queued;
@@ -608,7 +611,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
           }),
           name: `${sanitizeFileName(baseName.trim()) || 'Video'}.${outExt}`,
           ...(folderPath ? { folder: folderPath } : {}),
-          ...(queued ? { paused: true } : {}),
+          ...(queued ? { paused: true, queued: true } : {}),
           // A video Maglev joins (or rewraps from a stream) carries its title, channel, date, description, chapters and
           // thumbnail inside the file, with the subtitles asked for below, when the Video sites setting says so.
           ...(activeMode === 'video' && (joined || picked.stream) && videoPrefs.embedInVideo ? { videoTags: videoTagsOf(info) } : {}),
@@ -788,7 +791,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         title={empty.engineStopped.title}
         body={addError}
         actionLabel={START_ENGINE_LABEL}
-        onAction={() => void restartEngine().then((ok) => { if (ok) void download(); })}
+        onAction={() => void restartEngine().then((ok) => { if (ok) void download(queuedAdd); })}
         actionBeside
       />
     ) : (
@@ -1097,11 +1100,11 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
 
       <View style={styles.footer}>
         <Text style={styles.footerSize} accessibilityLiveRegion="polite">{`${C.youllGet} ${summary}`}</Text>
-        <MorphButton label={C.download} morphed={adding || startAfterRead} disabled={blocked} onPress={() => void download()} />
+        <MorphButton label={C.download} morphed={(adding || startAfterRead) && !queuedAdd} disabled={blocked || ((adding || startAfterRead) && queuedAdd)} onPress={() => void download()} />
         {/* A batch of photos or a whole post goes through the playlist queue, which has its own list. A full phone still
             allows this: it downloads nothing. */}
         {itemMode ? null : (
-          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth disabled={adding || startAfterRead || nameProblem !== null || needsLanguage} onPress={() => void download(true)} />
+          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={(adding || startAfterRead) && queuedAdd} disabled={((adding || startAfterRead) && !queuedAdd) || nameProblem !== null || needsLanguage} onPress={() => void download(true)} />
         )}
       </View>
 

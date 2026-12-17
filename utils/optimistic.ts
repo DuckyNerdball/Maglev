@@ -40,6 +40,7 @@ export interface OptimisticRow {
   id: string;
   state: TorrentState;
   pausedBy?: PausedBy | null;
+  notStarted?: boolean;
   downloadSpeedBytes: number;
   uploadSpeedBytes: number;
   rawDownBps?: number;
@@ -151,7 +152,8 @@ function overlay<T extends OptimisticRow>(row: T, entry: PendingEntry): T {
     };
   }
   // Resume: the engine decides what comes next (downloading, seeding, queued, waiting for Wi-Fi).
-  return { ...row, pending: true, pendingAction: 'resume' };
+  // A row added with Add to queue leaves the Not started group at the tap; a start that fails puts it back.
+  return { ...row, ...(row.notStarted ? { notStarted: false } : {}), pending: true, pendingAction: 'resume' };
 }
 
 /**

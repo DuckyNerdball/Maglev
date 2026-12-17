@@ -112,6 +112,7 @@ Each design is a `.cfg` that sets `DESIGN`. The rejected ones stay, with the rul
 - **Per-transfer counts:** the model tracks whether any active, rule-paused, user-paused, or schedule-paused transfer exists (`hasActive`, `hasRulePaused`, `hasUserPaused`, `hasSchedPaused`) rather than exact counts. One transfer of each kind exercises mixed states and every restart race.
 - **Health tags that wait for you:** torrents with changed or missing files, or no peers, never resume by themselves, so **Pause all** leaves their tag alone. A seed-limit pause is left alone for the same reason. Storage tags (SD card gone, disk full) do clear by themselves, so **Pause all** holds those torrents too, and **Resume all** gives them back their storage tag.
 - **A magnet waiting for its metadata:** a user pause shows it as PAUSED (Rust `pending_view`), so it is not busy work and Resume all finds it. The lookup goes on and the torrent is added paused, still paused by you. The model counts it in `hasUserPaused`.
+- **Rows added with Add to queue:** they are paused and marked Not started, and **Resume all** never starts them (`NotStarted.waits`). They behave like `hasHandPaused` in the model: only a start by hand runs them.
 - **Several SD torrents and a full disk:** one SD transfer (`sd`) covers the receiver gap. `storage_full` has its own 60 s free-space poll and is left to `hasRulePaused`.
 - **Timers and throttles:** the 10 s schedule grace, 10 s service retry throttle, and 2 s notification throttle affect timing, not which states are reachable.
 

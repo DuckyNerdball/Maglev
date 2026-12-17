@@ -672,22 +672,24 @@ class QuickShareActivity : Activity() {
                     // Add to queue downloads nothing, so a full phone still allows it.
                     low != null -> CardState(
                         Glyph.WARNING, title, detail, folderName(), QuickShareText.notEnoughSpace(size(low.shortfallBytes), low.othersPending),
-                        CardButton(CardAction.DOWNLOAD_ANYWAY, QuickShareText.DOWNLOAD_ANYWAY, !adding),
+                        addButton(CardAction.DOWNLOAD_ANYWAY, QuickShareText.DOWNLOAD_ANYWAY, queued = false),
                         CardButton(CardAction.FREE_UP_SPACE, QuickShareText.FREE_UP_SPACE),
-                        queue = queueButton(),
+                        queue = addButton(CardAction.ADD_TO_QUEUE, QuickShareText.ADD_TO_QUEUE, queued = true),
                     )
                     else -> CardState(
                         glyph, title, detail, folderName(), if (addError) QuickShareText.COULD_NOT_ADD else null,
-                        if (adding) CardButton(CardAction.DOWNLOAD, QuickShareText.ADDING, false) else CardButton(CardAction.DOWNLOAD, QuickShareText.DOWNLOAD),
+                        addButton(CardAction.DOWNLOAD, QuickShareText.DOWNLOAD, queued = false),
                         open,
-                        queue = queueButton(),
+                        queue = addButton(CardAction.ADD_TO_QUEUE, QuickShareText.ADD_TO_QUEUE, queued = true),
                     )
                 }
             }
         }
     }
 
-    private fun queueButton() = CardButton(CardAction.ADD_TO_QUEUE, QuickShareText.ADD_TO_QUEUE, !adding)
+    /** Download or Add to queue ([queued]). While an add runs both are off, and the one that was tapped says "Adding…". */
+    private fun addButton(action: CardAction, label: String, queued: Boolean) =
+        CardButton(action, if (adding && addedQueued == queued) QuickShareText.ADDING else label, !adding)
 
     // endregion
 
