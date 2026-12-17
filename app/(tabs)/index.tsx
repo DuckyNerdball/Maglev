@@ -669,7 +669,8 @@ export default function TransfersScreen() {
     router.push(clipboardRoute(link));
   }, [clearClipboardMagnet, router]);
   const addClipboard = useCallback(() => {
-    if (clipboardMagnet) openCopied(clipboardMagnet);
+    // Answered already: a second quick tap must not open the same link twice.
+    if (clipboardMagnet && !isDismissedClip(clipboardMagnet)) openCopied(clipboardMagnet);
   }, [clipboardMagnet, openCopied]);
   // Paste link in the + menu reads the clipboard on the tap: the last foreground read misses a link copied inside
   // Maglev (its browser), and there is none at all while the offer to download copied links is off.

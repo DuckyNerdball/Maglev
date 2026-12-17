@@ -694,7 +694,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const checkClipboard = useCallback(async () => {
-    // Off: never read it. Android 13+ shows a notice on every read.
+    // Off: not read unless you tap Paste link. Android 13+ shows a notice on every read.
     if (!getCatchCopiedLinks()) {
       setClipboardMagnet(null);
       return;
