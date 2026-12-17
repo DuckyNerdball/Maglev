@@ -5,7 +5,7 @@ import type { ThemeColors } from '../../constants/theme';
 import { PixelIcon } from '../PixelIcon';
 import { PressableScale } from '../ui';
 import { cardIconLabel, type CardIconModel } from './flow';
-import { radius } from '../../constants/theme';
+import { radius, touch } from '../../constants/theme';
 
 interface Props {
   model: CardIconModel;
@@ -47,7 +47,8 @@ export function SubtitleBadge({ state, color }: { state: BadgeState; color: stri
  * - saved: the glyph with a small check badge (accentText).
  * - needs a pick: a small ? badge in the text colour, never a warning colour.
  * - none, offline, limited: the muted glyph, no badge.
- * The glyph is 20 px; hitSlop makes the tap area 44 px.
+ * The glyph is 20 px inside a 28 px cell; the pressable itself is 44 px. A card's overflow clips any hitSlop,
+ * and the button under it must not share its touch area.
  */
 function SubtitleCardIconImpl({ model, onPress }: Props) {
   const { colors } = useTheme();
@@ -59,15 +60,16 @@ function SubtitleCardIconImpl({ model, onPress }: Props) {
     <PressableScale
       onPress={onPress}
       scaleTo={0.92}
-      hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
       accessibilityRole="button"
       accessibilityLabel={cardIconLabel(model)}
       testID="subtitle-card-icon"
       style={styles.box}
     >
-      {model.state === 'getting' ? <View style={[styles.ring, { borderColor: colors.textMuted }]} /> : null}
-      <PixelIcon name="subtitles" size={20} color={glyph} />
-      {badge ? <SubtitleBadge state={badge} color={badgeColor} /> : null}
+      <View style={styles.cell}>
+        {model.state === 'getting' ? <View style={[styles.ring, { borderColor: colors.textMuted }]} /> : null}
+        <PixelIcon name="subtitles" size={20} color={glyph} />
+        {badge ? <SubtitleBadge state={badge} color={badgeColor} /> : null}
+      </View>
     </PressableScale>
   );
 }
@@ -76,7 +78,8 @@ export const SubtitleCardIcon = memo(SubtitleCardIconImpl, (a, b) => a.onPress =
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    box: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
+    box: { width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center' },
+    cell: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
     ring: { position: 'absolute', width: 28, height: 28, borderRadius: radius.lg, borderWidth: 1, borderStyle: 'dotted' },
     // A card-coloured patch under the badge keeps it readable over the glyph.
     badge: { position: 'absolute', top: -2, right: -2, padding: 1, backgroundColor: c.surface },

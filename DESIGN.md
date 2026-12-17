@@ -258,7 +258,9 @@ A transfer is a card (`components/transfers/DownloadCard.tsx`): `colors.surface`
 
 The status line has a left side and a right side. On the left is a short phrase that ellipsizes, then the percent as its own text so it always shows. On the right is one value (a speed or a size) in a fixed-width slot that never ellipsizes. The phrase and value share one tone: `muted`, `accent`, `danger` or `download`, mapped to `textMuted`, `accentText`, `danger` and `download`. A selected card swaps its border to `colors.accent` and its fill to `alpha(colors.accent, 0.08)`.
 
-Do: put the reason a transfer is not moving in the phrase ("Waiting for Wi-Fi"). Don't: add a second status row, a badge or a coloured dot next to it. The action button keeps a 44 by 44 target at the right edge of the card.
+Do: put the reason a transfer is not moving in the phrase ("Waiting for Wi-Fi"). Don't: add a second status row, a badge or a coloured dot next to it. The action button keeps a 44 by 44 target at the right edge of the card. When the card also shows the subtitle icon, the icon sits above the button in the same column, each with its own 44 by 44 target and no overlap (a card's clipping removes any `hitSlop`), and the card is at least 102 dp tall to hold both.
+
+From font scale 1.3 up the status line stacks, left-aligned in the text column: the phrase and percent first (it may wrap, the percent stays with the last word), then the amount and the speed, which wrap onto a second line when they do not fit side by side. The value line keeps its height when it has no value.
 
 ### Sheet, dialog, banner, notice
 
