@@ -1,8 +1,8 @@
 /** The right side of a status line may fall back from speed to amount only after the speed stayed at 0 this long. */
 export const SPEED_HOLD_MS = 5000;
 
-/** From this font scale up, the amount on the right shortens to what is downloaded ("1.23 GB"). */
-const COMPACT_FONT_SCALE = 1.3;
+/** From this font scale up, the status line stacks its phrase and value, and the amount shortens to what is downloaded ("1.23 GB"). */
+const COMPACT_FONT_SCALE = 1.295; // Android reports its 1.3 setting as 1.2999999
 
 export interface SpeedHoldState {
   /** When data last flowed (ms), or null if it has not since the card appeared. */

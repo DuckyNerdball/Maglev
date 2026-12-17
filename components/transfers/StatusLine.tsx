@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, monoSlotWidth, spacing, type } from '../../constants/theme';
 import { PixelIcon } from '../PixelIcon';
 import { BoltGlyph } from '../ui/FlowChevrons';
+import { useCompactAmount } from './speedHold';
 
 /** Status line font size; the value slot is sized in Space Mono glyphs at this size. */
 const STATUS_SIZE = 12;
@@ -41,16 +42,87 @@ export function toneColor(tone: LineTone, c: ThemeColors): string {
 /**
  * The one status line of a card. Left: a phrase that ellipsizes, then the percent as its own text so it always shows.
  * Right: one value in a slot that never ellipsizes. `overlay` draws over the slot (the finish check).
+ * From font scale 1.3 up the line stacks instead: the phrase and percent, then the amount and speed below,
+ * because two columns of text no longer fit side by side.
  */
 export function StatusLine({ status, overlay }: { status: StatusLineModel; overlay?: React.ReactNode }) {
   const { colors } = useTheme();
   // `colors` is a new object on every theme or font-style change (ThemeContext), so this also follows a live font switch.
   const styles = useMemo(() => makeStyles(), [colors]);
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width } = useWindowDimensions();
   const color = toneColor(status.tone, colors);
   const chars = SLOT_CHARS[status.slot ?? 'speed'];
   const boltW = status.bolt ? 16 : 0;
   const slotWidth = (chars > 0 ? monoSlotWidth(chars, STATUS_SIZE, fontScale, type.slotAdvance) : 0) + boltW;
+  const [wrapped, setWrapped] = useState(false);
+  // Set when the percent does not fit beside the end of the phrase. Digits are left out of the key, so a ticking time or
+  // percent keeps the answer instead of measuring again.
+  const pctKey = `${fontScale}|${width}|${status.lead.replace(/\d+/g, '#')}|${status.pct?.length ?? 0}`;
+  const [pctBelowFor, setPctBelowFor] = useState<string | null>(null);
+  const pctBelow = pctBelowFor === pctKey;
+  const leadRoom = useRef(0);
+  if (useCompactAmount(fontScale)) {
+    const hasAmount = !!status.amount && !!status.value;
+    // The cloud sits level with the middle of the first text line, whose height grows with the font.
+    const cloudTop = Math.max(0, (STATUS_LINE * fontScale - 16) / 2);
+    return (
+      <View style={styles.stack}>
+        <View style={styles.leadRow} onLayout={(e) => { leadRoom.current = e.nativeEvent.layout.width - (status.cloud ? 16 + spacing.xs : 0); }}>
+          {status.cloud ? (
+            <View style={[styles.cloud, { marginTop: cloudTop }]}>
+              <PixelIcon name="cloud" size={16} color={colors.textMuted} />
+            </View>
+          ) : null}
+          {/* Non-breaking spaces keep the percent with the last word of the phrase. When even those two do not fit on one
+              line, the percent takes its own line and the dot goes, so no line starts or ends with a dot. A time that fits
+              alone does the same: "8 min left" and "10 min left" then take as many lines, and the card keeps its height. */}
+          <Text
+            style={[styles.text, styles.leadText, { color }]}
+            onTextLayout={
+              status.pct && !pctBelow
+                ? (e) => {
+                    const { lines } = e.nativeEvent;
+                    if (lines.length < 2) return;
+                    const last = lines[lines.length - 1].text.trim();
+                    const first = lines[0].text.trim();
+                    const leadWidth = (lines[0].width / Math.max(1, first.length)) * status.lead.length;
+                    const timeFitsAlone = /\d/.test(status.lead) && leadWidth < leadRoom.current;
+                    if (last === status.pct || last.startsWith('·') || timeFitsAlone) setPctBelowFor(pctKey);
+                  }
+                : undefined
+            }
+          >
+            {status.pct ? `${status.lead}${pctBelow ? '\n' : '\xA0·\xA0'}${status.pct}` : status.lead}
+          </Text>
+        </View>
+        {status.value ? (
+          <View style={styles.valueRow}>
+            {hasAmount ? (
+              <View style={styles.amountGroup}>
+                <Text style={[styles.text, styles.amountText, { color: colors.textMuted }]}>{status.amount}</Text>
+                {/* The dot only joins the two on one line: it keeps its room but hides when the speed wraps below. Its own
+                    Text, because a colour change inside a longer text did not redraw. */}
+                <Text style={[styles.text, { color: colors.textMuted, opacity: wrapped ? 0 : 1 }]}>{'\xA0·\xA0'}</Text>
+              </View>
+            ) : null}
+            <View
+              style={[styles.speedGroup, chars > 0 && !status.amount ? { minWidth: slotWidth } : null]}
+              onLayout={(e) => setWrapped(e.nativeEvent.layout.y > 0.5)}
+            >
+              {status.bolt ? <View style={styles.bolt}><BoltGlyph /></View> : null}
+              <View style={status.amount && chars > 0 ? { minWidth: slotWidth - boltW, flexShrink: 1 } : styles.speedText}>
+                <Text style={[styles.text, { color }]}>{status.value}</Text>
+              </View>
+              {overlay}
+            </View>
+          </View>
+        ) : (
+          // No value: the line keeps its height, so a card does not jump when one appears.
+          <Text style={styles.text}>{'\xA0'}</Text>
+        )}
+      </View>
+    );
+  }
   return (
     <View style={styles.row}>
       <View style={styles.left}>
@@ -94,6 +166,15 @@ const makeStyles = () =>
     cloud: { marginRight: spacing.xs },
     bolt: { marginRight: spacing.xs },
     lead: { flexShrink: 1 },
+    // Stacked (large font): phrase and percent first, then the amount and the speed, all left-aligned in the text column.
+    stack: { minHeight: STATUS_LINE },
+    leadRow: { flexDirection: 'row', alignItems: 'flex-start' },
+    leadText: { flexShrink: 1, textAlign: 'left' },
+    valueRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' },
+    amountGroup: { flexShrink: 1, maxWidth: '100%', flexDirection: 'row', alignItems: 'flex-start' },
+    amountText: { flexShrink: 1, textAlign: 'left' },
+    speedGroup: { flexShrink: 1, maxWidth: '100%', flexDirection: 'row', alignItems: 'flex-start' },
+    speedText: { flexShrink: 1 },
     pct: { flexShrink: 0 },
     slot: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
     value: { textAlign: 'right' },
