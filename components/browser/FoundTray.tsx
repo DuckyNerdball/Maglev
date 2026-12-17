@@ -55,6 +55,8 @@ function Row({
   const { probeStream } = useMaglevEngine();
   const [thumbFailed, setThumbFailed] = useState(false);
   const installer = isInstaller(item);
+  // While ticking, a stream can't be ticked (it is saved from its own sheet): it stays dimmed and says so.
+  const unavailable = selecting && !canSelect(item);
   const probed = useFoundSize(item, userAgent, probeStream);
   const detail = foundDetail({ ...item, height: item.height ?? probed.height });
   const sizeText = foundSizeLabel(probed);
@@ -69,12 +71,12 @@ function Row({
         accessibilityRole="button"
         accessibilityLabel={`${item.name}, ${meta}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
         accessibilityHint={selecting ? undefined : 'Long-press to select several files'}
-        accessibilityState={selecting ? { checked } : undefined}
-        style={styles.row}
+        accessibilityState={selecting ? (unavailable ? { disabled: true } : { checked }) : undefined}
+        style={[styles.row, unavailable && styles.rowUnavailable]}
         containerStyle={styles.rowMain}
       >
         <View style={[styles.thumb, selecting && checked && styles.thumbChecked]}>
-          {selecting ? (
+          {selecting && !unavailable ? (
             <PixelIcon name={checked ? 'check' : 'checkbox-empty'} size={20} color={checked ? colors.accent : colors.textMuted} />
           ) : item.kind === 'image' && !thumbFailed ? (
             <Image source={{ uri: item.url }} style={styles.thumbImage} resizeMode="cover" onError={() => setThumbFailed(true)} />
@@ -162,6 +164,7 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const selecting = picked != null;
   const pickedItems = useMemo(() => (picked ? shown.filter((i) => picked.has(i.id)) : []), [picked, shown]);
+  const selectable = useMemo(() => shown.filter(canSelect).length, [shown]);
   const everything = picked != null && allSelected(picked, shown);
   const stopSelecting = () => setPicked(null);
   const close = () => {
@@ -237,6 +240,17 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
                 <Chip key={f} role="radio" label={FILTER_LABEL[f]} count={counts[f]} selected={f === active} onPress={() => setChoice({ key: pageKey, filter: f })} />
               ))}
             </ScrollView>
+            {selectable >= 2 ? (
+              <PressableScale
+                onPress={() => setPicked(new Set())}
+                haptic="select"
+                accessibilityRole="button"
+                accessibilityLabel={foundTray.selectLabel}
+                style={styles.clear}
+              >
+                <Text style={styles.selectText}>{foundTray.select}</Text>
+              </PressableScale>
+            ) : null}
             <PressableScale
               onPress={onClear}
               haptic="select"
@@ -323,6 +337,7 @@ const makeStyles = (c: ThemeColors) =>
     selectBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingBottom: spacing.sm },
     selectButton: { minWidth: touch.min, minHeight: touch.min, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center' },
     selectText: { ...type.mono, fontSize: type.size.md, color: c.accent },
+    rowUnavailable: { opacity: 0.45 },
     selectSpacer: { flex: 1 },
     capNote: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, paddingBottom: spacing.sm },
     hidden: { display: 'none' },
