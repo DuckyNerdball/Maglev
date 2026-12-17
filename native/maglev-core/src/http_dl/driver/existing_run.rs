@@ -54,6 +54,11 @@ impl Downloads {
         }) else {
             return Inspect::Fresh;
         };
+        // Another download of the list has this name: its part and record are its own, and this one gets a free name.
+        let taken = self.inner.lock().records.values().any(|r| r.id != id && r.name == wanted && Path::new(&r.folder) == folder);
+        if taken {
+            return Inspect::Fresh;
+        }
         let origin = video.as_ref().and_then(|v| v.sidecar_origin());
         let final_link = safe_url(&reply.final_url);
         let part = part_path(&folder, wanted);
@@ -63,7 +68,8 @@ impl Downloads {
             // A split download has holes between its parts: its bytes are summed, and the file must reach the end of
             // the last range it claims.
             let held = side.held();
-            let (last_start, last_end) = complete_ranges(&side.segments).last().copied().unwrap_or((0, 0));
+            let ranges = complete_ranges(&side.segments);
+            let last_end = ranges.last().map(|r| r.1).unwrap_or(0);
             let len = part.metadata().map(|m| m.len()).unwrap_or(0);
             // A stream record of the same video is a different layout, never a single file's offset.
             if same_link && side.stream.is_none() && held > 0 && len >= last_end && side.total == reply.info.size {
@@ -71,13 +77,14 @@ impl Downloads {
                     return Inspect::Adopt;
                 }
                 // A video's media link is signed anew on every read, so its validator may differ: the last bytes of
-                // the last finished range are compared with the new link instead. Two links without a validator prove
+                // the longest finished range are compared with the new link instead. Two links without a validator prove
                 // nothing either.
                 let ok = if side.validator.is_some() && side.validator == reply.info.validator {
                     true
                 } else {
-                    let n = (last_end - last_start).min(existing::SAMPLE_LEN);
-                    let off = last_end - n;
+                    let (lo, hi) = ranges.iter().copied().max_by_key(|(lo, hi)| hi - lo).unwrap_or((0, 0));
+                    let n = (hi - lo).min(existing::SAMPLE_LEN);
+                    let off = hi - n;
                     match (fetch_slice(client, &url, auth.as_ref(), &hdrs, off, n).await, read_local(&part, off, n)) {
                         (Some(a), Ok(b)) => a == b,
                         _ => false,
