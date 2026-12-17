@@ -169,11 +169,15 @@ object PageFileName {
         "video/mp4" to "mp4", "video/webm" to "webm",
     )
 
-    /** A safe file name: no folders, no control characters, at most 120 characters. Blank when nothing is left. */
+    /** Characters that don't show: controls, zero-width ones and text direction marks. They can hide a file's real ending. */
+    private fun invisible(c: Char): Boolean = c.isISOControl() || c.code in 0x200B..0x200F || c.code in 0x202A..0x202E ||
+        c.code in 0x2060..0x2064 || c.code in 0x2066..0x2069 || c.code == 0xFEFF
+
+    /** A safe file name: no folders, nothing invisible, at most 120 characters. Blank when nothing is left. */
     fun clean(raw: String?): String {
         if (raw == null) return ""
         val base = raw.substringAfterLast('/').substringAfterLast('\\')
-        val kept = base.filter { it.code >= 32 && it.code != 127 && it !in "<>:\"|?*" }.trim().trim('.')
+        val kept = base.filter { !invisible(it) && it !in "<>:\"|?*" }.trim().trim('.')
         return if (kept.length > 120) kept.take(120).trim() else kept
     }
 
