@@ -133,7 +133,7 @@ export function PressableScale({
         if (haptic) buzz(haptic);
       }}
     >
-      <Animated.View style={[inner, fillStyle(outer), animated]}>{children}</Animated.View>
+      <Animated.View style={[inner, fillStyle({ ...outer, ...StyleSheet.flatten(containerStyle) }), animated]}>{children}</Animated.View>
     </Pressable>
   );
 }
