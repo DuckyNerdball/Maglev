@@ -44,10 +44,10 @@ export function SegmentedControl<T extends string>({
   // so a new width is the cue to try the row again.
   const labelsKey = options.map((o) => o.label).join('|');
   useEffect(() => setStack(false), [fontScale, labelsKey]);
-  const width = useRef(0);
+  const width = useRef<number | null>(null);
   const onLayout = (e: LayoutChangeEvent) => {
     const w = Math.round(e.nativeEvent.layout.width);
-    if (width.current && w !== width.current) setStack(false);
+    if (width.current !== null && w !== width.current) setStack(false);
     width.current = w;
   };
   return (
