@@ -2922,10 +2922,12 @@ object EngineHost {
                 val config = savedConfig()
                 val direct = config != null && (config["proxy_url"] as? String).isNullOrBlank()
                 for (p in pending) {
+                    val feedUrl = feedUrls[p.feedId]
                     // An outside feed may not name a host that turns out to be on the user's own network. Literal addresses
                     // were already left out by FeedWorker; a name is looked up only with no proxy to reach past.
-                    if (direct && !OwnNetwork.isOwnLink(p.source, false) && OwnNetwork.isOwnLink(p.source, true) &&
-                        !OwnNetwork.isOwnLink(feedUrls[p.feedId].orEmpty(), true)
+                    // A match whose feed was removed since has nothing to compare with and is added as before.
+                    if (feedUrl != null && direct && !OwnNetwork.isOwnLink(p.source, false) && OwnNetwork.isOwnLink(p.source, true) &&
+                        !OwnNetwork.isOwnLink(feedUrl, true)
                     ) {
                         Log.w(TAG, "feed match skipped: an outside feed pointed at the own network")
                         done.add(p)
