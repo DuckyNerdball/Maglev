@@ -9,6 +9,7 @@ import { banners, copiedCopy, mobileDataLine, notices, streamSheet } from '../..
 import { useCopied } from '../motion';
 import { probeErrorView } from '../../utils/downloadCopy';
 import { useDownloadAdmission } from '../../utils/useDownloadAdmission';
+import { duplicateNotice } from '../../utils/duplicateNotice';
 import { NoSpaceBanner } from '../add/NoSpaceBanner';
 import { hostOf } from '../../utils/browserUrl';
 import { Banner, Button, LoadingDots, MorphButton, RadioCard, TextField, useMorphSettle } from '../ui';
@@ -210,7 +211,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
       }
       if (res.code === 'DUPLICATE') {
         (onStarted ?? onClose)();
-        afterSheetCloses(() => showNotice({ message: notices.addDownload.duplicate }));
+        afterSheetCloses(() => showNotice(duplicateNotice(res.id)));
         return;
       }
       haptic('fail');

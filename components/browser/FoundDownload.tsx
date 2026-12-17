@@ -9,6 +9,7 @@ import { haptic } from '../../constants/haptics';
 import { banners, foundTray, mobileDataLine, notices } from '../../constants/copy';
 import { probeErrorView } from '../../utils/downloadCopy';
 import { useDownloadAdmission } from '../../utils/useDownloadAdmission';
+import { duplicateNotice } from '../../utils/duplicateNotice';
 import { NoSpaceBanner } from '../add/NoSpaceBanner';
 import { hostOf } from '../../utils/browserUrl';
 import { buildDownloadHeaders } from './downloadHeaders';
@@ -268,7 +269,7 @@ export function FoundDownloadSheet({
       }
       if (res.code === 'DUPLICATE') {
         onClose();
-        afterSheetCloses(() => showNotice({ message: notices.addDownload.duplicate }));
+        afterSheetCloses(() => showNotice(duplicateNotice(res.id)));
         return;
       }
       haptic('fail');

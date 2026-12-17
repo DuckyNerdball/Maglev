@@ -16,6 +16,7 @@ import type { DownloadOptions, FoundItem, VideoSitePeek } from 'maglev-engine';
 import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, ProgressBar, RadioCard, Screen, TextField, useMorphSettle } from '../components/ui';
 import { openBugReport } from '../utils/update/reportBug';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
+import { duplicateNotice } from '../utils/duplicateNotice';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { actionRoute, probeErrorView } from '../utils/downloadCopy';
 import { banners, empty, mobileDataLine, notices, recognisedCopy } from '../constants/copy';
@@ -576,7 +577,7 @@ export default function AddDownloadScreen() {
         return;
       }
       if (res.code === 'DUPLICATE') {
-        showNotice({ message: notices.addDownload.duplicate });
+        showNotice(duplicateNotice(res.id));
         router.dismissTo('/');
         return;
       }
@@ -657,7 +658,7 @@ export default function AddDownloadScreen() {
         return;
       }
       if (res.code === 'DUPLICATE') {
-        showNotice({ message: notices.addDownload.duplicate });
+        showNotice(duplicateNotice(res.id));
         router.dismissTo('/');
         return;
       }
