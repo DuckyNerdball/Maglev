@@ -600,7 +600,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         privateFallbackHosts.clear()
         if (destroyed) return
         if (value) {
-            if (restoreTried || webView.url != null) rebuildForPrivacy() else applyPrivate(webView)
+            if (restoreTried || webView.url != null) {
+                rebuildForPrivacy()
+            } else {
+                applyPrivate(webView)
+                // configureWebView watched the Default profile before this; the private profile needs its own check.
+                watchServiceWorkers(webView)
+            }
         } else {
             val hadProfile = profileName != null
             releasePrivacy()
