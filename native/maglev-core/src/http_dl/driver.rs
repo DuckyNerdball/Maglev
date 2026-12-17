@@ -619,6 +619,12 @@ pub(super) fn sidecar_url(rec: &DlRecord) -> String {
     }
 }
 
+/// The video mark a resume record carries (see `Sidecar::origin`), so a later add of the same video and quality can
+/// continue the partial file. None for a plain link.
+pub(super) fn sidecar_origin(rec: &DlRecord) -> Option<String> {
+    rec.video.as_ref().and_then(|v| v.sidecar_origin())
+}
+
 /// `scheme://host[:port]/` of a link, for a link whose whole path is a secret.
 pub(super) fn origin_only(url: &str) -> String {
     match reqwest::Url::parse(url) {
@@ -777,7 +783,7 @@ fn write_record_sidecar(rec: &DlRecord, live: &Live) {
         return;
     }
     let path = sidecar_path(Path::new(&rec.folder), &rec.name);
-    let mut sc = Sidecar::new(&sidecar_url(rec), &rec.name, rec.size, rec.validator.clone());
+    let mut sc = Sidecar::new(&sidecar_url(rec), &rec.name, rec.size, rec.validator.clone()).with_origin(sidecar_origin(rec));
     match &live.parts {
         Some(p) => sc.segments = p.snapshot(),
         None => match single_pos_to_write(Sidecar::load(&path).as_ref(), rec.held) {

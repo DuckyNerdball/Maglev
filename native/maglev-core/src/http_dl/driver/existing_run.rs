@@ -62,7 +62,8 @@ impl Downloads {
             let same_link = links.iter().chain(std::iter::once(&final_link)).any(|l| may_adopt(&side, l, origin.as_deref()));
             let held = side.resume_offset();
             let len = part.metadata().map(|m| m.len()).unwrap_or(0);
-            if same_link && held > 0 && len >= held && side.total == reply.info.size {
+            // A stream record of the same video is a different layout, never a single file's offset.
+            if same_link && side.stream.is_none() && held > 0 && len >= held && side.total == reply.info.size {
                 if origin.is_none() {
                     return Inspect::Adopt;
                 }

@@ -675,9 +675,9 @@ impl Downloads {
     /// Creates the folder, decides whether the part file can be continued and opens it.
     /// `Err` carries the event to feed the machine.
     fn prepare_part(self: &Arc<Self>, id: &str) -> Result<(File, u64), Event> {
-        let (folder, name, total, validator, resumable, url) = self
+        let (folder, name, total, validator, resumable, url, origin) = self
             .update(id, |r, _| {
-                (PathBuf::from(&r.folder), r.name.clone(), r.size, r.validator.clone(), r.resumable, sidecar_url(r))
+                (PathBuf::from(&r.folder), r.name.clone(), r.size, r.validator.clone(), r.resumable, sidecar_url(r), sidecar_origin(r))
             })
             .ok_or(Event::Transient { attempts: MAX_ATTEMPTS })?;
         std::fs::create_dir_all(&folder).map_err(|e| io_event(&e, 0))?;
@@ -713,7 +713,7 @@ impl Downloads {
             }
         }
         if can_resume(resumable, validator.as_deref(), total) {
-            let mut sc = Sidecar::new(&url, &name, total, validator);
+            let mut sc = Sidecar::new(&url, &name, total, validator).with_origin(origin);
             sc.set_single_pos(held);
             // Skipped when the download was removed meanwhile (see `flush_side`).
             let guard = self.inner.lock();
@@ -806,13 +806,13 @@ impl Downloads {
         let mut report_pos = wb.received();
         let mut bps_smooth: f64 = 0.0;
         let mut limit = self.update(id, |r, _| r.down_limit_bps).unwrap_or(0);
-        let (name, folder, url, validator, resumable) = match self.update(id, |r, _| {
-            (r.name.clone(), PathBuf::from(&r.folder), sidecar_url(r), r.validator.clone(), r.resumable)
+        let (name, folder, url, validator, resumable, origin) = match self.update(id, |r, _| {
+            (r.name.clone(), PathBuf::from(&r.folder), sidecar_url(r), r.validator.clone(), r.resumable, sidecar_origin(r))
         }) {
             Some(x) => x,
             None => return Streamed::Stopped,
         };
-        let mut side = Sidecar::new(&url, &name, total, validator);
+        let mut side = Sidecar::new(&url, &name, total, validator).with_origin(origin);
         let side_path = sidecar_path(&folder, &name);
         let mut last_space = Instant::now();
         // The stall rule: the client's read timeout alone lets a server that sends one byte

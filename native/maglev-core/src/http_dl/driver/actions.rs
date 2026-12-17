@@ -587,7 +587,7 @@ impl Downloads {
                 // A resume trusts the record on disk only when its validator is the link's own (or both have none), so
                 // the bytes the overlap vouched for are recorded under the new validator, split layout and all.
                 let folder = PathBuf::from(&rec.folder);
-                let mut sc = Sidecar::new(&reply.final_url, &rec.name, rec.size, rec.validator.clone());
+                let mut sc = Sidecar::new(&reply.final_url, &rec.name, rec.size, rec.validator.clone()).with_origin(sidecar_origin(rec));
                 sc.segments = p.segments.clone();
                 let _ = sc.save(&sidecar_path(&folder, &rec.name));
             }
