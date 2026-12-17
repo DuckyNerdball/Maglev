@@ -139,6 +139,6 @@ const makeStyles = (c: ThemeColors) =>
     recT: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     recV: { ...type.mono, fontSize: type.size.base, color: c.text, fontVariant: ['tabular-nums'] },
     group: { marginTop: spacing.md },
-    qh: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    qh: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm, justifyContent: 'space-between', alignItems: 'center' },
     bold: { ...type.bodyStrong, color: c.text },
   });

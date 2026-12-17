@@ -415,7 +415,8 @@ export function PixelCity({ kind, buckets, busiest, selected, minIndex, peakHour
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     train: { position: 'absolute', left: 0 },
-    axis: { height: 16, marginTop: 2 },
-    axisText: { ...typeTokens.mono, position: 'absolute', top: 0, fontSize: type.size.xs, lineHeight: 14, color: c.textMuted },
+    axis: { height: 20, marginTop: 2 },
+    // No lineHeight: it grows with the full font size while the capped text does not, which pushed the labels onto the divider.
+    axisText: { ...typeTokens.mono, position: 'absolute', top: 0, fontSize: type.size.xs, color: c.textMuted },
     centre: { width: 32, textAlign: 'center' },
   });

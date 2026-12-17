@@ -89,7 +89,7 @@ export function StatCard({ title, onPress, value, pre, sub, picture, box = 'half
       {full ? null : (
         <View style={s.subRow}>
           {typeof sub === 'string' ? (
-            <Text style={s.sub} numberOfLines={1}>
+            <Text style={s.sub} numberOfLines={2}>
               {sub}
             </Text>
           ) : (
