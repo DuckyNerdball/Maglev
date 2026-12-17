@@ -6,6 +6,7 @@ import { ThemeColors, spacing, type } from '../../constants/theme';
 import { IconButton } from './IconButton';
 import { ScreenTitleTrace } from '../debug/UiTraceHost';
 import { uiTraceOn } from '../../utils/debug/uiTrace';
+import { useKeyboardInset } from '../assistant/useKeyboardInset';
 
 export interface ScreenProps {
   /** Leave it out to keep back and actions with no title, when the screen shows its own heading. */
@@ -55,6 +56,8 @@ export function Screen({
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const hasHeader = !!title || !!onBack || !!actions;
+  // Edge-to-edge Android does not resize for the keyboard: a scrolling screen shrinks by what the keyboard covers, so its last field and button stay reachable.
+  const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   return (
     <SafeAreaView style={styles.root} edges={edges} testID={testID}>
       {uiTraceOn() ? <ScreenTitleTrace title={title} /> : null}
@@ -74,9 +77,11 @@ export function Screen({
         </View>
       ) : null}
       {scroll ? (
-        <ScrollView style={styles.fill} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
+        <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
+          <ScrollView style={styles.fill} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+        </View>
       ) : (
         <View style={[styles.fill, contentStyle]}>{children}</View>
       )}
