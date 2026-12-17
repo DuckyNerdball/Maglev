@@ -272,11 +272,16 @@ export default function SearchScreen() {
   // Keyed by the ids, not the array: telemetry ticks every second, and a new Set would re-render every row.
   const inListKey = useMemo(() => telemetry.torrents.map((t) => t.id.toLowerCase()).join(','), [telemetry.torrents]);
   const inList = useMemo(() => new Set(inListKey ? inListKey.split(',') : []), [inListKey]);
-  // A row shows as added only once the torrent is in Transfers, never while its Add torrent screen is still open.
-  const isAdded = useCallback((infoHash: string) => inList.has(infoHash.toLowerCase()), [inList]);
-
   // Magnets fetched from a detail page, by info hash, so Share, Copy and Add never fetch the same result twice.
   const resolvedMagnets = useRef(new Map<string, string>());
+  // A row shows as added only once the torrent is in Transfers, never while its Add torrent screen is still open.
+  const isAdded = useCallback((infoHash: string) => {
+    if (inList.has(infoHash.toLowerCase())) return true;
+    // A result whose magnet sits on its detail page carries a stand-in key: its real hash is in the magnet read for it.
+    const magnet = resolvedMagnets.current.get(infoHash);
+    const real = magnet ? infoHashFromMagnet(magnet) : null;
+    return real ? inList.has(real.toLowerCase()) : false;
+  }, [inList]);
   const previewRef = useRef<MergedResult | null>(null);
   previewRef.current = preview;
   const getShareLink = useCallback(async (signal: AbortSignal): Promise<string> => {
