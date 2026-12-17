@@ -109,11 +109,10 @@ function nameLinesStore(key: string) {
     };
   };
   const use = (): [NameLines, typeof set] => [useSyncExternalStore(subscribe, get, get), set];
-  return { get, set, use };
+  return { set, use };
 }
 
 const transferLines = nameLinesStore(NAME_LINES_KEY);
-export const getTransferNameLines = transferLines.get;
 export const setTransferNameLines = transferLines.set;
 /** The live value plus its setter; every card and the Appearance row share it, so a change applies at once. */
 export const useTransferNameLines = transferLines.use;
@@ -122,7 +121,6 @@ export const useTransferNameLines = transferLines.use;
 
 /** Lines a file or folder name can use in the add, detail and debrid file lists. Same choices as the cards; default 2. */
 const fileLines = nameLinesStore('maglev.files.nameLines.v1');
-export const getFileNameLines = fileLines.get;
 export const setFileNameLines = fileLines.set;
 export const useFileNameLines = fileLines.use;
 
