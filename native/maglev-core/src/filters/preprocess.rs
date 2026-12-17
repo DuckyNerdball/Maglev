@@ -29,6 +29,7 @@ pub fn eval_condition(expr: &str) -> bool {
     let mut p = Parser {
         tokens: &tokens,
         pos: 0,
+        depth: 0,
     };
     match p.or() {
         Some(v) if p.pos == tokens.len() => v,
@@ -91,9 +92,14 @@ fn tokenize(s: &str) -> Vec<Tok> {
     out
 }
 
+/// How many `!` or `(` may nest. A hostile custom list can be up to 10 MB of them, and each level
+/// recurses, so without a cap the parser overflows the stack and kills the app. Real lists nest two or three.
+const MAX_DEPTH: u32 = 32;
+
 struct Parser<'a> {
     tokens: &'a [Tok],
     pos: usize,
+    depth: u32,
 }
 
 impl Parser<'_> {
@@ -118,6 +124,17 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> Option<bool> {
+        // Too deep reads as unreadable, so the condition is false like any other it can't read.
+        if self.depth >= MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let v = self.unary_inner();
+        self.depth -= 1;
+        v
+    }
+
+    fn unary_inner(&mut self) -> Option<bool> {
         match self.tokens.get(self.pos)? {
             Tok::Not => {
                 self.pos += 1;
