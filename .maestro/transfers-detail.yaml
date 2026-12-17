@@ -33,8 +33,9 @@ name: transfers-detail
 - tapOn:
     text: ".*, [0-9.]+ [KMGT]?B, [0-9]+ percent, .*"
     index: 0
-- assertVisible: "File priority"
-# Priority sheet title for one file: app/torrent/[id].tsx:974
+# A finished file opens its actions sheet (Remove file at the bottom); an unfinished one opens the priority sheet.
+- assertVisible: "File priority|Remove file"
+# Priority sheet title for one file: app/torrent/[id].tsx; Remove file: components/detail/sheets.tsx
 - tapOn: "Close"
 # Sheet close: components/ui/Sheet.tsx:164
 - tapOn: "Go back"
