@@ -121,8 +121,7 @@ export const useTransferNameLines = transferLines.use;
 // ---- Name lines in a torrent's file lists ----
 
 /** Lines a file or folder name can use in the add, detail and debrid file lists. Same choices as the cards; default 2. */
-const FILE_NAME_LINES_KEY = 'maglev.files.nameLines.v1';
-const fileLines = nameLinesStore(FILE_NAME_LINES_KEY);
+const fileLines = nameLinesStore('maglev.files.nameLines.v1');
 export const getFileNameLines = fileLines.get;
 export const setFileNameLines = fileLines.set;
 export const useFileNameLines = fileLines.use;
