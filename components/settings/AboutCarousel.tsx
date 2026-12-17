@@ -121,7 +121,7 @@ export function AboutCarousel({ onSupport }: { onSupport: () => void }) {
         {Array.from({ length: COUNT }, (_, i) => (
           <Pressable
             key={i}
-            style={s.hit}
+            style={[s.hit, i === 0 ? s.hitFirst : s.hitLast]}
             onPress={() => goTo(i)}
             accessibilityRole="button"
             accessibilityLabel={copy.show(i + 1, COUNT, i === 0 ? copy.starName : copy.supportName)}
@@ -152,9 +152,11 @@ const makeStyles = (c: ThemeColors) =>
     // Each 8 px square sits in a 44 px touch box whose top edge is the ticket's bottom edge, so it never covers the
     // ticket. The squares stay 12 px under the tickets as before. The box's lower part reaches into the page gap below
     // (empty space), up to the next element, so the page grows by only touch.min - 8 - spacing.md - spacing.lg px.
-    // Two boxes side by side are 88 px wide, so the squares sit 36 px apart instead of 8.
+    // Each square sits at the inner side of its box, so the two stay 8 px apart.
     controls: { flexDirection: 'row', justifyContent: 'center' },
-    hit: { width: touch.min, height: touch.min, alignItems: 'center', paddingTop: spacing.md },
+    hit: { width: touch.min, height: touch.min, paddingHorizontal: spacing.xs, paddingTop: spacing.md },
+    hitFirst: { alignItems: 'flex-end' },
+    hitLast: { alignItems: 'flex-start' },
     square: { width: 8, height: 8, borderWidth: 1, borderColor: c.textMuted },
     squareOn: { backgroundColor: c.accent, borderColor: c.accent },
   });

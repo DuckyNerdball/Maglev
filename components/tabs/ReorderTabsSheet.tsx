@@ -53,7 +53,7 @@ export function ReorderTabsSheet({
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     list: { paddingBottom: spacing.lg },
-    row: { flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingHorizontal: spacing.lg, gap: spacing.xs },
+    row: { flexDirection: 'row', alignItems: 'center', minHeight: 64, gap: spacing.xs },
     text: { flex: 1, paddingVertical: spacing.sm },
     title: { ...type.body, fontSize: type.size.lg, color: c.text },
     subtitle: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: 2 },
