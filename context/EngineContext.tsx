@@ -1029,7 +1029,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     [nameOf, sendTap, showNotice, showHeldNotice]
   );
+  // Goes up with every Pause all, so a Start all still working through its rows stops there.
+  const pauseAlls = useRef(0);
   const pauseAll = useCallback(async () => {
+    pauseAlls.current++;
     const ids = liveRef.current.torrents
       .filter((t) => (t.state === 'DOWNLOADING' || t.state === 'SEEDING' || t.state === 'QUEUED') && !pendingRef.current[t.id])
       .map((t) => t.id);
@@ -1058,8 +1061,11 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let failed = 0;
       let held = 0;
       let heldForOthers = 0;
+      const pausesBefore = pauseAlls.current;
       // One at a time: the engine hands out its free slots in the order the starts come in.
       for (const row of rows) {
+        // Pause all was tapped meanwhile: the rows left stay Not started, and the pause needs no notice from here.
+        if (pauseAlls.current !== pausesBefore) return;
         // Removed while Start all was running: it is only hidden until Undo ends, so a start would still run it.
         const leaving = pendingRemoval.current;
         if (leaving && (row.kind === 'torrent' ? leaving.ids : leaving.downloadIds).includes(row.id)) continue;
