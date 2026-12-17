@@ -5,6 +5,7 @@ import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme
 import { folderViewCopy as copy } from '../../constants/copy';
 import { formatBytes } from '../../constants/format';
 import type { TickState } from '../../utils/fileTree';
+import { fileNameTextProps, useFileNameLines } from '../../utils/prefs/transfers';
 import { PixelIcon } from '../PixelIcon';
 import { PressableScale, ProgressBar } from '../ui';
 import { ArrivalSlide } from '../ui/ArrivalSlide';
@@ -63,6 +64,7 @@ function FolderRowBase({
 }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [nameLines] = useFileNameLines();
   const skipped = skippedProp ?? state === 'none';
   return (
     <ArrivalSlide index={arrivalIndex}>
@@ -80,7 +82,7 @@ function FolderRowBase({
           >
             <PixelIcon name="folder" size={20} color={skipped ? colors.textFaint : colors.textMuted} />
             <View style={styles.body}>
-              <Text style={[styles.name, skipped && styles.nameOff]} numberOfLines={1} ellipsizeMode="middle">
+              <Text style={[styles.name, skipped && styles.nameOff]} {...fileNameTextProps(nameLines)}>
                 {name}
               </Text>
               <Text style={styles.line} numberOfLines={1}>

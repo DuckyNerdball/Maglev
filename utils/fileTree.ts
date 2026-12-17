@@ -278,7 +278,8 @@ export function buildView<T extends TreeFile>(tree: FileTree<T>, opts: FileViewO
   for (const f of queried) counts[metaOf(f).kind]++;
   const matched = opts.show ? queried.filter((f) => metaOf(f).kind === opts.show) : queried;
   const filtering = q.length > 0 || opts.show !== null;
-  const labelOf = (f: T) => (tree.hasFolders ? tree.rel.get(f.index) ?? f.path : f.path);
+  // Never the one top folder: the same words before every file would push out the part that tells them apart.
+  const labelOf = (f: T) => tree.rel.get(f.index) ?? f.path;
 
   const searching = q.length > 0;
   if (searching || !tree.hasFolders) {

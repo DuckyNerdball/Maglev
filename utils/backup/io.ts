@@ -21,7 +21,7 @@ import { setListsAutoCheck } from '../lists';
 import { updateLinkDownloadPrefs, normalizeDownloadParts, normalizeStreamChunks } from '../prefs/linkDownloads';
 import { setStatsPrefs, normalizeStatsPrefs } from '../stats/prefs';
 import { setCatchCopiedLinks } from '../prefs/clipboard';
-import { saveTransferSort, setTransferNameLines, normalizeNameLines, SORT_KEYS } from '../prefs/transfers';
+import { saveTransferSort, setFileNameLines, setTransferNameLines, normalizeNameLines, SORT_KEYS } from '../prefs/transfers';
 import { openSubtitlesPrefs } from '../subtitles/opensubtitlesApp';
 import { importWatches } from '../watch/store';
 import { assistantPrefs } from '../prefs/assistantApp';
@@ -206,6 +206,9 @@ export function applyPref(key: PrefKey, value: unknown): void {
       return;
     case PREF_KEYS.transfersNameLines:
       if (isPlainObject(value)) setTransferNameLines(normalizeNameLines(value.lines));
+      return;
+    case PREF_KEYS.filesNameLines:
+      if (isPlainObject(value)) setFileNameLines(normalizeNameLines(value.lines));
       return;
     case PREF_KEYS.watch:
       importWatches(value);

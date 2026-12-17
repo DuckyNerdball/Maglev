@@ -5,6 +5,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { fileGlyph } from '../../utils/fileKind';
+import { fileNameTextProps, useFileNameLines } from '../../utils/prefs/transfers';
 import { PixelIcon } from '../PixelIcon';
 import { PressableScale, ProgressBar } from '../ui';
 import { Checkbox } from './Checkbox';
@@ -34,6 +35,7 @@ interface Props {
 function FileListRowBase({ file, label = file.path, selecting, selected, hasActions, paused = false, missing = false, onPress, onLongPress, onOpenActions }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [nameLines] = useFileNameLines();
   const skipped = file.priority === 'skip';
   const done = file.length > 0 && file.progressBytes >= file.length;
   const frac = file.length > 0 ? Math.min(1, file.progressBytes / file.length) : 0;
@@ -62,7 +64,7 @@ function FileListRowBase({ file, label = file.path, selecting, selected, hasActi
           </View>
         )}
         <View style={styles.main}>
-          <Text style={[styles.name, skipped && styles.nameSkipped]} numberOfLines={1} ellipsizeMode="middle">
+          <Text style={[styles.name, skipped && styles.nameSkipped]} {...fileNameTextProps(nameLines)}>
             {label}
           </Text>
           <Text style={styles.meta} numberOfLines={1}>

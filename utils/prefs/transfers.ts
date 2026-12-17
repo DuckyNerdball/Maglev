@@ -88,30 +88,47 @@ export function normalizeNameLines(raw: unknown): NameLines {
   return n === 0 || n === 1 || n === 2 || n === 3 ? n : DEFAULT_NAME_LINES;
 }
 
-let nameLines: NameLines | null = null;
-const nameLineListeners = new Set<() => void>();
-
-export function getTransferNameLines(): NameLines {
-  if (nameLines === null) nameLines = normalizeNameLines(kvGet(NAME_LINES_KEY));
-  return nameLines;
-}
-
-export function setTransferNameLines(next: NameLines): NameLines {
-  nameLines = normalizeNameLines(next);
-  kvSet(NAME_LINES_KEY, String(nameLines));
-  nameLineListeners.forEach((l) => l());
-  return nameLines;
-}
-
-function subscribeNameLines(l: () => void): () => void {
-  nameLineListeners.add(l);
-  return () => {
-    nameLineListeners.delete(l);
+/** One saved line count with a live hook; a list's rows and its settings chip share it, so a change applies at once. */
+function nameLinesStore(key: string) {
+  let value: NameLines | null = null;
+  const listeners = new Set<() => void>();
+  const get = (): NameLines => {
+    if (value === null) value = normalizeNameLines(kvGet(key));
+    return value;
   };
+  const set = (next: NameLines): NameLines => {
+    value = normalizeNameLines(next);
+    kvSet(key, String(value));
+    listeners.forEach((l) => l());
+    return value;
+  };
+  const subscribe = (l: () => void): (() => void) => {
+    listeners.add(l);
+    return () => {
+      listeners.delete(l);
+    };
+  };
+  const use = (): [NameLines, typeof set] => [useSyncExternalStore(subscribe, get, get), set];
+  return { set, use };
 }
 
+const transferLines = nameLinesStore(NAME_LINES_KEY);
+export const setTransferNameLines = transferLines.set;
 /** The live value plus its setter; every card and the Appearance row share it, so a change applies at once. */
-export function useTransferNameLines(): [NameLines, typeof setTransferNameLines] {
-  const value = useSyncExternalStore(subscribeNameLines, getTransferNameLines, getTransferNameLines);
-  return [value, setTransferNameLines];
+export const useTransferNameLines = transferLines.use;
+
+// ---- Name lines in a torrent's file lists ----
+
+/** Lines a file or folder name can use in the add, detail and debrid file lists. Same choices as the cards; default 2. */
+const fileLines = nameLinesStore('maglev.files.nameLines.v1');
+export const setFileNameLines = fileLines.set;
+export const useFileNameLines = fileLines.use;
+
+/**
+ * Text props for a file or folder name. One line keeps the middle ellipsis so the extension stays visible; two or three
+ * end in "…" at the tail; 0 shows the whole name.
+ */
+export function fileNameTextProps(lines: NameLines): { numberOfLines?: number; ellipsizeMode?: 'middle' | 'tail' } {
+  if (lines === 0) return {};
+  return { numberOfLines: lines, ellipsizeMode: lines === 1 ? 'middle' : 'tail' };
 }
