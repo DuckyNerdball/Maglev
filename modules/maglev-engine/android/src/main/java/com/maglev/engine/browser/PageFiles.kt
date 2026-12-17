@@ -227,8 +227,10 @@ object PageFileName {
                 out.write(Character.digit(s[i + 1], 16) * 16 + Character.digit(s[i + 2], 16))
                 i += 3
             } else {
-                out.write(c.toString().toByteArray(Charsets.UTF_8))
-                i++
+                // A whole character at a time: half of an emoji's pair would be written as "?".
+                val ch = String(Character.toChars(s.codePointAt(i)))
+                out.write(ch.toByteArray(Charsets.UTF_8))
+                i += ch.length
             }
         }
         return String(out.toByteArray(), Charsets.UTF_8)
