@@ -1341,7 +1341,10 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     view(id)?.forgetPage();
     initialUrls.delete(id);
     initialReferrers.delete(id);
+    // What the screen knew about the failed page goes too: the bar reads its address, lock and bookmark from there.
+    tabData.delete(id);
     tabs.update(id, { url: '', title: '' });
+    notifyTabData();
   };
 
   // The blocked page's ways out. Go back returns to the page before, or to the start page when there is none.

@@ -255,6 +255,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     // Cleared once the http page that replaced them is recorded.
     private val failedHttpsPending = mutableSetOf<String>()
     private var fallbackHttpPending: String? = null
+    // The https address whose try failed, until the next page starts. Its error page finishes like a real page would, and
+    // must be reported as failed so it never lands in History.
+    private var failedTryKey: String? = null
     // One timer per try, so a server that never answers https still falls back to http.
     private val upgradeTimeout = Runnable { onUpgradeTimeout() }
     // Which main-frame document the last tap vouches for. docEpoch changes with every new document.
@@ -938,6 +941,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         pageForgotten = true
     }
 
+    /** Is there a page to go back to? The error page of a failed https try is not one. */
+    private fun canStepBack(): Boolean = webView.canGoBack() && history.hasStopBehind()
+
     /** Loads the url prop the way its source says: a link through the link-tap refusals, a typed address as typed. */
     private fun loadRequested(url: String) {
         if (urlFromLink) loadFromLink(url) else loadTyped(url)
@@ -951,7 +957,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             exitFullscreen()
             return
         }
-        if (!webView.canGoBack()) return
+        if (!canStepBack()) return
         clearTypedLoad()
         cancelUpgrade()
         // Back steps over entries the page added without a tap, to the last one the user made.
@@ -1540,6 +1546,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         mainHandler.removeCallbacks(upgradeTimeout)
         failedHttpsPending.clear()
         fallbackHttpPending = null
+        failedTryKey = null
         if (!active) webView.onPause()
         loading = false
         progress = 0
@@ -1550,7 +1557,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     // region Events
 
     private fun emitPage() {
-        if (destroyed) return
+        // A forgotten page is on its way out: a late event would put its address back on the start page.
+        if (destroyed || pageForgotten) return
         val w = webView
         val url = w.url ?: ""
         curUrl = url
@@ -1568,13 +1576,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             mapOf(
                 "url" to url,
                 "title" to liveTitle,
-                "canGoBack" to (customView != null || w.canGoBack()),
+                "canGoBack" to (customView != null || canStepBack()),
                 "canGoForward" to w.canGoForward(),
                 "loading" to loading,
                 "progress" to progress,
                 "secure" to (url.startsWith("https://", ignoreCase = true) && sslRefusedUrl != url),
                 "sslRefused" to (sslRefusedUrl != null),
-                "loadFailed" to loadFailed,
+                "loadFailed" to (loadFailed || (failedTryKey != null && HttpsFirst.historyKey(url) == failedTryKey)),
                 "committed" to pageCommitted,
                 "userAgent" to w.settings.userAgentString,
                 "visitExempt" to (exemptSite != null),
@@ -1987,6 +1995,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             failedHttpsPending.add(HttpsFirst.historyKey(u))
         }
         fallbackHttpPending = HttpsFirst.historyKey(up.httpUrl)
+        failedTryKey = HttpsFirst.historyKey(failedUrl ?: up.lastHttps)
         pendingUserNav = true
         mainHandler.post {
             if (destroyed) return@post
@@ -2292,6 +2301,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                 return scheme != "http" && scheme != "https" && uri.toString() != "about:blank"
             }
             redirectInFlight = request.isRedirect
+            // The http address answered with a redirect, perhaps to the https page that failed before: that one is a new load.
+            if (request.isRedirect) failedTryKey = null
             redirectTarget = if (request.isRedirect) uri.toString() else null
             // A server redirect never reaches shouldInterceptRequest, so the page's current address is taken here too:
             // a certificate error on the redirect's target must still show the refusal.
@@ -2483,6 +2494,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             // A new load ends the last refusal; its own certificate error, if any, comes after this.
             sslRefusedUrl = null
             if (!redirectInFlight) loadFailed = false
+            if (url == null || HttpsFirst.historyKey(url) != failedTryKey) failedTryKey = null
             pageCommitted = false
             // Start the lookups for this site's remembered names now, so the first request finds them answered.
             CnameUncloak.prefetch(pageHost)
