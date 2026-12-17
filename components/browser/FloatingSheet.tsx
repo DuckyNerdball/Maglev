@@ -7,6 +7,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { PixelIcon } from '../PixelIcon';
 import { useMotion } from '../ui/useMotion';
+import { useKeyboardInset } from '../assistant/useKeyboardInset';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
 
@@ -21,6 +22,8 @@ export interface FloatingSheetProps {
 
 /** Points the card travels while it fades in and out. */
 const RISE = 24;
+/** The card's smallest height limit, for a landscape or split-screen window with the keyboard up. */
+const MIN_CARD = 160;
 
 /**
  * A compact card that floats above the bottom edge, inset from the sides, over a dimmed scrim. Its height
@@ -36,6 +39,19 @@ export function FloatingSheet({ visible, onClose, title, subtitle, children, tes
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const m = useMotion();
+  // Android with edge-to-edge does not resize the window for the keyboard, and KeyboardAvoidingView is unreliable in a
+  // Modal: lift the card by how much the keyboard covers its window, as Sheet does. iOS keeps KeyboardAvoidingView.
+  const { ref: kbRef, inset } = useKeyboardInset();
+  const kb = Platform.OS === 'android' ? inset : 0;
+  const kbPad = useSharedValue(0);
+  useEffect(() => {
+    if (m.disabled) kbPad.value = kb;
+    else kbPad.value = withTiming(kb, { duration: m.fast, easing: m.easing });
+  }, [kb, m, kbPad]);
+  const kbPadStyle = useAnimatedStyle(() => ({ paddingBottom: kbPad.value }));
+  // Between the top of the screen and the keyboard, with the same gap above the card as below it. In a short window the
+  // card keeps room for its title and one field.
+  const maxH = Math.max(MIN_CARD, Math.min(height * 0.8, height - kb - insets.top - spacing.lg * 2));
   useOverlayTracking(visible, 'card', testID);
 
   // The Modal stays mounted while the card fades out.
@@ -96,14 +112,16 @@ export function FloatingSheet({ visible, onClose, title, subtitle, children, tes
   return (
     <OverlayScope.Provider value>
     <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View ref={kbRef} style={styles.root}>
         <Animated.View style={[styles.scrim, scrimStyle]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
         </Animated.View>
+        <Animated.View style={[styles.fill, kbPadStyle]} pointerEvents="box-none">
         <Animated.View
           testID={testID}
           accessibilityViewIsModal
-          style={[styles.card, { maxHeight: height * 0.8, marginBottom: Math.max(insets.bottom, spacing.lg) }, cardStyle]}
+          style={[styles.card, { maxHeight: maxH, marginBottom: kb > 0 ? spacing.lg : Math.max(insets.bottom, spacing.lg) }, cardStyle]}
         >
           <View style={styles.header}>
             <Text ref={titleRef} style={styles.title} accessibilityRole="header">
@@ -115,6 +133,8 @@ export function FloatingSheet({ visible, onClose, title, subtitle, children, tes
             {children}
           </ScrollView>
         </Animated.View>
+        </Animated.View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
     </OverlayScope.Provider>
@@ -135,6 +155,7 @@ export function NoteRow({ text }: { text: string }) {
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
+    root: { flex: 1 },
     fill: { flex: 1, justifyContent: 'flex-end', paddingHorizontal: spacing.lg },
     scrim: { ...StyleSheet.absoluteFill, backgroundColor: c.overlay },
     card: {
