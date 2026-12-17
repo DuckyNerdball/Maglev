@@ -361,9 +361,10 @@ fn remove_keeps_or_deletes_the_files() {
     std::fs::write(d.join("a.bin.maglev-dl.json"), b"{}").unwrap();
     delete_files(&rec, false, false);
     assert!(d.join("a.bin.part").exists());
-    assert!(!d.join("a.bin.maglev-dl.json").exists());
+    assert!(d.join("a.bin.maglev-dl.json").exists(), "a kept part keeps its resume record");
     delete_files(&rec, true, false);
     assert!(!d.join("a.bin.part").exists());
+    assert!(!d.join("a.bin.maglev-dl.json").exists());
     std::fs::write(d.join("a.bin"), b"done").unwrap();
     delete_files(&rec, false, true);
     assert!(d.join("a.bin").exists());
