@@ -245,8 +245,10 @@ export function normalizeAssistantPrefs(raw: unknown): AssistantPrefs {
   const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const presetId = isPresetId(o.presetId) ? o.presetId : d.presetId;
   const preset = presetById(presetId);
+  // Only the custom provider has an address of its own. For the others a stored one could come from an edited backup, and
+  // the provider's key would be sent to it.
   const baseUrl =
-    typeof o.baseUrl === 'string' && checkBaseUrl(o.baseUrl).ok ? o.baseUrl.trim() : preset.baseUrl;
+    preset.local && typeof o.baseUrl === 'string' && checkBaseUrl(o.baseUrl).ok ? o.baseUrl.trim() : preset.baseUrl;
   const model =
     typeof o.model === 'string' && o.model.trim() && o.model.trim().length <= MAX_MODEL_LENGTH
       ? o.model.trim()
