@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { getCookies, sanitizeFileName, type FoundItem, type StreamProbe } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { banners, copiedCopy, mobileDataLine, notices, streamSheet } from '../../constants/copy';
@@ -52,7 +52,8 @@ interface Props {
 export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onClose, onStarted, onCopyLink }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { probeStream, resolveFreshStreamLink, startDownload, showNotice, onMeteredNetwork } = useMaglevEngine();
+  const { onMeteredNetwork } = useEngineState();
+  const { probeStream, resolveFreshStreamLink, startDownload, showNotice } = useEngineActions();
   const { settings } = useSettings();
   const last = useRef<FoundItem | null>(item);
   if (item) last.current = item;

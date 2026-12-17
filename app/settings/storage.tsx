@@ -8,7 +8,7 @@ import {
   type StorageStatus,
 } from 'maglev-engine';
 import { useSettings } from '../../context/SettingsContext';
-import { useMaglevEngine as useEngine } from '../../context/EngineContext';
+import { useEngineState } from '../../context/EngineContext';
 import { Banner, Button, ListRow, Toggle } from '../../components/ui';
 import { FocusAnchor, rowKey } from '../../components/settings/settingsFocus';
 import { Caption, Card, Section, SettingsPage, friendlyPath } from '../../components/settings/SettingsParts';
@@ -23,7 +23,7 @@ const hideCopy = {
 
 export default function StorageSettings() {
   const { settings, updateSettings } = useSettings();
-  const { storageStatus: contextStorageStatus, defaultStoragePath } = useEngine();
+  const { storageStatus: contextStorageStatus, defaultStoragePath } = useEngineState();
   const [liveStorageStatus, setLiveStorageStatus] = useState<StorageStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editingCategory, setEditingCategory] = useState<SortCategoryId | null>(null);

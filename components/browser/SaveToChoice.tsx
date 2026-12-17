@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineState } from '../../context/EngineContext';
 import { useSettings } from '../../context/SettingsContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { saveTo } from '../../constants/copy';
@@ -12,7 +12,7 @@ import { saveFolder, saveRoot, subfolderName } from './saveTo';
 
 /** The folder a subfolder goes under, or null when the download folder is staged and a subfolder can't work. */
 export function useSaveRoot(): string | null {
-  const { defaultStoragePath } = useMaglevEngine();
+  const { defaultStoragePath } = useEngineState();
   const { settings } = useSettings();
   return saveRoot(defaultStoragePath, settings.downloadFolder);
 }
@@ -37,7 +37,7 @@ export function SaveToChoice({
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { defaultStoragePath, storageStatus } = useMaglevEngine();
+  const { defaultStoragePath, storageStatus } = useEngineState();
   const { settings } = useSettings();
   const sortEnabled = settings.storage.sortByType.enabled;
   const folder = value != null && root ? saveFolder(root, value) : null;
