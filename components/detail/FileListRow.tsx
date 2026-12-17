@@ -50,7 +50,7 @@ function FileListRowBase({ file, label = file.path, selecting, selected, hasActi
       onLongPress={() => onLongPress(file)}
       accessibilityRole={selecting ? 'checkbox' : 'button'}
       accessibilityLabel={`${label}, ${formatBytes(file.length)}, ${skipped ? 'skipped' : missing ? 'missing' : `${pct} percent`}, ${priorityWord}`}
-      accessibilityHint={selecting ? undefined : 'Change priority'}
+      accessibilityHint={selecting ? undefined : done && !skipped && !missing ? 'Show file options' : 'Change priority'}
       accessibilityState={selecting ? { checked: selected } : undefined}
       scaleTo={0.99}
       style={[styles.card, skipped && styles.cardSkipped, selected && styles.cardSelected]}

@@ -611,9 +611,14 @@ export default function TorrentDetailScreen() {
       });
       return;
     }
+    // A finished file opens its actions: Skip makes no sense for it. Anything else still sets its priority.
+    if (file.length > 0 && file.progressBytes >= file.length && file.priority !== 'skip' && !missingSet.has(file.index)) {
+      setFileSheet(file);
+      return;
+    }
     setPrioError(null);
     setPrioTarget([file.index]);
-  }, [selection]);
+  }, [selection, missingSet]);
 
   const handleFileLongPress = useCallback((file: DetailFile) => {
     haptic('select');
@@ -1691,6 +1696,16 @@ export default function TorrentDetailScreen() {
         onResume={() => resumeTorrent(id)}
         onNotice={(text) => showNotice({ tone: 'info', text })}
         onClose={() => setFileSheet(null)}
+        // The move owns the files, so removing waits (the engine refuses it too). The sheet closes first, then the confirmation opens.
+        onRemove={
+          fileSheet && !moving
+            ? () => {
+                const index = fileSheet.index;
+                setFileSheet(null);
+                afterSheetCloses(() => askRemove([index]));
+              }
+            : undefined
+        }
         missing={!!fileSheet && missingSet.has(fileSheet.index)}
         subtitles={fileSheet && !missingSet.has(fileSheet.index) ? fileEntryMode(fileSheet, { ...subtitleAvail, folder: snap.outputFolder }) : 'hidden'}
         onFindSubtitles={(f) => {

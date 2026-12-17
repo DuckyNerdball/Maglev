@@ -498,12 +498,19 @@ export function needsChoice(t: { pausedBy?: string | null; health?: string | nul
   return (!!t.health && tags.includes(t.health)) || (!!t.pausedBy && tags.includes(t.pausedBy));
 }
 
-/** The card's one button, or null when nothing can be done from the list. */
-export function torrentCardAction(
-  t: Pick<TorrentTelemetry, 'state' | 'pausedBy'> &
-    Partial<Pick<TorrentTelemetry, 'health' | 'takingOver' | 'allSkipped' | 'missingFiles' | 'finished' | 'downloadedBytes' | 'includedBytes' | 'totalSizeBytes'>>,
-  ctx: BlockContext = {},
-): TorrentCardAction | null {
+/**
+ * The card's one button, or null when nothing can be done from the list. `hasPlay` is true when the card already
+ * shows its Play button: Play opens the same file, so Open is not offered twice.
+ */
+export function torrentCardAction(t: CardActionInput, ctx: BlockContext = {}, hasPlay = false): TorrentCardAction | null {
+  const action = stateCardAction(t, ctx);
+  return hasPlay && action?.kind === 'open' ? null : action;
+}
+
+type CardActionInput = Pick<TorrentTelemetry, 'state' | 'pausedBy'> &
+  Partial<Pick<TorrentTelemetry, 'health' | 'takingOver' | 'allSkipped' | 'missingFiles' | 'finished' | 'downloadedBytes' | 'includedBytes' | 'totalSizeBytes' | 'copyFailed'>>;
+
+function stateCardAction(t: CardActionInput, ctx: BlockContext): TorrentCardAction | null {
   // Deleted files win over every state that reads as finished: the button opens the page, whose dialog offers to
   // download them again. A torrent stopped part way gets its usual button below.
   if (missingAfterFinish(t)) {
@@ -543,6 +550,13 @@ export function torrentCardAction(
       }
       return { icon: 'play', label: 'Resume', kind: 'resume' };
     }
+    // Finished and stopped seeding: the files are here, so the button opens them. Every case that holds the torrent
+    // (files to choose or fix, storage gone, a failed copy, nothing ticked) keeps no button, as before.
+    case 'COMPLETED':
+      if (t.allSkipped || t.copyFailed || needsChoice(t) || isHeldByFiles(t)) return null;
+      if (!isFinished({ ...t, downloadedBytes: t.downloadedBytes ?? 0, includedBytes: t.includedBytes ?? 0, totalSizeBytes: t.totalSizeBytes ?? 0 })) return null;
+      if (t.health === 'storage_unavailable' || t.pausedBy === 'storage_unavailable') return null;
+      return { icon: 'external', label: 'Open', kind: 'open' };
     case 'ERROR':
       return { icon: 'retry', label: 'Retry', kind: 'resume' };
     default:

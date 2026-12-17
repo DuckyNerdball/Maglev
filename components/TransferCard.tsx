@@ -125,11 +125,11 @@ function TransferCardImpl({
   const etaLabel = formatEta(t.state === "DOWNLOADING" ? t.etaSeconds : -1, prevEta);
   etaRef.current = etaLabel === "—" ? null : { id: t.id, label: etaLabel };
   const blockCtx = useBlockContext();
-  // A resume you just tapped offers Pause at once, so a quick second tap undoes it (a tapped pause
-  // already shows the row as paused, with Resume).
-  const action = t.pendingAction === "resume" ? PAUSE_ACTION : torrentCardAction(t, blockCtx);
   // Play sits left of the state button; the card has no file list, so it needs a media file name (cardCanPlay).
   const showPlay = !!onPlay && !selectionMode && cardCanPlay(t);
+  // A resume you just tapped offers Pause at once, so a quick second tap undoes it (a tapped pause
+  // already shows the row as paused, with Resume).
+  const action = t.pendingAction === "resume" ? PAUSE_ACTION : torrentCardAction(t, blockCtx, showPlay);
   const statusOpts = useStatusOpts(t.id, t.state === "DOWNLOADING" && !t.lastKnown ? t.downloadSpeedBytes : 0, {
     hasRail: selectionMode || showFileIcon,
     hasPlay: showPlay,
@@ -170,7 +170,8 @@ function TransferCardImpl({
   const canAct = !!action && !selectionMode && !buttonBusy;
   const playRight = spacing.sm + (action ? touch.min : 0);
   const a11yActions = [
-    { name: "activate", label: selectionMode ? (selected ? "Deselect" : "Select") : "Open" },
+    // "Open" belongs to the file when the card has that button, so the two actions never read the same.
+    { name: "activate", label: selectionMode ? (selected ? "Deselect" : "Select") : action?.kind === "open" ? "Details" : "Open" },
     ...(canAct && action ? [{ name: action.kind, label: action.label }] : []),
     // Remove from the list (files kept, Undo) is always offered to screen readers, whatever the swipe setting says.
     ...(onRemove && !selectionMode && !actionBusy && !moving ? [{ name: "remove", label: "Remove" }] : []),
