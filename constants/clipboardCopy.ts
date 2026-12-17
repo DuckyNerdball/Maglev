@@ -2,6 +2,7 @@
 export const clipboardCopy = {
   title: 'Download the copied link?',
   download: 'Download',
+  downloadSpoken: 'Download the copied link',
   notNow: 'Not now',
   torrentFallback: 'Torrent from your clipboard',
   settingTitle: 'Offer to download copied links',

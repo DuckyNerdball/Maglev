@@ -41,8 +41,8 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
   assert(/MaglevQuickShare/.test(read('modules/maglev-engine/src/index.ts')), 'TS export');
 
   const home = read('app/(tabs)/index.tsx');
-  assert(/clipboardUsesCard\(clipboardMagnet\) && openQuickShare\(clipboardMagnet\)/.test(home), 'chip opens the card for file links');
-  assert(/router\.push\(clipboardRoute\(clipboardMagnet\)\)/.test(home), 'magnets and fallback keep the route');
+  assert(/clipboardUsesCard\(link\) && openQuickShare\(link\)/.test(home), 'chip opens the card for file links');
+  assert(/router\.push\(clipboardRoute\(link\)\)/.test(home), 'magnets and fallback keep the route');
   const copy = await import(path.join(root, 'constants/clipboardCopy.ts'));
   const got = ['https://a.com/f.zip', 'magnet:?xt=urn:btih:abc', 'https://a.com/x.torrent', 'hello'].map(copy.clipboardUsesCard);
   assert.deepStrictEqual(got, [true, false, false, false], 'only plain http(s) links use the card');
