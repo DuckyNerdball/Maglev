@@ -392,6 +392,7 @@ export default function AddLinksScreen() {
             destination={folderLabel}
             onChange={() => void changeFolder()}
             error={folderError}
+            disabled={adding}
             onUseDefault={folder ? clearFolder : undefined}
           />
           {hasVideo ? (

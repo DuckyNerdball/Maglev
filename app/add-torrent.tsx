@@ -113,6 +113,8 @@ export default function AddTorrentScreen() {
   // The engine could not open the file another app handed over (FILE_UNREADABLE), so Retry would fail the same way.
   const [fileUnreadable, setFileUnreadable] = useState(false);
   const lastAdd = useRef<(() => void) | null>(null);
+  /** The newest doAdd and startNow, so a retry sends the folder and files on screen, not the ones of the failed try. */
+  const latestAdd = useRef<{ doAdd: (onlyAll: boolean, paused?: boolean) => Promise<void>; startNow: () => Promise<void> }>({ doAdd: async () => {}, startNow: async () => {} });
   const [previewFolder, setPreviewFolder] = useState<string | null>(null);
   /** Files marked "Download first". Skip is an unchecked file. */
   const [firsts, setFirsts] = useState<Set<number>>(new Set());
@@ -697,6 +699,11 @@ export default function AddTorrentScreen() {
     }
   };
 
+  const clearFolder = () => {
+    haptic('tap');
+    setFolder(null);
+  };
+
   /** Message for a failed add result. Marks a stopped engine so the banner can offer "Start engine". */
   const failAdd = (res: { code?: string; debugMessage?: string }): string | undefined => {
     const stopped = isEngineStopped(res);
@@ -713,7 +720,7 @@ export default function AddTorrentScreen() {
   };
 
   const doAdd = async (onlyAll: boolean, paused = false) => {
-    lastAdd.current = () => void doAdd(onlyAll, paused);
+    lastAdd.current = () => void latestAdd.current.doAdd(onlyAll, paused);
     setAddError(null);
     setAddStopped(false);
     setPhase('adding');
@@ -768,7 +775,7 @@ export default function AddTorrentScreen() {
 
   /** Stop the wait, add the magnet with every file, and let Transfers show it. */
   const startNow = async () => {
-    lastAdd.current = () => void startNow();
+    lastAdd.current = () => void latestAdd.current.startNow();
     const source = sourceRef.current;
     const hash = parseSource(source)?.infoHash;
     if (!hash || starting) return;
@@ -809,6 +816,7 @@ export default function AddTorrentScreen() {
     haptic('fail');
     setPhase('timeout');
   };
+  latestAdd.current = { doAdd, startNow };
 
   const toggleFile = useCallback((index: number, next: boolean) => {
     haptic('select');
@@ -1002,7 +1010,7 @@ export default function AddTorrentScreen() {
           note={savePreview.note}
           onChange={handleChangeFolder}
           disabled={adding}
-          onUseDefault={folder ? () => setFolder(null) : undefined}
+          onUseDefault={folder ? clearFolder : undefined}
         />
         {canSaveRaw ? <Button label={torrentLinkCopy.saveFile} icon="download" variant="secondary" fullWidth loading={savingRaw} disabled={adding} onPress={() => void saveRawTorrent()} /> : null}
         {subs.show && !debridOn ? <SubtitlesAutoRow on={subs.on} onChange={subs.setOn} disabled={adding} /> : null}
