@@ -383,7 +383,7 @@ impl MaglevEngine {
             .unwrap_or_else(|| default_meta(&h, now_secs()));
         let snapshot = self.snapshot(&id, &h, &m, &stats);
 
-        let only = h.only_files();
+        let only: Option<HashSet<usize>> = h.only_files().map(|o| o.into_iter().collect());
         let first: Vec<u32> = self
             .priorities
             .lock()

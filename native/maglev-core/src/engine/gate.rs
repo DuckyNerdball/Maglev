@@ -101,7 +101,7 @@ impl MaglevEngine {
 
 /// How many files the torrent downloads: the included ones that are not padding.
 fn included_file_count(h: &Handle20) -> u32 {
-    let only = h.only_files();
+    let only: Option<HashSet<usize>> = h.only_files().map(|o| o.into_iter().collect());
     h.with_metadata(|m| {
         m.file_infos
             .iter()

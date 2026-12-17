@@ -176,10 +176,8 @@ fn included_bytes(h: &Handle20) -> u64 {
 pub(crate) fn nothing_selected(h: &Handle20) -> bool {
     let Some(only) = h.only_files() else { return false };
     h.with_metadata(|md| {
-        !md.file_infos
-            .iter()
-            .enumerate()
-            .any(|(i, fi)| !fi.attrs.padding && only.contains(&i))
+        // Walks the selection, not every file: this runs each second, and one real file is enough.
+        !only.iter().any(|&i| md.file_infos.get(i).is_some_and(|fi| !fi.attrs.padding))
     })
     .unwrap_or(false)
 }
