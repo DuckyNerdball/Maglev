@@ -25,6 +25,10 @@ fn token_value(token: &str) -> bool {
 
 /// Evaluates one `!#if` condition. A condition that can't be read is false, so its block is dropped.
 pub fn eval_condition(expr: &str) -> bool {
+    // A hostile list can make this one line of megabytes, and each character would become a token.
+    if expr.len() > MAX_LEN {
+        return false;
+    }
     let tokens = tokenize(expr);
     let mut p = Parser {
         tokens: &tokens,
@@ -92,8 +96,11 @@ fn tokenize(s: &str) -> Vec<Tok> {
     out
 }
 
-/// How many `!` or `(` may nest. A hostile custom list can be up to 10 MB of them, and each level
-/// recurses, so without a cap the parser overflows the stack and kills the app. Real lists nest two or three.
+/// The longest condition that is read. Real ones stay well under a hundred characters.
+const MAX_LEN: usize = 4096;
+
+/// How many `!` or `(` may nest: each level recurses, so a hostile list could overflow the stack and kill the app.
+/// Real lists nest two or three.
 const MAX_DEPTH: u32 = 32;
 
 struct Parser<'a> {
