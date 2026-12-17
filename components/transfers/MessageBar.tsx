@@ -48,8 +48,12 @@ const CHEVRON = 20;
 const RAIL = 2;
 /** The opened items scroll inside this share of the screen's height, so the transfers below never get pushed off. */
 const OPEN_MAX_SHARE = 0.4;
-/** Above this font size the folded line's button is its icon alone, so the words beside it still fit on a narrow phone. */
-const QUICK_ICON_SCALE = 1.3;
+/**
+ * What the folded line needs to show "Copied link", a count and the button's word on one row: the icons, gaps and margins,
+ * plus the words, which grow with the font size. On a narrower screen the button is its icon alone.
+ */
+const QUICK_WORD_FIXED = 160;
+const QUICK_WORD_TEXT = 160;
 /** Past this share of the width a swipe hides the message; short of it the card or row goes back. */
 const DISMISS_SHARE = 1 / 3;
 /** An open bar shrinks only after its content has stayed smaller this long, so live words never make it pump. */
@@ -105,7 +109,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const reduce = useReduceMotion();
   const focused = useIsFocused();
-  const { height: windowH, fontScale } = useWindowDimensions();
+  const { width: windowW, height: windowH, fontScale } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const [width, setWidth] = useState(0);
   // The free stretch of the head between the line's text and the chevron: the train's lane, in the card's coordinates.
@@ -559,7 +563,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   // is the one the bar names, so a second tap on the way out does nothing.
   const quick = open || trainLine ? undefined : lineItem?.quick;
   const quickLive = shown && lineHeld && lineKey === want;
-  const quickIcon = fontScale > QUICK_ICON_SCALE;
+  const quickIcon = windowW < QUICK_WORD_FIXED + QUICK_WORD_TEXT * fontScale;
   const label = trainLine ? (view.arrival as Arrival).label : copy.label(count, view.lead?.short ?? '');
 
   return (
