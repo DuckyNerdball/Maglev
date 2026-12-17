@@ -151,7 +151,6 @@ export const notices = {
   },
   addDownload: {
     duplicate: 'This link is already in Transfers.',
-    open: 'Open',
     /** Shown on Add a link above the name of the finished download that has the same link. */
     alreadyDownloaded: 'You already downloaded this.',
   },
@@ -628,6 +627,10 @@ export const foundTray = {
   view: 'View',
   downloading: (n: string | number) => `${n} downloading`,
   downloadingLabel: (text: string) => `${text}. Open Transfers`,
+  select: 'Select',
+  /** Button on the already-in-Transfers notice. */
+  open: 'Open',
+  selectLabel: 'Select several files',
   selectAll: 'Select all',
   selectNone: 'Select none',
   cancelSelect: 'Cancel',

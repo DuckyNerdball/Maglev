@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { notices } from '../constants/copy';
+import { foundTray, notices } from '../constants/copy';
 
 /**
  * The "already in Transfers" notice. With the id of the download that holds the link it gets an Open button for that
@@ -9,6 +9,6 @@ import { notices } from '../constants/copy';
  */
 export function duplicateNotice(id?: string) {
   return id
-    ? { message: notices.addDownload.duplicate, actionLabel: notices.addDownload.open, onAction: () => router.push({ pathname: '/download/[id]', params: { id } }) }
+    ? { message: notices.addDownload.duplicate, actionLabel: foundTray.open, onAction: () => router.push({ pathname: '/download/[id]', params: { id } }) }
     : { message: notices.addDownload.duplicate };
 }
