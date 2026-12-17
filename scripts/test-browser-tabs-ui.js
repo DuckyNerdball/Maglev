@@ -32,7 +32,7 @@ check('the screen no longer mounts MaglevBrowser itself', !/<MaglevBrowser\b/.te
 check('the view forwards active to the native view', /active=\{active\}/.test(view));
 check('an inactive view is hidden: opacity 0 and pointerEvents none', /opacity: 0/.test(view) && /pointerEvents=\{active \? 'auto' : 'none'\}/.test(view));
 check('views are stacked with absolute fill', /StyleSheet\.absoluteFill/.test(view));
-check('every event handler gets the tab id', ['onPage', 'onFound', 'onBlockedCount', 'onDownloadRequest', 'onMagnet', 'onRefused', 'onCrashed', 'onPageNote', 'onNewWindow', 'onPopupRequest', 'onPopupBlocked', 'onLongPress'].every((n) => new RegExp(`${n}=\\{\\([^)]*\\) => h\\.${n}\\(id`).test(view)));
+check('every event handler gets the tab id', /\{\.\.\.boundHandlers\}/.test(view) && ['onPage', 'onFound', 'onBlockedCount', 'onDownloadRequest', 'onMagnet', 'onRefused', 'onCrashed', 'onPageNote', 'onNewWindow', 'onPopupRequest', 'onPopupBlocked', 'onLongPress'].every((n) => new RegExp(`${n}:\\s*\\([^)]*\\)\\s*=>\\s*h\\.${n}\\(id`).test(view)));
 check('the view takes the pop-up policy and allow list', /popupPolicy=\{popupPolicy\}/.test(view) && /popupAllowHosts=\{popupAllowHosts\}/.test(view) && /popupPolicy=\{prefs\.popupPolicy\}/.test(scr) && /popupAllowHosts=\{prefs\.popupAllowHosts\}/.test(scr));
 check('the initial address never follows the page', /initialUrls/.test(scr) && !/url=\{page\.url/.test(scr));
 check('per-tab state is keyed by tab id (page, found, dismissed, blocked)', /new Map<string, TabData>/.test(shared) && /dismissed: ReadonlySet<string>/.test(shared) && /blocked: number/.test(shared));
