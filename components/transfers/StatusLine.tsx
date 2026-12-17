@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, monoSlotWidth, spacing, type } from '../../constants/theme';
@@ -60,28 +60,34 @@ export function StatusLine({ status, overlay }: { status: StatusLineModel; overl
   const pctKey = `${fontScale}|${width}|${status.lead.replace(/\d+/g, '#')}|${status.pct?.length ?? 0}`;
   const [pctBelowFor, setPctBelowFor] = useState<string | null>(null);
   const pctBelow = pctBelowFor === pctKey;
+  const leadRoom = useRef(0);
   if (useCompactAmount(fontScale)) {
     const hasAmount = !!status.amount && !!status.value;
     // The cloud sits level with the middle of the first text line, whose height grows with the font.
     const cloudTop = Math.max(0, (STATUS_LINE * fontScale - 16) / 2);
     return (
       <View style={styles.stack}>
-        <View style={styles.leadRow}>
+        <View style={styles.leadRow} onLayout={(e) => { leadRoom.current = e.nativeEvent.layout.width - (status.cloud ? 16 + spacing.xs : 0); }}>
           {status.cloud ? (
             <View style={[styles.cloud, { marginTop: cloudTop }]}>
               <PixelIcon name="cloud" size={16} color={colors.textMuted} />
             </View>
           ) : null}
           {/* Non-breaking spaces keep the percent with the last word of the phrase. When even those two do not fit on one
-              line, the percent takes its own line and the dot goes, so no line starts or ends with a dot. */}
+              line, the percent takes its own line and the dot goes, so no line starts or ends with a dot. A time that fits
+              alone does the same: "8 min left" and "10 min left" then take as many lines, and the card keeps its height. */}
           <Text
             style={[styles.text, styles.leadText, { color }]}
             onTextLayout={
               status.pct && !pctBelow
                 ? (e) => {
                     const { lines } = e.nativeEvent;
-                    const last = lines[lines.length - 1]?.text.trim() ?? '';
-                    if (lines.length > 1 && (last === status.pct || last.startsWith('·'))) setPctBelowFor(pctKey);
+                    if (lines.length < 2) return;
+                    const last = lines[lines.length - 1].text.trim();
+                    const first = lines[0].text.trim();
+                    const leadWidth = (lines[0].width / Math.max(1, first.length)) * status.lead.length;
+                    const timeFitsAlone = /\d/.test(status.lead) && leadWidth < leadRoom.current;
+                    if (last === status.pct || last.startsWith('·') || timeFitsAlone) setPctBelowFor(pctKey);
                   }
                 : undefined
             }
