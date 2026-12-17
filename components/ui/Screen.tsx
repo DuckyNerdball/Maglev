@@ -56,8 +56,6 @@ export function Screen({
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const hasHeader = !!title || !!onBack || !!actions;
-  // Edge-to-edge Android does not resize for the keyboard: a scrolling screen shrinks by what the keyboard covers, so its last field and button stay reachable.
-  const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   return (
     <SafeAreaView style={styles.root} edges={edges} testID={testID}>
       {uiTraceOn() ? <ScreenTitleTrace title={title} /> : null}
@@ -77,15 +75,23 @@ export function Screen({
         </View>
       ) : null}
       {scroll ? (
-        <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
-          <ScrollView style={styles.fill} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
-            {children}
-          </ScrollView>
-        </View>
+        <ScrollBody contentStyle={contentStyle}>{children}</ScrollBody>
       ) : (
         <View style={[styles.fill, contentStyle]}>{children}</View>
       )}
     </SafeAreaView>
+  );
+}
+
+/** Edge-to-edge Android does not resize for the keyboard, so the list shrinks by what it covers: its last field and button stay reachable. */
+function ScrollBody({ contentStyle, children }: Pick<ScreenProps, 'contentStyle' | 'children'>) {
+  const { ref, inset } = useKeyboardInset();
+  return (
+    <View ref={ref} style={{ flex: 1, paddingBottom: inset }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
+        {children}
+      </ScrollView>
+    </View>
   );
 }
 
