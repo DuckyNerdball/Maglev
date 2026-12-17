@@ -123,7 +123,7 @@ function blockKey(tag: string): string {
 
 /**
  * Everything that holds and is not one download, as message bar items, in the bar's order: adding (one per batch or
- * playlist, with its buttons; the list has no card for it), storage, what holds transfers, Boost, the copied link.
+ * playlist, with its buttons; the list has no card for it), storage, what holds transfers, the copied link, Boost.
  * Also the rail and whether the bar shows (see messageBarModel.ts).
  */
 export function useMessageBar(p: MessageBarInputs): MessageBarState {
@@ -252,6 +252,7 @@ export function useMessageBar(p: MessageBarInputs): MessageBarState {
         short: copy.copiedLink,
         title: clipboardCopy.title,
         body: clipboardLabel(clip),
+        quick: { label: clipboardCopy.download, spoken: clipboardCopy.downloadSpoken, onPress: onAddClip },
         actions: [
           { label: clipboardCopy.download, onPress: onAddClip },
           { label: clipboardCopy.notNow, onPress: onDismissClip },
