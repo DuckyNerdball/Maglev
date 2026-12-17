@@ -94,7 +94,8 @@ object TorrentFetcher {
             f.writeBytes(bytes)
             return f.absolutePath to null
         } catch (e: OwnNetwork.Refused) {
-            return null to Json.failure("NETWORK", "That link sent Maglev to a device on your own network or to this phone, so it was not followed.")
+            // Not a network error: a feed match is kept for retry after one, and this link would be refused every time.
+            return null to Json.failure("INVALID_SOURCE", "That link sent Maglev to a device on your own network or to this phone, so it was not followed.")
         } catch (e: java.net.SocketTimeoutException) {
             return null to Json.failure("NETWORK", "The server took too long to answer.")
         } catch (e: java.net.MalformedURLException) {

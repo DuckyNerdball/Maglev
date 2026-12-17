@@ -105,7 +105,9 @@ class FeedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
         val seenSet = HashSet(seen)
         // A feed on the own network is the user's own; an outside feed may not point the downloader at the own network.
-        val ownFeed = OwnNetwork.isOwnLink(feed.url)
+        // Only the item's literal host is read here: looking its name up could reach past the user's proxy, so the drain,
+        // which knows the proxy, judges names.
+        val ownFeed = OwnNetwork.isOwnLink(feed.url, true)
         val rules = cfg.rules.filter { it.enabled && (it.feedIds.isEmpty() || it.feedIds.contains(feed.id)) }
         val out = ArrayList<PendingAdd>()
         // Feeds list newest first. Walk oldest first so "new_only" keeps the earliest release of an episode.
@@ -114,7 +116,7 @@ class FeedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             val key = keys[i]
             if (seenSet.contains(key)) continue
             seen.add(key)
-            val source = item.source?.takeUnless { !ownFeed && OwnNetwork.isOwnLink(it) } ?: continue
+            val source = item.source?.takeUnless { !ownFeed && OwnNetwork.isOwnLink(it, false) } ?: continue
             for (rule in rules) {
                 val eps = episodes.getOrPut(rule.id) { FeedStore.seenEpisodes(c, rule.id).apply { addAll(FeedEpisodes.inFlight(queuedBefore, rule.id)) } }
                 if (!FeedRuleMatcher.matches(rule, item.title, eps)) continue

@@ -52,6 +52,7 @@ import com.maglev.engine.storage.OpusRoute
 import com.maglev.engine.storage.M4aRoute
 import com.maglev.engine.storage.StreamMuxer
 import com.maglev.engine.util.Json
+import com.maglev.engine.util.OwnNetwork
 import com.maglev.engine.util.TorrentFetcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
@@ -2917,7 +2918,19 @@ object EngineHost {
                 val pending = FeedStore.pending(c)
                 val done = ArrayList<com.maglev.engine.feeds.PendingAdd>()
                 var added = 0
+                val feedUrls = FeedStore.config(c).feeds.associate { it.id to it.url }
+                val config = savedConfig()
+                val direct = config != null && (config["proxy_url"] as? String).isNullOrBlank()
                 for (p in pending) {
+                    // An outside feed may not name a host that turns out to be on the user's own network. Literal addresses
+                    // were already left out by FeedWorker; a name is looked up only with no proxy to reach past.
+                    if (direct && !OwnNetwork.isOwnLink(p.source, false) && OwnNetwork.isOwnLink(p.source, true) &&
+                        !OwnNetwork.isOwnLink(feedUrls[p.feedId].orEmpty(), true)
+                    ) {
+                        Log.w(TAG, "feed match skipped: an outside feed pointed at the own network")
+                        done.add(p)
+                        continue
+                    }
                     val fits = feedFits(p.source)
                     val res = addTorrent(p.source, mapOf("paused" to (p.startPaused || !fits)))
                     // A match that does not fit is kept, paused, and marked as out of space.
