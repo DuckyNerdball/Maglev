@@ -584,6 +584,15 @@ object EngineHost {
         if (initialized) mapOf("ok" to true) else startEngine("")
     }
 
+    /** [ensureStarted] for background work queued at [epoch] (the value of [shutdownEpoch]): a Shut down since then wins. */
+    private fun ensureStartedSince(epoch: Long): Map<String, Any?> = synchronized(lifecycleLock) {
+        when {
+            initialized -> mapOf("ok" to true)
+            shutdownEpoch.get() != epoch -> Json.failure("ENGINE_UNAVAILABLE", "Maglev was shut down")
+            else -> startEngine("")
+        }
+    }
+
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun setWanted(c: Context, wanted: Boolean) {
@@ -1978,14 +1987,9 @@ object EngineHost {
                     }
                 }
             }
-            // The free reads the copy record to know which staged files Maglev wrote, so the record is cleared only
-            // after that job ends; with no such job it is cleared at once. A re-add of this id cannot have written a
-            // new record by then: its staged files were just freed, so it has to download again before any copy.
-            if (staged != null) {
-                freeStagedAsync(id, staged.first, staged.second) { ctx?.let { StorageManager.clearCopied(it, id) } }
-            } else {
-                ctx?.let { StorageManager.clearCopied(it, id) }
-            }
+            // The free needs the copy record, so it is read before the record is cleared.
+            if (staged != null && c != null) freeStagedAsync(c, staged.first, staged.second, StorageManager.copyNames(c, id))
+            ctx?.let { StorageManager.clearCopied(it, id) }
             if (copying.contains(id)) cancelledCopies.add(id)
             copyFailedAt.remove(id)
             forgetPausedByAll(DownloadNoticeModel.keyOfTorrent(id))
@@ -2008,20 +2012,13 @@ object EngineHost {
     }
 
     /** Frees the staged files whose copy in the user's folder matches by size. Runs off the control thread. */
-    private fun freeStagedAsync(id: String, folder: String, rels: List<String>, whenDone: () -> Unit = {}) {
-        val c = ctx
-        if (c == null) {
-            whenDone()
-            return
-        }
+    private fun freeStagedAsync(c: Context, folder: String, rels: List<String>, copyName: (String) -> String?) {
         ioScope.launch {
             try {
-                val freed = StorageManager.freeStagedFiles(c, folder, rels, id)
+                val freed = StorageManager.freeStagedFiles(c, folder, rels, copyName)
                 if (freed > 0) Log.i(TAG, "freed $freed bytes of staged files")
             } catch (t: Throwable) {
                 Log.w(TAG, "could not free staged files", t)
-            } finally {
-                try { whenDone() } catch (t: Throwable) { Log.w(TAG, "could not clear the copy record", t) }
             }
         }
     }
@@ -2048,7 +2045,7 @@ object EngineHost {
                     val detail = call { NativeCore.nativeGetDetail(id) }
                     if (!isOk(detail)) { seedLimitFreed.remove(id); return@launch }
                     val rels = Json.list(detail["files"]).mapNotNull { it["path"] as? String }
-                    freed = StorageManager.freeStagedFiles(c, folder, rels, id)
+                    freed = StorageManager.freeStagedFiles(c, folder, rels, StorageManager.copyNames(c, id))
                 } catch (e: Throwable) {
                     Log.w(TAG, "could not free staged files at the seed limit", e)
                 } finally {
@@ -2916,11 +2913,11 @@ object EngineHost {
      * the normal add path. A duplicate counts as done. Network and disk failures stay queued for the next drain.
      */
     fun drainFeedAdds() {
+        val epoch = shutdownEpoch.get()
         scope.launch {
             val c = ctx ?: return@launch
             if (!initialized) {
-                // Under the lifecycle lock, so a shutdown in flight cannot be undone by this start.
-                val res = ensureStarted()
+                val res = ensureStartedSince(epoch)
                 if (!isOk(res)) {
                     Log.w(TAG, "feed drain: engine did not start: ${res["code"]}")
                     stopService()
@@ -3365,12 +3362,13 @@ object EngineHost {
      * transfers right now (the worker tries again later).
      */
     suspend fun autoRetryDownload(id: String): Boolean? = kotlinx.coroutines.withContext(control) {
+        val epoch = shutdownEpoch.get()
         val c = ctx ?: return@withContext false
         if (!AutoRetry.enabled(c)) return@withContext false
         if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) {
             return@withContext false
         }
-        if (!initialized && !isOk(ensureStarted())) return@withContext null
+        if (!initialized && !isOk(ensureStartedSince(epoch))) return@withContext null
         val list = call { NativeCore.nativeListTorrents() }
         if (!isOk(list)) return@withContext null
         val d = Json.list(list["downloads"]).firstOrNull { it["id"] == id }
@@ -4145,11 +4143,12 @@ object EngineHost {
 
     /** Clears every no_peers tag so the 10 minute resolve window starts again. Starts the engine if needed. */
     fun resolveRetry() {
+        val epoch = shutdownEpoch.get()
         scope.launch {
             val c = ctx ?: return@launch
             // A worker started the service for this: when there is nothing to do the service must not stay up on its own.
             if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) { stopService(); return@launch }
-            if (!initialized && !isOk(ensureStarted())) { stopService(); return@launch }
+            if (!initialized && !isOk(ensureStartedSince(epoch))) { stopService(); return@launch }
             val list = call { NativeCore.nativeListTorrents() }
             for (t in Json.list(list["torrents"])) {
                 if (t["health"] == "no_peers") (t["id"] as? String)?.let { setHealth(it, "") }

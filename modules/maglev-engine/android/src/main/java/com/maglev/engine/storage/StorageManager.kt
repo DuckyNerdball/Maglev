@@ -140,18 +140,26 @@ object StorageManager {
     }
 
     /**
+     * Where the copy of each staged file of torrent [id] is in the user's folder, as recorded now; the answer stays right
+     * after the record is cleared. With a record, only a file Maglev wrote has a name: a same-size file of the user's
+     * proves nothing.
+     */
+    fun copyNames(context: Context, id: String): (String) -> String? {
+        val written = customUri(context)?.let { copiedFilesIn(context, id, it) }
+        val prefix = copiedPrefix(context, id)?.takeIf { it.isNotEmpty() }
+        return { rel -> if (written != null) written[rel] else if (prefix != null) "$prefix/$rel" else rel }
+    }
+
+    /**
      * Frees the staged files of a torrent whose copy in the user's tree is verified by size. Seeding reads from
      * staging, so call this only when the torrent is removed with its files kept in
      * the tree, or has stopped seeding for good. Returns bytes freed. Blocking, call from IO.
      */
-    fun freeStagedFiles(context: Context, outputFolder: String, relPaths: List<String>, id: String? = null): Long {
+    fun freeStagedFiles(context: Context, outputFolder: String, relPaths: List<String>, copyName: (String) -> String?): Long {
         val tree = customUri(context)?.let { android.net.Uri.parse(it) } ?: return 0L
         if (!isStagingPath(context, outputFolder)) return 0L
-        val prefix = id?.let { copiedPrefix(context, it) }?.takeIf { it.isNotEmpty() }
-        val written = id?.let { copiedFilesIn(context, it, tree.toString()) }
         return StagingCleanup.free(stagingDir(context), File(outputFolder), relPaths) { rel, f ->
-            // With a record, only the file Maglev wrote counts: a same-size file of the user's proves nothing.
-            val destRel = if (written != null) written[rel] else if (prefix != null) "$prefix/$rel" else rel
+            val destRel = copyName(rel)
             destRel != null && SafStorageManager.copyMatches(context, tree, destRel, f)
         }
     }
