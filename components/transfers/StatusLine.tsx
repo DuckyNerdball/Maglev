@@ -49,12 +49,17 @@ export function StatusLine({ status, overlay }: { status: StatusLineModel; overl
   const { colors } = useTheme();
   // `colors` is a new object on every theme or font-style change (ThemeContext), so this also follows a live font switch.
   const styles = useMemo(() => makeStyles(), [colors]);
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width } = useWindowDimensions();
   const color = toneColor(status.tone, colors);
   const chars = SLOT_CHARS[status.slot ?? 'speed'];
   const boltW = status.bolt ? 16 : 0;
   const slotWidth = (chars > 0 ? monoSlotWidth(chars, STATUS_SIZE, fontScale, type.slotAdvance) : 0) + boltW;
   const [wrapped, setWrapped] = useState(false);
+  // Set when the percent does not fit beside the end of the phrase. Digits are left out of the key, so a ticking time or
+  // percent keeps the answer instead of measuring again.
+  const pctKey = `${fontScale}|${width}|${status.lead.replace(/\d+/g, '#')}|${status.pct?.length ?? 0}`;
+  const [pctBelowFor, setPctBelowFor] = useState<string | null>(null);
+  const pctBelow = pctBelowFor === pctKey;
   if (useCompactAmount(fontScale)) {
     const hasAmount = !!status.amount && !!status.value;
     // The cloud sits level with the middle of the first text line, whose height grows with the font.
@@ -67,17 +72,32 @@ export function StatusLine({ status, overlay }: { status: StatusLineModel; overl
               <PixelIcon name="cloud" size={16} color={colors.textMuted} />
             </View>
           ) : null}
-          {/* Non-breaking spaces keep the percent with the last word of the phrase, so a wrap never leaves a lone dot. */}
-          <Text style={[styles.text, styles.leadText, { color }]}>{status.pct ? `${status.lead}\xA0·\xA0${status.pct}` : status.lead}</Text>
+          {/* Non-breaking spaces keep the percent with the last word of the phrase. When even those two do not fit on one
+              line, the percent takes its own line and the dot goes, so no line starts or ends with a dot. */}
+          <Text
+            style={[styles.text, styles.leadText, { color }]}
+            onTextLayout={
+              status.pct && !pctBelow
+                ? (e) => {
+                    const { lines } = e.nativeEvent;
+                    const last = lines[lines.length - 1]?.text.trim() ?? '';
+                    if (lines.length > 1 && (last === status.pct || last.startsWith('·'))) setPctBelowFor(pctKey);
+                  }
+                : undefined
+            }
+          >
+            {status.pct ? `${status.lead}${pctBelow ? '\n' : '\xA0·\xA0'}${status.pct}` : status.lead}
+          </Text>
         </View>
         {status.value ? (
           <View style={styles.valueRow}>
             {hasAmount ? (
-              <Text style={[styles.text, styles.amountText, { color: colors.textMuted }]}>
-                {status.amount}
-                {/* The dot only joins the two on one line: it keeps its room but goes clear when the speed wraps below. */}
-                <Text style={{ color: wrapped ? 'transparent' : colors.textMuted }}>{'\xA0·\xA0'}</Text>
-              </Text>
+              <View style={styles.amountGroup}>
+                <Text style={[styles.text, styles.amountText, { color: colors.textMuted }]}>{status.amount}</Text>
+                {/* The dot only joins the two on one line: it keeps its room but hides when the speed wraps below. Its own
+                    Text, because a colour change inside a longer text did not redraw. */}
+                <Text style={[styles.text, { color: colors.textMuted, opacity: wrapped ? 0 : 1 }]}>{'\xA0·\xA0'}</Text>
+              </View>
             ) : null}
             <View
               style={[styles.speedGroup, chars > 0 && !status.amount ? { minWidth: slotWidth } : null]}
@@ -145,7 +165,8 @@ const makeStyles = () =>
     leadRow: { flexDirection: 'row', alignItems: 'flex-start' },
     leadText: { flexShrink: 1, textAlign: 'left' },
     valueRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' },
-    amountText: { flexShrink: 1, maxWidth: '100%', textAlign: 'left' },
+    amountGroup: { flexShrink: 1, maxWidth: '100%', flexDirection: 'row', alignItems: 'flex-start' },
+    amountText: { flexShrink: 1, textAlign: 'left' },
     speedGroup: { flexShrink: 1, maxWidth: '100%', flexDirection: 'row', alignItems: 'flex-start' },
     speedText: { flexShrink: 1 },
     pct: { flexShrink: 0 },
