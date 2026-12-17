@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { browserSettingsCopy } from '../../constants/browserSettingsCopy';
@@ -24,7 +24,7 @@ export default function BrowserBlockedPopupsSite() {
   const router = useRouter();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const params = useLocalSearchParams<{ host?: string }>();
   const host = normalizeSiteHost(typeof params.host === 'string' ? params.host : '');
   const [prefs, setPrefs] = useBrowserPrefs();
