@@ -567,6 +567,20 @@ const ALL_SETTINGS: SettingEntry[] = [
     undefined,
   ),
   e(
+    "appearance-reorder-tabs",
+    "Reorder tabs",
+    "interface",
+    "Appearance",
+    [
+      "move tab",
+      "tab order",
+      "arrange tabs",
+      "move up",
+      "move down",
+    ],
+    undefined,
+  ),
+  e(
     "appearance-app-icon",
     "App icon",
     "interface",

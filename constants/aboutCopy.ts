@@ -84,8 +84,7 @@ export const aboutExtrasCopy = {
     slide: (n: number, total: number, name: string) => `${n} of ${total}: ${name}`,
     starName: 'Give Maglev a star on GitHub',
     supportName: 'Support Maglev',
-    indicator: (n: number, total: number) => `Promotions, ticket ${n} of ${total}`,
-    position: (n: number, total: number) => `${n} of ${total}`,
+    show: (n: number, total: number, name: string) => `Ticket ${n} of ${total}: ${name}`,
   },
 } as const;
 

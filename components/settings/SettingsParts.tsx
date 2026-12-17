@@ -13,14 +13,11 @@ export function SettingsPage({
   title,
   children,
   scrollToRef,
-  onScrollBeginDrag,
 }: {
   title: string;
   children: React.ReactNode;
   /** Filled with the page's scroll function, so a control on the page can bring another part into view. */
   scrollToRef?: React.MutableRefObject<((y: number, animated: boolean) => void) | null>;
-  /** The page's own scroll started a drag. */
-  onScrollBeginDrag?: () => void;
 }) {
   const router = useRouter();
   const { focus } = useLocalSearchParams<{ focus?: string }>();
@@ -52,7 +49,7 @@ export function SettingsPage({
   }, [router]);
   return (
     <Screen title={title} onBack={() => router.back()} edges={['top', 'left', 'right', 'bottom']}>
-      <ScrollView ref={scrollRef} style={pageFill} keyboardShouldPersistTaps="handled" onScrollBeginDrag={onScrollBeginDrag}>
+      <ScrollView ref={scrollRef} style={pageFill} keyboardShouldPersistTaps="handled">
         <View ref={contentRef} collapsable={false} style={pageStyle}>
           <SettingsFocusProvider target={target} contentRef={contentRef} scrollTo={scrollTo} onDone={onDone}>
             {children}
