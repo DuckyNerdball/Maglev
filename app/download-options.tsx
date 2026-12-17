@@ -27,6 +27,7 @@ import { photoFormatOf } from '../utils/stats/media';
 import { NextTimeQuestion, SignInErrorBlock, useNextTimeQuestion } from '../components/videoSites/SignInBlock';
 import { isSignInCode, openSignInTab, startFailureText, takeSignedInBack } from '../utils/signIn';
 import { signInCopy } from '../constants/copy';
+import { duplicateNotice } from '../utils/duplicateNotice';
 import {
   OPTIONS_COPY as C, activeModeOf, allQueueQuality, answerIsFresh, containerName, modeChoices, modeOptions, msLeftOfReadLimit, msUntilStale, mp3RowLabel, optionKey, splitSubtitles,
   subtitleSummary, youllGet, type DownloadMode,
@@ -497,7 +498,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         return;
       }
       if (res.code === 'DUPLICATE') {
-        showNotice({ message: notices.addDownload.duplicate });
+        showNotice(duplicateNotice(res.id));
         router.dismissTo('/');
         return;
       }
@@ -640,7 +641,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         return;
       }
       if (res.code === 'DUPLICATE') {
-        showNotice({ message: notices.addDownload.duplicate });
+        showNotice(duplicateNotice(res.id));
         router.dismissTo('/');
         return;
       }
