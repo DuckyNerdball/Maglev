@@ -52,7 +52,9 @@ impl Downloads {
                     let slot_free = self.has_free_slot(&self.inner.lock());
                     let gov_allows = self.gov_allows_for(&id);
                     let ev = if start_paused {
-                        Event::ProbeOk { slot_free: false, gov_allows: true, space_ok }
+                        // It writes nothing yet, so room is checked when it is resumed. A storage pause here would end by
+                        // itself once there is room, and start a download the user asked to keep waiting.
+                        Event::ProbeOk { slot_free: false, gov_allows: true, space_ok: true }
                     } else {
                         Event::ProbeOk { slot_free, gov_allows, space_ok }
                     };
