@@ -252,7 +252,7 @@ export default function AddLinksScreen() {
     }
   };
 
-  const useDefaultFolder = () => {
+  const clearFolder = () => {
     haptic('tap');
     setFolder(null);
     setFolderError(null);
@@ -392,7 +392,7 @@ export default function AddLinksScreen() {
             destination={folderLabel}
             onChange={() => void changeFolder()}
             error={folderError}
-            onUseDefault={folder ? useDefaultFolder : undefined}
+            onUseDefault={folder ? clearFolder : undefined}
           />
           {hasVideo ? (
             <>
