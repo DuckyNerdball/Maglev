@@ -806,8 +806,9 @@ object EngineHost {
     fun onForeground() {
         appInForeground = true
         forceEmit = true
-        if (initialized) pollNow()
+        // Cleared first: the poll is queued on another thread and must not see the hold from before the app opened.
         holdForPaused = false
+        if (initialized) pollNow()
         val c = ctx ?: return
         // Opening Maglev starts the closed-app debrid checks again after they gave up on a job that made no progress.
         DebridWait.onAppOpened(c)
@@ -960,7 +961,9 @@ object EngineHost {
         lastNotice = notice
         // Before the service decision: the poll that ends the last batch is often the one that stops the service.
         noticeBatch.observe(items, summary.initializing == 0, SystemClock.elapsedRealtime())?.let { deliverBatchDone(it) }
-        driveService(summary, notice, followShown)
+        // One per download follows everything for as long as the service runs, so no download there holds it by being followed.
+        val explicitFollowed = if (each) emptySet() else NoticeFollow.explicitFollowed()
+        driveService(summary, notice, followShown, explicitFollowed)
         postFollowed(followShown, grouped)
         healthTick(torrents, summary)
         copyStagedTorrents(torrents)
@@ -1411,18 +1414,25 @@ object EngineHost {
 
     // region service
 
-    private fun driveService(s: TransferSummary, notice: DownloadNoticeModel.Notice, followShown: List<DownloadNoticeModel.Item>) {
+    private fun driveService(
+        s: TransferSummary,
+        notice: DownloadNoticeModel.Notice,
+        followShown: List<DownloadNoticeModel.Item>,
+        explicitFollowed: Set<String>,
+    ) {
         val c = ctx ?: return
         if (!initialized) return
         val timedOut = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FGS_TIMEOUT, false)
         if (s.active == 0 && s.pausedByUser == 0) holdForPaused = false
         val svc = MaglevTorrentService.instance
         val realWork = s.busy > 0 || s.pausedByRules > 0 || com.maglev.engine.videosites.VideoWork.busy(c)
-        // A followed download the user paused keeps the service up as long as it stays followed: its notice, and so its
-        // Resume button, exists only while the service runs, and opening the app must not take it away.
+        // A download the user chose to follow and then paused keeps the service up as long as it stays followed: its notice,
+        // and so its Resume button, exists only while the service runs, and opening the app must not take it away. One
+        // that only shows because of the big-download rule or One per download is not held: after opening the app, user
+        // pauses alone let the service stop.
         // A schedule pause also reads as PAUSED, but it must let the service stop after its grace period.
         val holdingPaused = (holdForPaused && s.pausedByUser > 0) ||
-            followShown.any { it.phase == DownloadNoticeModel.Phase.PAUSED && it.pausedBy != "schedule" }
+            followShown.any { it.key in explicitFollowed && it.phase == DownloadNoticeModel.Phase.PAUSED && it.pausedBy != "schedule" }
         val others = realWork || holdingPaused
         // Schedule pause: keep the service ~10 s, then stop it and persist scheduleHeld.
         var scheduleGrace = false
@@ -1476,9 +1486,6 @@ object EngineHost {
     fun setFollowed(key: String, on: Boolean) {
         val c = ctx ?: return
         NoticeFollow.set(c, key, on, System.currentTimeMillis())
-        // A download paused by you keeps no service up by itself, and its notice shows only while the service runs:
-        // following it holds the service the way Pause from a notice does.
-        if (on && lastNoticeItems.any { it.key == key && it.phase == DownloadNoticeModel.Phase.PAUSED }) holdForPaused = true
         pollNow()
     }
 
@@ -1510,9 +1517,12 @@ object EngineHost {
             }
             when (verb) {
                 "pause" -> {
-                    // The service must stay up to show "Paused" with Resume, as it does after Pause all.
-                    holdForPaused = true
-                    if (torrent) call { NativeCore.nativePause(id) } else call { NativeCore.nativePauseDownload(id) }
+                    // The service must stay up to show "Paused" with Resume, as it does after Pause all. Under the poll's
+                    // lock: a poll that still has the list from before the pause would clear the hold again.
+                    synchronized(pollLock) {
+                        holdForPaused = true
+                        if (torrent) call { NativeCore.nativePause(id) } else call { NativeCore.nativePauseDownload(id) }
+                    }
                 }
                 // A resume by hand: the download is no longer Pause all's for the summary's Resume all to start.
                 "resume" -> if (torrent) resumeTorrent(id) else resumeDownload(id)

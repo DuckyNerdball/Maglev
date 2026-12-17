@@ -137,6 +137,9 @@ object NoticeFollow {
     /** One per download's children this poll. Call after [onPoll], which forgets the swipes of items that ended. */
     fun eachNow(items: List<Item>, initGivenUp: Boolean): List<Item> = synchronized(lock) { pickEach(items, dismissed, initGivenUp) }
 
+    /** The keys the user turned follow on for, without the big-download rule's. Read after [onPoll], which prunes ended ones. */
+    fun explicitFollowed(): Set<String> = synchronized(lock) { followed }
+
     /** What the menu's switch shows: every unfinished item that is followed, the big rule included. */
     fun effectiveNow(c: Context, items: List<Item>): Set<String> = synchronized(lock) {
         load(c)
