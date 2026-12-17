@@ -68,8 +68,9 @@ impl Downloads {
                     return Inspect::Adopt;
                 }
                 // A video's media link is signed anew on every read, so its validator may differ: the bytes just
-                // before the resume point are compared with the new link instead.
-                let ok = if side.validator == reply.info.validator {
+                // before the resume point are compared with the new link instead. Two links without a validator prove
+                // nothing either.
+                let ok = if side.validator.is_some() && side.validator == reply.info.validator {
                     true
                 } else {
                     let (off, n) = (held.saturating_sub(existing::SAMPLE_LEN), held.min(existing::SAMPLE_LEN));
