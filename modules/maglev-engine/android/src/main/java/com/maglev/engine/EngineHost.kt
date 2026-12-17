@@ -3361,27 +3361,32 @@ object EngineHost {
      * Returns true when a retry was started, false when there was nothing to retry, and null when a rule blocks
      * transfers right now (the worker tries again later).
      */
-    suspend fun autoRetryDownload(id: String): Boolean? = kotlinx.coroutines.withContext(control) {
+    suspend fun autoRetryDownload(id: String): Boolean? {
+        // Read before waiting for the control thread: a Shut down that runs first must keep the engine stopped.
         val epoch = shutdownEpoch.get()
-        val c = ctx ?: return@withContext false
-        if (!AutoRetry.enabled(c)) return@withContext false
+        return kotlinx.coroutines.withContext(control) { retryOnControl(id, epoch) }
+    }
+
+    private fun retryOnControl(id: String, epoch: Long): Boolean? {
+        val c = ctx ?: return false
+        if (!AutoRetry.enabled(c)) return false
         if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) {
-            return@withContext false
+            return false
         }
-        if (!initialized && !isOk(ensureStartedSince(epoch))) return@withContext null
+        if (!initialized && !isOk(ensureStartedSince(epoch))) return null
         val list = call { NativeCore.nativeListTorrents() }
-        if (!isOk(list)) return@withContext null
+        if (!isOk(list)) return null
         val d = Json.list(list["downloads"]).firstOrNull { it["id"] == id }
         if (d == null) {
             AutoRetry.forget(c, id)
-            return@withContext false
+            return false
         }
-        if (!AutoRetry.retryable(d)) return@withContext false
-        if (governanceBlocked()) return@withContext null
+        if (!AutoRetry.retryable(d)) return false
+        if (governanceBlocked()) return null
         AutoRetry.countRound(c, id)
         val res = call { NativeCore.nativeRetryDownload(id) }
         pollNow()
-        isOk(res)
+        return isOk(res)
     }
     fun removeDownload(id: String, deleteFiles: Boolean): Map<String, Any?> = removeDownload(id, deleteFiles, onlyUnfinished = false)
 

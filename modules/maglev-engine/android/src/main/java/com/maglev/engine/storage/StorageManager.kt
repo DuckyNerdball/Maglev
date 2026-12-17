@@ -142,12 +142,16 @@ object StorageManager {
     /**
      * Where the copy of each staged file of torrent [id] is in the user's folder, as recorded now; the answer stays right
      * after the record is cleared. With a record, only a file Maglev wrote has a name: a same-size file of the user's
-     * proves nothing.
+     * proves nothing. Once the user has picked another folder nothing has a name: the copies are not there.
      */
     fun copyNames(context: Context, id: String): (String) -> String? {
+        val tree = customUri(context)
         val written = customUri(context)?.let { copiedFilesIn(context, id, it) }
         val prefix = copiedPrefix(context, id)?.takeIf { it.isNotEmpty() }
-        return { rel -> if (written != null) written[rel] else if (prefix != null) "$prefix/$rel" else rel }
+        return { rel ->
+            if (customUri(context) != tree) null
+            else if (written != null) written[rel] else if (prefix != null) "$prefix/$rel" else rel
+        }
     }
 
     /**
