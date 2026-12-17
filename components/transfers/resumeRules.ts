@@ -48,81 +48,60 @@ export function resumeFailedOnFiles(
   return res.code === 'UNSUPPORTED' && !!torrent && needsChoice(torrent);
 }
 
-/** The torrents "Resume all" and bulk Resume act on: paused by the user (or by nothing), and not held by a file health tag. */
-export function resumableIds<T extends { id: string; state: string; pausedBy?: string | null; health?: string | null }>(
+/**
+ * The torrents "Resume all" acts on: paused by the user (or by nothing), and not held by a file health tag. Rows added
+ * with Add to queue and never started wait for Start all or their own start, so they are left out.
+ */
+export function resumableIds<T extends { id: string; state: string; pausedBy?: string | null; health?: string | null; notStarted?: boolean }>(
   torrents: readonly T[],
   skip: (id: string) => boolean = () => false,
 ): string[] {
   return torrents
-    .filter((t) => t.state === 'PAUSED' && (!t.pausedBy || t.pausedBy === 'user') && !isHeldByFiles(t) && !skip(t.id))
+    .filter((t) => t.state === 'PAUSED' && (!t.pausedBy || t.pausedBy === 'user') && !isNotStarted(t) && !isHeldByFiles(t) && !skip(t.id))
     .map((t) => t.id);
 }
 
 /**
- * The fields of a torrent row or a link download that tell whether it ever ran. A torrent says `PAUSED` and counts
- * `downloadedBytes`; a link download says `paused` and counts `downloaded`.
+ * True for a torrent or link download that was added with "Add to queue" and never started. Kotlin keeps the mark: a
+ * paused row with no bytes can also be one that was waiting its turn when Pause all came, and only the add knows.
  */
-export interface NotStartedRow {
-  state: string;
-  pausedBy?: string | null;
-  finished?: boolean;
-  allSkipped?: boolean;
-  health?: string | null;
-  downloadedBytes?: number;
-  heldBytes?: number;
-  downloaded?: number;
-  sessionBytes?: number;
-  activeSecs?: number;
-  stream?: { segmentsDone: number } | null;
-  debridJobId?: string | null;
-  existing?: unknown;
+export function isNotStarted(row: { notStarted?: boolean }): boolean {
+  return row.notStarted === true;
 }
 
-/**
- * True for a transfer that was added to the queue and has never run: paused by the user (or by nothing), with no byte
- * downloaded and no second spent downloading. It is worked out from the row, not stored, so it needs no new engine
- * state: the first byte or the first second of work moves the row out of the group by itself, and a transfer the user
- * paused after it ran keeps its bytes or seconds and never matches. Seeding, finished, skip-all, file-health-held,
- * waiting-for-a-choice and debrid rows never match. A stream or joined video counts its parts as bytes too.
- */
-export function isNotStarted(row: NotStartedRow): boolean {
-  if (row.state !== 'PAUSED' && row.state !== 'paused') return false;
-  if (row.pausedBy && row.pausedBy !== 'user') return false;
-  if (row.finished || row.allSkipped || row.health || row.debridJobId || row.existing) return false;
-  const bytes = Math.max(row.downloadedBytes ?? 0, row.heldBytes ?? 0, row.downloaded ?? 0, row.sessionBytes ?? 0);
-  return bytes === 0 && (row.activeSecs ?? 0) === 0 && (row.stream?.segmentsDone ?? 0) === 0;
+/** One row Start all starts. */
+export interface QueuedRow {
+  kind: 'torrent' | 'download';
+  id: string;
 }
 
-/** The "Not started" header row of the Transfers list, with what Start all acts on. */
+/** The "Not started" header row of the Transfers list, with what Start all acts on, in the order shown. */
 export interface NotStartedHeader {
   kind: 'notStarted';
   key: 'g:not-started';
-  count: number;
-  torrentIds: string[];
-  downloadIds: string[];
+  rows: readonly QueuedRow[];
 }
 
-type ListRow = { kind: string; key: string; torrent?: NotStartedRow & { id: string }; download?: NotStartedRow & { id: string } };
+type ListRow = { kind: string; key: string; torrent?: { id: string; notStarted?: boolean }; download?: { id: string; notStarted?: boolean } };
 
 /**
  * Moves the not-started rows to the top of the list, in their current order, under one header row. Rows that follow
  * the filter, search and sort are already the only ones passed in, so the group does too. With none, the list is
- * returned as it came (same array, so nothing re-renders).
+ * returned as it came (same array, so nothing re-renders). [previous] is the header made last time: it comes back as
+ * the same object while the group holds the same rows, so a telemetry tick doesn't re-render it.
  */
-export function groupNotStarted<T extends ListRow>(items: readonly T[]): readonly (T | NotStartedHeader)[] {
+export function groupNotStarted<T extends ListRow>(items: readonly T[], previous: NotStartedHeader | null = null): readonly (T | NotStartedHeader)[] {
   const group: T[] = [];
   const rest: T[] = [];
+  const rows: QueuedRow[] = [];
   for (const it of items) {
     const row = it.kind === 'torrent' ? it.torrent : it.kind === 'download' ? it.download : undefined;
-    (row && isNotStarted(row) ? group : rest).push(it);
+    if (row && isNotStarted(row)) {
+      group.push(it);
+      rows.push({ kind: it.kind === 'torrent' ? 'torrent' : 'download', id: row.id });
+    } else rest.push(it);
   }
   if (group.length === 0) return items;
-  const header: NotStartedHeader = {
-    kind: 'notStarted',
-    key: 'g:not-started',
-    count: group.length,
-    torrentIds: group.flatMap((g) => (g.kind === 'torrent' && g.torrent ? [g.torrent.id] : [])),
-    downloadIds: group.flatMap((g) => (g.kind === 'download' && g.download ? [g.download.id] : [])),
-  };
-  return [header, ...group, ...rest];
+  const same = previous !== null && previous.rows.length === rows.length && previous.rows.every((r, i) => r.kind === rows[i].kind && r.id === rows[i].id);
+  return [same ? previous : { kind: 'notStarted', key: 'g:not-started', rows }, ...group, ...rest];
 }

@@ -100,6 +100,8 @@ export default function AddTorrentScreen() {
   const [addError, setAddError] = useState<string | null>(null);
   /** The add failed because the engine is stopped: the banner offers "Start engine" and retries `lastAdd`. */
   const [addStopped, setAddStopped] = useState(false);
+  /** The last add was Add to queue, so that button shows the wait and not Start download. */
+  const [queuedAdd, setQueuedAdd] = useState(false);
   // The engine could not open the file another app handed over (FILE_UNREADABLE), so Retry would fail the same way.
   const [fileUnreadable, setFileUnreadable] = useState(false);
   const lastAdd = useRef<(() => void) | null>(null);
@@ -710,6 +712,7 @@ export default function AddTorrentScreen() {
     lastAdd.current = () => void latestAdd.current.doAdd(onlyAll, queued);
     setAddError(null);
     setAddStopped(false);
+    setQueuedAdd(queued);
     setPhase('adding');
     const onlyFiles = !onlyAll && meta && selected.size < meta.files.length ? [...selected].sort((a, b) => a - b) : null;
     const filePriorities =
@@ -726,6 +729,7 @@ export default function AddTorrentScreen() {
         onlyFiles,
         filePriorities,
         paused: queued,
+        queued,
         outputFolder: outputFolder ?? null /* null: the default folder; a picked folder is this download only */,
         ...place,
         ...shareStats(),
@@ -1063,7 +1067,7 @@ export default function AddTorrentScreen() {
         />
         <View style={[styles.bar, { paddingBottom: kbInset > 0 ? spacing.md : barPadding }]}>
           <MorphButton
-            morphed={adding}
+            morphed={adding && !(queuedAdd && phase === 'adding')}
             label={
               selected.size === 0
                 ? 'Select a file to start'
@@ -1073,7 +1077,7 @@ export default function AddTorrentScreen() {
                     : debridCopy.download
                   : `Start download · ${formatBytes(selectedBytes)}`
             }
-            disabled={selected.size === 0 || (doesntFit && !debridOn) || save.blocked}
+            disabled={selected.size === 0 || (doesntFit && !debridOn) || save.blocked || (queuedAdd && phase === 'adding')}
             onPress={() =>
               debridOn && debridView
                 ? void sendDebrid(sourceRef.current, debridView.service, false, onlyFilesFor(meta, selected))
@@ -1082,7 +1086,7 @@ export default function AddTorrentScreen() {
           />
           {/* Not for a debrid send. It downloads nothing, so it stays allowed when the files do not fit. */}
           {debridOn ? null : (
-            <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth disabled={adding || selected.size === 0 || save.blocked} onPress={() => doAdd(false, true)} />
+            <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={queuedAdd && phase === 'adding'} disabled={(adding && !(queuedAdd && phase === 'adding')) || selected.size === 0 || save.blocked} onPress={() => doAdd(false, true)} />
           )}
         </View>
         </View>

@@ -68,11 +68,6 @@ export function rememberSavedFolder(list: readonly string[], path: string, skip:
   return [p, ...list.filter((x) => x !== p)].slice(0, SAVED_FOLDERS_MAX);
 }
 
-/** The list without `path`. */
-export function forgetSavedFolder(list: readonly string[], path: string): string[] {
-  return list.filter((x) => x !== path);
-}
-
 /**
  * A short name for each saved folder, in the same order. The last segment, except where two folders share it: those
  * add their parent ("Family/2024" and "Work/2024"), and further parents while they still match.

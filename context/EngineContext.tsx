@@ -41,8 +41,8 @@ import {
 } from '../utils/optimistic';
 import { sameJob, shareRows } from '../components/transfers/snapshots';
 import { router } from 'expo-router';
-import { notices, quickShareCopy, spaceCheckCopy } from '../constants/copy';
-import { OPEN_TORRENT_LABEL, resumableIds, resumeFailedOnFiles, resumeFailureNotice } from '../components/transfers/resumeRules';
+import { notices, queueCopy, quickShareCopy, spaceCheckCopy } from '../constants/copy';
+import { OPEN_TORRENT_LABEL, resumableIds, resumeFailedOnFiles, resumeFailureNotice, type QueuedRow } from '../components/transfers/resumeRules';
 import { isAddableLink } from '../utils/addableLink';
 import { duplicateIsPendingRemoval, type PendingRow } from '../utils/pendingDuplicate';
 import { noteRemoved, recordSnapshot } from '../utils/stats';
@@ -163,7 +163,10 @@ interface EngineContextType {
   /** `onFilesHold` runs when the resume failed because files are gone or belong to an earlier install. */
   resumeTorrent: (id: string, onFilesHold?: () => void) => Promise<boolean>;
   pauseAll: () => Promise<void>;
+  /** Resumes what you paused. Rows added with Add to queue and never started are left alone. */
   resumeAll: () => Promise<void>;
+  /** Start all on the Not started group: starts `rows` one after the other, in the order given, and says once what did not start. */
+  startQueued: (rows: readonly QueuedRow[]) => Promise<void>;
   /**
    * Says a resume was held as Storage full for room, with Free up space. `forOthers` (the result's `forOthers`): it
    * alone would fit, the other downloads writing take the room. `retry`: the held call was a Retry. For screens that
@@ -256,7 +259,7 @@ interface EngineContextType {
 }
 
 type ActionKeys =
-  | 'checkClipboard' | 'clearClipboardMagnet' | 'pauseTorrent' | 'resumeTorrent' | 'pauseAll' | 'resumeAll' | 'resumeHeldNotice'
+  | 'checkClipboard' | 'clearClipboardMagnet' | 'pauseTorrent' | 'resumeTorrent' | 'pauseAll' | 'resumeAll' | 'startQueued' | 'resumeHeldNotice'
   | 'deleteTorrent' | 'removeTorrents' | 'removeTransfers' | 'undoRemove' | 'dismissNotice' | 'showNotice'
   | 'startTorrent' | 'addTorrent' | 'resolveMetadata' | 'setFilePriority' | 'setFilePriorities' | 'reannounce'
   | 'getFreeSpace' | 'openLiveUpdateSettings' | 'getPieceBitfield' | 'getTorrentDetail' | 'watchDetail'
@@ -1049,6 +1052,47 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [beginTap, endTap, updatePending, showHeldNotice]);
 
+  const startQueued = useCallback(
+    async (rows: readonly QueuedRow[]) => {
+      let started = 0;
+      let failed = 0;
+      let held = 0;
+      let heldForOthers = 0;
+      // One at a time: the engine hands out its free slots in the order the starts come in.
+      for (const row of rows) {
+        // Removed while Start all was running: it is only hidden until Undo ends, so a start would still run it.
+        const leaving = pendingRemoval.current;
+        if (leaving && (row.kind === 'torrent' ? leaving.ids : leaving.downloadIds).includes(row.id)) continue;
+        let res: ResumeResult;
+        if (row.kind === 'torrent') {
+          const tap = await sendTap(row.id, 'resume');
+          if (!tap.last) continue; // a later tap on the row took over and reports for itself
+          res = tap.res;
+        } else {
+          try {
+            res = await maglevEngine.resumeDownload(row.id);
+          } catch (e) {
+            res = { ok: false, code: 'INTERNAL', debugMessage: e instanceof Error ? e.message : 'Engine call failed' };
+          }
+        }
+        if (!res.ok) failed++;
+        else if (res.held) {
+          held++;
+          if (res.forOthers) heldForOthers++;
+        } else started++;
+      }
+      if (held === 0 && failed === 0) return;
+      if (started === 0 && failed === 0) showHeldNotice(heldForOthers === held);
+      else if (started === 0 && held === 0) showNotice({ message: queueCopy.startAllFailed, error: true });
+      else
+        showNotice({
+          message: queueCopy.startAllPartly(started, held, failed),
+          ...(held > 0 ? { actionLabel: spaceCheckCopy.freeUp, onAction: () => router.push('/free-space') } : {}),
+        });
+    },
+    [sendTap, showHeldNotice, showNotice]
+  );
+
   /** Drops rows the engine deleted from the engine list itself (React state too, unless away). */
   const dropFromLive = useCallback((gone: readonly string[]) => {
     if (gone.length === 0) return;
@@ -1405,6 +1449,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       resumeTorrent,
       pauseAll,
       resumeAll,
+      startQueued,
       resumeHeldNotice: showHeldNotice,
       deleteTorrent,
       removeTorrents,
@@ -1440,7 +1485,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       refreshDownloadUrl,
     }),
     [
-      checkClipboard, clearClipboardMagnet, pauseTorrent, resumeTorrent, pauseAll, resumeAll, showHeldNotice, deleteTorrent,
+      checkClipboard, clearClipboardMagnet, pauseTorrent, resumeTorrent, pauseAll, resumeAll, startQueued, showHeldNotice, deleteTorrent,
       removeTorrents, removeTransfers, undoRemove, dismissNotice, showNotice, startTorrent, addTorrent,
       resolveMetadata, setFilePriority, setFilePriorities, reannounce, getFreeSpace, openLiveUpdateSettings,
       getPieceBitfield, getTorrentDetail, watchDetail, startHttpStream, refreshPermissions, refreshTransfers, retryEngine,

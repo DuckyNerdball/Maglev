@@ -14,8 +14,8 @@ interface NotStartedHeaderProps {
 }
 
 /**
- * The line above the rows added with "Add to queue". It wraps instead of cutting at large text sizes, and it only
- * re-renders when the count or the busy flag changes, never on a telemetry tick.
+ * The line above the rows added with "Add to queue". It wraps instead of cutting at large text sizes. `onStartAll` must
+ * keep its identity, so this only re-renders when the count or a flag changes, never on a telemetry tick.
  */
 export const NotStartedHeader = memo(function NotStartedHeader({ count, canStart, busy, onStartAll }: NotStartedHeaderProps) {
   const { colors } = useTheme();

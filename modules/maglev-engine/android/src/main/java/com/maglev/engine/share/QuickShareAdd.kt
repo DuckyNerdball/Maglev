@@ -245,7 +245,7 @@ object QuickShareAdd {
         // A paused add (Add to queue) has nothing to run, so it does not start the foreground service: the service
         // would only be turned off again at once.
         val serviceStarted = paused || BackgroundStart.start(c, MaglevTorrentService.ACTION_START)
-        val hold: Map<String, Any?> = if (paused) mapOf("paused" to true) else emptyMap()
+        val hold: Map<String, Any?> = if (paused) mapOf("paused" to true, "queued" to true) else emptyMap()
         val res = if (cls.kind == ShareKind.FILE_LINK) {
             EngineHost.addDownload(cls.source ?: "", (if (signedIn) signInOptions(c, cls.source ?: "") else emptyMap()) + mapOf("stats" to mapOf("via" to "share")) + hold)
         } else {

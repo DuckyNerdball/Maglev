@@ -31,7 +31,7 @@ import { TransfersMenuSheet } from '../../components/transfers/TransfersMenuShee
 import { SortSheet } from '../../components/transfers/SortSheet';
 import { TeachingEmptyState } from '../../components/transfers/TeachingEmptyState';
 import { NotStartedHeader } from '../../components/transfers/NotStartedHeader';
-import { groupNotStarted, type NotStartedHeader as NotStartedItem } from '../../components/transfers/resumeRules';
+import { groupNotStarted, isNotStarted, type NotStartedHeader as NotStartedItem } from '../../components/transfers/resumeRules';
 import { FILTERS, TransferFilter, countByFilter, debridMatchesFilter, downloadMatchesFilter, finishedTransfers, isHeldByFiles, magnetHash, matchesFilter, mergeTransfers, sortTorrents, splitDebridChildren, type DebridRow, type TransferItem } from '../../components/transfers/model';
 import { Button, EmptyBlock, IconButton, TextField } from '../../components/ui/index';
 import { ProgressMotionContext, type ProgressMotion } from '../../components/ui/ProgressBar';
@@ -63,7 +63,7 @@ import type { DownloadAction } from '../../utils/downloadCopy';
 import { BulkVerb, bulkSummary, selectionKey, splitSelection } from '../../utils/bulkSummary';
 import { useSearchPrefs } from '../../utils/prefs/search';
 import { TransferSort, loadTransferSort, saveTransferSort, useTransferNameLines } from '../../utils/prefs/transfers';
-import { empty, messageBarCopy, notices, playCopy, queueCopy, transfersMenuCopy } from '../../constants/copy';
+import { empty, messageBarCopy, notices, playCopy, transfersMenuCopy } from '../../constants/copy';
 import { clipboardRoute, clipboardUsesCard } from '../../constants/clipboardCopy';
 import { dismissClip, isDismissedClip } from '../../utils/prefs/clipboard';
 import { isAddableLink } from '../../utils/addableLink';
@@ -164,6 +164,7 @@ export default function TransfersScreen() {
     resumeTorrent,
     pauseAll,
     resumeAll,
+    startQueued,
     resumeHeldNotice,
     deleteTorrent,
     removeTransfers,
@@ -256,8 +257,9 @@ export default function TransfersScreen() {
       downloads.some((d) => d.state === 'downloading' || d.state === 'queued'),
     [all, downloads],
   );
+  // Resume all leaves rows added with Add to queue alone, so they don't count: their header has Start all.
   const anyPaused = useMemo(
-    () => all.some((t) => t.state === 'PAUSED') || downloads.some((d) => d.state === 'paused'),
+    () => all.some((t) => t.state === 'PAUSED' && !isNotStarted(t)) || downloads.some((d) => d.state === 'paused' && !isNotStarted(d)),
     [all, downloads],
   );
   // Changes only when the list crosses the line, so scrolling doesn't re-render the screen.
@@ -764,27 +766,26 @@ export default function TransfersScreen() {
   );
   // One list: torrents and link downloads, ordered by the current sort.
   const rows = useMemo(() => mergeTransfers(visible, shownDownloads, sort, shownDebrid), [visible, shownDownloads, sort, shownDebrid]);
-  // Rows added with "Add to queue" and never run sit first under their own header; the rest keep the sort order.
-  const items = useMemo(() => groupNotStarted(rows), [rows]);
+  // Rows added with "Add to queue" and never started sit first under their own header; the rest keep the sort order.
   const notStartedRef = useRef<NotStartedItem | null>(null);
-  notStartedRef.current = items[0]?.kind === 'notStarted' ? (items[0] as NotStartedItem) : null;
+  const items = useMemo(() => {
+    const next = groupNotStarted(rows, notStartedRef.current);
+    notStartedRef.current = next[0]?.kind === 'notStarted' ? (next[0] as NotStartedItem) : null;
+    return next;
+  }, [rows]);
+  // The ref stops a second tap in the same frame; the state turns the button off.
+  const startingAllRef = useRef(false);
   const [startingAll, setStartingAll] = useState(false);
-  // Start all runs the same resume as bulk Resume (so Storage full holds and notices are the same), for this group only.
-  const startAll = useCallback(async () => {
+  const startAll = useCallback(() => {
     const group = notStartedRef.current;
-    if (!group || startingAll) return;
+    if (!group || startingAllRef.current) return;
+    startingAllRef.current = true;
     setStartingAll(true);
-    try {
-      const results = await Promise.all([
-        ...group.torrentIds.map((id) => resumeTorrent(id).catch(() => false)),
-        ...group.downloadIds.map((id) => resumeDownload(id).catch(() => false)),
-      ]);
-      const summary = bulkSummary('Resumed', results);
-      if (summary) showNotice({ message: summary });
-    } finally {
+    void startQueued(group.rows).finally(() => {
+      startingAllRef.current = false;
       setStartingAll(false);
-    }
-  }, [startingAll, resumeTorrent, resumeDownload, showNotice]);
+    });
+  }, [startQueued]);
   // Select… from the menu starts a selection on the top row, because selection mode here means "at least one row
   // chosen" and the bulk bar needs a row to act on; the person taps more rows or Select all from there.
   const selectFirstRow = useCallback(() => {
@@ -806,7 +807,7 @@ export default function TransfersScreen() {
   const renderItem = useCallback(
     ({ item }: { item: ListItem }) =>
       item.kind === 'notStarted' ? (
-        <NotStartedHeader count={item.count} canStart={!selectionMode} busy={startingAll} onStartAll={() => void startAll()} />
+        <NotStartedHeader count={item.rows.length} canStart={!selectionMode} busy={startingAll} onStartAll={startAll} />
       ) : item.kind === 'torrent' ? (
         renderTorrent(item)
       ) : item.kind === 'debrid' ? (

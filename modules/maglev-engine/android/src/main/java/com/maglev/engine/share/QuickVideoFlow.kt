@@ -116,6 +116,8 @@ class QuickVideoFlow(
     private var picked: Int? = null
     /** Download or More options was tapped: the card is on its way out and ignores any answer. */
     private var leaving = false
+    /** The button whose add is being written: it says "Adding…" until the card closes. Null when none is. */
+    private var addingBy: CardAction? = null
     private var addFailed = false
     /**
      * A muted line the share adds when Download right away is on but the card opened anyway because notifications are
@@ -169,11 +171,14 @@ class QuickVideoFlow(
     /** The lines the share path adds to a reading or read card. */
     private fun shareLines(): List<String> = listOfNotNull(shareNote, if (asks) QuickShareText.ASK_HINT else null)
 
-    /** Change, beside the Ask each time hint: Settings › Video sites with Video quality in view. */
     /** Add to queue: the same job as Download, saved paused. Only while a single video is in view (not a post's photos or All). */
     private fun queueButton(): List<VButton> =
-        if (photo || all) emptyList() else listOf(VButton(CardAction.ADD_TO_QUEUE, QuickShareText.ADD_TO_QUEUE, primary = false, enabled = downloadEnabled()))
+        if (photo || all) emptyList() else listOf(VButton(CardAction.ADD_TO_QUEUE, addLabel(CardAction.ADD_TO_QUEUE, QuickShareText.ADD_TO_QUEUE), primary = false, enabled = downloadEnabled()))
 
+    /** [label], or "Adding…" while [action] is the button that was tapped. */
+    private fun addLabel(action: CardAction, label: String): String = if (addingBy == action) QuickShareText.ADDING else label
+
+    /** Change, beside the Ask each time hint: Settings › Video sites with Video quality in view. */
     private fun changeButton(): List<VButton> = if (asks) listOf(VButton(CardAction.CHANGE_SETTINGS, QuickShareText.CHANGE, primary = false)) else emptyList()
 
     fun changeSettings() {
@@ -343,6 +348,7 @@ class QuickVideoFlow(
         // Add to queue is not offered for a post's photos or All: they go to the playlist queue, which has its own list.
         if (photo || all) { downloadItems(all); return }
         leaving = true
+        addingBy = if (queued) CardAction.ADD_TO_QUEUE else if (anyway) CardAction.DOWNLOAD_ANYWAY else CardAction.DOWNLOAD
         addFailed = false
         clocks(false)
         val reading = phase == Phase.READING || phase == Phase.SLOW
@@ -364,6 +370,7 @@ class QuickVideoFlow(
                     host.finishCard()
                 } else {
                     leaving = false
+                    addingBy = null
                     addFailed = true
                     host.render()
                 }
@@ -382,6 +389,7 @@ class QuickVideoFlow(
         val photos = v.info.photos
         if (photos.isEmpty()) return
         leaving = true
+        addingBy = CardAction.DOWNLOAD
         addFailed = false
         clocks(false)
         host.render()
@@ -398,6 +406,7 @@ class QuickVideoFlow(
                     host.finishCard()
                 } else {
                     leaving = false
+                    addingBy = null
                     addFailed = true
                     host.render()
                 }
@@ -735,8 +744,9 @@ class QuickVideoFlow(
                     preparing -> QuickShareText.GETTING_READY
                     still -> QuickShareText.STILL_READING
                     known != null -> waiting
-                    // Only once Download was tapped: the job then waits for the read. Before that nothing is queued.
-                    leaving && !list && via != "page" -> QuickShareText.DOWNLOAD_AFTER_READ
+                    // Only once Download was tapped: the job then waits for the read. Before that nothing is queued. Not for Add
+                    // to queue, which saves nothing until it is started.
+                    leaving && addingBy != CardAction.ADD_TO_QUEUE && !list && via != "page" -> QuickShareText.DOWNLOAD_AFTER_READ
                     else -> null
                 }
                 val slow = phase == Phase.SLOW
@@ -778,7 +788,7 @@ class QuickVideoFlow(
                 val row = if (low != null) {
                     listOf(
                         VButton(CardAction.FREE_UP_SPACE, QuickShareText.FREE_UP_SPACE, primary = false),
-                        VButton(CardAction.DOWNLOAD_ANYWAY, QuickShareText.DOWNLOAD_ANYWAY, primary = true, enabled = !leaving),
+                        VButton(CardAction.DOWNLOAD_ANYWAY, addLabel(CardAction.DOWNLOAD_ANYWAY, QuickShareText.DOWNLOAD_ANYWAY), primary = true, enabled = !leaving),
                     )
                 } else {
                     listOf(VButton(CardAction.MORE_OPTIONS, QuickShareText.MORE_OPTIONS, primary = false, enabled = !leaving), downloadButton())
@@ -970,7 +980,7 @@ class QuickVideoFlow(
 
     private fun downloadButton(): VButton {
         val label = if (asks && !(phase == Phase.VIDEO && picked != null)) QuickShareText.PICK_QUALITY else QuickShareText.DOWNLOAD
-        return VButton(CardAction.DOWNLOAD, label, primary = true, enabled = downloadEnabled())
+        return VButton(CardAction.DOWNLOAD, addLabel(CardAction.DOWNLOAD, label), primary = true, enabled = downloadEnabled())
     }
 
     private fun stepButton(s: ErrorStep, primary: Boolean): VButton = when (s) {

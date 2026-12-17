@@ -122,13 +122,13 @@ export const notices = {
     linkCopied: 'Link copied.',
     linkCopyFailed: "Couldn't copy the link.",
     addedToTransfers: 'Added to Transfers.',
-    /** The summary after a batch. `duplicate` is files already in Transfers. */
-    batchDone: (added: string | number, duplicate: string | number, failed: string | number) => {
+    /** The summary after a batch. `duplicate` is files already in Transfers. `queued`: the batch was added with Add to queue. */
+    batchDone: (added: string | number, duplicate: string | number, failed: string | number, queued = false) => {
       const a = Number(added);
       const d = Number(duplicate);
       const f = Number(failed);
       if (a === 0 && d === 0) return `Couldn't add ${f} ${f === 1 ? 'file' : 'files'}.`;
-      return [a > 0 ? `Added ${a}.` : '', d > 0 ? `${d} already in Transfers.` : '', f > 0 ? `${f} failed.` : ''].filter(Boolean).join(' ');
+      return [a > 0 ? (queued ? `Added ${a} to queue.` : `Added ${a}.`) : '', d > 0 ? `${d} already in Transfers.` : '', f > 0 ? `${f} failed.` : ''].filter(Boolean).join(' ');
     },
     adsAllowed: (site: string | number) => `Blocking off on ${toName(site)}.`,
     adsBlocked: (site: string | number) => `Blocking on for ${toName(site)}.`,
@@ -2451,8 +2451,11 @@ export const queueCopy = {
   groupTitle: (n: number) => `Not started · ${n}`,
   startAll: 'Start all',
   startAllLabel: (n: number) => (n === 1 ? 'Start the 1 download that has not started' : `Start all ${n} downloads that have not started`),
-  /** Said when Start all could not start every row. */
+  /** Said when Start all could not start any row. */
   startAllFailed: "Couldn't start those. Try again.",
+  /** Said when Start all left some rows: `held` ones wait for free space and start by themselves once there is room. */
+  startAllPartly: (started: number, held: number, failed: number) =>
+    [started > 0 ? `Started ${started}.` : '', held > 0 ? `${held} ${held === 1 ? 'waits' : 'wait'} for free space.` : '', failed > 0 ? `Couldn't start ${failed}.` : ''].filter(Boolean).join(' '),
 };
 
 /** The header menu on the Transfers tab. */

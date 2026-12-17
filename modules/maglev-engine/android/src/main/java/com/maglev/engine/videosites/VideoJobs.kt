@@ -407,7 +407,7 @@ object VideoJobs {
         if (info != null && info.photos.isNotEmpty() && (!hasVideo || (info.mixed && quality != "audio"))) {
             return addPhotos(c, id, url, info, withVideos = info.mixed && hasVideo, queued = j.optBoolean("queued"))
         }
-        val hold: Map<String, Any?> = if (j.optBoolean("queued")) mapOf("paused" to true) else emptyMap()
+        val hold: Map<String, Any?> = if (j.optBoolean("queued")) mapOf("paused" to true, "queued" to true) else emptyMap()
         val (audio, option) = if (info == null) null to null else kindFor(info, quality, QuickSharePrefs.audio(c), QuickSharePrefs.videoQuality(c))
         if (info == null || (audio == null && option == null)) { fail(c, id, "SITE_NO_FORMAT"); return false }
         if (!j.optBoolean("anyway")) (audio?.needBytes ?: option?.estBytes)?.let { need ->
@@ -458,7 +458,8 @@ object VideoJobs {
      * if the app dies between the two, the job runs again and the queue's own duplicate check skips what already saved.
      */
     private fun addPhotos(c: Context, id: String, url: String, info: VideoSiteInfo.Info, withVideos: Boolean, queued: Boolean = false): Boolean {
-        // A queued post waits as the playlist queue's own paused list ("Start all" on its bar), not as Transfers rows.
+        // A queued post waits as the playlist queue's own paused list ("Start all" on its bar). Only `paused` goes along, not
+        // `queued`: its rows must not also show under Not started, with a second Start all.
         val spec = QuickVideoFlow.itemsSpec(info, url, withVideos, QuickSharePrefs.videoQuality(c)).let { if (queued) it + ("paused" to true) else it }
         val res = try { PlaylistQueue.start(c, spec) } catch (t: Throwable) { mapOf("ok" to false) }
         val queue = (res["id"] as? String)?.takeIf { res["ok"] == true }

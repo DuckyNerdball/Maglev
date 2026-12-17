@@ -102,6 +102,8 @@ export default function AddDownloadScreen() {
   const nextTime = useNextTimeQuestion(signInUse);
   const [addError, setAddError] = useState<string | null>(null);
   const [addStopped, setAddStopped] = useState(false);
+  /** The last add was Add to queue: that button shows the wait, and "Start the engine" tries the same add again. */
+  const [queuedAdd, setQueuedAdd] = useState(false);
   const [previewFolder, setPreviewFolder] = useState<string | null>(null);
   const [streamItem, setStreamItem] = useState<FoundItem | null>(null);
   const [baseName, setBaseName] = useState('');
@@ -520,6 +522,7 @@ export default function AddDownloadScreen() {
     if (startingRef.current) return;
     startingRef.current = true;
     try {
+      setQueuedAdd(queued);
       setPhase('adding');
       setAddError(null);
       setAddStopped(false);
@@ -533,7 +536,7 @@ export default function AddDownloadScreen() {
         ...(renamed ? { name: renamed } : {}),
         ...saveOptions(save.target),
         segments: parts,
-        ...(queued ? { paused: true } : {}),
+        ...(queued ? { paused: true, queued: true } : {}),
       });
       if (res.ok) {
         haptic('commit');
@@ -578,6 +581,7 @@ export default function AddDownloadScreen() {
     if (!site || !picked || startingRef.current) return;
     startingRef.current = true;
     try {
+      setQueuedAdd(queued);
       setPhase('adding');
       setAddError(null);
       setAddStopped(false);
@@ -611,7 +615,7 @@ export default function AddDownloadScreen() {
         }),
         name: `${sanitizeFileName(baseName.trim()) || 'Video'}.${picked.ext}`,
         ...saveOptions(save.target),
-        ...(queued ? { paused: true } : {}),
+        ...(queued ? { paused: true, queued: true } : {}),
       };
       // A site that only streams: the row is a playlist, saved by the same stream path the browser's stream sheet uses.
       let res;
@@ -901,7 +905,7 @@ export default function AddDownloadScreen() {
               title={empty.engineStopped.title}
               body={addError}
               actionLabel={START_ENGINE_LABEL}
-              onAction={() => void restartEngine().then((ok) => { if (ok) void startSite(); })}
+              onAction={() => void restartEngine().then((ok) => { if (ok) void startSite(queuedAdd); })}
               actionBeside
             />
           ) : (
@@ -909,8 +913,8 @@ export default function AddDownloadScreen() {
           )
         ) : null}
         <View style={styles.gap}>
-          <MorphButton label="Start" morphed={adding} disabled={doesntFit || nameInvalid || save.blocked} onPress={() => void startSite()} />
-          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth disabled={adding || nameInvalid || save.blocked} onPress={() => void startSite(true)} />
+          <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={doesntFit || nameInvalid || save.blocked || (adding && queuedAdd)} onPress={() => void startSite()} />
+          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={adding && queuedAdd} disabled={(adding && !queuedAdd) || nameInvalid || save.blocked} onPress={() => void startSite(true)} />
           <Button label="Cancel" variant="ghost" size="lg" fullWidth disabled={adding} onPress={close} />
         </View>
       </Screen>
@@ -955,7 +959,7 @@ export default function AddDownloadScreen() {
               title={empty.engineStopped.title}
               body={addError}
               actionLabel={START_ENGINE_LABEL}
-              onAction={() => void restartEngine().then((ok) => { if (ok) void start(); })}
+              onAction={() => void restartEngine().then((ok) => { if (ok) void start(false, queuedAdd); })}
               actionBeside
             />
           ) : (
@@ -963,8 +967,8 @@ export default function AddDownloadScreen() {
           )
         ) : null}
         <View style={styles.gap}>
-          <MorphButton label="Start" morphed={adding} disabled={doesntFit || nameInvalid || save.blocked} onPress={() => void start()} />
-          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth disabled={adding || nameInvalid || save.blocked} onPress={() => void start(false, true)} />
+          <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={doesntFit || nameInvalid || save.blocked || (adding && queuedAdd)} onPress={() => void start()} />
+          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={adding && queuedAdd} disabled={(adding && !queuedAdd) || nameInvalid || save.blocked} onPress={() => void start(false, true)} />
           <Button label="Cancel" variant="ghost" size="lg" fullWidth disabled={adding} onPress={close} />
         </View>
       </Screen>
