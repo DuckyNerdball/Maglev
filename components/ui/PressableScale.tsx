@@ -43,6 +43,18 @@ function splitStyle(style: StyleProp<ViewStyle>): { outer: ViewStyle; inner: Vie
 }
 
 /**
+ * How the inner view fills the Pressable. A growing child normally takes the Pressable's whole height, which keeps the
+ * look as tall as the hit area when the Pressable is stretched or sized by its owner. But when the Pressable has only a
+ * `minHeight`, Yoga on Android grows the child into all the room the parent offers once the content is taller than that
+ * minimum (a large font), so a button in a bounded column turns into a tall block. Then the inner view takes the same
+ * `minHeight` and stays as tall as its content.
+ */
+function fillStyle(outer: ViewStyle): ViewStyle {
+  const sizedByOwner = outer.height !== undefined || outer.flex !== undefined || outer.flexGrow !== undefined || outer.aspectRatio !== undefined;
+  return !sizedByOwner && outer.minHeight !== undefined ? { minHeight: outer.minHeight } : styles.fill;
+}
+
+/**
  * Shared pressable: a short press response (scale or sink). Silent unless `haptic` names a verb.
  * The Pressable owns the hit area; the inner Animated.View owns the look.
  * Press in and release are both 120 ms ease-out, driven by a Reanimated shared value on the UI thread.
@@ -121,7 +133,7 @@ export function PressableScale({
         if (haptic) buzz(haptic);
       }}
     >
-      <Animated.View style={[inner, styles.fill, animated]}>{children}</Animated.View>
+      <Animated.View style={[inner, fillStyle({ ...outer, ...StyleSheet.flatten(containerStyle) }), animated]}>{children}</Animated.View>
     </Pressable>
   );
 }
