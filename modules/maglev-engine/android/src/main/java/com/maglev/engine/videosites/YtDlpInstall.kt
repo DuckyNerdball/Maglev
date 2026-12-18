@@ -174,6 +174,8 @@ object YtDlpInstall {
         fun took() = "${(System.nanoTime() - started) / 1_000_000_000L} s"
         val result = try {
             val out = YoutubeDL.execute(YoutubeDLRequest(emptyList<String>()).addOption("--version"), id, null)
+            // How long a bare Python start plus yt-dlp import takes, to compare with a read's process time.
+            Log.i(YouTubePeek.TIMING_TAG, "ytdlp --version stage=python_start ms=${(System.nanoTime() - started) / 1_000_000L}")
             val first = out.out.trim().lineSequence().firstOrNull()?.trim().orEmpty()
             when {
                 first.isEmpty() -> TestRun(false, reasonOf("printed nothing after ${took()}", out.err))
