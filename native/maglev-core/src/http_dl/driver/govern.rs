@@ -157,7 +157,7 @@ impl Downloads {
             for id in ids {
                 let Some(state) = self.state_of(&id) else { continue };
                 if let Some((ev, tag)) = gov_event(state, &self.blocked_for(&id)) {
-                    self.dispatch_tagged(&id, ev, Some(tag.as_str()));
+                    self.dispatch_blocked(&id, ev, Event::UserPause, Some(tag.as_str()));
                 }
             }
         }

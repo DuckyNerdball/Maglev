@@ -1443,6 +1443,91 @@ fn restore_brings_back_a_start_paused_download_paused() {
 }
 
 #[test]
+fn restore_keeps_the_hold_of_an_item_whose_first_check_failed() {
+    let (rt, dir) = (rt(), tmp("restore_failed_check"));
+    let mk = |id: &str, state: State| DlRecord {
+        id: id.into(),
+        url: format!("https://x.test/{id}.bin"),
+        state,
+        start_paused: true,
+        folder: dir.to_string_lossy().into_owned(),
+        ..DlRecord::default()
+    };
+    let file = StoreFile {
+        version: 1,
+        downloads: vec![mk("dl_err", State::Error(DlError::Network)), mk("dl_chk", State::Resolving)],
+    };
+    std::fs::write(dir.join(STORE_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
+    let d = manager(&rt, &dir, &[]);
+    // The check that failed must still end paused when it runs again.
+    assert_eq!(d.state_of("dl_err"), Some(State::Error(DlError::Network)));
+    assert_eq!(d.update("dl_err", |r, _| r.start_paused), Some(true));
+    // One that was still being checked is paused by you, and its hold is spent.
+    assert_eq!(d.state_of("dl_chk"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_chk", |r, _| r.start_paused), Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_rule_during_the_first_check_pauses_by_you_and_drops_the_hold() {
+    let (rt, dir) = (rt(), tmp("rule_first_check"));
+    let d = manager(&rt, &dir, &["wifi_only"]);
+    put(&d, "dl_probe", State::Resolving, |r| r.start_paused = true);
+    put(&d, "dl_plain", State::Resolving, |_| {});
+    d.govern();
+    assert_eq!(d.state_of("dl_probe"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(tag_of(&d, "dl_probe").as_deref(), Some("user"));
+    assert_eq!(d.update("dl_probe", |r, _| r.start_paused), Some(false));
+    // An item nobody asked to wait is paused for the rule as before.
+    assert_eq!(d.state_of("dl_plain"), Some(State::Paused(PauseReason::Network)));
+    // The rule clears: only the plain one goes on.
+    d.set_blocked(&[]);
+    assert_eq!(d.state_of("dl_probe"), Some(State::Paused(PauseReason::User)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_retry_held_by_a_rule_or_by_room_pauses_by_you_and_drops_the_hold() {
+    let (rt, dir) = (rt(), tmp("retry_held"));
+    let d = manager(&rt, &dir, &["wifi_only"]);
+    put(&d, "dl_rule", State::Error(DlError::Network), |r| r.start_paused = true);
+    put(&d, "dl_plain", State::Error(DlError::Network), |_| {});
+    d.retry("dl_rule").unwrap();
+    d.retry("dl_plain").unwrap();
+    assert_eq!(d.state_of("dl_rule"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(tag_of(&d, "dl_rule").as_deref(), Some("user"));
+    assert_eq!(d.update("dl_rule", |r, _| r.start_paused), Some(false));
+    assert_eq!(d.state_of("dl_plain"), Some(State::Paused(PauseReason::Network)));
+    d.set_blocked(&[]);
+    assert_eq!(d.state_of("dl_rule"), Some(State::Paused(PauseReason::User)));
+
+    // No room: the same, for the storage hold.
+    drop(d);
+    let dir = tmp("retry_room_hold");
+    let d = manager(&rt, &dir, &[]);
+    *d.space_test.lock() = Some(Space { free: 3 * GIB, total: 64 * GIB });
+    put(&d, "dl_room", State::Error(DlError::Network), |r| {
+        r.start_paused = true;
+        r.size = Some(3 * GIB);
+    });
+    d.retry("dl_room").unwrap();
+    assert_eq!(d.state_of("dl_room"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_room", |r, _| r.start_paused), Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_pause_drops_the_hold_in_the_same_step() {
+    let (rt, dir) = (rt(), tmp("pause_hold"));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_probe", State::Resolving, |r| r.start_paused = true);
+    d.pause("dl_probe").unwrap();
+    assert_eq!(d.state_of("dl_probe"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_probe", |r, _| r.start_paused), Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn restore_keeps_good_entries_and_a_copy_of_a_damaged_file() {
     let (rt, dir) = (rt(), tmp("damaged"));
     let good = serde_json::to_value(DlRecord { id: "dl_ok".into(), state: State::Queued, ..DlRecord::default() }).unwrap();

@@ -61,8 +61,12 @@ impl Downloads {
                     self.dispatch(&id, ev)
                 };
                 if start_paused && state == State::Queued {
-                    self.update(&id, |r, _| r.start_paused = false);
-                    self.dispatch(&id, Event::UserPause);
+                    // The hold ends and the pause by you begins in one lock: with a gap between, a check that ends
+                    // while you pause, or Android closing Maglev, leaves it queued.
+                    self.dispatch_if(&id, None, None, |r, _| {
+                        r.start_paused = false;
+                        Some(Event::UserPause)
+                    });
                 }
             }
             Err(ProbeFail::Auth(s)) | Err(ProbeFail::Refused(s)) => {
@@ -102,7 +106,12 @@ impl Downloads {
             Err(ProbeFail::Net) => {
                 if self.is_offline() {
                     // No network: wait for it instead of failing.
-                    self.dispatch_tagged(&id, Event::GovBlock(PauseReason::Offline), Some(OFFLINE_TAG));
+                    self.dispatch_blocked(
+                        &id,
+                        Event::GovBlock(PauseReason::Offline),
+                        Event::UserPause,
+                        Some(OFFLINE_TAG),
+                    );
                 } else {
                     self.dispatch(&id, Event::NetErr);
                 }

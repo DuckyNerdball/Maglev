@@ -210,11 +210,12 @@ impl Downloads {
             _ => false,
         };
         if can {
-            self.update(id, |r, _| {
+            // The hold ends and the pause begins in one lock, so nothing can find it queued in between.
+            self.dispatch_if(id, None, None, |r, _| {
                 r.start_paused = false;
                 r.allowed_anyway = false;
+                Some(Event::UserPause)
             });
-            self.dispatch(id, Event::UserPause);
         }
         Ok(())
     }
@@ -311,7 +312,12 @@ impl Downloads {
         }
         // Wi-Fi-only, VPN-only, offline and the other reasons gate the request here too.
         if let Some(tag) = top_block(&self.blocked_for(id)).cloned() {
-            self.dispatch_tagged(id, Event::UserRetryBlocked(reason_for_tag(&tag)), Some(tag.as_str()));
+            self.dispatch_blocked(
+                id,
+                Event::UserRetryBlocked(reason_for_tag(&tag)),
+                Event::UserRetryBlocked(PauseReason::User),
+                Some(tag.as_str()),
+            );
             return Ok(Admitted::GO);
         }
         // A retry lets the download write again, so it is admitted like a resume, under the same lock, and held as
@@ -324,9 +330,10 @@ impl Downloads {
         }
         let room = self.resume_admission(id);
         if room.held {
-            self.dispatch_tagged(
+            self.dispatch_blocked(
                 id,
                 Event::UserRetryBlocked(PauseReason::Storage),
+                Event::UserRetryBlocked(PauseReason::User),
                 Some(crate::scheduler::TAG_STORAGE_FULL),
             );
             return Ok(room);

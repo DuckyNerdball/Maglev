@@ -105,7 +105,11 @@ impl Downloads {
                     rec.state = st;
                     rec.paused_tag = Some("user".to_string());
                 }
-                rec.start_paused = false;
+                // An item whose first check failed keeps the hold: its next check, from auto-retry or Try again, must
+                // still end paused.
+                if !matches!(rec.state, State::Error(_)) {
+                    rec.start_paused = false;
+                }
             }
             // Older builds saved the query of the final link.
             rec.final_url = rec.final_url.as_deref().map(safe_url);
