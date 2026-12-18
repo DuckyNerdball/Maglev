@@ -210,11 +210,12 @@ impl Downloads {
             _ => false,
         };
         if can {
-            self.update(id, |r, _| {
+            // The hold ends and the pause begins in one lock, so nothing can find it queued in between.
+            self.dispatch_if(id, None, None, |r, _| {
                 r.start_paused = false;
                 r.allowed_anyway = false;
+                Some(Event::UserPause)
             });
-            self.dispatch(id, Event::UserPause);
         }
         Ok(())
     }
@@ -273,6 +274,19 @@ impl Downloads {
     /// Retry from an error. After `FILE_CHANGED` it is a restart: the old bytes belong to a different file. `held` when
     /// the resume admission held it as Storage full for room, so the app can say why it didn't start.
     pub fn retry(self: &Arc<Self>, id: &str) -> Result<Admitted, EngineError> {
+        self.retry_as(id, false)
+    }
+
+    /// The retry Maglev schedules itself, with nobody tapping. It is the same as `retry` except for a download added
+    /// to wait for you: without room that one stays paused by you, because no one asked it to start.
+    pub fn retry_auto(self: &Arc<Self>, id: &str) -> Result<Admitted, EngineError> {
+        self.retry_as(id, true)
+    }
+
+    /// A tap on Try again is the person's own start, so a queued add that has no room is held as Storage full and goes
+    /// by itself once the room is back (Kotlin has already cleared its Not started mark and won't resume it again
+    /// after a `held` answer). An automatic retry leaves it paused by you: it never started on its own.
+    fn retry_as(self: &Arc<Self>, id: &str, auto: bool) -> Result<Admitted, EngineError> {
         let s = self.state_of(id).ok_or_else(EngineError::not_found)?;
         if s == State::Finished {
             return self.redownload(id).map(|_| Admitted::GO);
@@ -311,7 +325,12 @@ impl Downloads {
         }
         // Wi-Fi-only, VPN-only, offline and the other reasons gate the request here too.
         if let Some(tag) = top_block(&self.blocked_for(id)).cloned() {
-            self.dispatch_tagged(id, Event::UserRetryBlocked(reason_for_tag(&tag)), Some(tag.as_str()));
+            self.dispatch_blocked(
+                id,
+                Event::UserRetryBlocked(reason_for_tag(&tag)),
+                Event::UserRetryBlocked(PauseReason::User),
+                Some(tag.as_str()),
+            );
             return Ok(Admitted::GO);
         }
         // A retry lets the download write again, so it is admitted like a resume, under the same lock, and held as
@@ -324,9 +343,10 @@ impl Downloads {
         }
         let room = self.resume_admission(id);
         if room.held {
-            self.dispatch_tagged(
+            self.dispatch_blocked(
                 id,
                 Event::UserRetryBlocked(PauseReason::Storage),
+                Event::UserRetryBlocked(if auto { PauseReason::User } else { PauseReason::Storage }),
                 Some(crate::scheduler::TAG_STORAGE_FULL),
             );
             return Ok(room);

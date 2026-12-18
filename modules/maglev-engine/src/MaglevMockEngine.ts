@@ -77,6 +77,8 @@ import type {
   CookiesFileInfo,
   VideoQueue,
   VideoJob,
+  StartQueuedResult,
+  StartQueuedRow,
 } from './MaglevEngine.types.ts';
 import { HEALTH_TAGS, LINK_QUEUE_MAX_ENTRIES, subtitleError } from './MaglevEngine.types.ts';
 import { blocksChanged } from './blocksDiff.ts';
@@ -703,7 +705,18 @@ export class MaglevMockEngine implements MaglevEngineApi {
     return true;
   }
 
+  /** Goes up with every Pause all, so a Start all still working through its rows stops there. */
+  private pauseAlls = 0;
+  private leaving = new Set<string>();
+  public async setLeaving(keys: readonly string[], on: boolean): Promise<void> {
+    for (const key of keys) {
+      if (on) this.leaving.add(key);
+      else this.leaving.delete(key);
+    }
+  }
+
   public pauseAll(): Promise<EngineResult> {
+    this.pauseAlls++;
     this.torrents.forEach((t) => {
       t.state = 'PAUSED';
       this.metaOf(t.id).pausedBy = 'user';
@@ -1277,6 +1290,19 @@ export class MaglevMockEngine implements MaglevEngineApi {
   }
   public async resumeDownload(id: string): Promise<EngineResult> {
     return this.downloads.resume(id);
+  }
+  public async startQueued(rows: readonly StartQueuedRow[]): Promise<StartQueuedResult> {
+    const pausesBefore = this.pauseAlls;
+    let started = 0;
+    let failed = 0;
+    for (const row of rows) {
+      if (this.pauseAlls !== pausesBefore) return { ok: true, started, held: 0, heldForOthers: 0, failed, stopped: true };
+      if (this.leaving.has(`${row.kind === 'torrent' ? 't' : 'd'}:${row.id}`)) continue;
+      const res = row.kind === 'torrent' ? await this.resume(row.id) : await this.resumeDownload(row.id);
+      if (res.ok) started++;
+      else failed++;
+    }
+    return { ok: true, started, held: 0, heldForOthers: 0, failed, stopped: false };
   }
   public async takeOverFiles(id: string, _treeUri: string | null): Promise<EngineResult<TakeOverStart>> {
     // The mock has no other app's files: there is nothing to take over.

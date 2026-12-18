@@ -107,7 +107,7 @@ object NativeCore {
     @JvmStatic external fun nativeResumeDownload(id: String): String
     @JvmStatic external fun nativeResumeDownloadAnyway(id: String): String
     @JvmStatic external fun nativeResolveExistingDownload(id: String, action: String): String
-    @JvmStatic external fun nativeRetryDownload(id: String): String
+    @JvmStatic external fun nativeRetryDownload(id: String, auto: Boolean): String
     @JvmStatic external fun nativeRemoveDownload(id: String, deleteFiles: Boolean): String
     /** Removes an unfinished download with its partial file; refuses one that has finished. */
     @JvmStatic external fun nativeCancelDownload(id: String): String

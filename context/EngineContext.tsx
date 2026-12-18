@@ -16,6 +16,7 @@ import {
   type EngineStatus,
   type PausedBy,
   type ResumeResult,
+  type StartQueuedResult,
   type FilePriorityEntry,
   type FreeSpace,
   type Metadata,
@@ -436,6 +437,12 @@ const EngineNoticeContext = createContext<EngineNoticeValue | null>(null);
 const EngineCompletedContext = createContext<EngineCompletedValue | null>(null);
 
 export { isAddableLink };
+
+/** The engine side's keys for rows being removed: "t:" for a torrent, "d:" for a link download. */
+const leavingKeys = (ids: readonly string[], downloadIds: readonly string[]): string[] => [
+  ...ids.map((id) => `t:${id}`),
+  ...downloadIds.map((id) => `d:${id}`),
+];
 
 function engineError(code: string, message: string, id?: string, engineStopped?: boolean): Error {
   return Object.assign(new Error(message), { code, id, engineStopped });
@@ -1029,10 +1036,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     [nameOf, sendTap, showNotice, showHeldNotice]
   );
-  // Goes up with every Pause all, so a Start all still working through its rows stops there.
-  const pauseAlls = useRef(0);
   const pauseAll = useCallback(async () => {
-    pauseAlls.current++;
     const ids = liveRef.current.torrents
       .filter((t) => (t.state === 'DOWNLOADING' || t.state === 'SEEDING' || t.state === 'QUEUED') && !pendingRef.current[t.id])
       .map((t) => t.id);
@@ -1057,36 +1061,30 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const startQueued = useCallback(
     async (rows: readonly QueuedRow[]) => {
-      let started = 0;
-      let failed = 0;
-      let held = 0;
-      let heldForOthers = 0;
-      const pausesBefore = pauseAlls.current;
-      // One at a time: the engine hands out its free slots in the order the starts come in.
-      for (const row of rows) {
-        // Pause all was tapped meanwhile: the rows left stay Not started, and the pause needs no notice from here.
-        if (pauseAlls.current !== pausesBefore) return;
-        // Removed while Start all was running: it is only hidden until Undo ends, so a start would still run it.
-        const leaving = pendingRemoval.current;
-        if (leaving && (row.kind === 'torrent' ? leaving.ids : leaving.downloadIds).includes(row.id)) continue;
-        let res: ResumeResult;
-        if (row.kind === 'torrent') {
-          const tap = await sendTap(row.id, 'resume');
-          if (!tap.last) continue; // a later tap on the row took over and reports for itself
-          res = tap.res;
-        } else {
-          try {
-            res = await maglevEngine.resumeDownload(row.id);
-          } catch (e) {
-            res = { ok: false, code: 'INTERNAL', debugMessage: e instanceof Error ? e.message : 'Engine call failed' };
-          }
-        }
-        if (!res.ok) failed++;
-        else if (res.held) {
-          held++;
-          if (res.forOthers) heldForOthers++;
-        } else started++;
+      // Removed before this tap: it is only hidden until Undo ends, so a start would still run it.
+      const leaving = pendingRemoval.current;
+      const list = rows.filter((row) => !(leaving && (row.kind === 'torrent' ? leaving.ids : leaving.downloadIds).includes(row.id)));
+      if (list.length === 0) return;
+      // The engine side walks the rows one at a time, in this order, and looks for a Pause all before each one, wherever
+      // the Pause all comes from (the notification and the tile included).
+      const torrentIds = list.filter((row) => row.kind === 'torrent').map((row) => row.id);
+      const group = torrentIds.length > 0 ? beginTap(torrentIds, 'resume') : null;
+      let res: StartQueuedResult;
+      try {
+        res = await maglevEngine.startQueued(list);
+      } catch (e) {
+        res = { ok: false, code: 'INTERNAL', debugMessage: e instanceof Error ? e.message : 'Engine call failed' };
       }
+      const { started, failed, held, heldForOthers, stopped } = res.ok
+        ? res
+        : { started: 0, failed: list.length, held: 0, heldForOthers: 0, stopped: false };
+      // A held, failed or stopped row starts nothing, so it must not keep showing as starting.
+      if (group !== null) {
+        if (held > 0 || failed > 0 || stopped) updatePending((m) => dropGroup(m, group));
+        else endTap(group, true);
+      }
+      // Pause all was tapped meanwhile: the rows left stay Not started, and the pause needs no notice from here.
+      if (stopped) return;
       if (held === 0 && failed === 0) return;
       if (started === 0 && failed === 0) showHeldNotice(heldForOthers === held);
       else if (started === 0 && held === 0) showNotice({ message: queueCopy.startAllFailed, error: true });
@@ -1096,7 +1094,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...(held > 0 ? { actionLabel: spaceCheckCopy.freeUp, onAction: () => router.push('/free-space') } : {}),
         });
     },
-    [sendTap, showHeldNotice, showNotice]
+    [beginTap, endTap, updatePending, showHeldNotice, showNotice]
   );
 
   /** Drops rows the engine deleted from the engine list itself (React state too, unless away). */
@@ -1119,7 +1117,9 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteTorrent = useCallback(
     async (id: string, deleteFiles: boolean) => {
       const group = beginTap([id], 'remove');
-      const ok = (await maglevEngine.delete(id, deleteFiles)).ok;
+      const keys = leavingKeys([id], []);
+      void maglevEngine.setLeaving(keys, true);
+      const ok = (await maglevEngine.delete(id, deleteFiles).finally(() => void maglevEngine.setLeaving(keys, false))).ok;
       if (ok) {
         detailCache.current.delete(id);
         watched.current.delete(id);
@@ -1169,7 +1169,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     clearTimeout(p.timer);
     pendingRemoval.current = null;
     setNotice((n) => (n && n.id === p.noticeId ? null : n));
-    return runRemoval(p.ids, p.names, p.downloadIds);
+    // Still marked as leaving until the engine has deleted them, so a Start all in between does not start them.
+    return runRemoval(p.ids, p.names, p.downloadIds).finally(() => void maglevEngine.setLeaving(leavingKeys(p.ids, p.downloadIds), false));
   }, [runRemoval]);
 
   /**
@@ -1209,6 +1210,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!p) return;
     clearTimeout(p.timer);
     pendingRemoval.current = null;
+    void maglevEngine.setLeaving(leavingKeys(p.ids, p.downloadIds), false);
     setRemoving((prev) => prev.filter((id) => !p.ids.includes(id)));
     setRemovingDl((prev) => prev.filter((id) => !p.downloadIds.includes(id)));
     setNotice((n) => (n && n.id === p.noticeId ? null : n));
@@ -1222,6 +1224,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const names = [...ids.map(nameOf), ...downloadIds.map((id) => downloadsRef.current.find((d) => d.id === id)?.name ?? 'download')];
       if (ids.length > 0) setRemoving((prev) => [...prev, ...ids]);
       if (downloadIds.length > 0) setRemovingDl((prev) => [...prev, ...downloadIds]);
+      // The engine side needs it too: a Start all already walking its rows must skip these.
+      void maglevEngine.setLeaving(leavingKeys(ids, downloadIds), true);
       const timer = setTimeout(flushRemoval, undoMs.current);
       const noticeId = noticeSeq.current + 1;
       pendingRemoval.current = { ids, downloadIds, names, timer, noticeId };
