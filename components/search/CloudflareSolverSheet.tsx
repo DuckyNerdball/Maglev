@@ -7,6 +7,7 @@ import { clearCookies, getCookies, useWebViewAvailable } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { Button } from '../ui';
+import { useReduceMotion } from '../motion/useReduceMotion';
 import { noWebView } from '../../constants/copy';
 import { clearanceValue, hostOf, isCheckPageTitle, solveVerdict } from '../../utils/search/challenge';
 import { setClearance } from '../../utils/search/clearance';
@@ -46,6 +47,8 @@ export function CloudflareSolverSheet({
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
+  // The native slide is the system's, not ours: with reduce motion on it has to be turned off here.
+  const reduceMotion = useReduceMotion();
   const [timedOut, setTimedOut] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const ua = useRef<string | null>(null);
@@ -125,7 +128,7 @@ export function CloudflareSolverSheet({
   );
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible={visible} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, spacing.md) }]} accessibilityViewIsModal>
         <View style={styles.head}>
           <Text style={styles.title} accessibilityRole="header">

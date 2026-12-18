@@ -331,17 +331,20 @@ export function FoundDownloadSheet({
         <NoSpaceBanner admission={space} leave={(go) => { dismiss(); afterSheetCloses(go); }} stay={relink != null} />
         {message ? <Banner tone="danger" title={message} /> : null}
         <View style={styles.actions}>
-          <Button label="Cancel" variant="ghost" onPress={dismiss} disabled={adding || relinking} />
-          {phase === 'error' ? (
-            <Button label="Try again" onPress={() => setTries((n) => n + 1)} />
-          ) : (
-            <Button
-              label="Start"
-              loading={adding}
-              disabled={phase !== 'ready' || doesntFit || folderMissing || relinking}
-              onPress={() => void start()}
-            />
-          )}
+          <ButtonPair>
+            {phase === 'error' ? (
+              <Button label="Try again" fullWidth onPress={() => setTries((n) => n + 1)} />
+            ) : (
+              <Button
+                label="Start"
+                fullWidth
+                loading={adding}
+                disabled={phase !== 'ready' || doesntFit || folderMissing || relinking}
+                onPress={() => void start()}
+              />
+            )}
+            <Button label="Cancel" variant="ghost" fullWidth onPress={dismiss} disabled={adding || relinking} />
+          </ButtonPair>
         </View>
       </View>
     </FloatingSheet>
@@ -352,5 +355,5 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     body: { gap: spacing.sm },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.md },
+    actions: { marginTop: spacing.md },
   });

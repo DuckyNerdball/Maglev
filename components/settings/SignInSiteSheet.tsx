@@ -138,7 +138,7 @@ export function SignInSiteSheet({ site, status, onClose, onChanged }: Props) {
         title={signInCopy.privateSignInTitle}
         icon="lock"
         actions={
-          <>
+          <ButtonPair>
             <Button
               label={signInCopy.openSettings}
               variant="primary"
@@ -149,7 +149,7 @@ export function SignInSiteSheet({ site, status, onClose, onChanged }: Props) {
               }}
             />
             <Button label={signInCopy.close} variant="secondary" fullWidth onPress={close} />
-          </>
+          </ButtonPair>
         }
       >
         <Text style={s.caption}>{signInCopy.privateSignInBody}</Text>

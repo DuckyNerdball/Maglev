@@ -10,6 +10,7 @@ import { useMotion } from './useMotion';
 import { useKeyboardInset } from '../assistant/useKeyboardInset';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
+import { recentlyPressed } from '../../utils/lastPressed';
 
 export interface SheetProps {
   visible: boolean;
@@ -31,7 +32,10 @@ export interface SheetProps {
   hideTitle?: boolean;
   children?: React.ReactNode;
   testID?: string;
-  /** The control that opened the sheet. TalkBack focus goes back to it after the sheet closes. */
+  /**
+   * The control that opened the sheet. TalkBack focus goes back to it after the sheet closes. Optional: without it focus
+   * returns to the shared control that was pressed just before the sheet opened.
+   */
   returnFocusRef?: React.RefObject<any>;
   /**
    * Wrap the content in a vertical ScrollView so a tall sheet can be scrolled to its last row (default true).
@@ -124,6 +128,8 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
   }, [sendOpened]);
   const returnRef = useRef(returnFocusRef);
   returnRef.current = returnFocusRef;
+  // Without a returnFocusRef, focus goes back to the control pressed just before the sheet opened.
+  const openerRef = useRef<React.RefObject<any> | null>(null);
 
   const focusNode = useCallback((node: unknown, delay: number) => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -162,11 +168,13 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
     openedSent.current = false;
     setMounted(false);
     // Hand TalkBack focus back to the opener once the sheet is gone.
-    if (returnRef.current?.current) focusNode(returnRef.current.current, 100);
+    const back = returnRef.current?.current ?? openerRef.current?.current;
+    if (back) focusNode(back, 100);
   }, [focusNode]);
 
   useEffect(() => {
     if (visible) {
+      openerRef.current = recentlyPressed();
       if (!mounted) {
         pendingOpen.current = true;
         setMounted(true);

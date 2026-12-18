@@ -7,7 +7,7 @@ import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { historyCopy, notices } from '../../constants/copy';
 import { PixelIcon } from '../PixelIcon';
-import { Banner, Button, ListRow, Sheet } from '../ui';
+import { Banner, Button, ButtonPair, ListRow, Sheet } from '../ui';
 import { clearHistoryRange } from '../../utils/history';
 import { clearSiteChecks } from '../../utils/prefs/search';
 
@@ -133,14 +133,17 @@ export function ClearHistorySheet({ visible, mode, onClose }: { visible: boolean
           <Banner tone="danger" title={mode === 'range' ? notices.browser.historyClearFailed : notices.browser.dataClearFailed} />
         ) : null}
         <View style={styles.actions}>
-          <Button label={copy.cancel} variant="ghost" disabled={busy} onPress={onClose} />
-          <Button
-            label={phase === 'failed' ? copy.retry : copy.clear}
-            variant="danger"
-            loading={busy}
-            disabled={!chosen || busy}
-            onPress={() => void run()}
-          />
+          <ButtonPair>
+            <Button
+              label={phase === 'failed' ? copy.retry : copy.clear}
+              variant="danger"
+              fullWidth
+              loading={busy}
+              disabled={!chosen || busy}
+              onPress={() => void run()}
+            />
+            <Button label={copy.cancel} variant="ghost" fullWidth disabled={busy} onPress={onClose} />
+          </ButtonPair>
         </View>
       </View>
     </Sheet>
@@ -163,5 +166,5 @@ const makeStyles = (c: ThemeColors) =>
     },
     boxOn: { backgroundColor: c.accent, borderColor: c.accent },
     checkLabel: { ...type.body, fontSize: type.size.md, color: c.text, flex: 1 },
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.md },
+    actions: { marginTop: spacing.md },
   });
