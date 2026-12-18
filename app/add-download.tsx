@@ -237,7 +237,7 @@ export default function AddDownloadScreen() {
         // read succeeded with, and `private` keeps the host out of Stats.
         router.push({
           pathname: '/download-options',
-          params: { url: input, from: 'add-link', ...(signIn === 'on' || signIn === 'off' ? { account: signIn } : {}), ...(fresh ? { fresh: '1' } : {}), ...(privateOpen ? { private: '1' } : {}) },
+          params: { url: input, from: 'add-link', ...(signIn === 'on' || signIn === 'off' ? { account: signIn } : {}), ...(privateOpen ? { private: '1' } : {}) },
         });
         return true;
       }
@@ -328,8 +328,8 @@ export default function AddDownloadScreen() {
       urlRef.current = input;
       linkHeadersRef.current = {};
       allowLanRef.current = allowLan;
-      // A video page (YouTube, X, Instagram...) has no file to probe: read the page for its videos.
-      if (!cloudShare && isVideoLink(input)) {
+      // A video page (YouTube, X, Instagram...) or an account retry has no file to probe: read the page for its videos.
+      if (!cloudShare && (isVideoLink(input) || signIn === 'on')) {
         await readSite(input, mine, false, fresh, signIn);
         return;
       }
@@ -376,7 +376,7 @@ export default function AddDownloadScreen() {
       // The engine reports a 403 as LINK_REFUSED (a 403 on a link with a login is AUTH_REQUIRED, which is not guessed).
       const code = (res.code ?? '').toUpperCase();
       const pageGuess = !cloudShare && (code === 'NOT_A_FILE' || code === 'LINK_REFUSED');
-      if (pageGuess && (await readSite(input, mine, true))) return;
+      if (pageGuess && (await readSite(input, mine, true, fresh, signIn))) return;
       if (mine !== token.current) return;
       setNotAFile((res.code ?? '').toUpperCase() === 'NOT_A_FILE');
       setErrorView(probeErrorView(res.code, res.debugMessage, res.httpStatus));

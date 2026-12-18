@@ -2064,6 +2064,10 @@ export const signInCopy = {
     SIGN_IN_FILE_UNREADABLE: 'Import your cookies file again.',
     SIGN_IN_BROWSER_UNSUPPORTED: "Maglev's browser can't share its sign-in on this phone.",
   },
+  listStoppedRateLimited: (site?: string | null) =>
+    site && site !== 'youtube.com'
+      ? `${site} is limiting your account or connection for now.`
+      : 'YouTube is limiting your account for up to an hour.',
   listStoppedNotSignedIn: (site: string) => `Maglev isn't signed in to ${site}.`,
   settingsRow: 'Sites that use your account',
   settingsRowNone: 'None yet',
