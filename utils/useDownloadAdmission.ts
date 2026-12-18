@@ -85,7 +85,7 @@ export function useDownloadAdmission(size: number | null | undefined, active: bo
   const { telemetry, downloads } = useEngineTelemetry();
   const { free, recheck } = useFreeSpace(active, opts?.folder);
   const freeBytes = free ? admissionFree(free) : null;
-  const pending = useMemo(() => pendingOnDrive(free?.path, telemetry.torrents, downloads), [free?.path, telemetry.torrents, downloads]);
+  const pending = useMemo(() => pendingOnDrive(free?.path, telemetry.torrents, downloads, free), [free, telemetry.torrents, downloads]);
   const pendingNeed = pendingNeedOf(pending.torrents, pending.downloads);
   const holder = useMemo(() => biggestPending(pending.torrents, pending.downloads), [pending]);
   const selection = opts?.estimate ? usableEstimate(size, free?.totalBytes) : size;

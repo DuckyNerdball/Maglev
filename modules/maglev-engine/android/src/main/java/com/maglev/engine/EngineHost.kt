@@ -2275,7 +2275,14 @@ object EngineHost {
         val c = requireCtx() ?: return Json.failure("ENGINE_UNAVAILABLE", "Module is not attached")
         if (folder != null) {
             val own = statOf(File(folder)) ?: return Json.failure("INTERNAL", "Could not read free space")
-            return linkedMapOf("ok" to true, "path" to folder, "freeBytes" to own.first, "totalBytes" to own.second, "mode" to "direct")
+            val direct = linkedMapOf<String, Any?>("ok" to true, "path" to folder, "freeBytes" to own.first, "totalBytes" to own.second, "mode" to "direct")
+            // Work staged for the chosen folder still has to be copied there, which may be this very folder's drive.
+            val active = StorageManager.activeTarget(c)
+            if (active.mode == "staging") {
+                direct["stagingRoot"] = active.path
+                direct["targetPath"] = active.treeUri?.let { SafStorageManager.treeToPosixPath(android.net.Uri.parse(it)) }
+            }
+            return direct
         }
         val t = StorageManager.activeTarget(c)
         val own = statOf(File(t.path)) ?: return Json.failure("INTERNAL", "Could not read free space")
@@ -2290,6 +2297,8 @@ object EngineHost {
             m["treeUri"] = t.treeUri
             val tree = t.treeUri?.let { SafStorageManager.treeToPosixPath(android.net.Uri.parse(it)) }
             m["targetFreeBytes"] = tree?.let { statOf(File(it))?.first }
+            m["stagingRoot"] = t.path
+            m["targetPath"] = tree
         }
         return m
     }

@@ -735,6 +735,10 @@ export interface FreeSpace {
   mode: 'direct' | 'staging';
   /** Staging mode only: free bytes on the SAF target volume, or null when unknown. */
   targetFreeBytes?: number | null;
+  /** Staging mode only (also when `path` is a folder picked for one download): the folder staged downloads are written in. */
+  stagingRoot?: string | null;
+  /** Staging mode only: the chosen folder as a plain path, where finished files are copied to, or null when it can't be told. */
+  targetPath?: string | null;
 }
 
 export interface NetworkState {

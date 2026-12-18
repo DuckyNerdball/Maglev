@@ -92,15 +92,23 @@ function driveOf(path: string | null | undefined): string | null {
 /**
  * The unfinished work that shares a drive with `path`, where free space was measured: 10 GB still going to the phone
  * takes nothing from an SD card. A row or a path whose drive is unknown counts, so a doubt never lets too much in.
+ * A staged transfer writes in the staging folder first and is copied to the chosen folder when it finishes, so it also
+ * holds room on the chosen folder's drive: `staging` names both places, and a row under the staging folder counts for
+ * either drive.
  */
 export function pendingOnDrive<T extends PendingTorrent, D extends PendingDownload>(
   path: string | null | undefined,
   torrents: readonly T[],
   downloads: readonly D[],
+  staging?: { stagingRoot?: string | null; targetPath?: string | null } | null,
 ): { torrents: readonly T[]; downloads: readonly D[] } {
   const drive = driveOf(path);
   if (!drive) return { torrents, downloads };
-  const here = (folder: string | undefined) => (driveOf(folder) ?? drive) === drive;
+  const root = staging?.stagingRoot?.replace(/\/+$/, '');
+  // Staged: copied to the chosen folder later. A chosen folder whose drive can't be told counts, like any doubt.
+  const copiedHere = (folder: string | undefined) =>
+    !!root && !!folder && (folder === root || folder.startsWith(`${root}/`)) && (driveOf(staging?.targetPath) ?? drive) === drive;
+  const here = (folder: string | undefined) => (driveOf(folder) ?? drive) === drive || copiedHere(folder);
   return { torrents: torrents.filter((t) => here(t.outputFolder)), downloads: downloads.filter((d) => here(d.folder)) };
 }
 
