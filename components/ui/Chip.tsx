@@ -11,8 +11,8 @@ export interface ChipProps {
   count?: number;
   disabled?: boolean;
   testID?: string;
-  /** `radio` for a single-choice group: reports a checked state. Default `button`. */
-  role?: 'button' | 'radio';
+  /** `radio` for a single-choice group: reports a checked state. `tab` for a bar that switches sections. Default `button`. */
+  role?: 'button' | 'radio' | 'tab';
 }
 
 export function Chip({ label, selected = false, onPress, count, disabled = false, testID, role = 'button' }: ChipProps) {

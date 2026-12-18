@@ -4,7 +4,7 @@ import { Stack } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { spacing, type } from '../../constants/theme';
 import { watchCopy } from '../../constants/copy';
-import { Button, ButtonPair, Dialog, ListRow, Toggle } from '../../components/ui';
+import { Button, ButtonPair, Dialog, EmptyBlock, ListRow, Toggle } from '../../components/ui';
 import { Caption, Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
 import { INTERVALS, filtersLine, lastCheckedText, type IntervalHours, type Watch } from '../../utils/watch/logic';
 import { refreshWatches, removeWatchFromStore, updateWatchInStore, useWatches } from '../../utils/watch/store';
@@ -62,7 +62,7 @@ export default function WatchSettings() {
           }
         />
       </Card>
-      {watches.length === 0 ? <Caption>{watchCopy.empty}</Caption> : null}
+      {watches.length === 0 ? <EmptyBlock icon="bell" title={watchCopy.emptyTitle} body={watchCopy.empty} /> : null}
       {watches.map((w) => (
         <View key={w.id} style={styles.block}>
           <Card>

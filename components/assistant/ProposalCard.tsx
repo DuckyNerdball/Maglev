@@ -175,7 +175,7 @@ const makeStyles = (c: ThemeColors) =>
     says: { gap: 2 },
     saysLabel: { ...type.bodyStrong, fontSize: type.size.sm, color: c.textMuted },
     saysText: { ...type.body, fontSize: type.size.base, lineHeight: 20, fontStyle: 'italic', color: c.textMuted },
-    footer: { ...type.body, fontSize: type.size.sm, color: c.textFaint },
+    footer: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     problem: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
     problemText: { ...type.body, flex: 1, fontSize: type.size.md, lineHeight: 18, color: c.danger },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
