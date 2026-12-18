@@ -1147,7 +1147,7 @@ const makeStyles = (c: ThemeColors) =>
     loadingBar: { width: '70%' },
     head: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
     thumb: { width: 96, height: 54, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
-    headText: { flex: 1, gap: 2 },
+    headText: { flex: 1, gap: spacing.xs },
     title: { ...type.bodyStrong, fontSize: type.size.md, color: c.text },
     meta: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

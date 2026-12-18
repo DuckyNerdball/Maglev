@@ -422,7 +422,7 @@ const makeStyles = (c: ThemeColors) =>
     icon: { width: 28, alignItems: 'center' },
     text: { flex: 1, paddingLeft: spacing.sm, paddingVertical: spacing.sm },
     name: { ...type.mono, fontSize: type.size.md, color: c.text },
-    line: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: 2 },
+    line: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.xs },
     foot: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
     optionsRow: { flexDirection: 'row', alignItems: 'center', minHeight: touch.min, gap: spacing.sm },
     optionsText: { ...type.body, fontSize: type.size.md, color: c.text, flex: 1 },
