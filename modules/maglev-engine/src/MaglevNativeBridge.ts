@@ -21,6 +21,8 @@ import type {
   EngineResult,
   ResumeResult,
   ResumeAllResult,
+  StartQueuedResult,
+  StartQueuedRow,
   EngineStatus,
   FeedAutomationConfig,
   FeedAutomationStatus,
@@ -189,7 +191,7 @@ const USER_ACTION_METHODS: readonly string[] = [
   // Add flow (a paste, share, search or feed add, including the preflight lookups)
   'addTorrent', 'addDownload', 'resolveMetadata', 'probeUrl', 'probeStream',
   // Torrents
-  'pause', 'resume', 'resumeAnyway', 'recheck', 'pauseAll', 'resumeAll', 'delete',
+  'pause', 'resume', 'resumeAnyway', 'recheck', 'pauseAll', 'resumeAll', 'startQueued', 'delete',
   'setIncludedFiles', 'setFilePriorities', 'removeFiles', 'resolveFiles', 'takeOverFiles', 'takeOverDownload', 'cancelTakeOver', 'setHealth', 'scanFileHealth',
   'reannounce', 'addTrackers', 'removeTracker', 'moveStorage',
   // Limits
@@ -576,6 +578,9 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   }
   public resumeAll(): Promise<ResumeAllResult> {
     return this.route('resumeAll');
+  }
+  public startQueued(rows: readonly StartQueuedRow[]): Promise<StartQueuedResult> {
+    return this.route('startQueued', rows);
   }
   public delete(id: string, deleteFiles: boolean): Promise<EngineResult> {
     return this.route('delete', id, deleteFiles);

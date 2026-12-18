@@ -13,6 +13,10 @@ import com.maglev.engine.util.Json
  * between the add and the save leaves an ordinary paused row, which is safe: nothing starts by itself.
  *
  * Adds, taps and the poll run on different threads, so every read and write of the set holds [lock].
+ *
+ * An add is two writes in two places: Rust saves the item paused, then this set marks it. [held] gives the add, a start
+ * by hand, a removal and Resume all one lock over both, so Resume all never reads the list between the two writes and
+ * finds an unmarked paused item to start.
  */
 object NotStarted {
     private const val KEY = "not_started"
@@ -36,10 +40,18 @@ object NotStarted {
     private fun load(c: Context): Set<String> =
         keys ?: (prefs(c).getStringSet(KEY, null)?.toSet() ?: emptySet()).also { keys = it }
 
-    private fun save(c: Context, next: Set<String>) {
+    private fun save(c: Context, next: Set<String>, durable: Boolean = false) {
         keys = next
-        prefs(c).edit().putStringSet(KEY, HashSet(next)).apply()
+        val edit = prefs(c).edit().putStringSet(KEY, HashSet(next))
+        // `apply()` writes a moment later, and Android may close Maglev first.
+        if (durable) edit.commit() else edit.apply()
     }
+
+    /**
+     * Runs [block] under the lock every read and write of the marks takes, so a caller can do Rust's part and the
+     * mark as one step. It may call the engine, but never anything that waits on the network or on another thread.
+     */
+    fun <T> held(block: () -> T): T = synchronized(lock) { block() }
 
     /** The marked keys now. */
     fun marks(c: Context): Set<String> = synchronized(lock) { load(c) }
@@ -57,6 +69,28 @@ object NotStarted {
             val now = load(c)
             val next = if (queued) now + key else now - key
             if (next != now) save(c, next)
+        }
+    }
+
+    /**
+     * [key] is about to be started by hand or removed: the clear is on disk before this returns, so the engine is
+     * asked only after the mark is gone for good. Cleared with `apply()` after Rust's start, Android closing Maglev
+     * in between brought the mark back, and a paused item that had run showed under Not started again. True when it
+     * was marked.
+     */
+    fun clearNow(c: Context, key: String): Boolean = synchronized(lock) {
+        val now = load(c)
+        missed.remove(key)
+        val had = key in now
+        if (had) save(c, now - key, durable = true)
+        had
+    }
+
+    /** Puts back a mark [clearNow] took when the start or removal that followed failed: the item is still waiting. */
+    fun restore(c: Context, key: String) {
+        synchronized(lock) {
+            val now = load(c)
+            if (key !in now) save(c, now + key)
         }
     }
 
