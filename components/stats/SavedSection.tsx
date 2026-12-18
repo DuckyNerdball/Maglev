@@ -120,7 +120,7 @@ export function SavedSection({ cards }: SectionProps) {
               {mostly[0]}
               <Text style={h.bold}>{QUALITY_NAMES[q.mostlyVideo]}</Text>
               {mostly[1]}
-              {q.picked4k > 0 ? C.quality.picked4k(fmtCount(q.picked4k)) : ''}
+              {q.picked4k > 0 ? C.quality.picked4k(q.picked4k, fmtCount(q.picked4k)) : ''}
             </Text>
           ) : null}
           {groups}

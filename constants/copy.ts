@@ -1095,7 +1095,7 @@ export const statsCopy = {
   cargo: {
     title: 'Where it came from', size: 'Size', count: 'Count', measureLabel: 'Measure by',
     biggest: 'Biggest share', selected: 'Selected', ofDownloads: 'of all downloads',
-    items: (n: string) => `${n} items`,
+    items: (count: number, shown: string) => `${shown} ${count === 1 ? 'item' : 'items'}`,
     olderLeftOut: "Some older downloads aren't counted here",
     ofFinishedBytes: 'of finished bytes',
   },
@@ -1114,7 +1114,7 @@ export const statsCopy = {
   },
   quality: {
     title: 'Quality and format',
-    mostly: (q: string) => `Mostly ${q}.`, picked4k: (n: string) => ` You picked 4K ${n} times.`,
+    mostly: (q: string) => `Mostly ${q}.`, picked4k: (count: number, shown: string) => ` You picked 4K ${shown} ${count === 1 ? 'time' : 'times'}.`,
     video: 'Video', audio: 'Audio only', photo: 'Photos',
     videos: (n: number) => (n === 1 ? 'video' : 'videos'), tracks: (n: number) => (n === 1 ? 'track' : 'tracks'), photosUnit: (n: number) => (n === 1 ? 'photo' : 'photos'),
     lowest: '480p or less', original: 'Original',
@@ -1125,7 +1125,7 @@ export const statsCopy = {
     fastest: 'Fastest download', bySource: 'Average speed by where it came from',
     debridFaster: (x: string) => `Debrid ran ${x}× faster than your torrents.`,
     boostFaster: (x: string) => `Boosted downloads ran ${x}× faster than your others from the same site.`,
-    boost: 'Boost mode', boosted: 'downloads boosted', boostOf: 'Of the bytes in boosted downloads.',
+    boost: 'Boost mode', boosted: (count: number) => (count === 1 ? 'download boosted' : 'downloads boosted'), boostOf: 'Of the bytes in boosted downloads.',
     wifi: 'Wi-Fi', mobile: 'Mobile',
     busiest: 'Busiest day and hour', usually: (h: string) => `Downloads usually finish around ${h}`,
     heatHint: 'Tap or drag across the squares to read them.', heatLabel: 'Downloads finished by weekday and hour',
@@ -1133,7 +1133,7 @@ export const statsCopy = {
     histTitle: 'How fast your downloads ran, in MB/s',
     histMost: (a: string, b: string) => `Most ran at ${a} to ${b} MB/s. Tap a bar to read it.`,
     histTop: (a: string) => `Most ran at ${a} MB/s or more. Tap a bar to read it.`,
-    histRead: (k: string, n: string) => `${k} MB/s · ${n} downloads`,
+    histRead: (k: string, count: number, shown: string) => `${k} MB/s · ${shown} ${count === 1 ? 'download' : 'downloads'}`,
   },
   blocker: {
     title: 'Ad blocker', lead: 'Blocked in the browser', sub: 'ads, trackers and cookie notices',
