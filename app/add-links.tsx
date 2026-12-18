@@ -10,7 +10,7 @@ import { ThemeColors, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { PLAYLIST_COPY, empty, linkBatchCopy as C, mobileDataCountLine, notices } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
-import { Banner, Button, Chip, EmptyBlock, MorphButton, PressableScale, Screen, Sheet, useMorphSettle } from '../components/ui';
+import { Banner, Button, ButtonPair, Chip, EmptyBlock, MorphButton, PressableScale, Screen, Sheet, useMorphSettle } from '../components/ui';
 import { SaveToRow } from '../components/add/SaveToRow';
 import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
 import { useBrowserPrefs } from '../utils/prefs/browser';
@@ -352,13 +352,15 @@ export default function AddLinksScreen() {
             .filter(Boolean)
             .join(' · ')}
         </Text>
-        <View style={styles.chips}>
-          <Chip label={C.filters.all} selected={filter === 'all'} onPress={() => setFilter('all')} />
-          <Chip label={C.filters.ticked} selected={filter === 'ticked'} onPress={() => setFilter('ticked')} />
-          <Chip label={C.filters.notTicked} selected={filter === 'notTicked'} onPress={() => setFilter('notTicked')} />
-          <Chip label={C.filters.selectAll} onPress={selectAll} />
-          <Chip label={C.filters.clear} onPress={clear} />
+        <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={C.filters.label}>
+          <Chip label={C.filters.all} role="radio" selected={filter === 'all'} onPress={() => setFilter('all')} />
+          <Chip label={C.filters.ticked} role="radio" selected={filter === 'ticked'} onPress={() => setFilter('ticked')} />
+          <Chip label={C.filters.notTicked} role="radio" selected={filter === 'notTicked'} onPress={() => setFilter('notTicked')} />
         </View>
+        <ButtonPair keepOrder>
+          <Button label={C.filters.selectAll} variant="secondary" onPress={selectAll} />
+          <Button label={C.filters.clear} variant="secondary" onPress={clear} />
+        </ButtonPair>
         {links.length > MAX_LINKS ? <Banner tone="warning" title={C.capNote(MAX_LINKS)} /> : null}
       </View>
       <FlatList data={shown} keyExtractor={(r) => r.link.key} renderItem={renderItem} style={styles.list} initialNumToRender={20} windowSize={9} />

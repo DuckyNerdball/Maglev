@@ -734,7 +734,7 @@ export const linkBatchCopy = {
     inTransfers: (n: number) => `${n} already in Transfers`,
     cantAdd: (n: number) => `${n} can't be added`,
   },
-  filters: { all: 'All', ticked: 'Ticked', notTicked: 'Not ticked', selectAll: 'Select all', clear: 'Clear' },
+  filters: { label: 'Show', all: 'All', ticked: 'Ticked', notTicked: 'Not ticked', selectAll: 'Select all', clear: 'Clear' },
   add: (n: number) => `Add ${n} ${n === 1 ? 'link' : 'links'}`,
   addNone: 'Tick at least one link',
   capNote: (n: number) => `Only the first ${n} are added`,

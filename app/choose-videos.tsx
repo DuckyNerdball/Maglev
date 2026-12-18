@@ -347,7 +347,7 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
 
   const header = (
     <View style={styles.header}>
-      <Text style={styles.listTitle} numberOfLines={2}>{title}</Text>
+      <Text style={styles.listTitle} numberOfLines={2} accessibilityRole="header">{title}</Text>
       {more && total ? <Text style={styles.meta}>{C.showingFirst(entries.length, total)}</Text> : null}
       <Text style={styles.count} accessibilityLiveRegion="polite">{C.picked(count, entries.length)}</Text>
       <View style={styles.actions}>

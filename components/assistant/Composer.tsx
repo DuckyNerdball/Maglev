@@ -109,7 +109,7 @@ const makeStyles = (c: ThemeColors) =>
     },
     inputWrap: { flex: 1 },
     action: { minWidth: 56, minHeight: touch.min, paddingHorizontal: spacing.xs, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
-    actionText: { ...type.heading, fontSize: type.size.md },
+    actionText: { ...type.bodyStrong, fontSize: type.size.md },
     pressed: { backgroundColor: c.surfaceRaised },
     off: { opacity: 0.4 },
   });
