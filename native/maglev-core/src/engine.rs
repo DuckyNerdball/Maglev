@@ -1326,8 +1326,9 @@ impl MaglevEngine {
         self.downloads.resume_anyway(id)
     }
 
-    pub fn retry_download(&self, id: &str) -> Result<control::Admitted, EngineError> {
-        self.downloads.retry(id)
+    /// `auto`: Maglev's own scheduled retry, not a tap on Try again.
+    pub fn retry_download(&self, id: &str, auto: bool) -> Result<control::Admitted, EngineError> {
+        if auto { self.downloads.retry_auto(id) } else { self.downloads.retry(id) }
     }
 
     pub fn remove_download(&self, id: &str, delete_files: bool) -> Result<(), EngineError> {

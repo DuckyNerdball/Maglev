@@ -438,6 +438,12 @@ const EngineCompletedContext = createContext<EngineCompletedValue | null>(null);
 
 export { isAddableLink };
 
+/** The engine side's keys for rows being removed: "t:" for a torrent, "d:" for a link download. */
+const leavingKeys = (ids: readonly string[], downloadIds: readonly string[]): string[] => [
+  ...ids.map((id) => `t:${id}`),
+  ...downloadIds.map((id) => `d:${id}`),
+];
+
 function engineError(code: string, message: string, id?: string, engineStopped?: boolean): Error {
   return Object.assign(new Error(message), { code, id, engineStopped });
 }
@@ -1111,7 +1117,9 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteTorrent = useCallback(
     async (id: string, deleteFiles: boolean) => {
       const group = beginTap([id], 'remove');
-      const ok = (await maglevEngine.delete(id, deleteFiles)).ok;
+      const keys = leavingKeys([id], []);
+      void maglevEngine.setLeaving(keys, true);
+      const ok = (await maglevEngine.delete(id, deleteFiles).finally(() => void maglevEngine.setLeaving(keys, false))).ok;
       if (ok) {
         detailCache.current.delete(id);
         watched.current.delete(id);
@@ -1161,7 +1169,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     clearTimeout(p.timer);
     pendingRemoval.current = null;
     setNotice((n) => (n && n.id === p.noticeId ? null : n));
-    return runRemoval(p.ids, p.names, p.downloadIds);
+    // Still marked as leaving until the engine has deleted them, so a Start all in between does not start them.
+    return runRemoval(p.ids, p.names, p.downloadIds).finally(() => void maglevEngine.setLeaving(leavingKeys(p.ids, p.downloadIds), false));
   }, [runRemoval]);
 
   /**
@@ -1201,6 +1210,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!p) return;
     clearTimeout(p.timer);
     pendingRemoval.current = null;
+    void maglevEngine.setLeaving(leavingKeys(p.ids, p.downloadIds), false);
     setRemoving((prev) => prev.filter((id) => !p.ids.includes(id)));
     setRemovingDl((prev) => prev.filter((id) => !p.downloadIds.includes(id)));
     setNotice((n) => (n && n.id === p.noticeId ? null : n));
@@ -1214,6 +1224,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const names = [...ids.map(nameOf), ...downloadIds.map((id) => downloadsRef.current.find((d) => d.id === id)?.name ?? 'download')];
       if (ids.length > 0) setRemoving((prev) => [...prev, ...ids]);
       if (downloadIds.length > 0) setRemovingDl((prev) => [...prev, ...downloadIds]);
+      // The engine side needs it too: a Start all already walking its rows must skip these.
+      void maglevEngine.setLeaving(leavingKeys(ids, downloadIds), true);
       const timer = setTimeout(flushRemoval, undoMs.current);
       const noticeId = noticeSeq.current + 1;
       pendingRemoval.current = { ids, downloadIds, names, timer, noticeId };

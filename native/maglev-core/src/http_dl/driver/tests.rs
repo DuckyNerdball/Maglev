@@ -1510,8 +1510,19 @@ fn a_retry_held_by_a_rule_or_by_room_pauses_by_you_and_drops_the_hold() {
         r.start_paused = true;
         r.size = Some(3 * GIB);
     });
-    d.retry("dl_room").unwrap();
-    assert_eq!(d.state_of("dl_room"), Some(State::Paused(PauseReason::User)));
+    put(&d, "dl_room_auto", State::Error(DlError::Network), |r| {
+        r.start_paused = true;
+        r.size = Some(3 * GIB);
+    });
+    // Maglev's own retry: nobody asked this one to start, so it stays paused by you.
+    d.retry_auto("dl_room_auto").unwrap();
+    assert_eq!(d.state_of("dl_room_auto"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_room_auto", |r, _| r.start_paused), Some(false));
+    // A tap on Try again is the person's own start: held as Storage full, so it starts once the room is back, and the
+    // answer says held because Kotlin won't resume it a second time.
+    assert!(d.retry("dl_room").unwrap().held);
+    assert_eq!(d.state_of("dl_room"), Some(State::Paused(PauseReason::Storage)));
+    assert_eq!(tag_of(&d, "dl_room").as_deref(), Some("storage_full"));
     assert_eq!(d.update("dl_room", |r, _| r.start_paused), Some(false));
     let _ = std::fs::remove_dir_all(&dir);
 }

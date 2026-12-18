@@ -46,6 +46,7 @@ stateDiagram-v2
 | `NotStartedIsTrue` | A row under Not started was added with Add to queue and has moved no bytes since. |
 | `LostMarkStaysPaused` | An item whose mark was lost to a restart stays paused until you start it. |
 | `PauseAllEndsStartAll` | Once you tap Pause all, anywhere, a Start all still working through its rows starts no more. |
+| `RemovedRowNotStarted` | Start all starts no row you removed after tapping it, even one that is only hidden while Undo is open. |
 | `TypeOK` | Every variable holds the kind of value its comment promises. |
 
 ## Designs tried
@@ -62,6 +63,7 @@ stateDiagram-v2
 | `StoragePause.cfg` | Rejected: a queued add's first check also checks the room and pauses for storage. | `NeverStartsByItself` breaks in 6 steps: the phone is full when the check ends, so it is held as Storage full; room comes back and it downloads by itself. |
 | `ResumeAllTakesAll.cfg` | Rejected: Resume all starts everything paused by you. | `ResumeAllSkipsMarked` breaks in 4 steps. |
 | `StartAllGoesOn.cfg` | Rejected: Start all works through its rows without looking for a Pause all. | `PauseAllEndsStartAll` breaks in 5 steps. |
+| `RemovedRowStarts.cfg` | Rejected: Start all hands every row over without asking whether you removed it since you tapped it. | `RemovedRowNotStarted` breaks in 5 steps: you tap Start all, remove a row it has not reached, and it still starts it. |
 | `NoAddsGuard.cfg` | Rejected: a poll settles the marks with a list it read before an add under the same id. | `QueuedWaitsForYou` breaks in 11 steps: a torrent you downloaded is removed and added again with Add to queue while a poll is out; the poll, holding the old list, drops the new mark, and Resume all starts it. |
 | `DropMissingAtOnce.cfg` | Rejected: a poll drops the mark of any item its list doesn't show. | `QueuedWaitsForYou` breaks in 10 steps: Maglev restarts, a poll runs before the engine has loaded its torrents and drops the mark, and Resume all starts it. |
 | `OpenFailedCheckRestart.cfg` | Fixed (`holdKept`): the code dropped the hold of a failed item on restart. | `NeverStartsByItself` breaks in 6 steps: the first check fails (server down), Android closes Maglev, auto-retry starts the engine again, and the new check finds no hold and downloads. |
@@ -71,7 +73,7 @@ stateDiagram-v2
 | `OpenResumeAllDuringAdd.cfg` | Fixed (`oneLock`): an add and Resume all didn't share a lock. | `QueuedWaitsForYou` breaks in 4 steps: Rust has added the torrent paused, Resume all reads the list and the marks before Kotlin marks it, and starts it. |
 | `OpenClearedMarkLost.cfg` | Fixed (`clearFirst`): a start by hand called Rust first and cleared the mark after, with `apply()`. | `NotStartedIsTrue` breaks in 10 steps: you resume a Not started link, it downloads, Android closes Maglev before the cleared mark is on disk; after the restart and a pause it shows under Not started again. |
 
-## The six fixes
+## The seven fixes
 
 | Fix | What the code does after it |
 |---|---|
@@ -80,6 +82,7 @@ stateDiagram-v2
 | `pauseInOneLock` | `run_probe`'s hold and `pause` clear `start_paused` in the same `dispatch_if` as the `UserPause`. |
 | `oneLock` | An add, a removal, a start by hand, Resume all and Pause all hold `NotStarted.held` over Rust's part and the mark, or over reading the list and the marks (`EngineHost.listWithMarks`, `clearedFirst`, `addTorrent`, `addDownload`). |
 | `clearFirst` | A start by hand, Try again or a removal clears the mark with `NotStarted.clearNow` (`commit()`) before calling Rust (`EngineHost.clearedFirst`); a call that fails puts the mark back. |
+| `leavingSkipped` | The app tells the engine side which rows are hidden for Undo (`setLeaving`, `EngineHost.leaving`, not queued behind `maglev-control`); `EngineHost.startQueued` skips such a row, and the mark ends on Undo or when the delete finishes. |
 | `pauseAllTold` | Every Pause all path counts `EngineHost.pauseAlls` on its caller's thread; Start all is one call, `EngineHost.startQueued`, that looks at the count before each row. |
 
 ## Actions and the code they stand for
@@ -100,8 +103,9 @@ One step in the model is one lock or one write in the code. "Matches" means the 
 | `BytesArrive`, `ListSaved` | The transfer task counting `timing.session_bytes`; `manager.rs` `save` writes the whole list on any change and on the timing save. | Matches. |
 | `ResumeNative` | `actions.rs` `resume`: during the check, only `start_paused = false` under `start_lock`; else `UserResume`, or Storage full without room. Torrents: `engine/control.rs` `resume`. | Matches. |
 | `YouStart`, `StartGoesOn` | `EngineContext.tsx` `resumeTorrent` (`sendTap`) / `resumeDownload` → `EngineHost.resumeTorrent` / `resumeDownload` → `clearedFirst`: `NotStarted.clearNow` (`commit()`), then Rust's resume, under `NotStarted.held`, on `maglev-control`; then `dropPausedByAll`. | Matches. |
-| `YouStartAll`, `StartAllGoesOn` | `NotStartedHeader.tsx` → `app/(tabs)/index.tsx` → `EngineContext.tsx` `startQueued` → `MaglevNativeBridge.ts` `startQueued` → `EngineHost.startQueued`: one call on `maglev-control`, one row at a time, stops when `pauseAlls` changed since the tap. | Matches. |
-| `YouRetry`, `RetryGoesOn` | `EngineHost.retryDownload` → `clearedFirst`: `NotStarted.clearNow`, then `nativeRetryDownload`, then `nativeResumeDownload` when it was marked and not `held`, all under `NotStarted.held`. Rust: `actions.rs` `retry` (`UserRetryBlocked` for a rule or no room, else `UserRetry` → `run_probe`); a held item gets `UserRetryBlocked(User)` through `dispatch_blocked`. | Matches. |
+| `YouStartAll`, `StartAllGoesOn` | `NotStartedHeader.tsx` → `app/(tabs)/index.tsx` → `EngineContext.tsx` `startQueued` → `MaglevNativeBridge.ts` `startQueued` → `EngineHost.startQueued`: one call on `maglev-control`, one row at a time, stops when `pauseAlls` changed since the tap, and skips a row in `EngineHost.leaving`. | Matches. |
+| `HideRow` | `EngineContext.tsx` `removeTransfers` / `deleteTorrent` → `maglevEngine.setLeaving` → `EngineHost.setLeaving`; cleared by `undoRemove`, or when the engine delete ends. | Matches. |
+| `YouRetry`, `RetryGoesOn` | `EngineHost.retryDownload` → `clearedFirst`: `NotStarted.clearNow`, then `nativeRetryDownload`, then `nativeResumeDownload` when it was marked and not `held`, all under `NotStarted.held`. Rust: `actions.rs` `retry` (`UserRetryBlocked` for a rule or no room, else `UserRetry` → `run_probe`); a held item gets `UserRetryBlocked(User)` through `dispatch_blocked`, except a tap on Try again without room: that one is held as Storage full (`retry`, `auto` false), so it starts when room is back, as `RetryNative` has it; Maglev's own retry (`retry_auto`) leaves it paused by you. | Matches. |
 | `AutoRetry` | `AutoRetryWorker.kt` → `EngineHost.autoRetryDownload` (on `maglev-control`, skips while a rule blocks; starts the engine in a fresh process if needed) → `nativeRetryDownload`. | Matches. |
 | `YouPause`, `PauseGoesOn` | `EngineHost.pauseDownload` → `actions.rs` `pause`: one `dispatch_if` that clears `start_paused` and steps `UserPause`. Torrents: `engine/control.rs` `pause`, one step. | Matches. |
 | `YouPauseAll` | In the app: `EngineContext.tsx` `pauseAll` → `MaglevEngineModule.kt` `pauseAll`, which counts `EngineHost.pauseAlls` (`pauseAllRequested`) on its own thread, then `EngineHost.pauseAll`. Notification and tile: `MaglevTorrentService` / `MaglevTileService` → `EngineHost.pauseAllFromNotification`, which counts before it queues, → `pauseAll`. A stop's `pauseAll` counts too. | Matches. |
@@ -123,4 +127,5 @@ One step in the model is one lock or one write in the code. "Matches" means the 
 1. Turn on Wi-Fi only. Add a link with Add to queue and turn Wi-Fi off during its first check, then on again. It stays under Not started.
 2. Add to queue a link whose server is down. Swipe Maglev away and wait for auto-retry. It never downloads by itself.
 3. Add three items to the queue, tap Start all and at once Pause all on the notification. Nothing after the first row starts.
-4. Resume all never starts a Not started row; Start all and its own Resume do.
+4. Add three items to the queue, tap Start all and at once swipe-remove the last one (Undo still open). It does not start.
+5. Resume all never starts a Not started row; Start all and its own Resume do.

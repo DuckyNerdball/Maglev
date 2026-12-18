@@ -1802,13 +1802,25 @@ object EngineHost {
         pauseAlls.incrementAndGet()
     }
 
+    /**
+     * Rows the person removed that are only hidden while Undo is open (keys from DownloadNoticeModel). A Start all checks
+     * it before each row, like a Pause all, because it is told at once from the app's own thread and the row is not
+     * deleted until the Undo window ends.
+     */
+    private val leaving: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    fun setLeaving(keys: List<String>, on: Boolean) {
+        if (on) leaving.addAll(keys) else leaving.removeAll(keys.toSet())
+    }
+
     /** What [pauseAllRequested] has counted so far: a Start all is handed this when it is tapped, not when it gets its turn. */
     fun pauseAllsSoFar(): Long = pauseAlls.get()
 
     /**
      * Start all on the Not started group. [rows] are `{kind: "torrent" | "download", id}` in the order they start, one
      * at a time so the engine hands out its free slots in that order. It looks for a Pause all before each row and
-     * stops there with `stopped: true`; the rows left stay Not started.
+     * stops there with `stopped: true`; the rows left stay Not started. A row removed since the tap (hidden, Undo still
+     * open) is skipped.
      */
     fun startQueued(rows: List<Map<String, Any?>>, pauseAllsBefore: Long): Map<String, Any?> {
         var started = 0
@@ -1822,7 +1834,10 @@ object EngineHost {
                 break
             }
             val id = row["id"] as? String ?: continue
-            val res = if (row["kind"] == "torrent") resumeTorrent(id) else resumeDownload(id)
+            val torrent = row["kind"] == "torrent"
+            // Removed while the rows before it were starting: it is only hidden until Undo ends, so a start would run it.
+            if ((if (torrent) DownloadNoticeModel.keyOfTorrent(id) else DownloadNoticeModel.keyOfDownload(id)) in leaving) continue
+            val res = if (torrent) resumeTorrent(id) else resumeDownload(id)
             when {
                 !isOk(res) -> failed++
                 res["held"] == true -> {
@@ -3460,7 +3475,7 @@ object EngineHost {
         // would put it back under Not started. Trying again is a start by hand: the mark goes first, and a resume on top
         // lets it run.
         val res = clearedFirst(DownloadNoticeModel.keyOfDownload(id)) { hadMark ->
-            val retried = call { NativeCore.nativeRetryDownload(id) }
+            val retried = call { NativeCore.nativeRetryDownload(id, false) }
             if (hadMark && isOk(retried) && retried["held"] != true) call { NativeCore.nativeResumeDownload(id) }
             retried
         }
@@ -3489,7 +3504,7 @@ object EngineHost {
         StorageManager.clearCopied(c, key)
         mediaScanned.remove(key)
         copyFailedAt.remove(key)
-        val res = call { NativeCore.nativeRetryDownload(id) }
+        val res = call { NativeCore.nativeRetryDownload(id, false) }
         if (isOk(res)) missingDownloads.remove(id)
         pollNow()
         return res
@@ -3520,7 +3535,7 @@ object EngineHost {
         if (!AutoRetry.retryable(d)) return@withContext false
         if (governanceBlocked()) return@withContext null
         AutoRetry.countRound(c, id)
-        val res = call { NativeCore.nativeRetryDownload(id) }
+        val res = call { NativeCore.nativeRetryDownload(id, true) }
         pollNow()
         isOk(res)
     }

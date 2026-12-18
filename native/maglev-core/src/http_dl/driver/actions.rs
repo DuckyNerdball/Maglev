@@ -274,6 +274,19 @@ impl Downloads {
     /// Retry from an error. After `FILE_CHANGED` it is a restart: the old bytes belong to a different file. `held` when
     /// the resume admission held it as Storage full for room, so the app can say why it didn't start.
     pub fn retry(self: &Arc<Self>, id: &str) -> Result<Admitted, EngineError> {
+        self.retry_as(id, false)
+    }
+
+    /// The retry Maglev schedules itself, with nobody tapping. It is the same as `retry` except for a download added
+    /// to wait for you: without room that one stays paused by you, because no one asked it to start.
+    pub fn retry_auto(self: &Arc<Self>, id: &str) -> Result<Admitted, EngineError> {
+        self.retry_as(id, true)
+    }
+
+    /// A tap on Try again is the person's own start, so a queued add that has no room is held as Storage full and goes
+    /// by itself once the room is back (Kotlin has already cleared its Not started mark and won't resume it again
+    /// after a `held` answer). An automatic retry leaves it paused by you: it never started on its own.
+    fn retry_as(self: &Arc<Self>, id: &str, auto: bool) -> Result<Admitted, EngineError> {
         let s = self.state_of(id).ok_or_else(EngineError::not_found)?;
         if s == State::Finished {
             return self.redownload(id).map(|_| Admitted::GO);
@@ -333,7 +346,7 @@ impl Downloads {
             self.dispatch_blocked(
                 id,
                 Event::UserRetryBlocked(PauseReason::Storage),
-                Event::UserRetryBlocked(PauseReason::User),
+                Event::UserRetryBlocked(if auto { PauseReason::User } else { PauseReason::Storage }),
                 Some(crate::scheduler::TAG_STORAGE_FULL),
             );
             return Ok(room);

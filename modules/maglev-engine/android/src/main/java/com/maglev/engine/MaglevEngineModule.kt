@@ -453,6 +453,11 @@ class MaglevEngineModule : Module() {
             val pausesBefore = EngineHost.pauseAllsSoFar()
             engine(promise) { EngineHost.startQueued(rows, pausesBefore) }
         }
+        // Not queued behind a running Start all: a removal made while it walks its rows must reach its next row.
+        AsyncFunction("setLeaving") { keys: List<String>, on: Boolean, promise: Promise ->
+            EngineHost.setLeaving(keys, on)
+            promise.resolve(null)
+        }
         AsyncFunction("resumeAll") { promise: Promise ->
             engine(promise) { EngineHost.resumeAll() }
         }

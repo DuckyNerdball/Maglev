@@ -210,7 +210,7 @@ export const READ_METHODS: readonly string[] = [
   'shareExportedTorrent', 'shareViewPng', 'getFreeSpace', 'applyConfig', 'getEffectiveConfig', 'exportDebugLog', 'shareDebugLog', 'getPieceBitfield', 'streamUrl',
   'version', 'sortPreview', 'pickDownloadFolder', 'useDefaultDownloadFolder', 'pickFolder', 'getPlaybackSupport', 'getStorageStatus', 'openFile', 'shareFile',
   'openFolder', 'openOldFolder', 'openDefaultFolder', 'openDownloadFolder', 'openDownload', 'shareDownload', 'getActiveBlocks', 'getNetworkState', 'setFollowed', 'getFollowed',
-  'getBoostStatus', 'boostStop', 'resetBoostCount',
+  'getBoostStatus', 'boostStop', 'resetBoostCount', 'setLeaving',
   'openStream', 'setSchedule', 'getScheduleStatus', 'setFeedAutomation', 'getFeedAutomationStatus', 'setGovernance',
   // Debrid: account reads, and the calls that only forget or cancel
   'debridAccounts', 'debridConnectCancel', 'debridDisconnect', 'debridRefreshAccount',
@@ -581,6 +581,14 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   }
   public startQueued(rows: readonly StartQueuedRow[]): Promise<StartQueuedResult> {
     return this.route('startQueued', rows);
+  }
+  /** Never throws: a failure only means a Start all may start a row that is waiting out its Undo. */
+  public async setLeaving(keys: readonly string[], on: boolean): Promise<void> {
+    try {
+      await this.route('setLeaving', keys, on);
+    } catch {
+      // The JS side still filters the rows before the call.
+    }
   }
   public delete(id: string, deleteFiles: boolean): Promise<EngineResult> {
     return this.route('delete', id, deleteFiles);

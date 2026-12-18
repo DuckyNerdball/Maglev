@@ -27,7 +27,8 @@ AllFixes == {
   "pauseInOneLock",  \* the hold is taken away in the same lock as the pause that replaces it
   "oneLock",         \* an add, a removal, a start by hand and Resume all each hold one lock over Rust's part and the mark
   "clearFirst",      \* a start by hand or a removal writes the cleared mark to disk before Rust starts or removes the item
-  "pauseAllTold" }   \* Pause all on the notification or the tile stops a running Start all too, as the app's own does
+  "pauseAllTold",    \* Pause all on the notification or the tile stops a running Start all too, as the app's own does
+  "leavingSkipped" } \* a row removed (hidden, Undo open) while a Start all walks its rows is skipped: EngineHost.leaving
 
 VARIABLES
   \* Rust. The state is saved with every change to it.
@@ -55,16 +56,17 @@ VARIABLES
   ran,         \* it was added with Add to queue and has moved bytes since
   lost,        \* Maglev closed before its mark reached the disk
   tookMarked,  \* Resume all started an item that was marked and waiting
-  wentOn       \* Start all started a row after a Pause all
+  wentOn,      \* Start all started a row after a Pause all
+  startedHidden \* Start all started a row you had removed (hidden, Undo open) since you tapped it
 
 rust == <<st, hold, holdDisk, moved, movedDisk, check>>
 world == <<rule, room, loaded>>
 kotlin == <<marks, marksDisk, adding, removing, ctl, poll, startAll>>
-story == <<queued, by, ran, lost, tookMarked, wentOn>>
+story == <<queued, by, ran, lost, tookMarked, wentOn, startedHidden>>
 vars == <<st, hold, holdDisk, moved, movedDisk, check, rule, room, loaded,
-          marks, marksDisk, adding, removing, ctl, poll, startAll, queued, by, ran, lost, tookMarked, wentOn>>
+          marks, marksDisk, adding, removing, ctl, poll, startAll, queued, by, ran, lost, tookMarked, wentOn, startedHidden>>
 
-NoStartAll == [rows |-> {}, told |-> FALSE, paused |-> FALSE]
+NoStartAll == [rows |-> {}, told |-> FALSE, paused |-> FALSE, hidden |-> {}]
 Idle == [op |-> "idle", todo |-> {}, half |-> FALSE]
 NoPoll == [on |-> FALSE, ran |-> {}, stale |-> FALSE]
 
@@ -83,10 +85,10 @@ TypeOK ==
   /\ ctl \in [op : {"idle", "clear", "start", "retryClear", "retry", "retryResume", "pause", "resumeAll"},
               todo : SUBSET Items, half : BOOLEAN]
   /\ poll \in [on : BOOLEAN, ran : SUBSET Items, stale : BOOLEAN]
-  /\ startAll \in [rows : SUBSET Items, told : BOOLEAN, paused : BOOLEAN]
+  /\ startAll \in [rows : SUBSET Items, told : BOOLEAN, paused : BOOLEAN, hidden : SUBSET Items]
   /\ queued \in [Items -> BOOLEAN] /\ ran \in [Items -> BOOLEAN] /\ lost \in [Items -> BOOLEAN]
   /\ by \in [Items -> {"nobody", "hand", "all"}]
-  /\ tookMarked \in BOOLEAN /\ wentOn \in BOOLEAN
+  /\ tookMarked \in BOOLEAN /\ wentOn \in BOOLEAN /\ startedHidden \in BOOLEAN
   /\ FIXES \subseteq AllFixes /\ WORLD \in {"changes", "still"}
 
 Init ==
@@ -100,7 +102,7 @@ Init ==
   /\ ctl = Idle /\ poll = NoPoll /\ startAll = NoStartAll
   /\ queued = [i \in Items |-> FALSE] /\ by = [i \in Items |-> "nobody"]
   /\ ran = [i \in Items |-> FALSE] /\ lost = [i \in Items |-> FALSE]
-  /\ tookMarked = FALSE /\ wentOn = FALSE
+  /\ tookMarked = FALSE /\ wentOn = FALSE /\ startedHidden = FALSE
 
 \* ---- helpers ----
 
@@ -148,7 +150,7 @@ AddNative(i, q) ==
   /\ by' = [by EXCEPT ![i] = "nobody"]
   /\ ran' = [ran EXCEPT ![i] = FALSE]
   /\ lost' = [lost EXCEPT ![i] = FALSE]
-  /\ UNCHANGED <<check, rule, room, loaded, marks, marksDisk, removing, ctl, poll, startAll, tookMarked, wentOn>>
+  /\ UNCHANGED <<check, rule, room, loaded, marks, marksDisk, removing, ctl, poll, startAll, tookMarked, wentOn, startedHidden>>
 
 \* NotStarted.onAdded: marks a queued add, drops a mark left under the same id for any other, and counts the add.
 AddMark(i) ==
@@ -171,7 +173,7 @@ RustRemoves(i) ==
   /\ by' = [by EXCEPT ![i] = "nobody"]
   /\ ran' = [ran EXCEPT ![i] = FALSE]
   /\ lost' = [lost EXCEPT ![i] = FALSE]
-  /\ UNCHANGED <<check, tookMarked, wentOn>>
+  /\ UNCHANGED <<check, tookMarked, wentOn, startedHidden>>
 
 \* Rust first, then the mark (forgetPausedByAll -> NotStarted.clear). With the fix, the other way round.
 YouRemove(i) ==
@@ -281,7 +283,7 @@ BytesArrive(i) ==
   /\ moved' = [moved EXCEPT ![i] = TRUE]
   /\ ran' = [ran EXCEPT ![i] = queued[i]]
   /\ NoSave
-  /\ UNCHANGED <<st, hold, check, world, kotlin, queued, by, lost, tookMarked, wentOn>>
+  /\ UNCHANGED <<st, hold, check, world, kotlin, queued, by, lost, tookMarked, wentOn, startedHidden>>
 
 \* Another item's change, or the save every 30 seconds, writes the list with what is in memory now.
 ListSaved(i) ==
@@ -327,7 +329,7 @@ StartByHand(i) ==
 YouStart(i) ==
   /\ st[i] \in {"checking", "pausedYou"} \cup Held
   /\ StartByHand(i)
-  /\ UNCHANGED <<startAll, wentOn>>
+  /\ UNCHANGED <<startAll, wentOn, startedHidden>>
 
 \* Start all takes the rows under Not started as they are now...
 YouStartAll ==
@@ -341,9 +343,16 @@ StartAllGoesOn(i) ==
   /\ IF startAll.told /\ DESIGN # "startAllGoesOn"
        THEN startAll' = NoStartAll /\ UNCHANGED <<rust, world, marks, marksDisk, adding, removing, ctl, poll, story>>
        ELSE /\ startAll' = IF startAll.rows = {i} THEN NoStartAll ELSE [startAll EXCEPT !.rows = @ \ {i}]
-            /\ IF InList(i)
+            /\ IF InList(i) /\ ~(i \in startAll.hidden /\ "leavingSkipped" \in FIXES)
                  THEN StartByHand(i) /\ wentOn' = (wentOn \/ startAll.paused)
+                      /\ startedHidden' = (startedHidden \/ i \in startAll.hidden)
                  ELSE UNCHANGED <<rust, world, marks, marksDisk, adding, removing, ctl, poll, story>>
+
+\* You remove a row Start all has not reached yet: it is hidden at once, and deleted when the Undo window ends (YouRemove).
+HideRow(i) ==
+  /\ i \in startAll.rows /\ i \notin startAll.hidden
+  /\ startAll' = [startAll EXCEPT !.hidden = @ \cup {i}]
+  /\ UNCHANGED <<rust, world, marks, marksDisk, adding, removing, ctl, poll, story>>
 
 StartGoesOn(i) ==
   /\ i \in ctl.todo
@@ -354,7 +363,7 @@ StartGoesOn(i) ==
         /\ ResumeNative(i, "hand")
         /\ UNCHANGED <<marks, marksDisk>>
   /\ ctl' = Idle
-  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn>>
+  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden>>
 
 \* Rust's retry of a failed item. The hold stays, so a queued add's new check ends paused too.
 RetryNative(i) ==
@@ -376,7 +385,7 @@ YouRetry(i) ==
             /\ StartedBy(i, "hand")
             /\ ctl' = [op |-> "retryClear", todo |-> {i}, half |-> rule \/ room]
             /\ UNCHANGED <<marks, marksDisk>>
-  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn>>
+  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden>>
 
 RetryGoesOn(i) ==
   /\ i \in ctl.todo
@@ -393,7 +402,7 @@ RetryGoesOn(i) ==
         /\ ResumeNative(i, "hand")
         /\ ctl' = Idle
         /\ UNCHANGED <<marks, marksDisk>>
-  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn>>
+  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden>>
 
 \* AutoRetryWorker -> autoRetryDownload: one call, and nobody tapped anything. It waits while a rule is on.
 AutoRetry(i) ==
@@ -447,7 +456,7 @@ ResumeAllGoesOn(i) ==
   /\ ResumeNative(i, "all")
   /\ tookMarked' = (tookMarked \/ (i \in marks /\ Shown(i)))
   /\ ctl' = IF ctl.todo = {i} THEN Idle ELSE [ctl EXCEPT !.todo = @ \ {i}]
-  /\ UNCHANGED <<world, marks, marksDisk, adding, removing, poll, startAll, queued, ran, lost, wentOn>>
+  /\ UNCHANGED <<world, marks, marksDisk, adding, removing, poll, startAll, queued, ran, lost, wentOn, startedHidden>>
 
 \* ---- the poll (its own thread) ----
 
@@ -490,7 +499,7 @@ MaglevRestarts ==
   /\ lost' = [i \in Items |-> lost[i] \/ (/\ There(i) /\ queued[i] /\ by[i] = "nobody"
                                           /\ i \notin marksDisk
                                           /\ (i \in marks \/ adding[i] = "queued" \/ removing[i] = "rust"))]
-  /\ UNCHANGED <<rule, room, queued, by, ran, tookMarked, wentOn>>
+  /\ UNCHANGED <<rule, room, queued, by, ran, tookMarked, wentOn, startedHidden>>
 
 TorrentsLoad == ~loaded /\ loaded' = TRUE /\ UNCHANGED <<rust, rule, room, kotlin, story>>
 
@@ -502,7 +511,7 @@ Next ==
        \/ RuleBlocks(i) \/ RuleClears(i) \/ StorageClears(i)
        \/ QueueStarts(i) \/ BytesArrive(i) \/ ListSaved(i)
        \/ YouStart(i) \/ StartGoesOn(i) \/ YouRetry(i) \/ RetryGoesOn(i) \/ AutoRetry(i)
-       \/ StartAllGoesOn(i) \/ YouPause(i) \/ PauseGoesOn(i) \/ ResumeAllGoesOn(i)
+       \/ StartAllGoesOn(i) \/ HideRow(i) \/ YouPause(i) \/ PauseGoesOn(i) \/ ResumeAllGoesOn(i)
   \/ YouStartAll \/ YouPauseAll(TRUE) \/ YouPauseAll(FALSE) \/ YouResumeAll
   \/ PollReads \/ PollSettles \/ MarksWritten
   \/ RuleChanges \/ RoomChanges
@@ -534,4 +543,7 @@ LostMarkStaysPaused ==
 
 \* Once you tap Pause all, a Start all that was still running starts no more rows.
 PauseAllEndsStartAll == ~wentOn
+
+\* Start all starts no row you removed after you tapped it, even one still hidden for Undo.
+RemovedRowNotStarted == ~startedHidden
 =============================================================================

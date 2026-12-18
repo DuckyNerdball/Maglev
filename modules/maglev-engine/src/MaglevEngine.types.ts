@@ -1418,6 +1418,11 @@ export interface MaglevEngineApi {
    * stops there, wherever that Pause all came from (the app, the notification or the tile).
    */
   startQueued(rows: readonly StartQueuedRow[]): Promise<StartQueuedResult>;
+  /**
+   * Keys ("t:<id>" or "d:<id>") of rows that are removed but hidden until Undo ends. A running Start all skips them,
+   * which the rows it already handed over cannot do on their own.
+   */
+  setLeaving(keys: readonly string[], on: boolean): Promise<void>;
   delete(id: string, deleteFiles: boolean): Promise<EngineResult>;
   setIncludedFiles(id: string, indices: number[]): Promise<EngineResult>;
   /** Covers every file. Unknown index or all `skip` returns INVALID_SOURCE. */
