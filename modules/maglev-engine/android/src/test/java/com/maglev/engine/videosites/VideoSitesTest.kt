@@ -628,11 +628,6 @@ class VideoSitesTest {
         val msg = "ERROR: [youtube] x: This content isn't available, try again later. The current session has been rate-limited by YouTube for up to an hour."
         assertEquals(VideoSites.RATE_LIMITED, VideoSites.classify(msg, null, "youtube.com").code)
         assertEquals(VideoSites.RATE_LIMITED, VideoSites.classify(msg, withYoutube, "youtube.com").code)
-        val igMsg = "ERROR: [instagram] x: Requested content is not available, rate-limit reached or login required. Use --cookies for the authentication."
-        assertEquals(VideoSites.NEEDS_LOGIN, VideoSites.classify(igMsg, null, "instagram.com").code)
-        val igRate = VideoSites.classify(igMsg, withInstagram, "instagram.com")
-        assertEquals(VideoSites.RATE_LIMITED, igRate.code)
-        assertEquals("instagram.com", igRate.site)
     }
 
     @Test fun cookieValuesNeverSurviveTheScrub() {
