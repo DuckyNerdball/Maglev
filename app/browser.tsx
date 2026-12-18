@@ -1461,7 +1461,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         <IconButton icon="back" size={24} color={colors.text} accessibilityLabel={addressCopy.back} onPress={leaveEditing} />
         <View style={[styles.address, styles.addressEditing]}>
           {prefs.privateBrowsing ? (
-            <PixelIcon name="shield" size={16} color={colors.accent} accessibilityLabel={historyCopy.settings.privateIndicator} />
+            <PixelIcon name="shield" size={16} color={colors.accentText} accessibilityLabel={historyCopy.settings.privateIndicator} />
           ) : null}
           <View style={styles.addressInput}>
             <TextField
@@ -1551,7 +1551,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         }>
         <View style={styles.address}>
           {prefs.privateBrowsing ? (
-            <PixelIcon name="shield" size={16} color={colors.accent} accessibilityLabel={historyCopy.settings.privateIndicator} />
+            <PixelIcon name="shield" size={16} color={colors.accentText} accessibilityLabel={historyCopy.settings.privateIndicator} />
           ) : null}
           {page?.url && findBookmark(bookmarks, page.url) ? (
             <PressableScale
@@ -1564,7 +1564,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
               hitSlop={14}
               style={styles.savedIcon}
             >
-              <PixelIcon name="bookmark" size={16} color={colors.accent} />
+              <PixelIcon name="bookmark" size={16} color={colors.accentText} />
             </PressableScale>
           ) : null}
           {/* A still tap opens Site settings. Like the tab count and ⋮, it is a gesture-handler press, so a swipe that starts here still switches tabs. */}

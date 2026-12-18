@@ -78,7 +78,7 @@ function Row({
       >
         <View style={[styles.thumb, selecting && checked && styles.thumbChecked]}>
           {selecting && !unavailable ? (
-            <PixelIcon name={checked ? 'check' : 'checkbox-empty'} size={20} color={checked ? colors.accent : colors.textMuted} />
+            <PixelIcon name={checked ? 'check' : 'checkbox-empty'} size={20} color={checked ? colors.accentText : colors.textMuted} />
           ) : item.kind === 'image' && !thumbFailed ? (
             <Image source={{ uri: item.url }} style={styles.thumbImage} resizeMode="cover" onError={() => setThumbFailed(true)} />
           ) : (
@@ -320,7 +320,7 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
             accessibilityLabel={foundTray.scanAgainLabel}
             style={styles.scanAgain}
           >
-            <PixelIcon name="retry" size={20} color={colors.accent} />
+            <PixelIcon name="retry" size={20} color={colors.accentText} />
             <Text style={styles.scanAgainText}>{foundTray.scanAgain}</Text>
           </PressableScale>
         </View>

@@ -175,7 +175,7 @@ export function HistorySuggestions({ text, skip, pageTitle, pageUrl, copied, onP
                   accessibilityLabel={r.sub ? `${r.title}, ${r.sub}${r.icon === 'bookmark' ? `, ${historyCopy.bookmarkHint}` : ''}` : r.title}
                   style={styles.main}
                 >
-                  <PixelIcon name={r.icon} color={r.accent ? colors.accent : colors.textMuted} />
+                  <PixelIcon name={r.icon} color={r.accent ? colors.accentText : colors.textMuted} />
                   <View style={styles.text}>
                     <Text style={styles.title} numberOfLines={1}>
                       {r.title}

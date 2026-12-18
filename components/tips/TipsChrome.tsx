@@ -24,7 +24,7 @@ export function TipsHeader({ topic, onBack, onOpenPicker }: { topic: DeckTopic; 
         containerStyle={s.topicOuter}
         testID="tips-topic-button"
       >
-        <PixelIcon name={topic.icon} size={20} color={colors.accent} />
+        <PixelIcon name={topic.icon} size={20} color={colors.accentText} />
         <Text style={s.topicName} numberOfLines={1}>
           {topic.name}
         </Text>
