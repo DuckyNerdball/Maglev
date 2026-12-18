@@ -53,6 +53,27 @@ export interface SheetProps {
 const MAX_NAME = 120;
 
 /**
+ * Delays after a sheet's window is gone at which TalkBack focus is handed back. Android re-focuses the screen's first
+ * element once the dismissed window stops being modal, and that can land after the first attempt, so the later ones win.
+ * Setting focus on a node that already has it is harmless.
+ */
+const RETURN_FOCUS_DELAYS = [120, 450];
+
+/**
+ * Gives TalkBack focus to a control after a sheet closed. Deliberately outside the component: a screen that mounts its
+ * sheet only while editing unmounts it on close, and anything the sheet's own effects own would be cancelled with it.
+ */
+function returnFocusTo(node: unknown): void {
+  if (!node) return;
+  for (const delay of RETURN_FOCUS_DELAYS) {
+    setTimeout(() => {
+      const tag = findNodeHandle(node as never);
+      if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
+    }, delay);
+  }
+}
+
+/**
  * A file name with a zero-width space after . - _ [ ] ( ) + so a line can end anywhere in it, and cut in the middle
  * past about three lines (Android does not ellipsize the middle of a multi-line text). Letters stay joined, so scripts
  * that connect letters still shape.
@@ -107,6 +128,9 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
   const snapBackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  // True while the Modal window exists, so an unmount that skips the slide-out still hands focus back.
+  const windowUp = useRef(visible);
+  windowUp.current = mounted;
   // onOpened waits for two things that can arrive in either order: the Modal window showing and the slide ending.
   const windowShown = useRef(false);
   const slideDone = useRef(false);
@@ -141,6 +165,8 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
   useEffect(() => () => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
     if (snapBackTimer.current) clearTimeout(snapBackTimer.current);
+    // The owner removed the sheet while its window was up (no slide-out ran): hand focus back now.
+    if (windowUp.current) returnFocusTo(returnRef.current?.current ?? openerRef.current?.current);
   }, []);
 
   const open = useCallback(() => {
@@ -168,9 +194,9 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
     openedSent.current = false;
     setMounted(false);
     // Hand TalkBack focus back to the opener once the sheet is gone.
-    const back = returnRef.current?.current ?? openerRef.current?.current;
-    if (back) focusNode(back, 100);
-  }, [focusNode]);
+    windowUp.current = false;
+    returnFocusTo(returnRef.current?.current ?? openerRef.current?.current);
+  }, []);
 
   useEffect(() => {
     if (visible) {
