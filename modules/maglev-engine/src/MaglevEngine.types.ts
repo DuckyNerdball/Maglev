@@ -415,6 +415,8 @@ export type StartQueuedResult = EngineResult<{
   heldForOthers: number;
   failed: number;
   stopped: boolean;
+  /** Ids of rows passed over because they were removed (`setLeaving`) after the tap. */
+  skipped?: string[];
 }>;
 
 export type EngineResult<T = object> =
