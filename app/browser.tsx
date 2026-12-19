@@ -1024,8 +1024,9 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         pageUrl: e.referer || d.page?.url || '',
         ...(e.noReferer ? { noReferer: true } : {}),
         // The page's title names the file only when the page is the file itself, not a page that links to it.
-        // With "Name found files after the page" on, any file the page offers is named after that page.
-        pageTitle: isSameUrl(e.url, d.page?.url) || (getBrowserPrefs().nameFilesAfterPage && (!e.referer || isSameUrl(e.referer, d.page?.url))) ? d.page?.title ?? '' : '',
+        // With "Name found files after the page" on, a file that page's own request started may be named after it; with
+        // no referer we cannot tell which tab started it, so the server's name stays.
+        pageTitle: isSameUrl(e.url, d.page?.url) || (getBrowserPrefs().nameFilesAfterPage && !!e.referer && isSameUrl(e.referer, d.page?.url)) ? d.page?.title ?? '' : '',
         userAgent: e.userAgent || d.page?.userAgent || '',
         ...(e.handed ? { fromPage: true, installer: e.installer === true } : {}),
       });
@@ -1229,7 +1230,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         if (!getBrowserPrefs().nameFilesAfterPage || item.stream) return {};
         const pageUrl = item.pageUrl || page?.url || '';
         const name = preferredFoundFileName({
-          pageTitle: item.pageTitle || (!item.pageUrl || isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : ''),
+          pageTitle: item.pageTitle || (item.pageUrl && isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : ''),
           itemName: item.name, pageUrl, mime: item.mime, video: item.kind === 'video', titleFirst: true,
         });
         return name && name !== item.name ? { name: sanitizeFileName(name) } : {};
@@ -1276,7 +1277,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       size: item.size,
       pageUrl: item.pageUrl || page?.url || '',
       // A video belongs to the page it plays on; any other file only when the page is the file itself.
-      pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) || getBrowserPrefs().nameFilesAfterPage ? item.pageTitle || (!item.pageUrl || isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
+      pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) || getBrowserPrefs().nameFilesAfterPage ? item.pageTitle || (item.pageUrl && isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
       mime: item.mime,
       ...(item.kind === 'video' ? { video: true } : {}),
       referer: item.referer,
