@@ -96,13 +96,15 @@ async function main() {
   check('tray reads and writes the pref', /useBrowserPrefs/.test(tray) && /hideSmallFiles/.test(tray));
   check('tray applies splitSmall', /splitSmall\(/.test(tray));
   check('tray hides small files by what the rows looked up (sizes, web pages), not only the size the page gave', /splitSmall\(items, known\.sizeOf, known\.pageOf\)/.test(tray) && /useKnownFiles\(\)/.test(tray));
-  check('tray title counts the rows it lists', /foundTray\.count\(listed\.length\)/.test(tray) && !/foundTray\.count\(items\.length\)/.test(tray));
+  check('tray title gives the same count as the Files button, and says small files still shown', /foundTray\.count\(countRule\)/.test(tray) && /countRule = prefs\.hideSmallFiles \? small\.shown\.length : items\.length/.test(tray) && /foundTray\.countWithSmall\(/.test(tray) && !/foundTray\.count\(items\.length\)/.test(tray));
+  check('an open list keeps its rows: a file that turns out small is marked, and leaves on the next open or Hide small', /const pin = useRef/.test(tray) && /keep\.has\(i\.id\) \|\| !hiddenIds\.has\(i\.id\)/.test(tray) && /foundTray\.smallTag/.test(tray) && /foundTray\.hideNow\(/.test(tray));
+  check('the list draws only rows near the screen, so only those look up sizes', /windowSize=\{5\}/.test(tray) && /initialNumToRender=/.test(tray) && /maxToRenderPerBatch=/.test(tray));
   {
     const scr = read('app/browser.tsx');
-    check('one count: the screen counts what the list shows by default (Hide small files, looked-up sizes)', /const foundCount = useMemo\(\(\) => listedFound\(found, prefs\.hideSmallFiles, knownFiles\.sizeOf, knownFiles\.pageOf\)\.shown\.length/.test(scr));
+    check('one count: the screen counts what the list shows by default (Hide small files, looked-up sizes)', /const foundCount = useListedCount\(found, prefs\.hideSmallFiles\)/.test(scr) && !/useKnownFiles\(\)/.test(scr));
     check('one count: the Files button, its label and the found note all use it', /Files · \$\{foundCount\}/.test(scr) && /Files, \$\{foundCount\} found/.test(scr) && /foundHintText\(foundCount\)/.test(scr) && !/found\.length/.test(scr));
     const size = read('components/browser/useFoundSize.ts');
-    check('looked-up sizes re-render the list and the count', /useSyncExternalStore\(prober\.subscribe, prober\.version/.test(size) && /export function useKnownFiles/.test(size));
+    check('looked-up sizes re-render the list and the count', /useSyncExternalStore\(prober\.subscribe, prober\.version/.test(size) && /export function useKnownFiles/.test(size) && /export function useListedCount/.test(size) && /listedFound\(items, hideSmall, knownSizeOf, knownPageOf\)\.shown\.length/.test(size));
     check('a direct file lookup reports a web page answer', /fetchFileInfo\(/.test(size) && /page: info\.page/.test(size));
   }
   check('tray labels come from copy', /foundTray\.hideSmall/.test(tray) && /foundTray\.hidden\(/.test(tray));

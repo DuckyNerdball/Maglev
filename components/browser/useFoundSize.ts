@@ -1,8 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { DownloadOptions, FoundItem, StreamProbe } from 'maglev-engine';
 import { isVideoSiteUrl } from '../../utils/videoSites';
 import { createSizeProber, fetchFileInfo, isProbeable, streamEstimate } from '../../utils/foundSize';
 import { downloadHeaders } from './FoundDownload';
+import { listedFound } from './foundFilter';
 
 export interface FoundSize {
   /** Bytes, or null while unknown. */
@@ -67,6 +68,15 @@ export function useFoundSize(item: FoundItem, userAgent: string, probeStream: Pr
  */
 export function useKnownSizes(): number {
   return useSyncExternalStore(prober.subscribe, prober.version, prober.version);
+}
+
+/**
+ * The Files count (what the list shows by default). Reads the answers through the store itself, so the screen draws
+ * again only when the number changes, not each time a batch of sizes lands.
+ */
+export function useListedCount(items: readonly FoundItem[], hideSmall: boolean): number {
+  const snap = useCallback(() => listedFound(items, hideSmall, knownSizeOf, knownPageOf).shown.length, [items, hideSmall]);
+  return useSyncExternalStore(prober.subscribe, snap, snap);
 }
 
 /** What the rows have learned about the files so far: their sizes, and which links turned out to be web pages. */
