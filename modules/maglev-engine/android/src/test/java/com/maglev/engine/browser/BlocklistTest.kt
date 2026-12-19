@@ -287,6 +287,21 @@ class BlocklistTest {
         }
     }
 
+    @Test fun cnameTargetsForJoiningAnOldLookupDoesNotWaitAgain() {
+        var now = 1_000_000L
+        var canWait = false
+        val cache = CnameCache(nowMs = { now }, missWaitMs = 150L, canWaitOnMiss = { canWait }) { _, _ -> }
+
+        assertEquals(emptyList<String>(), cache.targetsFor("metrics.example.com"))
+        // The lookup is already 200 ms old, past the 150 ms window: a request joining it returns at once.
+        now += 200L
+        canWait = true
+        val t0 = System.nanoTime()
+        assertEquals(emptyList<String>(), cache.targetsFor("metrics.example.com"))
+        assertTrue((System.nanoTime() - t0) / 1_000_000 < 100)
+        assertEquals(1, cache.inFlightSize())
+    }
+
     @Test fun cnameTargetsForMissOnMainThreadReturnsEmptyAndPopulatesAsync() {
         val started = ArrayList<String>()
         val pendingByKey = HashMap<String, Pending>()
@@ -445,13 +460,14 @@ class BlocklistTest {
         assertEquals(2, calls.get())
     }
 
-    @Test fun cnameTargetsForColdMissDoesNotWaitForSlowResolver() {
+    @Test fun cnameTargetsForColdMissOnMainThreadDoesNotWaitForSlowResolver() {
         val executor = Executors.newSingleThreadScheduledExecutor()
         try {
             val allReturned = CountDownLatch(1)
             val resolverDone = CountDownLatch(20)
             val finishedBeforeReturn = AtomicInteger(0)
-            val cache = CnameCache { key, pending ->
+            // missWaitMs = 0 stands for the main thread, which never waits (off it the app waits up to WAIT_MS).
+            val cache = CnameCache(missWaitMs = 0L) { key, pending ->
                 executor.schedule({
                     if (key.startsWith("sub-") && allReturned.count > 0L) {
                         finishedBeforeReturn.incrementAndGet()

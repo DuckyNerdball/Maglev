@@ -299,10 +299,13 @@ internal class CnameCache(
             if (hit.expiresAt <= now) lookup(key)
             return CnameUncloak.foreignTargets(key, hit.chain)
         }
-        val future = lookup(key)
+        val pending = lookup(key)
         if (missWaitMs <= 0L || !canWaitOnMiss()) return emptyList()
+        // A request that joins an older lookup waits only for what is left of the window, never the whole of it again.
+        val waitMs = missWaitMs - (now - pending.startedAtMs)
+        if (waitMs <= 0L) return emptyList()
         val chain = try {
-            future.get(missWaitMs, TimeUnit.MILLISECONDS)
+            pending.future.get(waitMs, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             null
@@ -396,13 +399,13 @@ internal class CnameCache(
         return synchronized(entry) { entry.hosts.toList() }
     }
 
-    private fun lookup(key: String): CompletableFuture<List<String>?> {
+    private fun lookup(key: String): InFlight {
         val now = nowMs()
         while (true) {
             val existing = inFlight[key]
             if (existing != null) {
                 if (now - existing.startedAtMs < CnameUncloak.IN_FLIGHT_DEADLINE_MS) {
-                    return existing.future
+                    return existing
                 }
                 // Replace only this stale entry so a dropped OS DNS callback cannot wedge the host permanently.
                 // Cancel it too: its late answer must not overwrite what the newer lookup finds.
@@ -413,7 +416,7 @@ internal class CnameCache(
             if (inFlight.putIfAbsent(key, fresh) == null) {
                 if (inFlight.size > maxHosts) sweepInFlight(now)
                 startLookup(key, fresh)
-                return fresh.future
+                return fresh
             }
         }
     }
