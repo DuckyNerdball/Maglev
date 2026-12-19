@@ -1052,10 +1052,11 @@ fn paused_link_fit(
     }
 }
 
-/// Can a download be continued from a position, with `Range`? Normally the probe says so (`resumable`: a range
-/// answer, a size and a validator for `If-Range`). A record that keeps bytes with no validator (a link that has no
-/// ETag or date, accepted only because slices of it equal the bytes on disk) has `resumable` with no validator: its
-/// size is then what it is checked against, see `bare_resume_holds` and `Downloads::recheck_bare`.
+/// Can a download be continued from a position, with `Range`? The probe says so (`resumable`): a range answer and a
+/// size, with a validator for `If-Range` or without one. A record with no validator (a link that has no ETag or date:
+/// its first probe got a 206 with a total, or a new link was accepted because slices of it equal the bytes on disk)
+/// resumes with a plain `Range`: its size is then what it is checked against, see `bare_resume_holds` and
+/// `Downloads::recheck_bare`.
 fn can_resume(resumable: bool, validator: Option<&str>, size: Option<u64>) -> bool {
     resumable && (validator.is_some() || size.is_some())
 }
@@ -1144,8 +1145,8 @@ impl OverlapPlan {
 enum SliceErr {
     /// The request or the body failed on the way: the link may be fine, try again.
     Net,
-    /// The server answered, but not with a 206 (a refusal, a redirect to a page, no ranges).
-    Status,
+    /// The server answered, but not with a 206 (a refusal, a busy host, a redirect to a page, no ranges): its status.
+    Status(u16),
     /// A 206 that is not the range asked for, or whose body is not that long.
     Wrong,
     /// A 206 that is a web page, or text, JSON or XML that is not the range asked for: the link leads to a page now.
@@ -1169,8 +1170,9 @@ async fn fetch_slice_checked(
         b = b.basic_auth(u, Some(p));
     }
     let mut resp = send_following(client, b, &hdrs.picker(url)).await.map_err(|_| SliceErr::Net)?;
-    if resp.status().as_u16() != 206 {
-        return Err(SliceErr::Status);
+    let status = resp.status().as_u16();
+    if status != 206 {
+        return Err(SliceErr::Status(status));
     }
     let cr = resp.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok());
     let ct = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
@@ -1257,11 +1259,14 @@ enum Recheck {
     Same,
     /// Another file now: other bytes, another total, or nothing like the part file.
     Differs,
-    /// Nothing to compare yet (the network failed): ask again after the usual back-off.
+    /// Nothing to compare yet: the network failed, or the final look got a busy or failing host (408, 429, 5xx) or
+    /// any other answer that is not a range (a 200 from a node that ignores `Range`). Ask again after the usual
+    /// back-off; the retries running out end it as any unreachable link, with every byte kept.
     Unreachable,
-    /// The final look got no 206 (a refusal, a page): another file for a plain link. A share link's file address may
-    /// just have run out, so `finish_checked` reads the share link again instead (only `check_finished_bare` gives it).
-    Refused,
+    /// The final look was refused (401, 403, 404, 410): the link no longer serves the file, which says nothing about
+    /// the bytes. A plain link waits for a new link with every byte kept; a share link's file address may just have
+    /// run out, so `finish_checked` reads the share link again first (only `check_finished_bare` gives it).
+    Refused(u16),
     /// A web page (or text, JSON or XML) instead of the slice: the link leads to a page now, so it waits for a new
     /// link with its bytes, as an expired link. Nothing says the file changed.
     Page,
@@ -1279,7 +1284,9 @@ impl Downloads {
     }
 
     /// The same look once every byte is in: the whole file is compared at the same spread of slices. Unlike a
-    /// resume, a link that no longer answers with a 206 can't vouch for the file, so that counts as a difference.
+    /// resume, no request follows to judge another answer, so the look sorts it itself: a refusal is `Refused`, and
+    /// a busy host or any other answer that is not a range is `Unreachable`. Only other bytes or another total are
+    /// `Differs`: a link that can't answer now never makes a whole file "changed".
     async fn check_finished_bare(&self, id: &str, client: &Client, total: u64) -> Recheck {
         self.compare_slices(id, client, &[(0, total)], true).await
     }
@@ -1295,7 +1302,13 @@ impl Downloads {
             for &(off, len) in &slices {
                 match fetch_slice_checked(client, &url, auth.as_ref(), &hdrs, off, len).await {
                     Err(SliceErr::Net) => return Recheck::Unreachable,
-                    Err(SliceErr::Status) => return if strict { Recheck::Refused } else { Recheck::Same },
+                    Err(SliceErr::Status(s)) => {
+                        return match (strict, s) {
+                            (false, _) => Recheck::Same,
+                            (true, 401 | 403 | 404 | 410) => Recheck::Refused(s),
+                            (true, _) => Recheck::Unreachable,
+                        };
+                    }
                     Err(SliceErr::Wrong) => return Recheck::Differs,
                     Err(SliceErr::Page) => return Recheck::Page,
                     Ok((remote, got_total)) => {
@@ -1540,6 +1553,9 @@ pub struct ProbeResult {
     pub name: String,
     pub size: Option<u64>,
     pub resumable: bool,
+    /// Several parts could be used: the probe allows ranges and the server sent an ETag or date for `If-Range`
+    /// (`split_count` needs both). A link without one resumes on one part only.
+    pub splittable: bool,
     pub url_display: String,
     /// The server's `Content-Type`, so the app can name a file whose link has no extension.
     pub content_type: Option<String>,

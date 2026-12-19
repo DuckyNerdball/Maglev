@@ -14,5 +14,6 @@ native/maglev-core/src/http_dl/driver/segments.rs
 native/maglev-core/src/http_dl/driver/stream_run.rs
 native/maglev-core/src/http_dl/driver/transfer.rs
 native/maglev-core/src/http_dl/machine.rs
+native/maglev-core/src/http_dl/rules.rs
 utils/browser/openBrowser.ts
 utils/downloadCopy.ts
