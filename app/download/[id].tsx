@@ -716,6 +716,7 @@ export default function DownloadScreen() {
               icon="trash"
               fullWidth
               onPress={() => {
+                haptic('warn');
                 setRemoveStep('closed');
                 afterSheetCloses(() => setRemoveStep('confirmDelete'));
               }}
