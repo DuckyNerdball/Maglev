@@ -26,10 +26,11 @@ object OwnNetwork {
     /**
      * True for a local literal or a local-looking name and, when [resolve] is set, for a name that answers with a local
      * address. Behind a proxy [resolve] stays off: a lookup here would reach past it, so only the literal host counts.
-     * A failed lookup is not a policy matter: the connection itself fails with an ordinary network error. Fake answers
-     * from VPN apps (198.18.0.0/15) are not local addresses.
+     * A failed lookup is not a policy matter: the connection itself fails with an ordinary network error, unless
+     * [unresolvedIsOwn] says a name that does not answer is refused too (a host read from someone else's document, kept
+     * for later). Fake answers from VPN apps (198.18.0.0/15) are not local addresses.
      */
-    fun isOwn(host: String?, resolve: Boolean): Boolean {
+    fun isOwn(host: String?, resolve: Boolean, unresolvedIsOwn: Boolean = false): Boolean {
         val h = host.orEmpty()
         if (h.isEmpty()) return false
         if (LocalHost.isLanHost(h)) return true
@@ -37,7 +38,7 @@ object OwnNetwork {
         return try {
             InetAddress.getAllByName(h).any { LocalHost.isLanHost(it.hostAddress) }
         } catch (_: Exception) {
-            false
+            unresolvedIsOwn
         }
     }
 
@@ -46,7 +47,7 @@ object OwnNetwork {
      * separately, and on a backslash, an escape or look-alike digits they can settle on different hosts: the one judged
      * would not be the one reached. Look-alikes are folded to ASCII here, and what is still unclear is refused.
      */
-    private fun hostOf(url: URL): String {
+    fun hostOf(url: URL): String {
         val host = url.host.orEmpty()
         if (url.authority.orEmpty().any { it == '\\' || it <= ' ' }) throw MalformedURLException("unclear host")
         if (host.startsWith("[")) return host
