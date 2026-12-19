@@ -2467,8 +2467,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             // A certificate failure has its own refusal (onReceivedSslError, the security banner), and Safe Browsing
             // has its own warning: this page is for network trouble only. Deliberate list blocks never get here,
             // since the blocked page is answered with a blank 200 page, not an error.
-            // -16 is WebViewClient.ERROR_UNSAFE_RESOURCE. That name needs API 26 (minSdk is 24) while the code comes from
-            // the WebView app, which updates apart from Android, so the number is compared on every version.
+            // -16 is WebViewClient.ERROR_UNSAFE_RESOURCE (API 26, minSdk is 24). It is compared by value so lint (NewApi,
+            // InlinedApi) does not flag a constant older Android lacks; the compiler copied the number in anyway, so the
+            // behaviour is the same on every version.
             if (error.errorCode == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || error.errorCode == -16) return
             val kind = when {
                 lookup && isOffline() -> "offline"
