@@ -65,6 +65,14 @@ check('app icon preview uses the outline token', /borderColor: c\.outline/.test(
 const scale = Number((theme.match(/pressScale:\s*([0-9.]+)/) || [])[1]);
 check(`press scale ${scale} is within 0.95-0.97`, scale >= 0.95 && scale <= 0.97);
 check('PressableScale defaults to the token', /scaleTo = motion\.pressScale/.test(press));
+const ring = strip(read('components/ui/useFocusRing.ts'));
+check('focus ring is a 2 dp colors.focus outline with no layout shift', /outlineColor: colors\.focus/.test(ring) && /FOCUS_RING_WIDTH = 2/.test(ring) && !/borderWidth|elevation|shadow/.test(ring));
+check('focus ring goes when the control is disabled', /focused && !disabled/.test(ring));
+check('PressableScale, Toggle and SectionHeader draw the focus ring', ['components/ui/PressableScale.tsx', 'components/ui/Toggle.tsx', 'components/ui/SectionHeader.tsx'].every((f) => {
+  const src = strip(read(f));
+  return /useFocusRing\(/.test(src) && /onFocus=\{/.test(src) && /onBlur=\{/.test(src) && /focusStyle/.test(src);
+}));
+check('SegmentedControl keeps the ring inside its clipped segment', /focusRingOffset=\{-2\}/.test(strip(read('components/ui/SegmentedControl.tsx'))));
 check('progress and count text use tabular-nums', /summary: \{[^}]*tabular-nums/.test(search) && /age: \{[^}]*tabular-nums/.test(row));
 
 if (failed) {

@@ -5,6 +5,7 @@ import { ThemeColors, motion } from '../../constants/theme';
 import { animateTo, useReduceMotion } from '../motion';
 import { haptic } from '../../constants/haptics';
 import { useDebugSwitch } from '../../utils/debug/debugControls';
+import { useFocusRing } from './useFocusRing';
 
 export interface ToggleProps {
   value: boolean;
@@ -26,6 +27,7 @@ export function Toggle({ value, onValueChange, accessibilityLabel, disabled = fa
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const reduce = useReduceMotion();
   const x = useRef(new Animated.Value(value ? 1 : 0)).current;
+  const { focusStyle, onFocus, onBlur } = useFocusRing({ disabled, borderRadius: 6 });
   useDebugSwitch(accessibilityLabel, value, onValueChange, disabled);
 
   useEffect(() => {
@@ -39,12 +41,15 @@ export function Toggle({ value, onValueChange, accessibilityLabel, disabled = fa
         onValueChange(!value);
       }}
       disabled={disabled}
+      focusable={!disabled}
+      onFocus={onFocus}
+      onBlur={onBlur}
       testID={testID}
       hitSlop={{ top: 9, bottom: 9, left: 0, right: 0 }}
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value, disabled }}
-      style={[styles.track, value ? styles.on : styles.off, disabled && styles.disabled]}
+      style={[styles.track, value ? styles.on : styles.off, disabled && styles.disabled, focusStyle]}
     >
       <Animated.View
         style={[
