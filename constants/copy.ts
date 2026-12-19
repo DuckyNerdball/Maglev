@@ -682,6 +682,8 @@ export const saveToCard = {
   cancel: 'Cancel',
   missingTitle: (name: string) => `Maglev can't save to ${name}`,
   missingBody: 'The folder was moved or deleted, or access was removed.',
+  /** A folder picked just now that was never saved: it did not stop working, it never worked. */
+  neverWorkedBody: 'Pick another one.',
   pickAgain: 'Pick again',
   /** Spoken for the radio group of chips. */
   groupLabel: 'Choose where to save',

@@ -160,8 +160,8 @@ export function SaveToCard({ save, disabled = false, textFont = 'mono', plain = 
 }
 
 /**
- * The warning for a chosen folder that can't be written: it was moved or deleted, or access was removed. Start and Add to
- * queue wait while it shows; Pick again opens Android's folder picker.
+ * The warning for a chosen folder that can't be written. A folder from Saved folders was moved or deleted, or access was
+ * removed; one picked just now was never saved and never worked. Start and Add to queue wait while it shows; Pick again opens Android's folder picker.
  */
 export function SaveBlockedBanner({ save }: { save: SaveTo }) {
   const { colors } = useTheme();
@@ -174,7 +174,7 @@ export function SaveBlockedBanner({ save }: { save: SaveTo }) {
       <Banner
         tone="warning"
         title={saveToCard.missingTitle(name)}
-        body={saveToCard.missingBody}
+        body={i >= 0 ? saveToCard.missingBody : saveToCard.neverWorkedBody}
         actionLabel={saveToCard.pickAgain}
         onAction={() => void save.pickFromPhone()}
         actionBeside

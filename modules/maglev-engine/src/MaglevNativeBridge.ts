@@ -502,7 +502,12 @@ export class MaglevEngineBridge implements MaglevEngineApi {
     const restarted = await this.restartNative(this.lastConfig);
     // `engineStopped` tells the UI to offer "Start engine" with the real reason in `message`.
     if (!restarted.ok) return { ...restarted, engineStopped: true } as unknown as T;
-    return this.callNative<T>(method, ...args);
+    // A Start all is judged against the Pause all count of its own tap: the retry carries that count, so a Pause all made
+    // during the restart still stops it.
+    const retryArgs = method === 'startQueued' && typeof (first as { pausesBefore?: unknown }).pausesBefore === 'number'
+      ? [args[0], (first as unknown as { pausesBefore: number }).pausesBefore]
+      : args;
+    return this.callNative<T>(method, ...retryArgs);
   }
 
   /**
@@ -580,7 +585,7 @@ export class MaglevEngineBridge implements MaglevEngineApi {
     return this.route('resumeAll');
   }
   public startQueued(rows: readonly StartQueuedRow[]): Promise<StartQueuedResult> {
-    return this.route('startQueued', rows);
+    return this.route('startQueued', rows, null);
   }
   /** Never throws: a failure only means a Start all may start a row that is waiting out its Undo. */
   public async setLeaving(keys: readonly string[], on: boolean): Promise<void> {

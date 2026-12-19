@@ -30,7 +30,8 @@ AllFixes == {
   "pauseAllTold",    \* Pause all on the notification or the tile stops a running Start all too, as the app's own does
   "leavingSkipped",  \* a row removed (hidden, Undo open) while a Start all walks its rows is skipped: EngineHost.leaving
   "relinkHeld",      \* the link of a waiting download added again with Add to queue: Rust takes it and pauses in one lock
-  "relinkKeepsMark" } \* ...and its Not started mark stays; added plainly, the mark goes on disk before Rust starts it
+  "relinkKeepsMark", \* ...and its Not started mark stays; added plainly, the mark goes on disk before Rust starts it
+  "relinkPlainStarts" } \* a waiting download that still holds its start_paused hold and is given its link plainly starts: the hold goes
 
 VARIABLES
   \* Rust. The state is saved with every change to it.
@@ -79,7 +80,7 @@ Relinking == {"relinkRust", "relinkClear", "relinkClearQ", "relinkPause"}
 Held == {"pausedRule", "pausedStorage"}
 
 TypeOK ==
-  /\ st \in [Items -> {"none", "gone", "error", "pausedYou", "needsLink"} \cup Working \cup Held]
+  /\ st \in [Items -> {"none", "gone", "error", "pausedYou", "needsLink", "stuck"} \cup Working \cup Held]
   /\ hold \in [Items -> BOOLEAN] /\ holdDisk \in [Items -> BOOLEAN]
   /\ moved \in [Items -> BOOLEAN] /\ movedDisk \in [Items -> BOOLEAN]
   /\ check \in [Items -> {"no", "found", "holdOff"}]
@@ -216,6 +217,15 @@ CheckEnds(i) ==
        ELSE /\ st' = [st EXCEPT ![i] = IF room THEN "queued" ELSE "pausedStorage"]
             /\ UNCHANGED <<hold, check>>
   /\ UNCHANGED moved
+  /\ Saves(i)
+  /\ UNCHANGED <<world, kotlin, story>>
+
+\* The check met a link that needs a login: the download waits for its link and keeps its hold (run_probe's
+\* needs-link arm), so the first check's result is still owed.
+CheckWantsLink(i) ==
+  /\ i \in Links /\ st[i] = "checking" /\ check[i] = "no" /\ hold[i]
+  /\ st' = [st EXCEPT ![i] = "needsLink"]
+  /\ UNCHANGED <<hold, moved, check>>
   /\ Saves(i)
   /\ UNCHANGED <<world, kotlin, story>>
 
@@ -415,9 +425,15 @@ RetryGoesOn(i) ==
 \* Rust takes the link (refresh_url). Added with Add to queue and the fix: the hold goes on with the link and comes off
 \* with the pause by you, both under start_lock, so the queue can't start it in between (and a list saved in between
 \* restores it paused). Before the fix: it goes back in the queue, and Kotlin pauses it afterwards.
+\* A plain link given to a download that still holds its hold from the first check (a held add whose check ended on a
+\* link that needs a login): after the fix the hold goes with the link and it starts. Before it, hold_after_link found
+\* the hold and paused it, leaving a paused row that is not under Not started ("stuck").
 RelinkNative(i, q) ==
-  /\ st' = [st EXCEPT ![i] = IF q /\ "relinkHeld" \in FIXES THEN "pausedYou" ELSE "queued"]
-  /\ UNCHANGED <<hold, moved>>
+  /\ st' = [st EXCEPT ![i] = IF q /\ "relinkHeld" \in FIXES THEN "pausedYou"
+                             ELSE IF ~q /\ hold[i] /\ "relinkPlainStarts" \notin FIXES THEN "stuck"
+                             ELSE "queued"]
+  /\ hold' = [hold EXCEPT ![i] = IF q THEN @ ELSE FALSE]
+  /\ UNCHANGED moved
   /\ Saves(i)
 
 \* Added plainly it is a start by hand; with Add to queue it is not. Before the fix Rust goes first, then the mark is
@@ -564,7 +580,7 @@ Next ==
   \/ \E i \in Items :
        \/ AddNative(i, TRUE) \/ AddNative(i, FALSE) \/ AddMark(i)
        \/ YouRemove(i) \/ RemoveGoesOn(i)
-       \/ CheckEnds(i) \/ CheckDropsHold(i) \/ CheckPauses(i) \/ CheckFails(i)
+       \/ CheckEnds(i) \/ CheckWantsLink(i) \/ CheckDropsHold(i) \/ CheckPauses(i) \/ CheckFails(i)
        \/ RuleBlocks(i) \/ RuleClears(i) \/ StorageClears(i)
        \/ QueueStarts(i) \/ BytesArrive(i) \/ ListSaved(i)
        \/ YouStart(i) \/ StartGoesOn(i) \/ YouRetry(i) \/ RetryGoesOn(i) \/ AutoRetry(i)
@@ -604,4 +620,7 @@ PauseAllEndsStartAll == ~wentOn
 
 \* Start all starts no row you removed after you tapped it, even one still hidden for Undo.
 RemovedRowNotStarted == ~startedHidden
+
+\* A link added plainly to a download that waited for its link starts it: it is never left paused with no Not started mark.
+PlainRelinkRuns == \A i \in Items : st[i] # "stuck"
 =============================================================================
