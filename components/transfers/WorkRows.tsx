@@ -6,7 +6,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { PLAYLIST_COPY as C, linkBatchCopy as BC, quickShareCopy, signInCopy, workRowCopy } from '../../constants/copy';
 import { Button, PressableScale, ProgressBar, type ButtonVariant } from '../ui';
-import { addedCount, canTryWithAccount, needAccountCount, retryableEntries } from '../../utils/videoPlaylist';
+import { addedCount, blocksRetry, canTryWithAccount, needAccountCount, retryableEntries } from '../../utils/videoPlaylist';
 import { isPostLink, videoSiteErrorMessage } from '../../utils/videoSites';
 import { isSignInCode } from '../../utils/signIn';
 import { openBrowser } from '../../utils/browser/openBrowser';
@@ -108,7 +108,8 @@ export function useWorkRows(work: VideoWork): WorkRow[] {
         if (stopped) extra.push(stopped);
         if (retryRefused[q.id]) extra.push(signInCopy.queueRetryFailed);
         // Only the videos that failed or took too long: the ones the list never reached are not counted as failed.
-        failedCount = q.entries.filter((e) => e.result === 'failed' || e.result === 'timeout').length;
+        // A site that blocks the reader isn't counted: Try again would only meet the same block.
+        failedCount = q.entries.filter((e) => (e.result === 'failed' || e.result === 'timeout') && !blocksRetry(e.code)).length;
       }
       // Only a finished list runs its failed videos again where it is; a stopped or full one is started over from its screen.
       const canRetryFailed = !q.batch && q.state === 'done' && failedCount > 0;
