@@ -78,7 +78,8 @@ class LocalHostTest {
         assertTrue(StreamLinkRefresh.startsAtHome("http://127.0.0.1:8096/watch"))
         assertTrue(StreamLinkRefresh.startsAtHome("http://100.64.1.2/watch"))
         assertTrue(StreamLinkRefresh.startsAtHome("http://nas.local/watch"))
-        assertTrue(StreamLinkRefresh.startsAtHome("https://nas.tail1234.ts.net/watch"))
+        // Tailscale Funnel serves a *.ts.net name publicly, so the name alone is never home (the tailnet address is).
+        assertFalse(StreamLinkRefresh.startsAtHome("https://nas.tail1234.ts.net/watch"))
     }
 
     // A page the user opened at home (a media server, a Tailscale address) may refresh its own streams: the request goes out

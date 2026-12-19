@@ -82,7 +82,7 @@ function normalizeHost(host: string): string {
 }
 
 function localName(h: string): boolean {
-  return h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.lan') || h.endsWith('.home.arpa') || h.endsWith('.localdomain') || h.endsWith('.ts.net');
+  return h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.lan') || h.endsWith('.home.arpa') || h.endsWith('.localdomain');
 }
 
 function addressBytes(h: string): number[] | null {

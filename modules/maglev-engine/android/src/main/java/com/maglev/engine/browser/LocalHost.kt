@@ -19,11 +19,11 @@ object LocalHost {
         return looksLikeLanName(h)
     }
 
-    /** `localhost`, `*.local`, `*.localhost`, `*.lan`, `*.home.arpa`, `*.localdomain`, Tailscale `*.ts.net` or a single word. */
+    /** `localhost`, `*.local`, `*.localhost`, `*.lan`, `*.home.arpa`, `*.localdomain` or a single word. */
     fun looksLikeLanName(h: String): Boolean {
         if (h.isEmpty()) return false
         if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local")) return true
-        return !h.contains('.') || h.endsWith(".lan") || h.endsWith(".home.arpa") || h.endsWith(".localdomain") || h.endsWith(".ts.net")
+        return !h.contains('.') || h.endsWith(".lan") || h.endsWith(".home.arpa") || h.endsWith(".localdomain")
     }
 
     /**
