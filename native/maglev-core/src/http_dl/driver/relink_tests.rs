@@ -265,6 +265,14 @@ async fn a_download_paused_across_a_restart_stays_paused_for_the_page_read_and_r
     let r = rec(&d);
     assert_eq!(r.state, State::NeedsLink);
     assert!(r.resume_paused);
+    // Resume (and Resume all) takes the mark away and saves that; the wait goes on. Pause all marks it again.
+    d.resume("dl_a").unwrap();
+    assert_eq!(rec(&d).state, State::NeedsLink);
+    assert!(!rec(&d).resume_paused);
+    assert_eq!(d.snapshots()[0]["keeps_pause"], false);
+    d.pause("dl_a").unwrap();
+    d.pause("dl_a").unwrap();
+    assert!(rec(&d).resume_paused);
     d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"from_read":true}"#).await.unwrap();
     assert_eq!(rec(&d).state, State::Paused(PauseReason::User));
 
