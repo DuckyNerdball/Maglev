@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { DownloadOptions, FoundItem, StreamProbe } from 'maglev-engine';
 import { isVideoSiteUrl } from '../../utils/videoSites';
 import { createSizeProber, fetchContentLength, isProbeable, streamEstimate } from '../../utils/foundSize';
@@ -56,6 +56,23 @@ export function useFoundSize(item: FoundItem, userAgent: string, probeStream: Pr
   }, [key, own, item.url, item.pageUrl, item.referer, item.noReferer, item.userAgent, item.stream, userAgent, probeStream]);
 
   return own != null ? { size: own, estimate: false, height: null } : found;
+}
+
+/**
+ * Renders again when rows have looked up new sizes, so what is counted with knownSizeOf (Hide small files, the Files
+ * count) follows the sizes the rows show. Returns a number that changes with each batch of answers.
+ */
+export function useKnownSizes(): number {
+  return useSyncExternalStore(prober.subscribe, prober.version, prober.version);
+}
+
+let sizeOfNow: { version: number; fn: (item: FoundItem) => number | null } = { version: -1, fn: (item) => knownSizeOf(item) };
+
+/** knownSizeOf as a function that is new after each batch of looked-up sizes, for useMemo lists that count by size. */
+export function useKnownSizeOf(): (item: FoundItem) => number | null {
+  const version = useKnownSizes();
+  if (sizeOfNow.version !== version) sizeOfNow = { version, fn: (item) => knownSizeOf(item) };
+  return sizeOfNow.fn;
 }
 
 /** The size to count for a row right now: the engine's own, else an answer a row already probed. Null when unknown. */

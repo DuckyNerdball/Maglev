@@ -265,6 +265,19 @@ async function main() {
     check('cache is readable without a request', p.peek('same') === 42 && p.peek('other') === undefined);
   }
   {
+    const p = s.createSizeProber({ concurrency: 2, timeoutMs: 1000 });
+    let calls = 0;
+    const off = p.subscribe(() => { calls++; });
+    const v0 = p.version();
+    await Promise.all([p.run('n1', async () => 10), p.run('n2', async () => 20)]);
+    await sleep(250);
+    check('answers that land together tell the list once', calls === 1 && p.version() === v0 + 1, `${calls} calls`);
+    off();
+    await p.run('n3', async () => 30);
+    await sleep(250);
+    check('an unsubscribed list is not told', calls === 1);
+  }
+  {
     const p = s.createSizeProber({ concurrency: 1, timeoutMs: 1000 });
     await p.run('bad', async () => null);
     let n = 0;

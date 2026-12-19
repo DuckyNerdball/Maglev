@@ -77,7 +77,14 @@ export interface SizeProber {
   run<T>(key: string, task: () => Promise<T>): Promise<T>;
   /** The cached answer, or undefined when `run` has not finished for this key. */
   peek<T>(key: string): T | undefined;
+  /** Calls `listener` after new answers land (several close together make one call). Returns the unsubscribe. */
+  subscribe(listener: () => void): () => void;
+  /** Goes up each time `subscribe` listeners are called, so a screen can tell the answers changed. */
+  version(): number;
 }
+
+/** How long answers that land close together wait, so a list of rows looking up sizes re-renders once, not per row. */
+const NOTIFY_MS = 150;
 
 /** Limits how many size tasks run at once, gives up on slow ones, and remembers answers per key. */
 export function createSizeProber({ concurrency = PROBE_CONCURRENCY, timeoutMs = PROBE_TIMEOUT_MS * 2 }: { concurrency?: number; timeoutMs?: number } = {}): SizeProber {
@@ -85,6 +92,17 @@ export function createSizeProber({ concurrency = PROBE_CONCURRENCY, timeoutMs = 
   const inflight = new Map<string, Promise<unknown>>();
   const waiting: (() => void)[] = [];
   let active = 0;
+  const listeners = new Set<() => void>();
+  let version = 0;
+  let notifyTimer: ReturnType<typeof setTimeout> | null = null;
+  const changed = () => {
+    if (notifyTimer || listeners.size === 0) return;
+    notifyTimer = setTimeout(() => {
+      notifyTimer = null;
+      version++;
+      for (const l of [...listeners]) l();
+    }, NOTIFY_MS);
+  };
 
   const acquire = () =>
     new Promise<void>((resolve) => {
@@ -100,6 +118,13 @@ export function createSizeProber({ concurrency = PROBE_CONCURRENCY, timeoutMs = 
 
   return {
     peek: <T,>(key: string) => cache.get(key) as T | undefined,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    version: () => version,
     run<T>(key: string, task: () => Promise<T>): Promise<T> {
       if (cache.has(key)) return Promise.resolve(cache.get(key) as T);
       const open = inflight.get(key);
@@ -110,6 +135,7 @@ export function createSizeProber({ concurrency = PROBE_CONCURRENCY, timeoutMs = 
           const value = await Promise.race([task(), new Promise<null>((r) => setTimeout(() => r(null), timeoutMs))]);
           if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
           cache.set(key, value);
+          changed();
           return value as T;
         } catch {
           cache.set(key, null);

@@ -149,6 +149,46 @@ export function splitSmall(
   return { shown, hidden };
 }
 
+/**
+ * What the Files list shows by default, and so the number the Files button, the found note and the list's title all
+ * give. With "Hide small files" on, the files known to be small (splitSmall) are left out; `sizeOf` should know the
+ * sizes the rows already looked up, or a page link that only looks like a video stays listed.
+ */
+export function listedFound(
+  items: readonly FoundItem[],
+  hideSmall: boolean,
+  sizeOf: (item: FoundItem) => number | null | undefined = (i) => i.size,
+): { shown: FoundItem[]; hidden: FoundItem[] } {
+  return hideSmall ? splitSmall(items, sizeOf) : { shown: items as FoundItem[], hidden: [] };
+}
+
+/** Query parameters that only say where a link was shared from: the same file with or without them is one file. */
+const SHARE_TRACKING = /^(?:utm_.*|fbclid|gclid|igsh|igshid)$/i;
+
+/** The address a file is known by in the list: no #fragment, no sharing parameters, host in lower case. */
+export function foundUrlKey(url: string): string {
+  const m = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)([^?#]*)(\?[^#]*)?/i.exec(url.trim());
+  if (!m) return documentOf(url);
+  const kept = (m[4] ?? '').replace(/^\?/, '').split('&').filter((p) => p && !SHARE_TRACKING.test(p.split('=')[0]));
+  return `${m[1].toLowerCase()}${m[2].toLowerCase()}${m[3] || '/'}${kept.length ? `?${kept.join('&')}` : ''}`;
+}
+
+/**
+ * Lists each address once. Two entries for one address (a #fragment or a sharing parameter aside) are one file, so
+ * the first found stays and the button, the note and the list count it once.
+ */
+export function dedupeByUrl(items: readonly FoundItem[]): FoundItem[] {
+  const seen = new Set<string>();
+  const out: FoundItem[] = [];
+  for (const item of items) {
+    const key = foundUrlKey(item.url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out.length === items.length ? (items as FoundItem[]) : out;
+}
+
 /** Filters and orders for display: largest first for every kind (unknown size last), then newest. */
 export function sortFound(items: readonly FoundItem[], filter: FoundFilter): FoundItem[] {
   const indexed = items.map((item, index) => ({ item, index })).filter((x) => filter === 'all' || x.item.kind === filter);
