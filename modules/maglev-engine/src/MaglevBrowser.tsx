@@ -557,8 +557,8 @@ export type FilterListState = {
   downloading: boolean;
   /**
    * `waiting`: switched on, held back by Wi-Fi only, VPN only or "Update lists automatically"; fetched later.
-   * `load`: downloaded, but the engine with it couldn't be built on this phone (failed, or ran past its time limit),
-   * so the switch went back.
+   * `load`: downloaded, but the engine refused to compile with it (never a timeout or a file error, which are tried
+   * again later), so the switch went back. Kept across restarts until the list is switched on again or goes live.
    */
   failed: 'download' | 'refused' | 'update' | 'waiting' | 'load' | null;
 };

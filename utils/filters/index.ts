@@ -66,8 +66,9 @@ function onStatus(next: FilterStatus) {
   seenFailed = failed;
   // A list Maglev switched on is recorded as applied only now that it is on and on the phone.
   const landed = next.lists.filter((l) => l.on && l.onPhone && autoThisRun.has(l.id)).map((l) => l.id);
-  // One this phone couldn't load is recorded too: switching it on again at every start would download and compile it
-  // again each time. Its row says so, and turning it on is a new try.
+  // One the engine refused to compile is recorded too: switching it on again at every start would download and compile it
+  // again each time. Its row says so, and turning it on is a new try. A compile that only ran out of time or hit a file
+  // error marks nothing: the list is offered again next session, and native spaces those tries out (once a day after two).
   const notLoaded = next.lists.filter((l) => l.failed === 'load' && autoThisRun.has(l.id)).map((l) => l.id);
   for (const l of next.lists) if (l.onPhone || l.failed === 'load') autoThisRun.delete(l.id);
   const decided = [...landed, ...notLoaded];

@@ -266,6 +266,19 @@ check('filter lists: functions, https only, atomic generations, 10 MB cap, 30 s 
   // slow phone then downloaded and compiled the same list at every start. One that still fails says so on its row.
   assert(/BACKGROUND_BUDGET_MS = 120_000L/.test(store) && /kind == "download" \|\| kind == "update" -> BACKGROUND_BUDGET_MS/.test(store), 'a download or update compile has its own limit');
   assert(/associateWith \{ "load" \}/.test(store), 'a list that could not be loaded is marked on its row');
+  // Only the engine refusing the texts marks a list: a timeout or a file error (a full disk) is no verdict on it, and
+  // Maglev's own rule would otherwise never switch a default list on again.
+  assert(/listAtFault = !canary && code != "FILTERS_UNREADABLE" && code != "FILTERS_WRITE"/.test(store) && /notLoaded\.isNotEmpty\(\) && listAtFault/.test(store), 'only a compile the engine refused marks a list load');
+  // The load marks outlive the process and a switch of another list; only switching that list on again clears one.
+  assert(/putString\("loadFailed"/.test(store) && /getString\("loadFailed"/.test(store) && /if \(why == "load"\) id !in switchedOn else id in next/.test(store), 'load marks are saved and cleared only by switching that list on');
+  // A list's compile that didn't finish is counted when it starts, saved at once (Android may close Maglev during it),
+  // and after LIST_TRIES its download waits a day, so the every-start loop can't come back.
+  assert(/countTriesLocked\(staged\.keys - /.test(store) && /saveMarksLocked\(now = true\)/.test(store) && /if \(now\) ed\.commit\(\)/.test(store), 'a download compile is counted as it starts');
+  assert(/\(retry\[it\]\?\.after \?: 0L\) > now/.test(store) && /Retry\(t, if \(t >= LIST_TRIES\) now \+ DAY_MS else 0L\)/.test(store), 'after its tries a list waits a day');
+  // Two compiles never run at once: the next waits for the one before it (a given-up one keeps going in Rust).
+  assert(/while \(rustCompiling && e == epoch\) lock\.wait\(\)/.test(store) && /rustCompiling = false/.test(store), 'compiles run one at a time');
+  // Update now during a download's compile waits for it instead of saying blocking is busy.
+  assert(/budget = BACKGROUND_BUDGET_MS \+ 3 \* BUDGET_MS/.test(store), 'Update now waits out a download compile');
   assert(/failed === 'load'/.test(read('app/settings/browser-blocklists.tsx')) && /l\.failed === 'load' && autoThisRun\.has/.test(read('utils/filters/index.ts')), 'the row shows it and Maglev does not switch it on again at every start');
 });
 
