@@ -52,12 +52,19 @@ function scan(dirs, { skip = () => false, test }) {
   return hits;
 }
 
+const DESIGN_EXCEPTION = /design-exception:/;
+const FOREGROUND_ACCENT_STYLE = /\bcolor\s*:\s*(?:[^,}\n]*[?:]\s*)?(?:c|colors)\.accent\b/;
+const FOREGROUND_ACCENT_PROP = /\bcolor=\{\s*(?:[^}\n]*[?:]\s*)?(?:c|colors)\.accent\b/;
+
 // Allowlist. Each entry says why it is there.
 const ALLOW = {
   // ErrorScreen is the crash fallback. It renders outside the providers, with no custom fonts loaded,
   // so its two fontWeight uses sit on system text, where fontWeight works.
   // TODO: give it the Inter faces if the fallback ever loads fonts.
   fontWeight: new Set(['components/ErrorScreen.tsx']),
+  // Station passes colors.accent via a `color` prop into its local fill-only artwork helpers
+  // (Pixel, Dust, Cross, Spark -> backgroundColor or SVG Path fill). Its text already uses colors.accentText.
+  accentFillProp: new Set(['components/highlight/Station.tsx']),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -69,6 +76,17 @@ check(
     test: (line) => {
       if (/['"`]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})['"`]/.test(line)) return 'hex colour';
       if (/['"`]\s*(rgba?|hsla?)\(/.test(line)) return 'rgb/hsl colour';
+      return null;
+    },
+  }),
+);
+check(
+  'no foreground c.accent or colors.accent in app/ components/ (use accentText for text and icons, or // design-exception:)',
+  scan(['app', 'components'], {
+    test: (line, r) => {
+      if (DESIGN_EXCEPTION.test(line)) return null;
+      if (FOREGROUND_ACCENT_STYLE.test(line)) return 'foreground accent style (use accentText)';
+      if (!ALLOW.accentFillProp.has(r) && FOREGROUND_ACCENT_PROP.test(line)) return 'foreground accent prop (use accentText)';
       return null;
     },
   }),
@@ -289,7 +307,6 @@ function moduleLevelTypeUse(src) {
 // Every animation length is a token from constants/theme.ts (`motion.duration`, `motion.loop`), never a bare number.
 // A bare number is allowed only with `// design-exception: <why>` (or the block form) on the same line. Timers that are
 // not animation (setTimeout, setInterval, debounce) are not checked.
-const DESIGN_EXCEPTION = /design-exception:/;
 // Files allowed a bare duration. Empty: every animation reads `motion`. Add an entry only with a reason.
 const DURATION_ALLOW = new Set([]);
 const numericConsts = (text) => {

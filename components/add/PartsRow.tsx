@@ -106,6 +106,6 @@ const makeStyles = (c: ThemeColors) =>
     tag: { ...type.body, fontSize: type.size.lg, color: c.textMuted },
     changeHit: { minHeight: touch.min, minWidth: touch.min, justifyContent: 'center', alignItems: 'flex-end' },
     change: { minHeight: touch.min, minWidth: touch.min, justifyContent: 'center', alignItems: 'flex-end' },
-    changeText: { ...type.bodyStrong, fontSize: type.size.base, color: c.accent },
+    changeText: { ...type.bodyStrong, fontSize: type.size.base, color: c.accentText },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   });
