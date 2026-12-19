@@ -75,7 +75,7 @@ export const browserSettingsCopy = {
     engineCaption: 'Used when you type words instead of an address.',
     openLinks: 'Open links from other apps',
     openLinksSubtitle: 'Shows Maglev when you tap Open with on a link.',
-    openLinksCaption: 'File and video links open a download card.',
+    openLinksCaption: "Web pages open in Maglev's browser. File and video links open a download card.",
     openLinksDefaultNote: 'Maglev is your default browser.',
     openLinksOffNotice: 'Maglev is no longer your default browser.',
     openLinksFailed: "Couldn't change this. Try again.",

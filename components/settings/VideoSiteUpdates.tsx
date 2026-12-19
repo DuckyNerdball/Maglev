@@ -82,12 +82,12 @@ export function VideoSiteUpdates() {
       <Card>
         <ListRow
           title="Update automatically"
-          subtitle="Once a day on Wi-Fi."
+          subtitle={prefs.videoSitesMobile ? 'Once a day.' : 'Once a day on Wi-Fi.'}
           accessory={
             <Toggle
               value={prefs.videoSitesAuto}
               onValueChange={(videoSitesAuto) => setPrefs({ videoSitesAuto })}
-              accessibilityLabel="Update automatically"
+              accessibilityLabel="Update the video reader automatically"
             />
           }
         />

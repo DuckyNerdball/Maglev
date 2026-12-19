@@ -453,7 +453,7 @@ export const historyCopy = {
   settings: {
     section: 'History',
     private: 'Private browsing',
-    privateSubtitle: 'No history or tabs kept. Cookies are cleared when you leave. Some site data can stay.',
+    privateSubtitle: 'No history or tabs kept. Cookies are cleared when you leave. Site storage and third-party cookies can stay.',
     privateIndicator: 'Private browsing is on',
     keepSiteChoices: 'Keep pop-up and ad choices from private tabs',
     keepSiteChoicesSubtitle:
@@ -472,7 +472,7 @@ export const historyCopy = {
     rangeTitle: 'Clear history',
     rangeSubtitle: 'Removes pages you opened in the browser.',
     dataTitle: 'Clear browsing data',
-    dataSubtitle: 'Clearing cookies signs you out of sites.',
+    dataSubtitle: 'Signs you out of sites and resets site checks passed in Search.',
     ranges: { hour: 'Last hour', today: 'Today', week: 'Last 7 days', all: 'All time' },
     history: 'History',
     cookies: 'Cookies and site data',
@@ -1325,7 +1325,7 @@ export const snapchatCopy = {
 export const quickShareCopy = {
   setting: {
     title: 'Add without asking',
-    subtitle: 'Shared magnets, torrent files and file links start with all their files.',
+    subtitle: 'Shared magnets, torrent files and file links start with all their files. Web pages, and torrents opened from a file manager, still ask.',
   },
   gettingDetails: 'Getting details…',
   magnetName: 'Magnet link',
@@ -1808,13 +1808,13 @@ export const networkAdvancedCopy = {
   // Peer connection encryption. Each choice says what it costs; the note is true for all three.
   encryptionTitle: 'Encrypt peer connections',
   encryptionPrefer: 'When possible',
-  encryptionPreferDetail: 'Encrypts when the other side can.',
+  encryptionPreferDetail: 'Encrypts when the other side can. Unencrypted connections can still be spotted.',
   encryptionRequire: 'Always',
   encryptionRequireDetail: "Skips peers that can't encrypt. Some torrents may find no one.",
   encryptionOff: 'Off',
   encryptionOffDetail: "Never encrypts. Some peers won't connect.",
   encryptionCaption: 'Makes torrent traffic harder for your provider to spot.',
-  encryptionNote: "It doesn't hide your address from peers. Use a VPN for that.",
+  encryptionNote: "It doesn't hide what you download or your address from peers. Use a VPN for that.",
 } as const;
 // endregion network advanced
 
@@ -2141,7 +2141,7 @@ export const signInCopy = {
   settingsRowNone: 'None yet',
   settingsRowMore: (site: string, n: number) => `${site} and ${n} more`,
   pageIntro:
-    'Used only when a video needs it, and only for that site.',
+    'Used only when a video needs it, for that site only. The downloader gets a copy of your sign-in, deleted after.',
   /** The status word of a site's row (`SignInStatusWord`). */
   status: {
     signedIn: 'Signed in',
@@ -2311,7 +2311,7 @@ export const videoSitesCopy = {
     label: 'When you share a link',
     card: 'Show the card',
     download: 'Download right away',
-    captionCard: 'Pick a quality, then tap Download.',
+    captionCard: 'Pick a quality or tap Download.',
     captionDownload: 'Uses the settings below. Playlists still open the card.',
     captionAsk: 'Video quality is Ask each time, so the card still opens.',
     captionNoNotifications: 'The card still opens until notifications are on.',
@@ -2406,9 +2406,9 @@ export const audioCopy = {
   mp3Label: 'MP3 bitrate',
   mp3Caption: 'Above the source, a file gets bigger, not better.',
   lyricsLabel: 'Lyrics',
-  lyricsCaption: 'Find lyrics online when the site has none.',
+  lyricsCaption: 'Saves lyrics with the song.',
   /** The second line under the Lyrics toggle: exactly what leaves the phone (see LyricsStaging.kt). */
-  lyricsSent: "Sends only the song's details, never for private videos.",
+  lyricsSent: 'If the site has none or is slow, looks them up online by title, artist, album and length. Not for private videos.',
   mp3Rates: { variable: 'Variable', '320': '320 kbps', '256': '256 kbps', '192': '192 kbps', '128': '128 kbps', '96': '96 kbps' },
   /** Download options: the section titles above the ladder, the format chips and the MP3 chips. */
   soundQuality: 'Sound quality',
