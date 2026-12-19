@@ -2,7 +2,7 @@
 // TorrentSearch scrapes the old HTML site and reads the magnet from a redirect header. The current site has an RSS
 // feed with no hash, and the detail page shows the info hash, so Maglev uses RSS plus `resolveMagnet`.
 import type { Category, ParseContext, SearchProvider, SearchResult } from '../types.ts';
-import { httpText, ProviderError } from '../http.ts';
+import { httpText, ProviderError, onUserHost } from '../http.ts';
 import { buildMagnet, normalizeInfoHash } from '../magnet.ts';
 import { extractBlocks, parseSize, tagText, toMs } from '../text.ts';
 
@@ -71,9 +71,9 @@ export const anirena: SearchProvider = {
     const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/rss+xml, application/xml, text/xml' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
-  async resolveMagnet(result, signal) {
+  async resolveMagnet(result, signal, userBase) {
     if (!result.detailUrl) throw new ProviderError('parse', 'No detail page for this result');
-    const text = await httpText(result.detailUrl, { signal, accept: 'text/html' });
+    const text = await httpText(result.detailUrl, { signal, allowOwnStart: onUserHost(result.detailUrl, userBase), accept: 'text/html' });
     return parseMagnet(text, result.name);
   },
 };
