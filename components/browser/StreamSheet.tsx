@@ -234,7 +234,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
       <View style={styles.body}>
         {phase === 'probing' ? (
           <View style={styles.reading} accessibilityLiveRegion="polite">
-            <LoadingDots color={colors.accent} />
+            <LoadingDots color={colors.accentText} />
             <Text style={styles.meta}>{streamSheet.reading}</Text>
           </View>
         ) : null}
