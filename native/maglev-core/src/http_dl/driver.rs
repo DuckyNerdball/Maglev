@@ -1264,7 +1264,8 @@ enum Recheck {
     /// back-off; the retries running out end it as any unreachable link, with every byte kept.
     Unreachable,
     /// The final look was refused (401, 403, 404, 410): the link no longer serves the file, which says nothing about
-    /// the bytes. A plain link waits for a new link with every byte kept; a share link's file address may just have
+    /// the bytes. A 403 is first asked again after a back-off and counts as refusing only at the third in a row; the
+    /// others end the look at once. A plain link waits for a new link with every byte kept; a share link's file address may just have
     /// run out, so `finish_checked` reads the share link again first (only `check_finished_bare` gives it).
     Refused(u16),
     /// A web page (or text, JSON or XML) instead of the slice: the link leads to a page now, so it waits for a new

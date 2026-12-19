@@ -226,9 +226,10 @@ ResumeWrite ==
 \* same spread is read again over the whole file: what the link serves now (`now`) is the same file, and it is done,
 \* or another, and it ends in CHANGED_WHILE_DOWNLOADING with the part kept. A file sent whole by one answer from byte
 \* 0 (fresh) is that answer's own file and needs no look, nor does a record with an ETag or date (If-Range vouched).
-\* A look that can't be answered now (the network, 408, 429, 5xx, a 200) is retried: no step. One refused (401, 403,
+\* A look that can't be answered now (the network, 408, 429, 5xx, a 200) is retried: no step. One refused (401,
 \* 404, 410) or answered with a page is the link no longer serving the file: it waits for a new link with every byte,
-\* which is LinkExpires. The rejected "refusedIsChanged" (the first version) called that "changed" too ("none").
+\* which is LinkExpires. A 403 is asked again after a back-off and is that wait only at the third in a row, counted
+\* from the last byte that arrived (`denied`, reset when all bytes are in); the model leaves the retries out. The rejected "refusedIsChanged" (the first version) called that "changed" too ("none").
 Finish ==
   /\ state = "running" /\ tasks >= 1 /\ named /\ progress = 1
   /\ tasks' = 0 /\ fresh' = FALSE

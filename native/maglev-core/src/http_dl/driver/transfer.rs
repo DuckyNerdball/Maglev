@@ -1102,6 +1102,12 @@ impl Downloads {
         let share = share_link::is_share_link(&self.update(id, |r, _| r.url.clone()).unwrap_or_default());
         // The share link was read again after a refusal and not yet looked at through the new address.
         let mut read_again = false;
+        // Every byte is in, so the transfer's last answers were healthy: refusals and retries counted on the way here
+        // must not make this look give up after one refusal of its own.
+        self.update(id, |_, l| {
+            l.denied = 0;
+            l.attempts = 0;
+        });
         loop {
             if self.state_of(id) != Some(State::Downloading) {
                 return;
@@ -1143,13 +1149,20 @@ impl Downloads {
                 Recheck::Refused(403) => {
                     // One 403 is often a host's hiccup, as during the transfer, where it takes three in a row: back
                     // off and look again, and only then wait for a new link with every byte kept.
-                    let n = self.update(id, |r, l| {
-                        r.status = Some(403);
+                    let n = self.update(id, |_, l| {
                         l.denied += 1;
                         l.denied
                     });
                     if n.unwrap_or(3) >= 3 {
-                        self.dispatch(id, Event::Auth);
+                        // The status and the step go under one lock, and only while the transfer still runs: a pause
+                        // in between never ends up holding a 403.
+                        self.dispatch_if(id, None, None, |r, _| {
+                            if r.state != State::Downloading {
+                                return None;
+                            }
+                            r.status = Some(403);
+                            Some(Event::Auth)
+                        });
                         return;
                     }
                     if !self.transient(id, None).await {
