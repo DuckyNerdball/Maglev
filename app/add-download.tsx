@@ -24,7 +24,7 @@ import { useSaveTo } from '../components/add/useSaveTo';
 import { saveOptions } from '../utils/saveChoice';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { actionRoute, probeErrorView } from '../utils/downloadCopy';
-import { banners, empty, mobileDataLine, notices, queueCopy, recognisedCopy } from '../constants/copy';
+import { banners, empty, mobileDataLine, notices, queueCopy, recognisedCopy, videoReadErrorTitle } from '../constants/copy';
 import { isCloudShareLink, recognisedLink } from '../utils/linkRecognised';
 import { useSettings } from '../context/SettingsContext';
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
@@ -65,7 +65,7 @@ function splitName(name: string): { base: string; ext: string } {
 const PAGE_READ_MS = 20_000;
 
 /** The read failures that prove a video is on an unlisted page, so they show their own message instead of "no video here". */
-const PAGE_READ_KEEPS: ReadonlySet<string> = new Set(['SITE_NEEDS_LOGIN', 'SITE_PROTECTED', 'VIDEO_SITES_OUTDATED', 'SITE_STREAM_ONLY', 'STREAM_LIVE', 'SITE_UPCOMING']);
+const PAGE_READ_KEEPS: ReadonlySet<string> = new Set(['SITE_NEEDS_LOGIN', 'SITE_PROTECTED', 'VIDEO_SITES_OUTDATED', 'SITE_STREAM_ONLY', 'STREAM_LIVE', 'SITE_UPCOMING', 'SITE_BLOCKS_READER']);
 
 /** Matches the compact font-scale threshold in components/transfers/speedHold.ts (Android reports 1.3 as 1.2999999). */
 const STACK_EXT_FONT_SCALE = 1.295;
@@ -286,7 +286,9 @@ export default function AddDownloadScreen() {
     setNoVideo((isNoVideoError(res.code) || errorEndsHere(res.code)) && !errorOffersBrowser(res.code));
     setNotAFile(errorOffersBrowser(res.code));
     setReaderOld(offersReaderUpdate(res.code));
-    setErrorView({ body: videoSiteErrorMessage(res.code, res.details, isPostLink(input)), primary: 'retry' });
+    // A site that blocks the reader says so in the title too: "Can't use this link" would blame the link.
+    const title = res.code === 'SITE_BLOCKS_READER' ? videoReadErrorTitle(res.code) : undefined;
+    setErrorView({ body: videoSiteErrorMessage(res.code, res.details, isPostLink(input)), primary: 'retry', ...(title ? { title } : {}) });
     setPhase('error');
     return true;
   }, [router]);
@@ -799,7 +801,7 @@ export default function AddDownloadScreen() {
         <EmptyBlock
           icon="warning"
           error
-          title={empty.addDownload.badLink.title}
+          title={errorView?.title ?? empty.addDownload.badLink.title}
           body={errorView?.body}
           primary={{ label: 'Back', onPress: () => setPhase('input') }}
           secondary={

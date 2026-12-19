@@ -242,7 +242,7 @@ object QuickShareText {
         "NETWORK" -> "Connect to the internet, then try again."
         "VIDEO_SITES_OUTDATED" -> "Video support still runs the version that came with the app, and sites refuse it. Maglev gets the new one by itself on Wi-Fi, or tap Update now."
         "SITE_JS_ENGINE_FAILED" -> "YouTube needs a part of Maglev that doesn't run on this phone. Reinstalling Maglev may fix it."
-        "SITE_BLOCKS_READER" -> "This site is blocking Maglev's video reader right now. Try again later, or open it in Maglev's browser."
+        "SITE_BLOCKS_READER" -> "This site isn't letting Maglev read this page right now. Open it in Maglev's browser instead."
         "VIDEO_SITES_UNAVAILABLE" -> "Video sites aren't available in this build."
         "PLAYLIST_EMPTY" -> "It's empty, or every video in it is private or removed."
         "LAN_ADDRESS" -> "Maglev doesn't read video from addresses on your own network."

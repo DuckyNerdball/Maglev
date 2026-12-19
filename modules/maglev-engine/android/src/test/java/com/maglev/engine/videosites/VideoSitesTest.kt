@@ -101,6 +101,9 @@ class VideoSitesTest {
         val bandcamp = "ERROR: [Bandcamp] explore-be-curious: The extractor is attempting impersonation, but no impersonate target is available. See  https://github.com/yt-dlp/yt-dlp#impersonation  for information on installing the required dependencies"
         assertEquals(VideoSites.BLOCKS_READER, VideoSites.classify(bandcamp).code)
         assertEquals(VideoSites.BLOCKS_READER, VideoSites.classify("ERROR: [Bandcamp] x: Got client challenge webpage response with chrome").code)
+        // A page named after impersonators is not a blocked reader, and a removed video stays removed.
+        assertEquals(VideoSites.FAILED, VideoSites.classify("ERROR: [Bandcamp] the-impersonators: Unable to download webpage: HTTP Error 500").code)
+        assertEquals(VideoSites.VIDEO_UNAVAILABLE, VideoSites.classify("ERROR: [Bandcamp] x: This video is unavailable. The extractor is attempting impersonation").code)
         assertEquals(VideoSites.BLOCKS_READER, VideoSites.classify("ERROR: [generic] x: Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with --extractor-args generic:impersonate").code)
         // A warning about impersonation says nothing about this read's error.
         assertEquals(VideoSites.FAILED, VideoSites.classify("WARNING: The extractor is attempting impersonation\nERROR: HTTP Error 500").code)

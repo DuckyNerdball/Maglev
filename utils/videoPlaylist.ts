@@ -220,8 +220,13 @@ export function entryResultLabel(
  */
 export function retryableEntries<T extends QueueEntryLike>(entries: T[], queueState?: string): T[] {
   // A queue the user stopped: whatever didn't get added (including entries that never started) can run again.
-  if (queueState === 'stopped') return entries.filter((e) => e.result !== 'added' && e.result !== 'duplicate');
-  return entries.filter((e) => e.result === 'failed' || e.result === 'timeout' || e.result === 'listStopped');
+  if (queueState === 'stopped') return entries.filter((e) => e.result !== 'added' && e.result !== 'duplicate' && !blocksRetry(e.code));
+  return entries.filter((e) => (e.result === 'failed' || e.result === 'timeout' || e.result === 'listStopped') && !blocksRetry(e.code));
+}
+
+/** A failure a second read can't fix: the site blocks Maglev's reader, so the entry offers no Try again. */
+export function blocksRetry(code: string | null | undefined): boolean {
+  return code === 'SITE_BLOCKS_READER';
 }
 
 export interface QueueLike {

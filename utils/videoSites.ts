@@ -355,7 +355,7 @@ export const VIDEO_SITE_MESSAGES: Record<VideoSiteErrorCode, string> = {
   /** YouTube needs the JavaScript engine the app ships, and it doesn't run on this phone: a newer reader can't help. */
   SITE_JS_ENGINE_FAILED: "YouTube needs a part of Maglev that doesn't run on this phone. Reinstalling Maglev may fix it.",
   /** The site sent a check page that keeps programs out. Reading again gets the same page, so there is no Try again. */
-  SITE_BLOCKS_READER: "This site is blocking Maglev's video reader right now. Try again later, or open it in Maglev's browser.",
+  SITE_BLOCKS_READER: "This site isn't letting Maglev read this page right now. Open it in Maglev's browser instead.",
 };
 
 /** The read failed because video support still runs the copy that came with the app: offer Update now. */

@@ -105,7 +105,7 @@ object VideoSites {
      * A second read gets the same page and a newer yt-dlp doesn't change that, so it is never [FAILED] or [OUTDATED].
      */
     const val BLOCKS_READER = "SITE_BLOCKS_READER"
-    private const val BLOCKS_READER_MESSAGE = "This site is blocking Maglev's video reader right now. Try again later, or open it in Maglev's browser."
+    private const val BLOCKS_READER_MESSAGE = "This site isn't letting Maglev read this page right now. Open it in Maglev's browser instead."
     private const val JS_ENGINE_FAILED_MESSAGE = "YouTube needs a part of Maglev that doesn't run on this phone. Reinstalling Maglev may fix it."
 
     @Volatile
@@ -1285,9 +1285,9 @@ object VideoSites {
             m.contains("rate-limited by youtube") ->
                 VideoSitesException(RATE_LIMITED, "YouTube is limiting this connection or account for up to an hour.", SignInSites.YOUTUBE, null, stale)
             m.contains("--cookies") -> signIn { it.contains("--cookies") }
-            BLOCKS_READER_HINTS.any { m.contains(it) } -> failed(BLOCKS_READER, BLOCKS_READER_MESSAGE)
             UNAVAILABLE_HINTS.any { m.contains(it) } -> failed(VIDEO_UNAVAILABLE, "It may be private, removed or blocked where you are.")
             UPCOMING_HINTS.any { m.contains(it) } -> failed(UPCOMING, "Try again once it's out.")
+            BLOCKS_READER_HINTS.any { m.contains(it) } -> failed(BLOCKS_READER, BLOCKS_READER_MESSAGE)
             LOGIN_HINTS.any { m.contains(it) } -> signIn { line -> LOGIN_HINTS.any { line.contains(it) } }
             else -> failed(FAILED, "Couldn't read this video. Try again.")
         }
@@ -1309,9 +1309,10 @@ object VideoSites {
     /**
      * What yt-dlp says when a site keeps its reader out with a check page: "The extractor is attempting impersonation, but
      * no impersonate target is available", "Got client challenge webpage response", or a Cloudflare "anti-bot challenge;
-     * try again with --extractor-args generic:impersonate".
+     * try again with --extractor-args generic:impersonate". Whole phrases only: a page name such as "the-impersonators"
+     * sits in the same `ERROR:` line. Read after the unavailable words, so a removed video stays removed.
      */
-    private val BLOCKS_READER_HINTS = listOf("impersonat", "client challenge", "anti-bot challenge")
+    private val BLOCKS_READER_HINTS = listOf("attempting impersonation", "impersonate target", "client challenge webpage", "anti-bot challenge")
 
     private val DRM_HINTS = listOf("drm protected", "widevine", "is drm", "drm-protected")
 

@@ -325,7 +325,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('every sign-in code has copy and a Close or Open step', V.SIGN_IN_ERROR_CODES.every((c) => typeof M[c] === 'string' && ['open', 'close'].includes(V.videoSiteErrorAction(c).primary)));
   // A site that keeps programs out with a check page (Bandcamp's "Client Challenge") answers a second read the same way:
   // the card ends on Close with the browser second, never a Try again that can only fail again, and it's never blamed on an old reader.
-  check('a site blocking the reader ends on Close with the browser second, never Try again', V.videoSiteErrorAction('SITE_BLOCKS_READER').primary === 'close' && V.videoSiteErrorAction('SITE_BLOCKS_READER').secondary === 'browser' && /blocking Maglev's video reader/.test(M.SITE_BLOCKS_READER));
+  check('a site blocking the reader ends on Close with the browser second, never Try again', V.videoSiteErrorAction('SITE_BLOCKS_READER').primary === 'close' && V.videoSiteErrorAction('SITE_BLOCKS_READER').secondary === 'browser' && /isn't letting Maglev read this page/.test(M.SITE_BLOCKS_READER) && !/video|try again/i.test(M.SITE_BLOCKS_READER));
   check('no jargon in any message', Object.values(M).every((m) => !/yt-dlp|python|codec|format|extractor|ffmpeg/i.test(m)));
 
   // ---- wiring (source checks)
@@ -339,9 +339,25 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
     // yt-dlp's words when a check page keeps it out: posing as a browser it can't do, Bandcamp's challenge page, Cloudflare's.
     const cls = kt.slice(kt.indexOf('fun classify('), kt.indexOf('private val ACCOUNT_HINTS'));
     const hints = (kt.match(/BLOCKS_READER_HINTS = listOf\(([^)]*)\)/) || [])[1] || '';
-    check('kotlin reads a check page that keeps the reader out as SITE_BLOCKS_READER, before the login and unavailable words',
-      ['"impersonat"', '"client challenge"', '"anti-bot challenge"'].every((h) => hints.includes(h)) &&
-      cls.includes('BLOCKS_READER_HINTS.any') && cls.indexOf('BLOCKS_READER_HINTS.any') < cls.indexOf('UNAVAILABLE_HINTS.any') && cls.indexOf('BLOCKS_READER_HINTS.any') < cls.indexOf('LOGIN_HINTS.any'), hints);
+    const at = cls.indexOf('BLOCKS_READER_HINTS.any');
+    // Whole phrases only: a bare "impersonat" would catch a page called "the-impersonators" in the same ERROR line.
+    check('kotlin reads a check page that keeps the reader out as SITE_BLOCKS_READER: whole phrases, after the unavailable words, before the login words',
+      ['"attempting impersonation"', '"impersonate target"', '"client challenge webpage"', '"anti-bot challenge"'].every((h) => hints.includes(h)) && !/"impersonat"/.test(hints) &&
+      at > 0 && at > cls.indexOf('UNAVAILABLE_HINTS.any') && at < cls.indexOf('LOGIN_HINTS.any'), hints);
+    // A blocked read on a page no host entry knows (a Cloudflare check on the generic reader) keeps its own words on both screens.
+    const flow = read('modules/maglev-engine/android/src/main/java/com/maglev/engine/share/QuickVideoFlow.kt');
+    const keepsKt = (flow.match(/PAGE_KEEPS = setOf\(([\s\S]*?)\n\s*\)/) || [])[1] || '';
+    const addSrc = read('app/add-download.tsx');
+    check('a site blocking the reader keeps its own message on an unlisted page, on the card and on Add a link', keepsKt.includes('VideoSites.BLOCKS_READER') && /PAGE_READ_KEEPS[^;]*'SITE_BLOCKS_READER'/.test(addSrc));
+    check('Add a link titles a blocked read "This site is blocking Maglev", not a bad link', /res\.code === 'SITE_BLOCKS_READER' \? videoReadErrorTitle\(res\.code\)/.test(addSrc) && /phase === 'error' && noVideo\)[\s\S]{0,300}title=\{errorView\?\.title \?\? empty\.addDownload\.badLink\.title\}/.test(addSrc));
+    // An album link from Add a link reads on Choose videos: its error takes the code's title and steps (Open in Maglev's browser, no Try again).
+    const choose = read('app/choose-videos.tsx');
+    const errBlock = choose.slice(choose.indexOf("if (phase === 'error') {"), choose.indexOf('const header = ('));
+    check("Choose videos' read error takes its buttons from videoSiteErrorAction and its title from videoReadErrorTitle",
+      /videoSiteErrorAction\(errorCode/.test(errBlock) && /openBrowser\(router/.test(errBlock) && /videoReadErrorTitle\(errorCode\)/.test(errBlock) && /primary=\{button\(steps\.primary\)\}/.test(errBlock) && !/primary=\{\{ label: C\.tryAgain/.test(errBlock));
+    const PLb = await import('../utils/videoPlaylist.ts');
+    const blockedQueue = [{ result: 'failed', code: 'SITE_BLOCKS_READER' }, { result: 'failed', code: 'SITE_FAILED' }, { result: 'timeout' }];
+    check('a song or video the site blocked is never offered Try again in a list, one by one or all failed', PLb.retryableEntries(blockedQueue, 'done').length === 2 && PLb.retryableEntries(blockedQueue, 'stopped').length === 2 && /!blocksRetry\(item\.code\)/.test(choose));
   }
   for (const code of ['SITE_NOT_SUPPORTED', 'SITE_NO_VIDEO', 'SITE_FAILED', 'VIDEO_SITES_UNAVAILABLE', 'SITE_STREAM_ONLY', 'SITE_PROTECTED', 'SITE_UNAVAILABLE', 'SITE_UPCOMING', 'STREAM_LIVE', 'PLAYLIST_EMPTY', 'SITE_SNAPCHAT_DOWN', 'SITE_SNAPCHAT_STORY', 'SITE_BLOCKS_READER']) {
     check(`kotlin message for ${code} matches the app copy`, kt.includes(JSON.stringify(M[code]).slice(1, -1)));
