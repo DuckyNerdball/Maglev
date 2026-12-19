@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { FoundItem } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineState } from '../../context/EngineContext';
 import { useSettings } from '../../context/SettingsContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
@@ -10,7 +10,7 @@ import { banners, foundTray, mobileDataLine, sortByTypeCopy } from '../../consta
 import { useDownloadAdmission } from '../../utils/useDownloadAdmission';
 import { NoSpaceBanner } from '../add/NoSpaceBanner';
 import { friendlySavePath, rootFolderLeaf } from '../../utils/sortDestination';
-import { Banner, Button } from '../ui';
+import { Banner, Button, ButtonPair } from '../ui';
 import { FloatingSheet, NoteRow, afterSheetCloses } from './FloatingSheet';
 import { batchTotals } from './foundBatch';
 import { isInstaller } from './foundFilter';
@@ -23,7 +23,7 @@ import { knownSizeOf } from './useFoundSize';
 export function BatchSheet({ items, onClose, onStart }: { items: FoundItem[] | null; onClose: () => void; onStart: (items: FoundItem[]) => void }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { onMeteredNetwork, defaultStoragePath, storageStatus } = useMaglevEngine();
+  const { onMeteredNetwork, defaultStoragePath, storageStatus } = useEngineState();
   const { settings } = useSettings();
   const rootLeaf = rootFolderLeaf(friendlySavePath(settings.downloadFolder?.displayName ?? storageStatus?.path ?? defaultStoragePath));
   const last = useRef<FoundItem[]>([]);
@@ -50,23 +50,26 @@ export function BatchSheet({ items, onClose, onStart }: { items: FoundItem[] | n
         {installers ? <Banner tone="warning" title={banners.browser.installer.title} body={banners.browser.installer.body} /> : null}
         <NoSpaceBanner admission={space} leave={(go) => { onClose(); afterSheetCloses(go); }} />
         <View style={styles.actions}>
-          <Button label="Cancel" variant="ghost" onPress={onClose} />
-          <Button
-            label="Start"
-            disabled={doesntFit || list.length === 0}
-            onPress={() => {
-              if (startedRef.current) return;
-              startedRef.current = true;
-              try {
-                onStart(list);
-                onClose();
-              } catch (e) {
-                // A throw from the caller must not leave Start dead.
-                startedRef.current = false;
-                throw e;
-              }
-            }}
-          />
+          <ButtonPair>
+            <Button
+              label="Start"
+              fullWidth
+              disabled={doesntFit || list.length === 0}
+              onPress={() => {
+                if (startedRef.current) return;
+                startedRef.current = true;
+                try {
+                  onStart(list);
+                  onClose();
+                } catch (e) {
+                  // A throw from the caller must not leave Start dead.
+                  startedRef.current = false;
+                  throw e;
+                }
+              }}
+            />
+            <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
+          </ButtonPair>
         </View>
       </View>
     </FloatingSheet>
@@ -77,5 +80,5 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     body: { gap: spacing.sm },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.md },
+    actions: { marginTop: spacing.md },
   });

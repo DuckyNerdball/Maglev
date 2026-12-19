@@ -192,7 +192,7 @@ async function main() {
     check('a record counts for a folder only when it names it, or has no folder and a finished copy into it is on file', /recordedTree == tree/.test(inFn) && /wasCopiedIn\(context, id, tree\)/.test(inFn) && /else emptyMap\(\)/.test(inFn));
     check('wasCopiedIn matches the folder exactly', /fun wasCopiedIn\(/.test(sm) && /endsWith\("\|\$tree"\)/.test(sm));
     check('a redone copy ignores a record made for another folder', /copiedFilesIn\(c, id, tree\.toString\(\)\)/.test(copyOne) && !/StorageManager\.copiedFiles\(c, id\)/.test(copyOne) && /recordCopiedFile\(c, id, rel, it, tree\.toString\(\)\)/.test(copyOne) && /recordCopiedFile\(c, id, rel, written, tree\.toString\(\)\)/.test(copyOne));
-    check('freeing staged files only trusts a record of the folder it checks', /copiedFilesIn\(context, it, tree\.toString\(\)\)/.test(sm));
+    check('freeing staged files only trusts a record of the folder it checks', /customUri\(context\)\?\.let \{ copiedFilesIn\(context, id, it\) \}/.test(sm));
     check('Remove file reads only a record of the current folder', /copiedFilesIn\(c, id, treeStr\)/.test(rm) && !/StorageManager\.copiedFiles\(c, id\)/.test(rm));
     const cd = sm.slice(sm.indexOf('fun copiesToDelete('), sm.indexOf('fun recordCopiedFile(') );
     check('Delete with files uses the record\'s own folder, only while access is held, and nothing otherwise', /copiedFilesTree\(context, id\)/.test(cd) && /wasCopiedIn\(context, id, it\)/.test(cd) && /hasPersistedPermission\(context, tree\)\) return null/.test(cd) && /\?: return null/.test(cd));

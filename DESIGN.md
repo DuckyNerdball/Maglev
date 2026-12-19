@@ -210,7 +210,7 @@ Import primitives from `components/ui`. Each one reads the theme, meets the 44 d
 | `ListRow` | A settings or menu row: title, optional subtitle, trailing value and chevron, or an accessory such as `Toggle`. | A transfer (use the transfer card). | `title`, `subtitle`, `icon`, `value`, `accessory`, `onPress`, `destructive`, `selected`, `disabled` |
 | `Toggle` | On or off. | Choosing among several options. | `value`, `onValueChange`, `accessibilityLabel` (required) |
 | `SegmentedControl` | Pick one of 2 to 5 short options. Side by side while every label fits; when one would wrap (a narrow phone or a large font) the options stack in full-width rows of at least 44 dp. | More than 5 options (use a `Sheet`). | `options`, `value`, `onChange`, `accessibilityLabel` |
-| `Chip` | A filter or a pill in a group. | A button with an action. | `label`, `selected`, `onPress`, `count`, `role` (`button` or `radio`) |
+| `Chip` | A filter or a pill in a group. | A button with an action. | `label`, `selected`, `onPress`, `count`, `role` (`button`, `radio`, or `tab` for a bar that switches sections) |
 | `Banner` | A status that stays in the page, with at most one action. A title with one action and no body is one row, the button on the right; the button drops under the title only when the title needs a third line. With `actionBeside`, a title and body that lead to one fix keep the button beside them too, until the body needs a fourth line. | A message that should vanish (use a notice). | `tone` (`info`, `warning`, `danger`, `success`, `neutral`), `title`, `body`, `actionLabel`, `onAction`, `onDismiss`, `actionBeside` |
 | `ButtonPair` | Two short actions at the end of a sheet or dialog, side by side at half width each: the main one first in the code (it sits on the right), Cancel or Close second (on the left). They stack full width by themselves when half the row is too narrow. `keepOrder` keeps the written order instead (first on the left and on top), for two equal actions such as Share and Open folder. | Three or more actions. A screen's one big bottom button. | `children` (two `Button`s with `fullWidth`), `keepOrder` |
 | `Sheet` | A bottom sheet for a picker, a form or a destructive choice. Drag down to close. | A short message with one button (use `Dialog`). | `visible`, `onClose`, `title`, `subtitle`, `children`, `returnFocusRef`, `scroll` |
@@ -262,6 +262,10 @@ Do: put the reason a transfer is not moving in the phrase ("Waiting for Wi-Fi").
 
 From font scale 1.3 up the status line stacks, left-aligned in the text column: the phrase and percent first (it may wrap, the percent stays with the last word), then the amount and the speed, which wrap onto a second line when they do not fit side by side. The value line keeps its height when it has no value.
 
+### Text that does not grow with the font size
+
+Text follows the phone's font size everywhere, and layouts make room for it. The exceptions are the tab labels (at most 1.15 times, because the tabs share one row), the count in a tab's fixed badge, the day labels under the Stats city (at most 1.15 times, because each sits under its own building), the MAGLEV wordmark (at most 1.35 times) and the Stats year ticket, which is a picture to share. Do: let a row stack or wrap. `useNarrowText()` is true when large text leaves too little room for columns side by side; stack there. Give a text row `minHeight`, never `height`: the line height grows with the font and a fixed height cuts it. Don't: cap text to save a layout.
+
 ### Sheet, dialog, banner, notice
 
 | You need | Use | Example |
@@ -276,7 +280,7 @@ Notices are raised through the engine context (`showNotice`) and drawn by the on
 
 **A notice with one short action is one row: message, then the action on the right. Stack only when the text needs two lines.** `Banner` does this for you: with a title, one action and no body it lays them out in one row, and moves the button under the title only when the title would need more than two lines beside it. Do: "Tab closed." with Undo on the same line. Don't: a short message with its button on a row of its own. The same goes for a sheet or dialog that ends in two short actions such as Remove and Cancel: put them side by side with `ButtonPair`, not in a full-width stack.
 
-A sheet scrolls when its content is taller than the screen allows, and shows its scrollbar on Android. A sheet that puts its own `ScrollView` or `FlatList` inside passes `scroll={false}`, so one vertical scroller is never nested in another. Sheets close by dragging down, the backdrop, back, or their own buttons. Give a sheet a `title`, and pass `returnFocusRef` so a screen reader returns to the control that opened it. Keep one primary button in it.
+A sheet scrolls when its content is taller than the screen allows, and shows its scrollbar on Android. A sheet that puts its own `ScrollView` or `FlatList` inside passes `scroll={false}`, so one vertical scroller is never nested in another. Sheets close by dragging down, the backdrop, back, or their own buttons. Give a sheet a `title`. A sheet gives screen-reader focus back by itself to the shared control (`Button`, `IconButton`, `ListRow`, `Chip`) that was pressed just before it opened; pass `returnFocusRef` only when focus should go somewhere else, or the opener is not one of those. Keep one primary button in it.
 
 ### Empty and error states
 

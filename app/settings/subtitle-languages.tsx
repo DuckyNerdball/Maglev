@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
-import { IconButton, ListRow, SectionHeader, TextField } from '../../components/ui';
+import { EmptyBlock, IconButton, ListRow, SectionHeader, TextField } from '../../components/ui';
 import { Caption, Card, SettingsPage } from '../../components/settings/SettingsParts';
 import { useSubtitleSettings } from '../../components/subtitles-settings/useSubtitleSettings';
 import { languageInfo, languageName } from '../../utils/subtitles/languages';
@@ -72,7 +72,7 @@ export default function SubtitleLanguagesSettings() {
           accessibilityLabel={copy.search}
         />
         {pickable.length === 0 ? (
-          <Text style={s.empty}>{copy.noMatch(query.trim())}</Text>
+          <EmptyBlock icon="search" title={copy.noMatchTitle} body={copy.noMatch(query.trim())} />
         ) : (
           <Card>
             {pickable.map((l) => (
@@ -91,8 +91,7 @@ const makeStyles = (c: ThemeColors) =>
     row: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: spacing.md, gap: spacing.xs },
     divider: { borderTopWidth: 1, borderTopColor: c.border },
     position: { ...type.mono, width: 18, fontSize: type.size.sm, color: c.textMuted, textAlign: 'center' },
-    texts: { flex: 1, gap: 2, marginLeft: spacing.xs },
+    texts: { flex: 1, gap: spacing.xs, marginLeft: spacing.xs },
     name: { ...type.bodyStrong, fontSize: type.size.lg, color: c.text },
     native: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
-    empty: { ...type.body, fontSize: type.size.md, color: c.textMuted, padding: spacing.lg },
   });

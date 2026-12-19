@@ -88,7 +88,7 @@ function ListRowBody({
     <>
       {icon ? (
         <View style={styles.tile}>
-          <PixelIcon name={icon} size={16} color={destructive ? colors.danger : iconTone === 'accent' ? colors.accent : colors.textMuted} />
+          <PixelIcon name={icon} size={16} color={destructive ? colors.danger : iconTone === 'accent' ? colors.accentText : colors.textMuted} />
         </View>
       ) : null}
       <View style={styles.text}>

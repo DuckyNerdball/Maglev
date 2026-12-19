@@ -4,7 +4,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { maglevEngine } from 'maglev-engine';
 import { useSettings } from '../../context/SettingsContext';
-import { useMaglevEngine as useEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { Banner, EDGES_NO_BOTTOM, ListRow, Screen, SectionHeader } from '../../components/ui';
 import { BottomFade, MoreBelowPill } from '../../components/settings/MoreBelow';
 import { getMoreHintSeen, markMoreHintSeen, nearEnd } from '../../utils/prefs/moreHint';
@@ -80,14 +80,15 @@ function DebridRow() {
 /** Storage row: the only row that reads the engine, kept apart so the rest of the list stays still. */
 function StorageRow() {
   const { settings } = useSettings();
-  const { storageStatus, defaultStoragePath } = useEngine();
+  const { storageStatus, defaultStoragePath } = useEngineState();
   const folder = settings.downloadFolder?.displayName ?? friendlyPath(storageStatus?.path || defaultStoragePath);
   return <SettingsRow icon="folder" title="Storage" value={folder} route="storage" />;
 }
 
 /** Warning banners. Reads engine state itself, so engine ticks re-render only this block. */
 function NeedsAttention() {
-  const { permissionStatus, storageStatus, refreshPermissions, configWarning } = useEngine();
+  const { permissionStatus, storageStatus, configWarning } = useEngineState();
+  const { refreshPermissions } = useEngineActions();
   const router = useRouter();
   const attention = useMemo(() => {
     const items: React.ReactElement[] = [];
@@ -172,7 +173,7 @@ const APP_VERSION = Constants.expoConfig?.version ?? '';
 
 export default function SettingsIndex() {
   const { settings } = useSettings();
-  const { permissionStatus } = useEngine();
+  const { permissionStatus } = useEngineState();
   const [searchPrefs] = useSearchPrefs();
   const [schedule] = useSchedule();
   const [feedAuto] = useFeedAutomation();

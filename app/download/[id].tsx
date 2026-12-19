@@ -761,7 +761,7 @@ const makeStyles = (c: ThemeColors) =>
     // Same look as WhyHeld: a heading, then each reason's title and text. No side stripe.
     why: { gap: spacing.md },
     whyHeading: { ...type.heading, fontSize: type.size.xl, color: c.text },
-    whyItem: { gap: 2 },
+    whyItem: { gap: spacing.xs },
     whyTitle: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     whyBody: { ...type.body, fontSize: type.size.md, color: c.textMuted, lineHeight: 18 },
     linkBox: { marginTop: spacing.md },

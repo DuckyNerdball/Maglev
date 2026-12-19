@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
 import { DownloadParts, PART_CHOICES, useLinkDownloadPrefs } from '../utils/prefs/linkDownloads';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { consumeTrustedShare, getLinkHeaders, maglevEngine, infoHashToMagnet, isDownloadLink, isShareOpen, isTorrentSource, normalizeIncoming, sanitizeFileName, type SignInMode, type SignInUse, type UrlProbe } from 'maglev-engine';
@@ -13,7 +13,7 @@ import { haptic } from '../constants/haptics';
 import { StreamSheet } from '../components/browser/StreamSheet';
 import { streamKindOfLink } from '../components/browser/streamChoice';
 import type { DownloadOptions, FoundItem, VideoSitePeek } from 'maglev-engine';
-import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, ProgressBar, RadioCard, Screen, TextField, useMorphSettle } from '../components/ui';
+import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, PressableScale, ProgressBar, RadioCard, Screen, TextField, useMorphSettle } from '../components/ui';
 import { openBugReport } from '../utils/update/reportBug';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
 import { duplicateNotice } from '../utils/duplicateNotice';
@@ -127,6 +127,8 @@ export default function AddDownloadScreen() {
   const fullName = probe ? baseName.trim() + splitName(probe.name).ext : '';
   const subs = useSubtitlesAuto(!!probe && fileKind(fullName || probe.name) === 'video');
   const allowLanRef = useRef(false);
+  // Mirrors the ref for render: the stream sheet needs it as a prop, and the ref changes without a render.
+  const [streamAllowLan, setStreamAllowLan] = useState(false);
   // The browser's sign-in the probe went out with; the download sends the same so both see the same file.
   const linkHeadersRef = useRef<Pick<DownloadOptions, 'headers'>>({});
   const startingRef = useRef(false);
@@ -328,6 +330,7 @@ export default function AddDownloadScreen() {
       urlRef.current = input;
       linkHeadersRef.current = {};
       allowLanRef.current = allowLan;
+      setStreamAllowLan(allowLan);
       // A video page (YouTube, X, Instagram...) or an account retry has no file to probe: read the page for its videos.
       if (!cloudShare && (isVideoLink(input) || signIn === 'on')) {
         await readSite(input, mine, false, fresh, signIn);
@@ -910,14 +913,14 @@ export default function AddDownloadScreen() {
         ) : null}
         <View style={styles.captionRow}>
           <Text style={styles.caption}>Video links are experimental. If this one fails,</Text>
-          <Pressable
+          <PressableScale
             onPress={openBugReport}
             hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}
             accessibilityRole="link"
             accessibilityLabel="Report a bug"
           >
             <Text style={styles.captionLink}>report it</Text>
-          </Pressable>
+          </PressableScale>
           <Text style={styles.caption}>.</Text>
         </View>
         <SaveToRow
@@ -1035,7 +1038,7 @@ export default function AddDownloadScreen() {
       <View style={styles.gap}>
         <Button label="Get info" size="lg" fullWidth disabled={!canSubmit} onPress={() => void submit(text)} />
       </View>
-      <StreamSheet item={streamItem} onClose={() => setStreamItem(null)} onStarted={() => { setStreamItem(null); close(); }} onCopyLink={(u) => Clipboard.setStringAsync(u).then(() => true, () => false)} />
+      <StreamSheet item={streamItem} allowLan={streamAllowLan} onClose={() => setStreamItem(null)} onStarted={() => { setStreamItem(null); close(); }} onCopyLink={(u) => Clipboard.setStringAsync(u).then(() => true, () => false)} />
     </Screen>
   );
 }
@@ -1049,7 +1052,7 @@ const makeStyles = (c: ThemeColors) =>
     labelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     captionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
     caption: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
-    captionLink: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText, marginLeft: 4 },
+    captionLink: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText, marginLeft: spacing.xs },
     centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, paddingHorizontal: spacing.xxxl },
     heading: { ...type.bodyStrong, fontSize: type.size.xl, color: c.text, textAlign: 'center' },
     loadingBar: { width: '70%' },

@@ -54,7 +54,7 @@ export function isRefused(res: StreamProbeResult): boolean {
 
 export async function probeStreamWithAgents(
   deps: StreamProbeDeps,
-  t: { url: string; pageUrl: string; referer?: string | null; noReferer?: boolean; userAgents: string[]; settingsUa: string },
+  t: { url: string; pageUrl: string; referer?: string | null; noReferer?: boolean; userAgents: string[]; settingsUa: string; allowLan?: boolean },
   /** True once the caller no longer wants the answer: no further request is made. */
   isStale: () => boolean = () => false,
 ): Promise<StreamProbeOutcome> {
@@ -62,7 +62,8 @@ export async function probeStreamWithAgents(
   const base = { pageUrl: t.pageUrl, referer: t.referer, ...(t.noReferer ? { noReferer: true } : {}) };
   const probeWith = async (url: string, userAgent: string): Promise<StreamProbeOutcome> => {
     const headers = await deps.headersFor({ url, userAgent, ...base });
-    return { res: await deps.probeStream(url, { headers }), url, userAgent };
+    // A local-network link the user already approved must be approved again for every probe, or the engine refuses it.
+    return { res: await deps.probeStream(url, { headers, ...(t.allowLan ? { allowLan: true } : {}) }), url, userAgent };
   };
   let last: StreamProbeOutcome | null = null;
   for (const ua of agents.length ? agents : [t.settingsUa]) {

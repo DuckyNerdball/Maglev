@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { getCookies, maglevEngine, sanitizeFileName, type DownloadOptions, type DownloadSnapshot, type UrlProbe } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
@@ -93,7 +93,8 @@ export function FoundDownloadSheet({
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { probeUrl, startDownload, showNotice, onMeteredNetwork, refreshDownloadUrl, resumeDownload } = useMaglevEngine();
+  const { onMeteredNetwork } = useEngineState();
+  const { probeUrl, startDownload, showNotice, refreshDownloadUrl, resumeDownload } = useEngineActions();
   const { settings } = useSettings();
   const last = useRef<DownloadTarget | null>(target);
   if (target) last.current = target;
@@ -129,7 +130,7 @@ export function FoundDownloadSheet({
     setPhase('probing');
     setProbe(null);
     setMessage(null);
-    setName(preferredFoundFileName({ pageTitle: target.pageTitle, itemName: target.name, pageUrl: target.pageUrl, mime: target.mime, video: target.video }));
+    setName(preferredFoundFileName({ pageTitle: target.pageTitle, itemName: target.name, pageUrl: target.pageUrl, mime: target.mime, video: target.video, titleFirst: getBrowserPrefs().nameFilesAfterPage }));
     setSub(null);
     setChoice(null);
     void (async () => {
@@ -146,6 +147,7 @@ export function FoundDownloadSheet({
             pageUrl: target.pageUrl,
             mime: res.contentType || target.mime,
             video: target.video,
+            titleFirst: getBrowserPrefs().nameFilesAfterPage,
           });
           if (nextName) setName(nextName);
         }
@@ -331,17 +333,20 @@ export function FoundDownloadSheet({
         <NoSpaceBanner admission={space} leave={(go) => { dismiss(); afterSheetCloses(go); }} stay={relink != null} />
         {message ? <Banner tone="danger" title={message} /> : null}
         <View style={styles.actions}>
-          <Button label="Cancel" variant="ghost" onPress={dismiss} disabled={adding || relinking} />
-          {phase === 'error' ? (
-            <Button label="Try again" onPress={() => setTries((n) => n + 1)} />
-          ) : (
-            <Button
-              label="Start"
-              loading={adding}
-              disabled={phase !== 'ready' || doesntFit || folderMissing || relinking}
-              onPress={() => void start()}
-            />
-          )}
+          <ButtonPair>
+            {phase === 'error' ? (
+              <Button label="Try again" fullWidth onPress={() => setTries((n) => n + 1)} />
+            ) : (
+              <Button
+                label="Start"
+                fullWidth
+                loading={adding}
+                disabled={phase !== 'ready' || doesntFit || folderMissing || relinking}
+                onPress={() => void start()}
+              />
+            )}
+            <Button label="Cancel" variant="ghost" fullWidth onPress={dismiss} disabled={adding || relinking} />
+          </ButtonPair>
         </View>
       </View>
     </FloatingSheet>
@@ -352,5 +357,5 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     body: { gap: spacing.sm },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.md },
+    actions: { marginTop: spacing.md },
   });

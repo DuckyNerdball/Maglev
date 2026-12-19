@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { maglevEngine, type SignInStatusWord } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { signInCopy } from '../../constants/copy';
 import { haptic } from '../../constants/haptics';
@@ -33,7 +33,7 @@ export function SignInSiteSheet({ site, status, onClose, onChanged }: Props) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const [step, setStep] = useState<Step>('sheet');
   const [fresh, setFresh] = useState<{ word: SignInStatusWord; canSignIn: boolean; privateActive: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -138,7 +138,7 @@ export function SignInSiteSheet({ site, status, onClose, onChanged }: Props) {
         title={signInCopy.privateSignInTitle}
         icon="lock"
         actions={
-          <>
+          <ButtonPair>
             <Button
               label={signInCopy.openSettings}
               variant="primary"
@@ -149,7 +149,7 @@ export function SignInSiteSheet({ site, status, onClose, onChanged }: Props) {
               }}
             />
             <Button label={signInCopy.close} variant="secondary" fullWidth onPress={close} />
-          </>
+          </ButtonPair>
         }
       >
         <Text style={s.caption}>{signInCopy.privateSignInBody}</Text>

@@ -148,6 +148,8 @@ export const browserSettingsCopy = {
   media: {
     hideSmall: 'Hide small files in Find videos',
     hideSmallSubtitle: 'Hides video and audio under 1 MB and images under 50 KB in the list of found files.',
+    namePage: 'Name found files after the page',
+    namePageSubtitle: "When a site gives a file a meaningless name, use the page's title instead.",
   },
   sites: {
     search: 'Search sites',
