@@ -38,7 +38,6 @@ export const HIGHLIGHTS: Record<string, Highlight> = {
     icon: 'link',
     tryRoute: '/add-torrent',
     tryLabel: 'Try a link',
-    experimental: true,
     note: 'Video links are new and some sites may fail. If one does, tell us with Report a bug in Settings › About.',
   },
   '1.3': {
@@ -47,7 +46,6 @@ export const HIGHLIGHTS: Record<string, Highlight> = {
     icon: 'play',
     tryRoute: '/add-torrent',
     tryLabel: 'Try a link',
-    experimental: true,
     points: [
       'Share a video and download it without leaving your app',
       'Save sound in best quality, Opus, M4A or MP3',

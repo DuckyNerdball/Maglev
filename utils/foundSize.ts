@@ -4,6 +4,7 @@
  * probeStream gives an estimate. Anything unknown stays null and the UI shows an em dash.
  */
 import type { StreamVariant } from '../modules/maglev-engine/src/MaglevEngine.types';
+import { hostOf, isOwnNetworkHost } from './ownNetwork.ts';
 
 /** How long one size request may take before it counts as unknown. */
 export const PROBE_TIMEOUT_MS = 6000;
@@ -13,18 +14,9 @@ const CACHE_LIMIT = 600;
 
 /** Only http(s) to a public host. A page must not make the app poke at the user's own network. */
 export function isProbeable(url: string): boolean {
-  const m = /^https?:\/\/(?:[^/?#@]*@)?(\[[^\]]+\]|[^/?#:]+)/i.exec(url);
-  if (!m) return false;
-  const host = m[1].toLowerCase();
-  if (host.startsWith('[')) return false;
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.internal')) return false;
-  const ip = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host);
-  if (ip) {
-    const a = Number(ip[1]);
-    const b = Number(ip[2]);
-    if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return false;
-  }
-  return !!host.includes('.') || !!ip;
+  if (!/^https?:\/\//i.test(url)) return false;
+  const host = hostOf(url);
+  return host !== '' && !host.endsWith('.internal') && !isOwnNetworkHost(host);
 }
 
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; signal: AbortSignal }) => Promise<{

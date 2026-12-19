@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing } from '../../constants/theme';
-import { Button, Sheet, TextField } from '../ui';
+import { Button, ButtonPair, Sheet, TextField } from '../ui';
 
 export interface NewFeedSheetProps {
   visible: boolean;
@@ -56,8 +56,10 @@ export function NewFeedSheet({ visible, onClose, onSubmit }: NewFeedSheetProps) 
         autoFocus
       />
       <View style={styles.actions}>
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
-        <Button label={busy ? 'Checking' : 'Add feed'} onPress={submit} loading={busy} disabled={url.trim().length === 0} />
+        <ButtonPair>
+          <Button label={busy ? 'Checking' : 'Add feed'} fullWidth onPress={submit} loading={busy} disabled={url.trim().length === 0} />
+          <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
+        </ButtonPair>
       </View>
     </Sheet>
   );
@@ -65,5 +67,5 @@ export function NewFeedSheet({ visible, onClose, onSubmit }: NewFeedSheetProps) 
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.lg },
+    actions: { marginTop: spacing.lg },
   });

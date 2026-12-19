@@ -258,7 +258,7 @@ impl Downloads {
             .iter()
             .map(|t| (format!("{:?}", t.role).to_lowercase(), t.items.len()))
             .collect();
-        let found = self.inspect_stream(id, &wanted, &shape);
+        let (found, on_disk) = self.inspect_stream(id, &wanted, &shape);
 
         let mut guard = self.inner.lock();
         let inner = &mut *guard;
@@ -289,6 +289,11 @@ impl Downloads {
                 // A name another transfer of this list holds is never adopted.
                 let found = if taken_by_others.contains(&format!("{key}\u{0}{wanted}")) { Inspect::Fresh } else { found };
                 Downloads::apply_inspect(rec, found, &wanted, free);
+                // The held parts are counted in bytes on disk, so progress, the space check and the stats baseline agree
+                // with what a Continue restores.
+                if rec.existing.as_ref().is_some_and(|e| e.kind == crate::http_dl::existing::Kind::Part) {
+                    rec.held = on_disk.min(rec.size.unwrap_or(u64::MAX));
+                }
                 rec.remux_to_mp4 = rewrap;
             } else if rec.remux_to_mp4 && !rewrap {
                 // The name is fixed at the first probe. A later probe (a new link, a restart) that no longer finds one
@@ -453,7 +458,7 @@ impl Downloads {
             .map_err(|e| probe_error(with_link_login(probe_fail_of(e, &host), auth.is_some())))?;
         let same = known_total == 0 || resolved.total_items() == known_total;
         let needs_login = auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty() || has_secret_query(clean.as_str());
-        self.update(id, |rec, live| {
+        self.update_side(id, |rec, live| {
             if !same {
                 delete_partial(rec);
                 rec.held = 0;
@@ -518,6 +523,12 @@ impl Downloads {
     }
 
     fn flush_stream_side(&self, c: &StreamCtx<'_>, runs: &[TrackRun]) {
+        // Skipped when the download was removed meanwhile.
+        let Some((ticket, origin)) =
+            self.side_ticket(c.id, |r| r.video.as_ref().and_then(|v| v.sidecar_origin()))
+        else {
+            return;
+        };
         tokio::task::block_in_place(|| {
             for r in runs {
                 let _ = r.file.sync_data();
@@ -530,12 +541,8 @@ impl Downloads {
                     .map(|(r, t)| TrackSide { done: r.done, bytes: r.bytes, total: t.items.len(), last_len: Some(r.last_len).filter(|n| *n > 0) })
                     .collect(),
             });
-            // Skipped when the download was removed meanwhile.
-            let guard = self.inner.lock();
-            sc.origin = guard.records.get(c.id).and_then(|r| r.video.as_ref()).and_then(|v| v.sidecar_origin());
-            if guard.records.contains_key(c.id) {
-                let _ = sc.save(&sidecar_path(c.folder, c.name));
-            }
+            sc.origin = origin;
+            self.save_side(c.id, ticket, &sc, &sidecar_path(c.folder, c.name));
         });
     }
 
@@ -724,8 +731,10 @@ impl Downloads {
             self.dispatch(&id, Event::Enospc);
             return;
         }
-        self.update(&id, |r, _| {
+        self.update(&id, |r, l| {
             r.held = held0;
+            // Bytes already on disk at a start are not this run's, so the stats baseline follows them.
+            l.acct = Some(held0);
             if let Some(s) = r.stream.as_mut() {
                 s.segments_done = done0;
             }
@@ -1281,6 +1290,26 @@ mod tests {
                 chunks: 6,
             }),
             ..DlRecord::default()
+        }
+    }
+
+    // A stream's periodic write is flushed with the list unlocked: a pause, a removal or the shutdown in that gap wins,
+    // and the older track counts never land after it.
+    #[test]
+    fn a_stream_flush_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_stream");
+            let d2 = d.clone();
+            let folder = dir.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let Ok(ctx) = d2.req_ctx("dl_a") else { panic!("no request context") };
+                let tracks = [TrackPlan { role: crate::http_dl::stream::TrackRole::Main, items: vec![], fmp4: false }];
+                let c = StreamCtx { id: "dl_a", ctx: &ctx, folder: &folder, name: "a.bin", url: STALE_URL, est: Some(1000), tracks: &tracks };
+                let runs = [TrackRun { file: Arc::new(file), done: 3, bytes: 300, last_len: 100 }];
+                d2.flush_stream_side(&c, &runs);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 

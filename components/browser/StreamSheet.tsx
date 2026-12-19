@@ -41,6 +41,8 @@ interface Props {
   userAgent?: string;
   /** The page address. Sent as the Referer when the item has none. */
   pageUrl?: string;
+  /** The user approved this local-network address in Add a link. The probe and the download both need it. */
+  allowLan?: boolean;
   onClose: () => void;
   /** Called instead of onClose after a download started (or was a duplicate). Defaults to onClose. */
   onStarted?: () => void;
@@ -49,7 +51,7 @@ interface Props {
 }
 
 /** Pick a quality (and audio language) of an HLS or DASH stream, then Start. */
-export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onClose, onStarted, onCopyLink }: Props) {
+export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', allowLan = false, onClose, onStarted, onCopyLink }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { onMeteredNetwork } = useEngineState();
@@ -107,7 +109,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
     void (async () => {
       const outcome = await probeStreamWithAgents(
         { headersFor: streamHeaders, probeStream, resolveFreshStreamLink, cookieFor: getCookies },
-        { url, pageUrl: item.pageUrl || pageUrl, referer, noReferer: item.noReferer, userAgents: userAgentCandidates(item, userAgent), settingsUa: userAgent },
+        { url, pageUrl: item.pageUrl || pageUrl, referer, noReferer: item.noReferer, userAgents: userAgentCandidates(item, userAgent), settingsUa: userAgent, allowLan },
         () => mine !== token.current,
       );
       const res = outcome.res;
@@ -144,6 +146,11 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
     // The item object changes with every render of the parent; the link, a later-arriving referer, and a retry decide a new probe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, referer, tries, probeStream, resolveFreshStreamLink]);
+
+  // The folder typed for one download must not carry into the next stream: the sheet stays mounted between openings.
+  useEffect(() => {
+    setSub(null);
+  }, [url]);
 
   useEffect(() => {
     if (!item || editedRef.current) return;
@@ -194,6 +201,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
       const res = await startDownload(startUrl, {
         headers,
         ...pageUrlOption(it.pageUrl || pageUrl),
+        ...(allowLan ? { allowLan: true } : {}),
         ...statsOption(browserTag(getBrowserPrefs().privateBrowsing)),
         ...(clean ? { name: clean } : {}),
         ...(folder ? { folder } : {}),

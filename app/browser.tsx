@@ -1024,8 +1024,9 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         pageUrl: e.referer || d.page?.url || '',
         ...(e.noReferer ? { noReferer: true } : {}),
         // The page's title names the file only when the page is the file itself, not a page that links to it.
-        // With "Name found files after the page" on, any file the page offers is named after that page.
-        pageTitle: isSameUrl(e.url, d.page?.url) || (getBrowserPrefs().nameFilesAfterPage && (!e.referer || isSameUrl(e.referer, d.page?.url))) ? d.page?.title ?? '' : '',
+        // With "Name found files after the page" on, a file that page's own request started may be named after it; with
+        // no referer we cannot tell which tab started it, so the server's name stays.
+        pageTitle: isSameUrl(e.url, d.page?.url) || (getBrowserPrefs().nameFilesAfterPage && !!e.referer && isSameUrl(e.referer, d.page?.url)) ? d.page?.title ?? '' : '',
         userAgent: e.userAgent || d.page?.userAgent || '',
         ...(e.handed ? { fromPage: true, installer: e.installer === true } : {}),
       });
@@ -1229,7 +1230,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         if (!getBrowserPrefs().nameFilesAfterPage || item.stream) return {};
         const pageUrl = item.pageUrl || page?.url || '';
         const name = preferredFoundFileName({
-          pageTitle: item.pageTitle || (!item.pageUrl || isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : ''),
+          pageTitle: item.pageTitle || (item.pageUrl && isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : ''),
           itemName: item.name, pageUrl, mime: item.mime, video: item.kind === 'video', titleFirst: true,
         });
         return name && name !== item.name ? { name: sanitizeFileName(name) } : {};
@@ -1276,7 +1277,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       size: item.size,
       pageUrl: item.pageUrl || page?.url || '',
       // A video belongs to the page it plays on; any other file only when the page is the file itself.
-      pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) || getBrowserPrefs().nameFilesAfterPage ? item.pageTitle || (!item.pageUrl || isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
+      pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) || getBrowserPrefs().nameFilesAfterPage ? item.pageTitle || (item.pageUrl && isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
       mime: item.mime,
       ...(item.kind === 'video' ? { video: true } : {}),
       referer: item.referer,
@@ -1626,8 +1627,8 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
             </Pressable>
           ) : null}
           {/* Idle, the address is a plain label that can never take focus. AddressSwipe's tap calls startEditing; a screen
-              reader's double tap has no touch to hand it, so the activate action calls it too. The value carries the
-              address, which a bare "Address" label would hide. box-none, not none: exploring by touch finds only what a
+              reader's double tap has no touch to hand it, so the activate action calls it too. The label carries the
+              address: TalkBack does not read a value on a button, so a bare "Address" label would hide it. box-none, not none: exploring by touch finds only what a
               touch can reach. */}
           <View pointerEvents="box-none" style={styles.addressInput}>
             <Text
@@ -1635,8 +1636,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
               numberOfLines={1}
               accessible
               accessibilityRole="button"
-              accessibilityLabel="Address"
-              accessibilityValue={{ text: idleText || 'Search or type an address' }}
+              accessibilityLabel={idleText ? `Address, ${idleText}` : 'Address, search or type an address'}
               accessibilityHint="Double tap to type an address"
               accessibilityActions={[{ name: 'activate' }]}
               onAccessibilityAction={(e) => {

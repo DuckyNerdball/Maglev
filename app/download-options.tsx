@@ -10,7 +10,7 @@ import { haptic } from '../constants/haptics';
 import { audioCopy, empty, mobileDataLine, notices, photoCopy, videoReadErrorTitle } from '../constants/copy';
 import { hostOf } from '../utils/browserUrl';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
-import { Banner, Button, EmptyBlock, ExperimentalTag, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
+import { Banner, Button, EmptyBlock, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
 import { useKeyboardInset } from '../components/assistant/useKeyboardInset';
 import { Checkbox } from '../components/detail/Checkbox';
 import { ChipGroup } from '../components/settings/SettingsParts';
@@ -847,7 +847,6 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
           {accountControls}
           <View style={styles.labelRow}>
             <Text style={styles.label}>{single ? photoCopy.label : all ? photoCopy.itemsLabel : photoCopy.listLabel}</Text>
-            <ExperimentalTag />
           </View>
           {single ? (
             <View style={styles.cards} accessibilityRole="radiogroup">
@@ -987,7 +986,6 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
 
         <View style={styles.labelRow}>
           <Text style={styles.label}>{audioMode ? (ladderMode ? audioCopy.soundQuality : C.audio) : C.video}</Text>
-          <ExperimentalTag />
         </View>
         <View style={styles.cards} accessibilityRole="radiogroup">
           {audioMode && ladderMode

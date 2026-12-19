@@ -459,9 +459,8 @@ impl Downloads {
                 }
                 // Not splitting (any more): one connection continues from the bytes that are all there.
                 s.collapse_to_prefix();
-                let guard = self.inner.lock();
-                if guard.records.contains_key(id) {
-                    let _ = s.save(&side_path);
+                if let Some((ticket, ())) = self.side_ticket(id, |_| ()) {
+                    self.save_side(id, ticket, &s, &side_path);
                 }
                 return Parts::Single;
             }
@@ -946,13 +945,13 @@ impl Downloads {
         if alive.is_none() {
             return PartsEnd::Stop;
         }
+        let Some((ticket, ())) = self.side_ticket(id, |_| ()) else { return PartsEnd::Stop };
         tokio::task::block_in_place(|| {
             let _ = shared.file.sync_data();
             side.segments = vec![Segment { start: 0, end: shared.total.saturating_sub(1), pos: prefix }];
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
-                let _ = side.save(side_path);
-            }
+            // Skipped when an event ran meanwhile: a split layout left on disk is collapsed to the same prefix at the
+            // next start, since `split_off` (or this run's fallback) means no split is reused.
+            self.save_side(id, ticket, side, side_path);
         });
         // The flag is saved, so a restart does not try to split again.
         if for_good {
@@ -962,15 +961,13 @@ impl Downloads {
     }
 
     fn flush_parts(&self, id: &str, shared: &PartsShared, side: &mut Sidecar, path: &Path) {
+        let Some((ticket, ())) = self.side_ticket(id, |_| ()) else { return };
         tokio::task::block_in_place(|| {
             // Snapshot first, then sync: a position only advances after its bytes are written, so every byte the
             // snapshot claims is on disk once sync_data returns. Syncing first could record bytes written after it.
             side.segments = shared.snapshot();
             let _ = shared.file.sync_data();
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
-                let _ = side.save(path);
-            }
+            self.save_side(id, ticket, side, path);
         });
     }
 
@@ -2207,6 +2204,42 @@ mod tests {
         assert_eq!(contiguous_prefix(&cut), 60);
         let many: Vec<Segment> = (0..65).map(|i| Segment { start: i, end: i, pos: i }).collect();
         assert!(!valid_layout(&many, 65), "more than the layout limit is not trusted");
+    }
+
+    // The periodic write of a split run, and the collapse to one connection, are flushed with the list unlocked: a pause,
+    // a removal or the shutdown in that gap wins, and the older layout never lands after it.
+    #[test]
+    fn a_split_flush_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_split");
+            let path = sidecar_path(&dir, "a.bin");
+            let segs = vec![Segment { start: 0, end: 499, pos: 300 }, Segment { start: 500, end: 999, pos: 800 }];
+            let shared = PartsShared::new(file, segs, 1000, "v".into(), 0, Arc::default());
+            let d2 = d.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let mut side = Sidecar::new(STALE_URL, "a.bin", Some(1000), Some("\"v\"".into()));
+                d2.flush_parts("dl_a", &shared, &mut side, &path);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_fallback_collapse_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_fallback");
+            let path = sidecar_path(&dir, "a.bin");
+            let segs = vec![Segment { start: 0, end: 499, pos: 300 }, Segment { start: 500, end: 999, pos: 800 }];
+            let shared = PartsShared::new(file, segs, 1000, "v".into(), 0, Arc::default());
+            let d2 = d.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let mut side = Sidecar::new(STALE_URL, "a.bin", Some(1000), Some("\"v\"".into()));
+                d2.fall_back_once("dl_a", &shared, &mut side, &path);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

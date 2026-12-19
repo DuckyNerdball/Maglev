@@ -215,12 +215,10 @@ export function NextTimeQuestion({ site, onAnswer }: { site: string; onAnswer: (
       <Text style={styles.questionTitle} accessibilityRole="header">{question}</Text>
       {site === 'youtube.com' ? <Text style={styles.questionRisk}>{signInCopy.ytRisk}</Text> : null}
       <View style={styles.questionButtons}>
-        <View style={styles.questionButton}>
+        <ButtonPair>
           <Button label={signInCopy.yes} variant="primary" fullWidth onPress={() => onAnswer(true)} />
-        </View>
-        <View style={styles.questionButton}>
           <Button label={signInCopy.no} variant="secondary" fullWidth onPress={() => onAnswer(false)} />
-        </View>
+        </ButtonPair>
       </View>
     </View>
   );
@@ -257,6 +255,5 @@ const makeStyles = (c: ThemeColors) =>
     },
     questionTitle: { ...type.bodyStrong, fontSize: type.size.md, color: c.text },
     questionRisk: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
-    questionButtons: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
-    questionButton: { flex: 1 },
+    questionButtons: { marginTop: spacing.xs },
   });
