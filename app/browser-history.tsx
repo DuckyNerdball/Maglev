@@ -447,7 +447,7 @@ const makeStyles = (c: ThemeColors) =>
     // Opaque, so rows scrolling underneath never show through the pinned header.
     header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.lg, backgroundColor: c.bg },
     headerTitle: { ...type.heading, fontSize: type.size.md, color: c.textMuted, flex: 1, minWidth: 0 },
-    headerCount: { ...type.mono, fontSize: type.size.sm, color: c.textFaint },
+    headerCount: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     row: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.lg, paddingRight: spacing.xs },
     rowMain: { flex: 1, minHeight: 56, justifyContent: 'center', minWidth: 0 },
     title: { ...type.body, fontSize: type.size.md, color: c.text },

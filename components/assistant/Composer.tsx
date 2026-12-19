@@ -99,7 +99,7 @@ const makeStyles = (c: ThemeColors) =>
     meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.lg },
     model: { flexShrink: 1, minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     modelText: { ...type.mono, flexShrink: 1, fontSize: type.size.sm, color: c.textMuted },
-    context: { ...type.mono, flexShrink: 0, fontSize: type.size.sm, color: c.textFaint },
+    context: { ...type.mono, flexShrink: 0, fontSize: type.size.sm, color: c.textMuted },
     bar: {
       flexDirection: 'row',
       alignItems: 'flex-end',
