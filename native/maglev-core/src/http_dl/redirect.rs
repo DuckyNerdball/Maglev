@@ -162,7 +162,9 @@ pub fn next_request(
 
 /// Sends `first` and follows its redirects by hand (see the module docs). The final response is the last hop's, so
 /// `Response::url()` is the last hop's link. With `picker.origin` set, a first try that ends in 400, 401 or 403 is
-/// repeated once with that `Origin`.
+/// repeated once with that `Origin`. A refusal is asked again over the other HTTP version (`Client::execute`) only on
+/// the try that has no `Origin` retry after it, so the two retries never stack: a refused request costs at most
+/// three requests (without `Origin`, with it, with it over the other version), and two without a picker `Origin`.
 pub async fn send_following(
     client: &Client,
     first: reqwest::RequestBuilder,
@@ -172,21 +174,22 @@ pub async fn send_following(
         (Some(o), Some(b)) => Some(b.header(ORIGIN, o.clone())),
         _ => None,
     };
-    let resp = follow(client, first, picker).await?;
-    if let Some(retry) = with_origin {
-        if matches!(resp.status().as_u16(), 400 | 401 | 403) {
-            info!("download request answered {} without Origin; one retry with it", resp.status().as_u16());
-            return follow(client, retry, picker).await;
-        }
+    let Some(retry) = with_origin else { return follow(client, first, picker, true).await };
+    let resp = follow(client, first, picker, false).await?;
+    if matches!(resp.status().as_u16(), 400 | 401 | 403) {
+        info!("download request answered {} without Origin; one retry with it", resp.status().as_u16());
+        return follow(client, retry, picker, true).await;
     }
     Ok(resp)
 }
 
-/// The redirect loop. A hop that dropped `Origin` and is answered 400 or 403 is sent once more with it.
+/// The redirect loop. A hop that dropped `Origin` and is answered 400 or 403 is sent once more with it. `switch`: a
+/// refusal may be asked again over the other HTTP version, on the last try of each hop only.
 async fn follow(
     client: &Client,
     first: reqwest::RequestBuilder,
     picker: &CookiePicker,
+    switch: bool,
 ) -> Result<reqwest::Response, SendError> {
     let mut req = first.build().map_err(SendError::Http)?;
     let mut hops = 0usize;
@@ -195,12 +198,12 @@ async fn follow(
     loop {
         // Kept for the next hop; the request itself is consumed by `execute`. Our requests have no body.
         let mut sent = copy_of(&req);
-        let mut resp = client.execute(req).await.map_err(SendError::Http)?;
+        let mut resp = client.execute_with(req, switch && alt.is_none()).await.map_err(SendError::Http)?;
         if let Some(a) = alt.take() {
             if matches!(resp.status().as_u16(), 400 | 403) {
                 info!("redirect to {} answered {} without Origin; one retry with it", host_lower(a.url().as_str()), resp.status().as_u16());
                 sent = copy_of(&a);
-                resp = client.execute(a).await.map_err(SendError::Http)?;
+                resp = client.execute_with(a, switch).await.map_err(SendError::Http)?;
             }
         }
         let location = resp.headers().get(LOCATION).and_then(|v| v.to_str().ok()).map(str::to_string);
@@ -809,6 +812,37 @@ mod wire {
         assert_eq!(*log.lock(), ["h1"]);
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn plain_http_is_never_asked_again_over_the_other_protocol() {
+        // The real clients: plain http never offers HTTP/2, so asking again would only repeat the request.
+        let (port, log) = serve_by_agent(|_| redirect_to("403 Forbidden", "/")).await;
+        let client = Client::build(|p| {
+            let agent = if p == crate::http_dl::client::Proto::H1 { "h1" } else { "h2" };
+            reqwest::Client::builder().user_agent(agent).build().map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(get_once(&client, port).await.0, 403);
+        assert_eq!(*log.lock(), ["h1"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_origin_retry_and_the_protocol_retry_never_stack() {
+        // A refusal with an `Origin` retry to come: no origin over HTTP/1.1, then with it, then with it over HTTP/2.
+        let (port, log) = serve_by_agent(|_| redirect_to("403 Forbidden", "/")).await;
+        let client = two_protocols();
+        let p = picker(&[]).with_origin(Some("https://page.test"));
+        let resp = send_following(&client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &p).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 403);
+        assert_eq!(*log.lock(), ["h1", "h1", "h2"]);
+        // A host that needs HTTP/2 still gets there, on the try with `Origin`, and is remembered.
+        let (port, log) = serve_by_agent(|a| if a == "h2" { ok("video") } else { CF_BLOCK.to_string() }).await;
+        let resp = send_following(&client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &p).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 200);
+        let resp = send_following(&client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &p).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 200);
+        assert_eq!(*log.lock(), ["h1", "h1", "h2", "h2"]);
+    }
+
     #[test]
     fn a_cloudflare_error_page_counts_as_a_refusal_and_a_plain_503_does_not() {
         use crate::http_dl::client::refused_by;
@@ -821,12 +855,15 @@ mod wire {
             m
         };
         let cf_html = hm(&[("server", "cloudflare"), ("content-type", "text/html; charset=UTF-8")]);
-        let ray_html = hm(&[("cf-ray", "8f00-AMS"), ("content-type", "text/html")]);
         assert!(refused_by(403, &HeaderMap::new()));
-        assert!(refused_by(503, &cf_html) && refused_by(400, &ray_html));
+        assert!(refused_by(503, &cf_html));
+        // Cloudflare puts CF-Ray on every answer it passes on: the site's own overload page is not a refusal.
+        assert!(!refused_by(503, &hm(&[("cf-ray", "8f00-AMS"), ("content-type", "text/html")])), "the site's own page");
+        let later = hm(&[("server", "cloudflare"), ("content-type", "text/html"), ("retry-after", "30")]);
+        assert!(!refused_by(503, &later), "asks to come back later");
         assert!(!refused_by(503, &hm(&[("content-type", "text/html")])), "not Cloudflare");
         assert!(!refused_by(503, &hm(&[("server", "cloudflare"), ("content-type", "video/mp2t")])), "not a page");
-        for s in [200, 206, 404, 410, 416, 429] {
+        for s in [200, 206, 400, 404, 410, 416, 429] {
             assert!(!refused_by(s, &cf_html), "{s}");
         }
     }

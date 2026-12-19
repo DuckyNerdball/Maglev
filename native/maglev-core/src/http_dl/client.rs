@@ -3,7 +3,8 @@
 //! Hosts disagree on HTTP versions. Some CDNs answer 403 to every HTTP/1.1 request and serve only HTTP/2; others
 //! (Cloudflare in front of some sites) refuse an HTTP/2 client that isn't a browser and serve HTTP/1.1. So every
 //! request starts over HTTP/1.1, as Maglev always did, and a refusal (`refused`) over https is asked once more over
-//! the other protocol. When that answer is not a refusal, the host (name and port) is remembered and its later requests
+//! the other protocol. When `redirect::send_following` is about to retry a refusal with `Origin`, the first try is
+//! not switched (`execute_with`): the retry with `Origin` is, so a refusal costs at most three requests. When that answer is not a refusal, the host (name and port) is remembered and its later requests
 //! start on that protocol, both ways. The memory belongs to the client and is shared by every client `fresh` makes
 //! from it, so all parts and lanes of a download (and other downloads on the same client) learn it at once.
 //!
@@ -18,7 +19,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
-use reqwest::header::{CONTENT_TYPE, SERVER};
+use reqwest::header::{CONTENT_TYPE, RETRY_AFTER, SERVER};
 use reqwest::{IntoUrl, Request, RequestBuilder, Response, Url};
 use tracing::info;
 
@@ -134,12 +135,25 @@ impl Client {
     /// protocol; when that one isn't refused it is the answer and the host is remembered on that protocol. Otherwise
     /// the first answer stands. A request that fails to send is not tried again here.
     pub async fn execute(&self, req: Request) -> reqwest::Result<Response> {
+        self.execute_with(req, true).await
+    }
+
+    /// `execute` with the switch to the other protocol on or off. Off still starts on the remembered protocol; the
+    /// caller turns it off when a retry of its own (with `Origin`) is about to follow a refusal, so one refusal never
+    /// costs both retries on top of each other.
+    pub async fn execute_with(&self, req: Request, switch: bool) -> reqwest::Result<Response> {
         let url = req.url().clone();
         let can_switch = self.inner.build.is_some() && (self.inner.any_scheme || url.scheme() == "https");
         if !can_switch {
             return self.inner.h1.execute(req).await;
         }
         let first = self.first_proto(&url);
+        if !switch {
+            return match self.of(first) {
+                Some(c) => c.execute(req).await,
+                None => self.inner.h1.execute(req).await,
+            };
+        }
         let again = req.try_clone();
         let resp = match self.of(first) {
             Some(c) => c.execute(req).await?,
@@ -170,20 +184,23 @@ fn host_key(url: &Url) -> String {
     format!("{}:{}", url.host_str().unwrap_or("").to_ascii_lowercase(), url.port_or_known_default().unwrap_or(0))
 }
 
-/// An answer that may be the protocol's fault: any 403, or a Cloudflare error page (`Server: cloudflare` or a
-/// `CF-Ray`, HTML, 400 or 503). A 404, 410, 416, 429 or a plain 503 is about the link or the load, never the protocol.
+/// An answer that may be the protocol's fault: any 403, or a Cloudflare 503 page (`Server: cloudflare`, HTML, no
+/// `Retry-After`). Cloudflare puts `CF-Ray` on every answer it passes on, so a `CF-Ray` alone proves nothing: a 503 page
+/// with `Retry-After`, or from the site itself, is about the load. A 404, 410, 416, 429 or 400 is about the link.
 pub(crate) fn refused(resp: &Response) -> bool {
     refused_by(resp.status().as_u16(), resp.headers())
 }
 
 pub(crate) fn refused_by(status: u16, h: &reqwest::header::HeaderMap) -> bool {
-    if status == 403 {
-        return true;
+    match status {
+        403 => true,
+        503 => {
+            let text =
+                |v: Option<&reqwest::header::HeaderValue>| v.and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+            text(h.get(SERVER)).trim() == "cloudflare"
+                && !h.contains_key(RETRY_AFTER)
+                && text(h.get(CONTENT_TYPE)).contains("text/html")
+        }
+        _ => false,
     }
-    if !matches!(status, 400 | 503) {
-        return false;
-    }
-    let text = |v: Option<&reqwest::header::HeaderValue>| v.and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
-    let cloudflare = h.contains_key("cf-ray") || text(h.get(SERVER)).trim() == "cloudflare";
-    cloudflare && text(h.get(CONTENT_TYPE)).contains("text/html")
 }

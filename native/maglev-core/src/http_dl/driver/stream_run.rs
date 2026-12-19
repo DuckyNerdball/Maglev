@@ -123,6 +123,18 @@ struct Flight {
     mobile: bool,
     /// A mobile fetch that ended before its turn to be written.
     result: Option<Result<Fetched, JoinError>>,
+    /// The request slot (`lanes` or `mobile_lanes` in `run_track`) whose client the request went out on.
+    lane: usize,
+}
+
+/// A lane of `n` that no open request of that network holds, so two requests never share one lane's connection (one
+/// client keeps one HTTP/2 connection per host). There is one lane more than the chunk setting, for the segment next to
+/// write, which always starts; should every lane still be busy, the request shares lane 0, as all did before lanes.
+fn free_lane(window: &Window, mobile: bool, n: usize) -> usize {
+    let busy = |l: usize| {
+        window.0.iter().any(|f| f.mobile == mobile && f.lane == l && f.handle.as_ref().is_some_and(|h| !h.is_finished()))
+    };
+    (0..n).find(|l| !busy(*l)).unwrap_or(0)
 }
 
 /// The segments being fetched. Dropping it cancels them.
@@ -1031,7 +1043,7 @@ impl Downloads {
             }
             cx
         };
-        let lanes: Vec<ReqCtx> = (0..chunks.clamp(1, stream::MAX_IN_FLIGHT as u32)).map(|_| lane(c.ctx, false)).collect();
+        let lanes: Vec<ReqCtx> = (0..=chunks.clamp(1, stream::MAX_IN_FLIGHT as u32)).map(|_| lane(c.ctx, false)).collect();
         let mobile_lanes: Vec<ReqCtx> =
             boost.as_ref().map(|m| (0..m.cap.max(1)).map(|_| lane(&m.ctx, true)).collect()).unwrap_or_default();
         let mut limit = self.update(c.id, |r, _| r.down_limit_bps).unwrap_or(0);
@@ -1083,8 +1095,10 @@ impl Downloads {
                     break;
                 }
                 let seq = f.seq;
-                let handle = self.spawn_piece(&lanes[seq % lanes.len()], &items[seq].url, items[seq].range, seq, &budget);
+                let l = free_lane(&window, false, lanes.len());
+                let handle = self.spawn_piece(&lanes[l], &items[seq].url, items[seq].range, seq, &budget);
                 window.0[i].handle = Some(handle);
+                window.0[i].lane = l;
             }
             while next < total {
                 let weight = stream::segment_weight(items[next].range, biggest_seen);
@@ -1092,8 +1106,9 @@ impl Downloads {
                 if !stream::may_start(&flying, weight, chunks) {
                     break;
                 }
-                let handle = self.spawn_piece(&lanes[next % lanes.len()], &items[next].url, items[next].range, next, &budget);
-                window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: false, result: None });
+                let l = free_lane(&window, false, lanes.len());
+                let handle = self.spawn_piece(&lanes[l], &items[next].url, items[next].range, next, &budget);
+                window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: false, result: None, lane: l });
                 next += 1;
             }
             // Mobile data takes the next new segments on top of the Wi-Fi slots.
@@ -1109,9 +1124,10 @@ impl Downloads {
                     && !boost::skip_host(&host_lower(&items[next].url))
                 {
                     let weight = stream::segment_weight(items[next].range, biggest_seen);
-                    let cx = mobile_lanes.get(next % mobile_lanes.len().max(1)).unwrap_or(&m.ctx);
+                    let l = free_lane(&window, true, mobile_lanes.len());
+                    let cx = mobile_lanes.get(l).unwrap_or(&m.ctx);
                     let handle = self.spawn_piece(cx, &items[next].url, items[next].range, next, &budget);
-                    window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: true, result: None });
+                    window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: true, result: None, lane: l });
                     next += 1;
                 }
             }
