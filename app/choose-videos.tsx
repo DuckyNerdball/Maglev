@@ -17,7 +17,7 @@ import { isMusicLink, isVideoSiteErrorCode, videoSiteErrorAction, videoSiteError
 import { openBrowser } from '../utils/browser/openBrowser';
 import {
   PLAYLIST_QUALITIES, addedCount, buildVideoPlaylistInfo, canTryWithAccount, defaultPlaylistQuality, needAccountCount, entryResultLabel, formatPlaylistDuration,
-  blocksRetry, playlistNumber, rangeIndexes, retryableEntries, type PlaylistQuality, type VideoPlaylistEntry,
+  blocksRetry, notAddedCount, playlistNumber, rangeIndexes, retryableEntries, type PlaylistQuality, type VideoPlaylistEntry,
 } from '../utils/videoPlaylist';
 import { batchDone, listStoppedLine } from '../components/transfers/useVideoWork';
 
@@ -636,7 +636,7 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
         ? C.summary.full(added, queue.total)
         : queue.state === 'stopped'
           ? C.summary.stopped(added, queue.total)
-          : C.summary.done(added, queue.total, retryable);
+          : C.summary.done(added, queue.total, notAddedCount(queue.entries));
 
   return (
     <Screen title={isBatch ? BC.detailsTitle : queue.title || C.title} onBack={onClose}>

@@ -6,7 +6,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { PLAYLIST_COPY as C, linkBatchCopy as BC, quickShareCopy, signInCopy, workRowCopy } from '../../constants/copy';
 import { Button, PressableScale, ProgressBar, type ButtonVariant } from '../ui';
-import { addedCount, blocksRetry, canTryWithAccount, needAccountCount, retryableEntries } from '../../utils/videoPlaylist';
+import { addedCount, blocksRetry, canTryWithAccount, needAccountCount, notAddedCount } from '../../utils/videoPlaylist';
 import { isPostLink, videoSiteErrorMessage } from '../../utils/videoSites';
 import { isSignInCode } from '../../utils/signIn';
 import { openBrowser } from '../../utils/browser/openBrowser';
@@ -101,7 +101,7 @@ export function useWorkRows(work: VideoWork): WorkRow[] {
             ? C.summary.full(added, q.total)
             : q.state === 'stopped'
               ? C.summary.stopped(added, q.total)
-              : C.summary.done(added, q.total, retryableEntries(q.entries, q.state).length);
+              : C.summary.done(added, q.total, notAddedCount(q.entries));
         const need = needAccountCount(q);
         if (need > 0) extra.push(signInCopy.queueNeedAccount(need));
         const stopped = listStoppedLine(q);

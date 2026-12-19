@@ -358,6 +358,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
     const PLb = await import('../utils/videoPlaylist.ts');
     const blockedQueue = [{ result: 'failed', code: 'SITE_BLOCKS_READER' }, { result: 'failed', code: 'SITE_FAILED' }, { result: 'timeout' }];
     check('a song or video the site blocked is never offered Try again in a list, one by one or all failed', PLb.retryableEntries(blockedQueue, 'done').length === 2 && PLb.retryableEntries(blockedQueue, 'stopped').length === 2 && /!blocksRetry\(item\.code\)/.test(choose));
+    check('a list whose songs the site blocked still says they couldn\'t be downloaded', PLb.notAddedCount(blockedQueue) === 3 && /C\.summary\.done\(added, q\.total, notAddedCount\(q\.entries\)\)/.test(read('components/transfers/WorkRows.tsx')) && /C\.summary\.done\(added, queue\.total, notAddedCount\(queue\.entries\)\)/.test(choose));
     // The bulk "Try again N failed" goes through Kotlin's retry, and the Transfers row counts what it offers: both skip a blocked read.
     const pqSrc = read('modules/maglev-engine/android/src/main/java/com/maglev/engine/videosites/PlaylistQueue.kt');
     const rowsSrc = read('components/transfers/WorkRows.tsx');
