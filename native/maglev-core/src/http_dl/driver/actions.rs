@@ -166,6 +166,7 @@ impl Downloads {
                 || has_secret_query(&rec.url)
                 || rec.secret_link;
             rec.link_login = auth.is_some();
+            rec.keep_link = keeps_whole_link(&rec, auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty());
             inner.live.insert(
                 id.clone(),
                 Live {
@@ -847,6 +848,8 @@ impl Downloads {
                     "unproven_whole": starts_over_in_place(r),
                     // You paused it before the restart that lost its link: the link it takes leaves it paused.
                     "keeps_pause": r.state == State::NeedsLink && r.resume_paused,
+                    // A restart couldn't give back the whole link of a link whose only secret was its query.
+                    "link_not_kept": lost_kept_link(r),
                     "file_key": r.file_key,
                     "sorted_into": r.sorted_into,
                     "sort_fallback": r.sort_fallback,

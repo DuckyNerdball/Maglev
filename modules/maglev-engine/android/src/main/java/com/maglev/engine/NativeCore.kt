@@ -35,6 +35,10 @@ object NativeCore {
     @JvmStatic external fun nativeShutdown(): String
     /** Gives Rust a debrid key (empty string forgets it). Process-wide; works before nativeInit. */
     @JvmStatic external fun nativeSetDebridToken(service: String, token: String): String
+    /** Whole links of downloads whose only secret is their query, `{"<id>": "<link>"}`, for the next restore of [sessionDir]. Before nativeInit. */
+    @JvmStatic external fun nativeSetKeptLinks(sessionDir: String, linksJson: String): String
+    /** `{gen}`, or `{gen, links}` when the set of whole links to keep changed since [since]. */
+    @JvmStatic external fun nativeKeptLinks(since: Long): String
     // Debrid jobs and sign-in. `nativeDebridSignInPoll` is the only answer that holds a key; Kotlin saves it and never forwards it.
     @JvmStatic external fun nativeAddDebridTorrent(source: String, optionsJson: String): String
     @JvmStatic external fun nativeDebridJobAction(id: String, action: String): String
