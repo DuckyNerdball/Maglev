@@ -1094,13 +1094,20 @@ impl Downloads {
     /// A share link is looked at through its file's own address, read first when there is none. That address is signed
     /// and runs out, often during a long download, so a refusal or a page there says nothing about the file: the share
     /// link is read again once at once, and a refusal after that waits and retries like an unreachable link. Only
-    /// other bytes or another size are "changed". A plain link that refuses the look (401, 403, 404, 410) or answers it
-    /// with a page waits for a new link with every byte kept, as when a resume gets a page; a new link then looks at
+    /// other bytes or another size are "changed". A plain link that refuses the look (401, 404, 410) or answers it
+    /// with a page waits for a new link with every byte kept, as when a resume gets a page; a 403 is first asked
+    /// again after a back-off and waits only after the same three in a row a transfer allows; a new link then looks at
     /// the whole spread before its first request (`recheck_bare`), so the file is never finished unlooked.
     pub(super) async fn finish_checked(self: &Arc<Self>, id: &str, client: &Client, file: &File, stitched: bool) {
         let share = share_link::is_share_link(&self.update(id, |r, _| r.url.clone()).unwrap_or_default());
         // The share link was read again after a refusal and not yet looked at through the new address.
         let mut read_again = false;
+        // Every byte is in, so the transfer's last answers were healthy: refusals and retries counted on the way here
+        // must not make this look give up after one refusal of its own.
+        self.update(id, |_, l| {
+            l.denied = 0;
+            l.attempts = 0;
+        });
         loop {
             if self.state_of(id) != Some(State::Downloading) {
                 return;
@@ -1139,8 +1146,31 @@ impl Downloads {
                     self.wait_after_page(id, false);
                     return;
                 }
+                Recheck::Refused(403) => {
+                    // One 403 is often a host's hiccup, as during the transfer, where it takes three in a row: back
+                    // off and look again, and only then wait for a new link with every byte kept.
+                    let n = self.update(id, |_, l| {
+                        l.denied += 1;
+                        l.denied
+                    });
+                    if n.unwrap_or(3) >= 3 {
+                        // The status and the step go under one lock, and only while the transfer still runs: a pause
+                        // in between never ends up holding a 403.
+                        self.dispatch_if(id, None, None, |r, _| {
+                            if r.state != State::Downloading {
+                                return None;
+                            }
+                            r.status = Some(403);
+                            Some(Event::Auth)
+                        });
+                        return;
+                    }
+                    if !self.transient(id, None).await {
+                        return;
+                    }
+                }
                 Recheck::Refused(status) => {
-                    // A 401 or 403 keeps its status, so the wait reads as a sign-in or a refusal, as a transfer's does.
+                    // A 401 keeps its status, so the wait reads as a sign-in or a refusal, as a transfer's does.
                     self.dispatch_if(id, None, None, |r, _| {
                         if r.state != State::Downloading {
                             return None;

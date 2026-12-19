@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
-import Animated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, motion, radius, spacing, touch, type } from '../../constants/theme';
-import { useReduceMotion } from '../motion/useReduceMotion';
+import { useMotion } from '../ui/useMotion';
 import { haptic } from '../../constants/haptics';
 import { hostOf } from '../../utils/browserUrl';
 import { isBlank, type Tab } from '../../utils/browser/tabs';
@@ -35,10 +35,6 @@ export interface AddressSwipeProps {
   pageWidth: SharedValue<number>;
 }
 
-// Clamped so a spring back never crosses 0 and flashes the tab on the other side.
-const SPRING = { damping: 22, stiffness: 320, mass: 0.6, overshootClamping: true } as const;
-const SLIDE_EASING = Easing.out(Easing.cubic);
-
 /** The bar is narrower than the page when it has margins; it moves by the same share of its own width. */
 function toBar(offset: number, barWidth: number, pageWidth: number): number {
   'worklet';
@@ -64,9 +60,8 @@ export function AddressSwipe({
   offset,
   pageWidth,
 }: AddressSwipeProps) {
-  // The tab slide uses the base motion token and is instant when the system asks for less motion.
-  const reduceMotion = useReduceMotion();
-  const slideMs = reduceMotion ? 0 : motion.duration.base;
+  // The tab slide and settle use the base ease-out motion token and skip motion when reduced.
+  const { disabled, base, easing } = useMotion();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { width: screenW } = useWindowDimensions();
@@ -74,10 +69,11 @@ export function AddressSwipe({
   const [hint, setHint] = useState<Tab | null>(null);
 
   // Gesture callbacks run on the JS thread and read the latest props through a ref.
-  const live = useRef({ strip, activeId, screenW, onSelect, onOpenSwitcher, onFocusAddress, startOk: false, hintId: '', committing: false });
+  const live = useRef({ strip, activeId, screenW, disabled, onSelect, onOpenSwitcher, onFocusAddress, startOk: false, hintId: '', committing: false });
   live.current.strip = strip;
   live.current.activeId = activeId;
   live.current.screenW = screenW;
+  live.current.disabled = disabled;
   live.current.onSelect = onSelect;
   live.current.onOpenSwitcher = onOpenSwitcher;
   live.current.onFocusAddress = onFocusAddress;
@@ -104,14 +100,14 @@ export function AddressSwipe({
   // With a neighbour the pages follow the finger 1:1 up to a full page; at an end of the strip the pull stays small.
   const drag = (dx: number) => {
     const l = live.current;
-    if (!l.startOk || l.committing) return;
+    if (l.disabled || !l.startOk || l.committing) return;
     const n = neighbourIndex(dx, indexNow(), l.strip.length);
     offset.value = n != null ? dragOffset(dx, true, pageWidth.value || l.screenW) : dragOffset(dx, false);
     showHint(n != null ? l.strip[n] : null);
   };
 
   const settle = () => {
-    offset.value = withSpring(0, SPRING);
+    offset.value = live.current.disabled ? 0 : withTiming(0, { duration: base, easing });
     clearHintLater();
   };
 
@@ -128,7 +124,14 @@ export function AddressSwipe({
   // The hint text goes once the bar is back in place, unless a new drag has shown another hint meanwhile.
   const clearHintLater = () => {
     live.current.hintId = '';
-    if (hintTimer.current) clearTimeout(hintTimer.current);
+    if (hintTimer.current) {
+      clearTimeout(hintTimer.current);
+      hintTimer.current = null;
+    }
+    if (live.current.disabled) {
+      setHint(null);
+      return;
+    }
     hintTimer.current = setTimeout(() => {
       hintTimer.current = null;
       if (live.current.hintId === '') setHint(null);
@@ -144,9 +147,18 @@ export function AddressSwipe({
     if (d === 'none') return settle();
     const target = l.strip[d === 'next' ? i + 1 : i - 1];
     haptic('select');
+    if (l.disabled) {
+      if (commitTimer.current) {
+        clearTimeout(commitTimer.current);
+        commitTimer.current = null;
+      }
+      l.onSelect(target.id);
+      clearHintLater();
+      return;
+    }
     const to = (d === 'next' ? -1 : 1) * (pageWidth.value || l.screenW);
     l.committing = true;
-    offset.value = slideMs > 0 ? withTiming(to, { duration: slideMs, easing: SLIDE_EASING }) : to;
+    offset.value = withTiming(to, { duration: base, easing });
     // No reset here: the screen puts the offset back to 0 in the commit that makes the target active.
     if (commitTimer.current) clearTimeout(commitTimer.current);
     commitTimer.current = setTimeout(() => {
@@ -154,7 +166,7 @@ export function AddressSwipe({
       l.committing = false;
       l.onSelect(target.id);
       clearHintLater();
-    }, slideMs);
+    }, base);
   };
 
   // Swiping between tabs needs a second tab. Opening the list (downward) works with one tab too.

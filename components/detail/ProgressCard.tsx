@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, alpha, radius, spacing, type } from '../../constants/theme';
 import { ProgressBar, type ProgressTone } from '../ui';
@@ -37,10 +37,13 @@ export interface ProgressCardProps {
 /** The progress card both transfer pages (and the previews in the Download page look sheet) draw: badge and percent, the bar, then what is under it. */
 export function ProgressCard({ badge, percent, percentLabel, progress, indeterminate, tone, flow = null, barLabel, accessibilityLabel, children }: ProgressCardProps) {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  // Android stores 1.3 as a float32 (1.2999999), so the comparison leaves a little room below 1.3.
+  const stack = fontScale >= 1.29;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.summary} accessible={accessibilityLabel ? true : undefined} accessibilityLabel={accessibilityLabel}>
-      <View style={styles.summaryTop}>
+      <View style={[styles.summaryTop, stack && styles.summaryTopStacked]}>
         {badge}
         <Text style={styles.percent} accessibilityLabel={percentLabel}>
           {percent}
@@ -64,7 +67,8 @@ const makeStyles = (c: ThemeColors) =>
       gap: spacing.md,
     },
     summaryTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
-    badge: { flexShrink: 1, alignSelf: 'flex-start', paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.sm, borderWidth: 1 },
+    summaryTopStacked: { flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', gap: spacing.xs },
+    badge: { flexShrink: 1, alignSelf: 'flex-start', maxWidth: '100%', paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.sm, borderWidth: 1 },
     badgeText: { ...type.bodyStrong, fontSize: type.size.sm },
     percent: { flexShrink: 0, ...type.monoBold, fontSize: type.size.xxl, color: c.text },
   });

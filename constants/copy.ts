@@ -71,6 +71,7 @@ export const notices = {
     clipboardNoLink: "What you copied isn't a link.",
     startDownloadFailed: "Couldn't start this download.",
     folderPickerFailed: "Couldn't open the folder picker. Try again.",
+    defaultFolderFailed: "Couldn't reset the download folder. Try again.",
     folderNotDirect: "Maglev can't save straight into that folder. Pick another one.",
     storageRefused: 'Storage access was refused. Files are saved in app storage instead.',
     readFileFailed: "Couldn't read that file. Pick another one.",
@@ -178,6 +179,10 @@ export const notices = {
     openFolderFailed: "Couldn't open the folder.",
     stateFailed: "Couldn't change the torrent state.",
     resumedToStream: 'Resumed to stream.',
+  },
+  storage: {
+    folderUpdated: 'Download folder updated.',
+    defaultFolderRestored: 'Using the default download folder.',
   },
 } as const;
 
@@ -774,7 +779,9 @@ export const addMenu = {
 } as const;
 
 /** The refusal shown inside the in-app browser, where "open the page in Maglev's browser" would send people in a circle. */
-export const BROWSER_LINK_REFUSED = 'The site refused this download. Play the video for a moment, then try again, or paste a fresh link.';
+export const BROWSER_LINK_REFUSED = 'The site refused this video. Play it for a moment, then try again.';
+/** The same refusal for a file in the browser sheet, where playing a video does nothing. */
+export const BROWSER_FILE_REFUSED = 'The site refused this download. Reload the page, then tap the file again.';
 
 /** Add multiple links: the Add a link field's count, the review screen, and what Add says. */
 export const linkBatchCopy = {
@@ -2719,4 +2726,38 @@ export const folderViewCopy = {
   doneLine: (files: number, skipped: number) => (skipped > 0 ? `${files} files · ${skipped} skipped` : `${files} files`),
   doneFilesOf: (k: number, n: number, skipped: number) => `${k} of ${n} files${skipped > 0 ? ` · ${skipped} skipped` : ''}`,
   done: 'Done',
+} as const;
+
+/**
+ * "Test this download's connection" on a file the browser found. Pull request builds only: it shows whether a site that
+ * refuses Maglev's downloader serves Android's own network stacks.
+ */
+export const connectionTest = {
+  title: "Test this download's connection",
+  action: (name: string) => `Test this download's connection: ${name}`,
+  running: 'Sending the same request four ways. This can take a minute.',
+  host: (host: string) => `Host: ${host}`,
+  phone: (api: number, proxy: boolean) => `Android API ${api} · ${proxy ? 'proxy on' : 'no proxy'}`,
+  sent: (s: { cookie: boolean; referer: boolean; origin: boolean; userAgent: boolean }) =>
+    `Sent: cookie ${s.cookie ? 'yes' : 'no'}, referer ${s.referer ? 'yes' : 'no'}, origin ${s.origin ? 'yes' : 'no'}, user agent ${s.userAgent ? 'yes' : 'no'}`,
+  clients: {
+    maglev_h1: "Maglev's downloader, HTTP/1.1",
+    maglev_h2: "Maglev's downloader, HTTP/2",
+    okhttp: 'OkHttp, HTTP/1.1',
+    platform: "Android's HttpEngine",
+  },
+  blockPage: 'Cloudflare block page',
+  refused: 'refused',
+  redirect: (host: string) => `redirects to ${host}`,
+  unsent: (names: string) => `not sent: ${names}`,
+  skipped: (why: string) => `Skipped: ${why}`,
+  noAnswer: (why: string) => (why ? `No answer: ${why}` : 'No answer'),
+  failed: (why: string) => `The test didn't run: ${why}`,
+  unavailable: "This build can't run the test",
+  copy: 'Copy',
+  copied: 'Copied the results',
+  copyFailed: "Couldn't copy the results",
+  again: 'Test again',
+  back: 'Back to files',
+  reportTitle: 'Maglev connection test',
 } as const;

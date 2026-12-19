@@ -254,6 +254,23 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('H.264 wins a height that also has VP9 and AV1, even at a lower bitrate', both.options[0].id === 'a+140', both.options[0].id);
   const onlyVp9 = V.buildVideoSiteInfo({ formats: [m4a, ytf('a', 'avc1.640028', 1080, 3000), ytf('v', 'vp09.00.50.08', 1440, 6000), ytf('c', 'av01.0.12M.08', 1440, 4000)] });
   check('a height only VP9 or AV1 reach takes the best of them', onlyVp9.options[0].id === 'v+140' && onlyVp9.options[0].height === 1440, onlyVp9.options.map((o) => o.id));
+  // What this phone decodes (getPlaybackSupport): each height takes the picture it plays best, and says when none plays.
+  const phone = (o) => ({ avc: 'hardware', hevc: 'hardware', hevc10: 'none', av1: 'none', av1_10: 'none', vp9: 'hardware', vp9_10: 'none', dolbyVision: 'none', hdr10: false, hdr10plus: false, hlg: false, ...o });
+  const ids = (info) => info.options.filter((o) => !o.audioOnly).map((o) => `${o.height}:${o.id}${o.wontPlay ? '!' : ''}`).join();
+  check('playable: decodeLevelOf reads each codec and its 10-bit profile from the probe', [['avc1.640028', 'avc'], ['vp9', 'vp9'], ['vp09.00.41.08', 'vp9'], ['vp9.2', 'vp9_10'], ['vp09.02.51.10', 'vp9_10'], ['av01.0.09M.08', 'av1'], ['av01.0.13M.10', 'av1_10'], ['hvc1.1.6.L120', 'hevc'], ['hvc1.2.4.L153', 'hevc10']].every(([c, k]) => V.decodeLevelOf(c, phone({ [k]: 'software' })) === 'software') && V.decodeLevelOf('vp8', phone({})) === 'unknown' && V.decodeLevelOf('avc1.640028', null) === 'unknown');
+  const ytOld = V.buildVideoSiteInfo(fixture('youtube'), {}, phone({ vp9: 'none' }));
+  check('playable: no probe lists exactly as before', ids(V.buildVideoSiteInfo(fixture('youtube'), {}, null)) === ids(V.buildVideoSiteInfo(fixture('youtube'))) && !ids(V.buildVideoSiteInfo(fixture('youtube'))).includes('!'));
+  check('playable: heights only VP9 and AV1 reach are marked when the phone decodes neither; H.264 heights still play', ids(ytOld).startsWith('2160:315+140!,1440:308+140!,1080:299+140,'), ids(ytOld));
+  check('playable: no setting starts on a height that will not play while another plays', defaultVideoOption(ytOld.options, '2160').height === 1080 && defaultVideoOption(ytOld.options, 'ask').height === 1080);
+  check('playable: hardware AV1 beats software VP9; H.264 still wins where it plays as well', ids(V.buildVideoSiteInfo(fixture('youtube'), {}, phone({ vp9: 'software', av1: 'hardware' }))).startsWith('2160:401+140,1440:400+140,1080:299+140,'));
+  check('playable: software beats no decoder, and a better-played VP9 beats software H.264', ids(V.buildVideoSiteInfo(fixture('youtube'), {}, phone({ vp9: 'none', av1: 'software' }))).startsWith('2160:401+140,') && ids(V.buildVideoSiteInfo(fixture('youtube'), {}, phone({ avc: 'software' }))).includes('1080:303+140,'));
+  const hdrPhone = V.buildVideoSiteInfo({ formats: [m4a, ytf('s', 'vp09.00.51.08', 2160, 9000), ytf('h', 'vp09.02.51.10', 2160, 12000, { dynamic_range: 'HDR10' }), ytf('t', 'av01.0.13M.10', 2160, 9500, { dynamic_range: 'HDR10' })] }, {}, phone({ av1_10: 'hardware' }));
+  check('playable: an HDR picture the phone cannot decode is left out, and one it can takes its place', ids(hdrPhone) === '2160:s+140,2160:t+140', ids(hdrPhone));
+  const singleOff = V.buildVideoSiteInfo({ formats: [m4a, ytf('j', 'avc1.640028', 720, 1500), { ...ytf('one', 'av01.0.05M.08', 720, 2000), acodec: 'mp4a.40.2' }] }, {}, phone({}));
+  check('playable: a single file the phone cannot decode loses its height to a joined picture that plays', ids(singleOff) === '720:j+140', ids(singleOff));
+  const kPick = read('modules/maglev-engine/android/src/main/java/com/maglev/engine/videosites/VideoSiteInfo.kt');
+  check('playable: Kotlin ranks by the probe the same way, and its pick and the callers use it', /fun decodeLevel\(vcodec: String\?, support: Map<String, Any\?>\?\)/.test(kPick) && /PLAY_ORDER = mapOf\("hardware" to 0, "unknown" to 1, "software" to 2, "none" to 3\)/.test(kPick) && /filter \{ !it\.wontPlay \}\.ifEmpty \{ pictures \}/.test(kPick) && (ktUnder('modules/maglev-engine/android/src/main/java/com/maglev/engine').match(/VideoSiteInfo\.build\([^\n]*CodecProbe\.get\(/g) ?? []).length === 3);
+  check('playable: the bridge answers vp9_10 too, unknown when the probe fails', /vp9_10: 'unknown'/.test(read('modules/maglev-engine/src/MaglevNativeBridge.ts')) && /"vp9_10" to level\(decoders\(VP9, VP9_10\)\)/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/CodecProbe.kt')));
   const hdrInfo = V.buildVideoSiteInfo({ title: 'Sky', formats: [m4a, ytf('s', 'vp09.00.51.08', 2160, 9000), ytf('h', 'vp09.02.51.10', 2160, 12000, { dynamic_range: 'HDR10' }), ytf('t', 'av01.0.13M.10', 2160, 9500), ytf('d', 'avc1.640028', 1080, 3000, { dynamic_range: 'HDR10' }), ytf('p', 'avc1.640028', 720, 1500), ytf('u', 'vp9.2', 1080, 6000, { dynamic_range: 'HDR10', ext: 'webm' }), ytf('lo', 'vp9.2', 720, 3000, { dynamic_range: 'HDR10', ext: 'webm' })] });
   const hdrRows = hdrInfo.options.filter((o) => !o.audioOnly);
   check('HDR: an HDR10 VP9 picture is its own row under the SDR row of its height; 10-bit AV1 the site does not call HDR, HDR H.264 and HDR below 1080p are not offered', hdrRows.map((o) => o.id).join() === 's+140,h+140,u+140,p+140', hdrRows.map((o) => o.id));
@@ -543,10 +560,22 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
         ['https://music.youtube.com/playlist?list=OLAK5uy_kAbC123', true, true, false, true],
         ['https://music.youtube.com/playlist?list=RDCLAK5uy_kAbC123', true, true, false, true],
         ['https://music.youtube.com/playlist?list=RDabc123', true, true, false, false],
+        ['https://artist.bandcamp.com/track/some-song', true, true, false, false],
+        ['https://artist.bandcamp.com/album/some-album', true, true, true, true],
+        ['https://artist.bandcamp.com', false, true, false, false],
+        ['https://artist.bandcamp.com/music', false, true, false, false],
+        ['https://artist.bandcamp.com/merch', false, true, false, false],
+        ['https://audiomack.com/song/roosh-williams/extraordinary', true, true, false, false],
+        ['https://audiomack.com/roosh-williams/song/extraordinary', true, true, false, false],
+        ['https://audiomack.com/album/flytunezcom/tha-tour-part-2-mixtape', true, true, true, true],
+        ['https://audiomack.com/flytunezcom/album/tha-tour-part-2-mixtape', true, true, true, true],
+        ['https://audiomack.com/song/roosh-williams', false, true, false, false],
+        ['https://audiomack.com/flytunezcom/playlist/summer', false, true, false, false],
+        ['https://audiomack.com/roosh-williams', false, true, false, false],
       ];
       const wrong = table.filter(([u, video, music, songs, playlist]) =>
         V.isVideoLink(u) !== video || V.isMusicLink(u) !== music || V.isSongListUrl(u) !== songs || PLs.isPlaylistUrl(u) !== playlist);
-      check('music links: SoundCloud tracks, sets and private links, YouTube Music songs, albums and curated lists read as they should; a profile tab is not a track', wrong.length === 0, wrong.map((r) => r[0]));
+      check('music links: SoundCloud tracks, sets and private links, YouTube Music songs, albums and curated lists, Bandcamp tracks and albums (an artist home page is no link) and Audiomack songs and albums read as they should; a profile tab is not a track', wrong.length === 0, wrong.map((r) => r[0]));
       check('a curated YouTube Music list is a playlist, an automatic mix is not', PLs.extractYouTubePlaylistUrl('https://music.youtube.com/watch?v=x&list=RDCLAK5uy_kAbC123') === 'https://www.youtube.com/playlist?list=RDCLAK5uy_kAbC123' && PLs.extractYouTubePlaylistUrl('https://www.youtube.com/watch?v=x&list=RDabc') === null);
     }
     check('jiosaavn: a song, another host and a YouTube watch link are not', !PLs.isPlaylistUrl('https://www.jiosaavn.com/song/leja-re/OQsEfQFVUXk') && !PLs.isPlaylistUrl('https://evil.test/album/a/b') && !PLs.isPlaylistUrl('https://www.youtube.com/watch?v=abc&list=PL1') && PLs.isPlaylistUrl('https://www.youtube.com/playlist?list=PL1'));
@@ -618,6 +647,10 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('pick: same height from a fresh page', R.pickSameOption(yt, `${yt.title} 720p.mp4`)?.height === 720);
   check('pick: audio only gets the audio option', R.pickSameOption(yt, `${yt.title}.m4a`)?.id === 'audio-140');
   check('pick: a height the page no longer has gives null', R.pickSameOption(yt, 'X 4320p.mp4') === null);
+  {
+    const two = { options: [{ id: 'w', height: 720, ext: 'webm', audioOnly: false }, { id: 'm', height: 720, ext: 'mp4', audioOnly: false }] };
+    check('pick: of two rows at one height the one in the saved file\'s container wins, so a refresh keeps its codec', R.pickSameOption(two, 'X 720p.mp4')?.id === 'm' && R.pickSameOption(two, 'X 720p.webm')?.id === 'w' && R.pickSameOption(two, 'X 720p.mkv')?.id === 'w');
+  }
   check('pick: no height (Instagram) takes the only plain video', R.pickSameOption(ig, 'Reel.mp4')?.id === '2');
   check('pick: .m4a on combined site picks its audio extraction option', R.pickSameOption(x, 'Post.m4a')?.extractAudio === true && R.pickSameOption(ig, 'Reel.m4a')?.extractAudio === true);
   check('pick: no height on a page of many qualities gives null', R.pickSameOption(yt, 'Clip.mp4') === null);
@@ -657,9 +690,41 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('card: says Video sites need an update for a refused video-site download', DC.downloadStatus(dl({})).lead === 'Video sites need an update');
   check('card: the button is Update, then Paste new link', DC.downloadActions(dl({})).map((a) => a.label).join() === 'Update,Paste new link');
   check('card: other sites keep Paste new link', DC.downloadActions(dl({ pageUrl: 'https://example.com/a' })).map((a) => a.label).join() === 'Paste new link');
-  // One you paused before the restart keeps that pause: the read's link leaves it paused, so it never flashes the error.
-  check('card: a wait that keeps your pause says Paused while the page is read again, and keeps its buttons',
-    DC.downloadStatus(dl({ keepsPause: true })).lead === 'Paused' && DC.downloadActions(dl({ keepsPause: true })).map((a) => a.label).join() === 'Update,Paste new link');
+  // One you paused before the restart (or Pause all, or Stop Maglev) keeps that pause: the read's link leaves it paused,
+  // so it never flashes an error no read has shown yet, and Resume takes the pause back.
+  const RK = await import('../utils/videoSiteRefresh.ts');
+  const kept = (code, id) => dl({ id, keepsPause: true, error: { code } });
+  const labels = (d) => DC.downloadActions(d).map((a) => a.label).join();
+  check('card: a wait that keeps your pause says Paused while its page is read again, with Resume first',
+    ['LINK_EXPIRED', 'LINK_REFUSED'].every((code) => DC.downloadStatus(kept(code, 'kept-' + code)).lead === 'Paused'
+      && labels(kept(code, 'kept-' + code)) === 'Resume,Update,Paste new link' && DC.downloadCaption(kept(code, 'kept-' + code)) === null));
+  // A read that keeps failing must not hide behind Paused for good: the real lead and its button show, Resume last.
+  const refusedRead = kept('LINK_REFUSED', 'kept-failed');
+  RK.noteRefreshFailed(refusedRead);
+  check('card: a kept pause whose read failed shows the refusal and Update, then Resume',
+    DC.downloadStatus(refusedRead).lead === 'Video sites need an update' && labels(refusedRead) === 'Update,Paste new link,Resume');
+  const expiredFailed = kept('LINK_EXPIRED', 'kept-expired-failed');
+  RK.noteRefreshFailed(expiredFailed);
+  check('card: a kept pause whose expired link found no new one says Link expired, and Paused again once a read worked',
+    DC.downloadStatus(expiredFailed).lead === 'Link expired · Update' && (RK.noteRefreshWorked(expiredFailed.id), DC.downloadStatus(expiredFailed).lead === 'Paused'));
+  check('card: a wait without a kept pause offers no Resume', !labels(dl({})).includes('Resume'));
+  // A failed read changes no snapshot, so the screens subscribe; a download that left its wait forgets its failed read.
+  {
+    let told = 0;
+    const off = RK.subscribeRefreshMarks(() => told++);
+    const v0 = RK.refreshMarksVersion();
+    const left = kept('LINK_REFUSED', 'kept-left');
+    RK.noteRefreshFailed(left);
+    RK.noteRefreshFailed(left);
+    const toldOnce = told === 1 && RK.refreshMarksVersion() === v0 + 1;
+    RK.forgetLeftWaits([{ id: 'kept-left', state: 'needs_link' }]);
+    const keptWhileWaiting = RK.refreshFailed('kept-left');
+    const toldBefore = told;
+    RK.forgetLeftWaits([{ id: 'kept-left', state: 'queued' }]);
+    off();
+    check('card: a failed read tells the screens once, and is forgotten when the download leaves its wait',
+      toldOnce && keptWhileWaiting && !RK.refreshFailed('kept-left') && told === toldBefore + 1 && DC.downloadStatus(left).lead === 'Paused');
+  }
 
   // ---- TikTok (issue 689): links signed for the read's cookies, a restart, and a pasted page
   // TikTok signs each video link for the `tt_chain_token` cookie its page set; fetched without it, the link gets 403.
@@ -677,6 +742,12 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
     // The same link given to a download that waits for it gets the same options, cookies included.
     && /call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, optsJson\) \}/.test(addBody)
     && /ReadCookies\.addTo\(opts, url\)\s*\n\s*return call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, Json\.toJson\(opts\)\)/.test(refreshBody));
+  // A plain add of the link a download waits for is you starting it (`start`), so a pause kept from before a restart
+  // doesn't hold it; Add to queue sends no `start`. A link given on its page (the app's read, a paste) never carries it.
+  check('relink: a plain add sends start with the link a download waits for; Add to queue and refreshDownloadUrl never do',
+    /val linkJson = if \(paused\) optsJson else Json\.toJson\(LinkedHashMap\(opts\)\.apply \{ put\("start", true\) \}\)\s*\n\s*giveWaitingLink\(c, waitingId, url, linkJson, paused, pausesBefore\)/.test(addBody)
+    && /val paused = opts\["paused"\] == true/.test(addBody)
+    && /opts\.remove\("start"\)[\s\S]*ReadCookies\.addTo\(opts, url\)\s*\n\s*return call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, Json\.toJson\(opts\)\)/.test(refreshBody));
   check('tiktok: the read notes each kept format\'s cookies by its link; the answer never carries them', /trim\(raw, position, cookies\)/.test(kt) && /val keepsCookies = ReadCookies\.noteRead\(cookies\)/.test(kt) && /!keepsCookies\) store\(context, read\.url, text\)/.test(kt)
     && !/"cookies"/.test(kt.slice(kt.indexOf('private val FORMAT_KEYS'), kt.indexOf('fun requestedVideoMissing'))));
   check('tiktok: the cookies stay in memory (no file, no preferences) and go to Rust as per-host Cookies',

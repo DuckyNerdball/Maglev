@@ -43,3 +43,5 @@ export { TextField } from './TextField';
 export type { TextFieldProps, TextFieldRef } from './TextField';
 export { MorphButton, useMorphSettle } from './MorphButton';
 export { useNarrowText } from './useNarrowText';
+export { useFocusRing } from './useFocusRing';
+export type { UseFocusRingOptions, FocusRingResult } from './useFocusRing';

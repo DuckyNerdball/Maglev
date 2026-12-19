@@ -199,32 +199,36 @@ impl Downloads {
     }
 
     pub fn pause(self: &Arc<Self>, id: &str) -> Result<(), EngineError> {
-        let s = self.state_of(id).ok_or_else(EngineError::not_found)?;
-        // A probing download, and one that governance paused, can be held by the user too (Pause all).
-        let can = match s {
-            State::Downloading | State::Queued | State::Resolving => true,
-            State::Paused(r) => r != PauseReason::User,
+        self.state_of(id).ok_or_else(EngineError::not_found)?;
+        let mut marked = false;
+        // What it is now and what the pause does to it are decided in one lock, so a link taken meanwhile can't leave a
+        // wait unmarked and the download running behind an Ok.
+        self.dispatch_if(id, None, None, |r, _| match r.state {
+            // Nothing runs while it waits for its link, so the pause is a saved mark (`resume_paused`): the link it
+            // takes next leaves it paused, as for one you paused before a restart. Pause all and Stop Maglev reach the
+            // rows waiting for their link this way, whose page the app reads again as soon as it opens.
             State::NeedsLink => {
-                // Nothing runs while it waits for its link, so the pause is a saved mark (`resume_paused`): the link it
-                // takes next leaves it paused, as for one you paused before a restart. Stop Maglev's pause owed from a
-                // stop that couldn't pause (no engine, or a pause refused) reaches this way the rows the restart sent to
-                // wait for their link, whose page the app reads again as soon as it opens.
-                if self.update(id, |r, _| r.state == State::NeedsLink && !std::mem::replace(&mut r.resume_paused, true)) == Some(true) {
-                    self.save();
-                }
-                return Ok(());
+                marked = !std::mem::replace(&mut r.resume_paused, true);
+                None
             }
-            _ => false,
-        };
-        if can {
-            // The hold ends and the pause begins in one lock, so nothing can find it queued in between.
-            self.dispatch_if(id, None, None, |r, _| {
-                r.start_paused = false;
-                r.allowed_anyway = false;
-                Some(Event::UserPause)
-            });
+            // A probing download, and one that governance paused, can be held by the user too (Pause all). The hold
+            // ends and the pause begins in the same lock, so nothing can find it queued in between.
+            State::Downloading | State::Queued | State::Resolving => Some(Self::user_pause(r)),
+            State::Paused(p) if p != PauseReason::User => Some(Self::user_pause(r)),
+            _ => None,
+        });
+        if marked {
+            self.save();
         }
         Ok(())
+    }
+
+    /// The user's pause of a download that runs, waits in the queue or is held by a rule: it ends a held start and an
+    /// earlier Resume anyway.
+    fn user_pause(r: &mut DlRecord) -> Event {
+        r.start_paused = false;
+        r.allowed_anyway = false;
+        Event::UserPause
     }
 
     /// "Resume anyway": exempt the download from the rule tags, then resume it.
@@ -241,6 +245,13 @@ impl Downloads {
     /// `held` when the resume admission held it as Storage full for room, so the app can say why it didn't start.
     pub fn resume(self: &Arc<Self>, id: &str) -> Result<Admitted, EngineError> {
         self.state_of(id).ok_or_else(EngineError::not_found)?;
+        // A wait for its link that keeps a pause (`resume_paused`, from Pause all, Stop Maglev or a pause before the
+        // restart that lost its link): Resume takes the mark away and saves that, so the link it takes next runs it.
+        // Nothing runs before that link. Under the lock `refresh_url` reads the mark in, so a link either finds it or not.
+        if self.update(id, |r, _| r.state == State::NeedsLink && std::mem::take(&mut r.resume_paused)) == Some(true) {
+            self.save();
+            return Ok(Admitted::GO);
+        }
         // A file already in the folder needs its answer first (`resolve_existing`); a resume must not skip it.
         if self.is_held(id) {
             return Ok(Admitted::GO);
@@ -556,7 +567,8 @@ impl Downloads {
                 // answer and wait again, so it starts over from 0 on it. A link that sent a real page keeps the bytes.
                 // Checked again under the lock that deletes the bytes: the wait must still hold this same link, unproven.
                 // A download you paused before the restart (`resume_paused`) starts over paused by you, unless this is
-                // the link added again as a plain Download (`start`).
+                // the link added again as a plain Download (`start`). Added again with Add to queue (`paused`), it
+                // starts over paused by you whether or not it was marked.
                 return self.start_over_with(id, Some((&bind, &reply)), Some((clean.as_str(), !opts.start)));
             }
             // The link and the step under one lock, and only while it still waits: a Start over or a Remove that came
@@ -657,7 +669,8 @@ impl Downloads {
     /// `same_link` set, by a wait for a link that holds bytes and still has that very link marked `unproven_whole`
     /// (all checked under the deleting lock; a wait that moved on meanwhile is `INVALID_STATE`). The probe that
     /// follows reads the file's facts again. With `same_link`'s flag set, a wait you had paused before the restart
-    /// (`resume_paused`) starts over paused by you instead, in the same step, so the page read never starts it.
+    /// (`resume_paused`) starts over paused by you instead, in the same step, so the page read never starts it. The
+    /// same link added again with Add to queue (the link's `paused`) always starts over paused by you: never a start.
     fn start_over_with(
         self: &Arc<Self>,
         id: &str,
@@ -672,6 +685,7 @@ impl Downloads {
         };
         let mut moved_on = false;
         let in_place = link.is_none();
+        let queued = link.is_some_and(|(bind, _)| bind.opts.paused);
         let stepped = self.dispatch_if(id, tag.as_deref(), None, |rec, live| {
             // With a new link (already probed): paused, or the same-link case of a wait with bytes held that is still
             // unproven on that link. On the link it has: only what `starts_over_in_place` allows. Checked here, since
@@ -713,7 +727,7 @@ impl Downloads {
                 }
             }
             moved_on = true;
-            if same_link.is_some_and(|(_, keep)| keep) && rec.resume_paused {
+            if same_link.is_some_and(|(_, keep)| (keep && rec.resume_paused) || queued) {
                 return Some(Event::UserStartOverBlocked(PauseReason::User));
             }
             Some(ev)

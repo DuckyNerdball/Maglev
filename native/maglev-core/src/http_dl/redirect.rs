@@ -19,8 +19,9 @@
 use std::fmt;
 
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, COOKIE, LOCATION, ORIGIN, PROXY_AUTHORIZATION};
-use reqwest::{Client, Method, Request, StatusCode, Url};
+use reqwest::{Method, Request, StatusCode, Url};
 
+use super::client::Client;
 use super::stream::fetch::{host_lower, pick_cookie};
 use tracing::info;
 
@@ -161,7 +162,10 @@ pub fn next_request(
 
 /// Sends `first` and follows its redirects by hand (see the module docs). The final response is the last hop's, so
 /// `Response::url()` is the last hop's link. With `picker.origin` set, a first try that ends in 400, 401 or 403 is
-/// repeated once with that `Origin`.
+/// repeated once with that `Origin`. A refusal is asked again over the other HTTP version (`Client::execute`) only on
+/// the try that has no `Origin` retry after it, so the two retries never stack: a refused request costs at most
+/// three requests (without `Origin`, with it, with it over the other version), and two without a picker `Origin`.
+/// So a host that serves only HTTP/2 and also refuses a foreign `Origin` fails after those three.
 pub async fn send_following(
     client: &Client,
     first: reqwest::RequestBuilder,
@@ -171,21 +175,28 @@ pub async fn send_following(
         (Some(o), Some(b)) => Some(b.header(ORIGIN, o.clone())),
         _ => None,
     };
-    let resp = follow(client, first, picker).await?;
-    if let Some(retry) = with_origin {
-        if matches!(resp.status().as_u16(), 400 | 401 | 403) {
-            info!("download request answered {} without Origin; one retry with it", resp.status().as_u16());
-            return follow(client, retry, picker).await;
-        }
+    let Some(retry) = with_origin else { return follow(client, first, picker, true).await };
+    let again = first.try_clone();
+    let resp = follow(client, first, picker, false).await?;
+    if matches!(resp.status().as_u16(), 400 | 401 | 403) {
+        info!("download request answered {} without Origin; one retry with it", resp.status().as_u16());
+        return follow(client, retry, picker, true).await;
+    }
+    // A refusal the `Origin` retry doesn't take (a Cloudflare 503 page) is sent once more with the switch on, so it
+    // still reaches the other HTTP version. Still at most three requests.
+    if let (true, Some(again)) = (crate::http_dl::client::refused(&resp), again) {
+        return follow(client, again, picker, true).await;
     }
     Ok(resp)
 }
 
-/// The redirect loop. A hop that dropped `Origin` and is answered 400 or 403 is sent once more with it.
+/// The redirect loop. A hop that dropped `Origin` and is answered 400 or 403 is sent once more with it. `switch`: a
+/// refusal may be asked again over the other HTTP version, on the last try of each hop only.
 async fn follow(
     client: &Client,
     first: reqwest::RequestBuilder,
     picker: &CookiePicker,
+    switch: bool,
 ) -> Result<reqwest::Response, SendError> {
     let mut req = first.build().map_err(SendError::Http)?;
     let mut hops = 0usize;
@@ -194,12 +205,12 @@ async fn follow(
     loop {
         // Kept for the next hop; the request itself is consumed by `execute`. Our requests have no body.
         let mut sent = copy_of(&req);
-        let mut resp = client.execute(req).await.map_err(SendError::Http)?;
+        let mut resp = client.execute_with(req, switch && alt.is_none()).await.map_err(SendError::Http)?;
         if let Some(a) = alt.take() {
             if matches!(resp.status().as_u16(), 400 | 403) {
                 info!("redirect to {} answered {} without Origin; one retry with it", host_lower(a.url().as_str()), resp.status().as_u16());
                 sent = copy_of(&a);
-                resp = client.execute(a).await.map_err(SendError::Http)?;
+                resp = client.execute_with(a, switch).await.map_err(SendError::Http)?;
             }
         }
         let location = resp.headers().get(LOCATION).and_then(|v| v.to_str().ok()).map(str::to_string);
@@ -700,5 +711,173 @@ mod wire {
         let client = build_client(None, LanScope::LanOrigin).unwrap();
         let resp = send_following(&client, client.get(format!("http://127.0.0.1:{pa}/f")), &picker(&[])).await.unwrap();
         assert_eq!(resp.status().as_u16(), 200);
+    }
+
+    /// A server on 127.0.0.1 answering each request with `handler(user_agent)`; the log keeps each request's agent.
+    async fn serve_by_agent(handler: impl Fn(&str) -> String + Send + Sync + 'static) -> (u16, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let log: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (log2, handler) = (log.clone(), Arc::new(handler));
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let (log, handler) = (log2.clone(), handler.clone());
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 2048];
+                    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match sock.read(&mut tmp).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                        }
+                    }
+                    let text = String::from_utf8_lossy(&buf).into_owned();
+                    let agent = text
+                        .lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            k.trim().eq_ignore_ascii_case("user-agent").then(|| v.trim().to_string())
+                        })
+                        .unwrap_or_default();
+                    log.lock().push(agent.clone());
+                    let _ = sock.write_all(handler(&agent).as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        (port, log)
+    }
+
+    /// Two plain-http clients that stand for the two protocols: the server tells them apart by their agent, `h1` or
+    /// `h2`. The real ones differ only in ALPN, which a plain-http test server can't see.
+    fn two_protocols() -> Client {
+        Client::build_any_scheme(|p| {
+            let agent = if p == crate::http_dl::client::Proto::H1 { "h1" } else { "h2" };
+            reqwest::Client::builder().user_agent(agent).build().map_err(|e| e.to_string())
+        })
+        .unwrap()
+    }
+
+    const CF_BLOCK: &str = "HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\nCF-Ray: 8f00-AMS\r\nContent-Type: text/html\r\nContent-Length: 9\r\nConnection: close\r\n\r\n<p>no</p>";
+
+    async fn get_once(client: &Client, port: u16) -> (u16, String) {
+        let resp = send_following(client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &picker(&[])).await.unwrap();
+        (resp.status().as_u16(), resp.text().await.unwrap())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_host_that_refuses_http11_is_asked_again_over_http2_and_remembered() {
+        // A CDN that answers 403 to every HTTP/1.1 request and serves HTTP/2.
+        let (port, log) = serve_by_agent(|a| if a == "h2" { ok("video") } else { CF_BLOCK.to_string() }).await;
+        let client = two_protocols();
+        assert_eq!(get_once(&client, port).await, (200, "video".to_string()));
+        assert_eq!(*log.lock(), ["h1", "h2"]);
+        // The host is remembered: the next request, and a part's own client, start over HTTP/2.
+        assert_eq!(get_once(&client, port).await, (200, "video".to_string()));
+        assert_eq!(get_once(&client.fresh().unwrap(), port).await, (200, "video".to_string()));
+        assert_eq!(*log.lock(), ["h1", "h2", "h2", "h2"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_host_that_refuses_http2_goes_back_to_http11() {
+        // First the host serves only HTTP/2, then (another CDN node, say) only HTTP/1.1, like a Cloudflare site that
+        // blocks an HTTP/2 client that isn't a browser.
+        let h2_only = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let flag = h2_only.clone();
+        let (port, log) = serve_by_agent(move |a| {
+            let wanted = if flag.load(Ordering::SeqCst) { "h2" } else { "h1" };
+            if a == wanted { ok("video") } else { CF_BLOCK.to_string() }
+        })
+        .await;
+        let client = two_protocols();
+        assert_eq!(get_once(&client, port).await.0, 200);
+        h2_only.store(false, Ordering::SeqCst);
+        assert_eq!(get_once(&client, port).await.0, 200);
+        assert_eq!(get_once(&client, port).await.0, 200);
+        assert_eq!(*log.lock(), ["h1", "h2", "h2", "h1", "h1"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refusal_over_both_protocols_stands_and_nothing_is_remembered() {
+        let (port, log) = serve_by_agent(|_| redirect_to("403 Forbidden", "/")).await;
+        let client = two_protocols();
+        assert_eq!(get_once(&client, port).await.0, 403);
+        assert_eq!(get_once(&client, port).await.0, 403);
+        assert_eq!(*log.lock(), ["h1", "h2", "h1", "h2"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_missing_file_or_a_busy_server_is_not_asked_again_over_the_other_protocol() {
+        let (port, log) = serve_by_agent(|_| redirect_to("404 Not Found", "/")).await;
+        let client = two_protocols();
+        assert_eq!(get_once(&client, port).await.0, 404);
+        assert_eq!(*log.lock(), ["h1"]);
+        let busy = "HTTP/1.1 429 Too Many Requests\r\nServer: cloudflare\r\nContent-Type: text/html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (port, log) = serve_by_agent(move |_| busy.to_string()).await;
+        assert_eq!(get_once(&client, port).await.0, 429);
+        assert_eq!(*log.lock(), ["h1"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn plain_http_is_never_asked_again_over_the_other_protocol() {
+        // The real clients: plain http never offers HTTP/2, so asking again would only repeat the request.
+        let (port, log) = serve_by_agent(|_| redirect_to("403 Forbidden", "/")).await;
+        let client = Client::build(|p| {
+            let agent = if p == crate::http_dl::client::Proto::H1 { "h1" } else { "h2" };
+            reqwest::Client::builder().user_agent(agent).build().map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(get_once(&client, port).await.0, 403);
+        assert_eq!(*log.lock(), ["h1"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_origin_retry_and_the_protocol_retry_never_stack() {
+        // A refusal with an `Origin` retry to come: no origin over HTTP/1.1, then with it, then with it over HTTP/2.
+        let (port, log) = serve_by_agent(|_| redirect_to("403 Forbidden", "/")).await;
+        let client = two_protocols();
+        let p = picker(&[]).with_origin(Some("https://page.test"));
+        let resp = send_following(&client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &p).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 403);
+        assert_eq!(*log.lock(), ["h1", "h1", "h2"]);
+        // A host that needs HTTP/2 still gets there, on the try with `Origin`, and is remembered.
+        let (port, log) = serve_by_agent(|a| if a == "h2" { ok("video") } else { CF_BLOCK.to_string() }).await;
+        let resp = send_following(&client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &p).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 200);
+        let resp = send_following(&client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &p).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 200);
+        assert_eq!(*log.lock(), ["h1", "h1", "h2", "h2"]);
+        // A Cloudflare 503 page is no case for `Origin`: the same request goes once more with the switch on.
+        let cf503 = "HTTP/1.1 503 Service Unavailable\r\nServer: cloudflare\r\nContent-Type: text/html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (port, log) = serve_by_agent(move |a| if a == "h2" { ok("video") } else { cf503.to_string() }).await;
+        let resp = send_following(&client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &p).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 200);
+        assert_eq!(*log.lock(), ["h1", "h1", "h2"]);
+    }
+
+    #[test]
+    fn a_cloudflare_error_page_counts_as_a_refusal_and_a_plain_503_does_not() {
+        use crate::http_dl::client::refused_by;
+        use reqwest::header::{HeaderMap, HeaderValue};
+        let hm = |pairs: &[(&'static str, &'static str)]| {
+            let mut m = HeaderMap::new();
+            for (k, v) in pairs {
+                m.insert(*k, HeaderValue::from_static(v));
+            }
+            m
+        };
+        let cf_html = hm(&[("server", "cloudflare"), ("content-type", "text/html; charset=UTF-8")]);
+        assert!(refused_by(403, &HeaderMap::new()));
+        assert!(refused_by(503, &cf_html));
+        // Cloudflare puts CF-Ray on every answer it passes on: the site's own overload page is not a refusal.
+        assert!(!refused_by(503, &hm(&[("cf-ray", "8f00-AMS"), ("content-type", "text/html")])), "the site's own page");
+        let later = hm(&[("server", "cloudflare"), ("content-type", "text/html"), ("retry-after", "30")]);
+        assert!(!refused_by(503, &later), "asks to come back later");
+        assert!(!refused_by(503, &hm(&[("content-type", "text/html")])), "not Cloudflare");
+        assert!(!refused_by(503, &hm(&[("server", "cloudflare"), ("content-type", "video/mp2t")])), "not a page");
+        for s in [200, 206, 400, 404, 410, 416, 429] {
+            assert!(!refused_by(s, &cf_html), "{s}");
+        }
     }
 }

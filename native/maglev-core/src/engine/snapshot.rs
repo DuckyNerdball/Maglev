@@ -336,11 +336,16 @@ impl MaglevEngine {
                 out.push(self.moving_snapshot(&id, m, &e));
             }
         }
+        // Let go of the torrent metadata before reading the link downloads: their list lock is held while a pause
+        // writes a resume file or a finish renames the file, and waiting for it here would hold up the governance
+        // pass and every other call that needs `meta`.
+        drop(meta);
         out.sort_by(|a, b| a.added_at.cmp(&b.added_at).then_with(|| a.id.cmp(&b.id)));
+        let downloads = self.downloads.snapshots();
         Ok(serde_json::json!({
             "torrents": out,
             "streaming": stream_active(),
-            "downloads": self.downloads.snapshots(),
+            "downloads": downloads,
             "debrid_jobs": debrid_jobs,
             "debrid_accounts": debrid_accounts,
         }))

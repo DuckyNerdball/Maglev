@@ -57,12 +57,13 @@ code { font: 0.9em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; colo
 @supports (backdrop-filter: blur(1px)) { .top { background: rgb(5 7 10 / 0.8); backdrop-filter: blur(10px); } }
 /* A minimum, not a fixed height: at a large text size the links wrap to a second row instead of overlapping or leaving the page. */
 .top-in { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 60px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-right: auto; color: var(--text); text-decoration: none; }
+.brand { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; min-height: 44px; margin-right: auto; color: var(--text); text-decoration: none; }
 .brand img { width: 40px; height: auto; image-rendering: pixelated; }
 .word { font-family: 'Silkscreen', var(--sans); font-size: 18px; letter-spacing: 0.02em; text-transform: uppercase; line-height: 1; }
 .top nav a, .top .gh, .menu summary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 10px; color: var(--copy); text-decoration: none; font-size: 0.9375rem; border-radius: 10px; }
 .top nav a:hover, .top .gh:hover, .menu summary:hover { color: var(--text); background: var(--card); }
 .top nav a[aria-current="page"] { color: var(--text); }
+.top .gh { flex-shrink: 0; }
 .top .gh span { display: none; }
 .links { display: none; align-items: center; gap: 2px; }
 .menu { position: static; }
@@ -70,7 +71,7 @@ code { font: 0.9em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; colo
 .menu .faq summary::-webkit-details-marker { display: none; }
 .menu summary { font-weight: 700; color: var(--text); }
 .menu[open] summary { color: var(--text); background: var(--card); }
-.menu nav { position: absolute; right: var(--gutter); top: calc(100% + 8px); display: grid; min-width: 200px; padding: 6px; background: var(--card); border: 1px solid var(--hairline); border-radius: 12px; }
+.menu nav { position: absolute; right: var(--gutter); top: calc(100% + 8px); display: grid; min-width: 200px; max-width: calc(100vw - 2 * var(--gutter)); padding: 6px; background: var(--card); border: 1px solid var(--hairline); border-radius: 12px; }
 .menu nav a { justify-content: flex-start; }
 /* The maker's site: its own button on wide screens, the last menu item below that. */
 /* Dither: a 4x4 Bayer pattern in 2px dots, masked over the lime token. Rest shows 4/16 of the dots, hover 8/16
@@ -102,13 +103,15 @@ code { font: 0.9em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; colo
 .plate { display: inline-flex; align-items: center; gap: 8px; background: var(--void); color: var(--text); }
 .strip .plate { padding: 4px 12px; border-radius: 6px; }
 /* Compact primary: 40px to the eye, 44px to the finger. */
-.btn.dl { position: relative; min-height: 40px; padding: 0 14px; margin-left: 6px; gap: 8px; font-size: 0.875rem; border-radius: 10px; }
+.btn.dl { position: relative; flex-shrink: 0; min-height: 40px; padding: 0 14px; margin-left: 6px; gap: 8px; font-size: 0.875rem; border-radius: 10px; }
 .btn.dl::before { content: ''; position: absolute; inset: -2px 0; }
 .btn.dl .px { width: 20px; height: 20px; }
 @media (max-width: 359px) { .top .gh { display: none; } }
 /* The wordmark leaves the screen but stays the link's name: the mark beside it has an empty alt. */
 @media (max-width: 519px) { .top .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
-@media (min-width: 820px) {
+/* In em, not px, so it follows the browser text size: at a large size the links fold into the menu instead of
+   wrapping the sticky header onto more rows. 51.25em is 820px at the default 16px. */
+@media (min-width: 51.25em) {
   .links { display: flex; }
   .menu { display: none; }
   .top .gh span { display: inline; }

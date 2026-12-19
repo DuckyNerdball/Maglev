@@ -173,6 +173,8 @@ export const OPTIONS_COPY = {
   updated: 'Updated. Tap Download again.',
   video: 'Video',
   audio: 'Audio',
+  /** Under a quality row whose picture this phone has no decoder for. */
+  wontPlay: "This phone's player can't play this format.",
   youllGet: "You'll get",
   saves: 'Save as',
   sound: 'Sound',

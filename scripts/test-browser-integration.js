@@ -69,7 +69,7 @@ check('copy follows the agreed copy', /clearSiteRow: "Clear this site's data"/.t
 
 // ---- motion and accessibility ----
 const swipeTabs = read('components/browser/AddressSwipe.tsx');
-check('AddressSwipe: slide uses motion.duration.base and is instant under reduce motion', /useReduceMotion\(\)/.test(swipeTabs) && /reduceMotion \? 0 : motion\.duration\.base/.test(swipeTabs) && !/SLIDE_MS/.test(swipeTabs));
+check('AddressSwipe: slide and settle use useMotion ease-out timing and skip motion under reduce motion', /useMotion\(\)/.test(swipeTabs) && /withTiming\(0, \{ duration: base, easing \}\)/.test(swipeTabs) && !/withSpring/.test(swipeTabs) && !/SLIDE_MS/.test(swipeTabs));
 const swipeRow = read('components/transfers/SwipeRow.tsx');
 check('SwipeRow: the hidden panels are out of the accessibility tree', /importantForAccessibility="no-hide-descendants" accessibilityElementsHidden/.test(swipeRow));
 check('the cards expose Pause/Resume and Remove as accessibility actions', /name: action\.kind/.test(read('components/transfers/DownloadCard.tsx')) && /name: "remove"/.test(read('components/TransferCard.tsx')) && /name: 'remove'/.test(read('components/transfers/DownloadCard.tsx')));

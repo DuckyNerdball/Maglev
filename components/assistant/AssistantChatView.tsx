@@ -3,6 +3,7 @@ import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type, touch } from '../../constants/theme';
+import { haptic } from '../../constants/haptics';
 import type { TokenKey } from '../../utils/assistant/glossary';
 import type { AssistantChat, ChatGate, ChatItem, ScreenTarget } from '../../utils/assistant/runtime';
 import { modelChipText, shouldAutoOpenCapabilities, tokensLine, workingLabel } from '../../utils/assistant/chatView';
@@ -142,7 +143,10 @@ export function AssistantChatView({ chat, onOpenSettings, onChooseFiles, onOpenT
       </PressableScale>
       {items.length > 0 ? (
         <PressableScale
-          onPress={() => setConfirmClear(true)}
+          onPress={() => {
+            haptic('warn');
+            setConfirmClear(true);
+          }}
           style={styles.clear}
           accessibilityRole="button"
           accessibilityLabel="Clear chat"

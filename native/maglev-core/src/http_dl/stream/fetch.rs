@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, COOKIE, ORIGIN, RANGE, REFERER, RETRY_AFTER, USER_AGENT};
-use reqwest::Client;
+use crate::http_dl::client::Client;
 
 use super::{StreamError, MAX_PLAYLIST_BYTES};
 use crate::http_dl::redirect::{send_following, CookiePicker, SendError};
