@@ -967,9 +967,14 @@ async function main() {
       let fakeZone = 'America/Los_Angeles';
       let fakeOffset = 420; // UTC-7 (PDT)
       let throwZone = false;
+      const origNow = Date.now;
+      let wall = origNow();
+      let zoneReads = 0;
       try {
+        Date.now = () => wall;
         Date.prototype.getTimezoneOffset = () => fakeOffset;
         Intl.DateTimeFormat = function (...args) {
+          zoneReads++;
           if (throwZone) throw new Error('Intl unavailable');
           const inst = new origDTF(...args);
           return new Proxy(inst, {
@@ -990,9 +995,14 @@ async function main() {
         clear();
         await st.commitPlan({ gen: st.gen(), now: NOW, finished: [row('tzdef-1', at(2026, 11, 2, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
         const warmHit = !queries.some((q) => q.sql.includes('FROM stats_milestones'));
+        // Warm commits within a minute reuse the zone name instead of building an Intl.DateTimeFormat each time
+        const readsBefore = zoneReads;
+        for (let i = 0; i < 5; i++) await st.commitPlan({ gen: st.gen(), now: NOW, finished: [row('tzdef-r' + i, at(2026, 11, 2, 13) + i, { format: '1080p', via: 'link' })], days: [], baseline: {} });
+        const zoneReadOnce = zoneReads === readsBefore;
 
-        // Same offset (420), DIFFERENT IANA zone (America/Phoenix) -> must invalidate cache
+        // Same offset (420), DIFFERENT IANA zone (America/Phoenix) -> invalidates the cache once the zone is read again (within a minute)
         fakeZone = 'America/Phoenix';
+        wall += 60_000;
         clear();
         await st.commitPlan({ gen: st.gen(), now: NOW, finished: [row('tzdef-2', at(2026, 11, 3, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
         const sameOffsetInvalidated = queries.some((q) => q.sql.includes('FROM stats_milestones'));
@@ -1005,18 +1015,20 @@ async function main() {
 
         // Intl unavailable -> must skip warm cache safely
         throwZone = true;
+        wall += 60_000;
         clear();
         await st.commitPlan({ gen: st.gen(), now: NOW, finished: [row('tzdef-4', at(2026, 11, 5, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
         const noIntlInvalidated = queries.some((q) => q.sql.includes('FROM stats_milestones'));
 
         check(
           'milestone cache: tz undefined tracks IANA zone id, DST offset, and missing Intl',
-          warmHit && sameOffsetInvalidated && dstInvalidated && noIntlInvalidated,
-          JSON.stringify({ warmHit, sameOffsetInvalidated, dstInvalidated, noIntlInvalidated }),
+          warmHit && zoneReadOnce && sameOffsetInvalidated && dstInvalidated && noIntlInvalidated,
+          JSON.stringify({ warmHit, zoneReadOnce, sameOffsetInvalidated, dstInvalidated, noIntlInvalidated }),
         );
       } finally {
         Intl.DateTimeFormat = origDTF;
         Date.prototype.getTimezoneOffset = origGetOffset;
+        Date.now = origNow;
       }
     }
 

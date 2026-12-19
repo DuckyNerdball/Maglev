@@ -158,19 +158,29 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
 
   let milestoneCache: MilestoneCache | null = null;
   const effectiveTz = (nowMs: number, tz?: number): number => (typeof tz === 'number' ? tz : -new Date(nowMs).getTimezoneOffset());
-  const resolveTzId = (tz?: number): string | null => {
+  // Building an Intl.DateTimeFormat to read the zone name is slow on Hermes, so the name is read at most once a minute
+  // (wall clock), and at once when the offset moves. A zone switch that keeps the offset is seen within that minute.
+  const ZONE_READ_MS = 60_000;
+  let zoneRead: { atMs: number; offset: number; id: string | null } | null = null;
+  const resolveTzId = (nowMs: number, tz?: number): string | null => {
     if (tz !== undefined) return null;
+    const offset = effectiveTz(nowMs);
+    const wall = Date.now();
+    if (zoneRead && zoneRead.offset === offset && wall >= zoneRead.atMs && wall - zoneRead.atMs < ZONE_READ_MS) return zoneRead.id;
+    let id: string | null;
     try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+      id = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
     } catch {
-      return null;
+      id = null;
     }
+    zoneRead = { atMs: wall, offset, id };
+    return id;
   };
   const tzMatches = (cache: MilestoneCache, nowMs: number, tz?: number): boolean => {
     if (cache.tz !== tz) return false;
     if (cache.tzOffset !== effectiveTz(nowMs, tz)) return false;
     if (tz === undefined) {
-      const currentTzId = resolveTzId(tz);
+      const currentTzId = resolveTzId(nowMs, tz);
       if (currentTzId === null || cache.tzId !== currentTzId) return false;
     }
     return true;
@@ -179,7 +189,7 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
   /** Cold-start check: reads only what unstamped milestones need, using ordered/aggregated queries, and returns the cache snapshot to commit after tx succeeds. */
   async function stampMilestonesIn(t: StatsDb, nowSec: number, tz?: number): Promise<{ count: number; nextCache: MilestoneCache }> {
     const tzOffset = effectiveTz(nowSec * 1000, tz);
-    const tzId = resolveTzId(tz);
+    const tzId = resolveTzId(nowSec * 1000, tz);
     const stamped = new Set((await t.all<{ key: string }>('SELECT key FROM stats_milestones')).map((r) => String(r.key)));
     const todo = MILESTONE_KEYS.filter((k) => !stamped.has(k));
     if (todo.length === 0) {
