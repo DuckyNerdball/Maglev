@@ -448,7 +448,21 @@ class MaglevEngineModule : Module() {
             io(promise) { EngineHost.call { NativeCore.nativeRecheck(id, true) } }
         }
         AsyncFunction("pauseAll") { promise: Promise ->
+            // Counted on this thread: queued on the engine thread it would wait behind a Start all that is still going.
+            EngineHost.pauseAllRequested()
             engine(promise) { EngineHost.pauseAll() }
+        }
+        // Start all on the Not started group, one call so a Pause all from anywhere stops it between two rows.
+        // A call retried after an engine restart is handed the count of the first tap, so a Pause all made during the
+        // restart still stops it.
+        AsyncFunction("startQueued") { rows: List<Map<String, Any?>>, firstTapPauses: Double?, promise: Promise ->
+            val pausesBefore = firstTapPauses?.toLong() ?: EngineHost.pauseAllsSoFar()
+            engine(promise) { EngineHost.startQueued(rows, pausesBefore) }
+        }
+        // Not queued behind a running Start all: a removal made while it walks its rows must reach its next row.
+        AsyncFunction("setLeaving") { keys: List<String>, on: Boolean, promise: Promise ->
+            EngineHost.setLeaving(keys, on)
+            promise.resolve(null)
         }
         AsyncFunction("resumeAll") { promise: Promise ->
             engine(promise) { EngineHost.resumeAll() }
@@ -631,8 +645,11 @@ class MaglevEngineModule : Module() {
         AsyncFunction("getStorageStatus") { promise: Promise ->
             engine(promise) { EngineHost.storageStatus() }
         }
-        AsyncFunction("getFreeSpace") { promise: Promise ->
-            io(promise) { EngineHost.freeSpace() }
+        AsyncFunction("folderWritable") { path: String, promise: Promise ->
+            io(promise) { EngineHost.folderWritable(path) }
+        }
+        AsyncFunction("getFreeSpace") { folder: String?, promise: Promise ->
+            io(promise) { EngineHost.freeSpace(folder) }
         }
         AsyncFunction("openFile") { id: String, fileIndex: Int, promise: Promise ->
             engine(promise) { EngineHost.openFile(id, fileIndex) }
@@ -1222,6 +1239,12 @@ class MaglevEngineModule : Module() {
 
         AsyncFunction("videoWorkList") { promise: Promise ->
             videoWork(promise) { com.maglev.engine.videosites.VideoWork.list(it) }
+        }
+
+        // Resume on a queue or job that Stop Maglev left paused: video work carries on (Resume all does the same).
+        // A row's Resume passes its id and carries on that one only; no id carries on every held item.
+        AsyncFunction("videoWorkResume") { id: String?, promise: Promise ->
+            videoWork(promise) { com.maglev.engine.videosites.VideoWork.resumeHeld(it, id) }
         }
 
         AsyncFunction("videoWorkDismiss") { id: String, promise: Promise ->

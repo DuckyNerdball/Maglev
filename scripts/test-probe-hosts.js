@@ -23,6 +23,8 @@ async function main() {
     'https://8.8.8.8/x.mp4',
     'https://user:pw@cdn.test/x.mp4',
     'http://[2606:4700::1111]/x',
+    // A Tailscale name is not home by name: Funnel serves it publicly. The tailnet addresses are home.
+    'http://nas.tail1234.ts.net/x',
   ];
   for (const url of allowed) {
     check(`probes ${url}`, isProbeable(url) === true);

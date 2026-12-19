@@ -294,7 +294,7 @@ export default function SearchScreen() {
     if (r.directUrl) return r.directUrl;
     const hit = resolvedMagnets.current.get(r.infoHash);
     if (hit) return hit;
-    const ready = await resolveResult(r, signal);
+    const ready = await resolveResult(r, signal, undefined, getSearchPrefs().mirrorOverride);
     resolvedMagnets.current.set(r.infoHash, ready.magnet);
     return ready.magnet;
   }, []);
@@ -335,7 +335,7 @@ export default function SearchScreen() {
       try {
         // Some sources only show the magnet on a detail page: read it now.
         const cached = r.magnet ? undefined : resolvedMagnets.current.get(r.infoHash);
-        const ready = cached ? { ...r, magnet: cached } : await resolveResult(r, wait.signal);
+        const ready = cached ? { ...r, magnet: cached } : await resolveResult(r, wait.signal, undefined, getSearchPrefs().mirrorOverride);
         if (!r.magnet && !cached && ready.magnet) resolvedMagnets.current.set(r.infoHash, ready.magnet);
         // Reading the link can take seconds: someone who has moved on doesn't get a screen over the one they are on.
         if (!tabFocusedRef.current || leaving()) return;

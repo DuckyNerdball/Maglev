@@ -61,7 +61,7 @@ export interface SearchProvider {
    * For sources whose list page has no magnet (rows come back with `magnet: ''` and a stand-in `infoHash`):
    * fetch the real magnet and info hash when the user adds the result. Use resolveResult() to call it.
    */
-  resolveMagnet?(result: SearchResult, signal: AbortSignal): Promise<{ magnet: string; infoHash: string }>;
+  resolveMagnet?(result: SearchResult, signal: AbortSignal, userBase?: string): Promise<{ magnet: string; infoHash: string }>;
 }
 
 /** Context handed to the pure parse() functions. */

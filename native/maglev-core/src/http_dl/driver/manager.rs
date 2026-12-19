@@ -129,7 +129,11 @@ impl Downloads {
                     rec.state = st;
                     rec.paused_tag = Some("user".to_string());
                 }
-                rec.start_paused = false;
+                // An item whose first check failed keeps the hold: its next check, from auto-retry or Try again, must
+                // still end paused.
+                if !matches!(rec.state, State::Error(_)) {
+                    rec.start_paused = false;
+                }
             }
             // Older builds saved the query of the final link.
             rec.final_url = rec.final_url.as_deref().map(safe_url);
@@ -144,11 +148,14 @@ impl Downloads {
             // still downloading does, like any other link (a video-site read's pair waits as `LINK_EXPIRED`).
             // A download already waiting as an expired link (a resume got a web page back) keeps that error: the
             // link is what failed, not a sign in the restart lost.
+            // One you paused (Stop Maglev pauses everything the same way) keeps that pause through the wait: a
+            // video-site read's link is read again as soon as the app opens, and without the mark the fresh link would
+            // start it by itself. A debrid link, a browser link with cookies and a read's link are all the same here.
             let expired = rec.state == State::NeedsLink && rec.error.as_ref().is_some_and(|e| e.code == "LINK_EXPIRED");
             if rec.needs_login && !expired && !(rec.mux_needed && rec.state == State::Verifying) {
                 let (st, _) = step(rec.state, Event::SecretsLost);
                 if st == State::NeedsLink {
-                    if rec.secret_link && rec.state == State::Paused(PauseReason::User) {
+                    if rec.state == State::Paused(PauseReason::User) {
                         rec.resume_paused = true;
                     }
                     rec.state = st;

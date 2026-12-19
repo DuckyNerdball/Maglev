@@ -7,17 +7,17 @@ import { useEngineActions, useEngineState } from '../context/EngineContext';
 import { useSettings } from '../context/SettingsContext';
 import { ThemeColors, radius, spacing, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
-import { audioCopy, empty, mobileDataLine, notices, photoCopy, videoReadErrorTitle } from '../constants/copy';
+import { audioCopy, empty, mobileDataLine, notices, photoCopy, queueCopy, videoReadErrorTitle } from '../constants/copy';
 import { hostOf } from '../utils/browserUrl';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Banner, Button, EmptyBlock, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
 import { useKeyboardInset } from '../components/assistant/useKeyboardInset';
 import { Checkbox } from '../components/detail/Checkbox';
 import { ChipGroup } from '../components/settings/SettingsParts';
-import { pickFolderForThisDownload } from '../utils/downloadFolder';
-import { buildSavePreview } from '../utils/sortDestination';
+import { saveOptions } from '../utils/saveChoice';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
-import { SaveToRow } from '../components/add/SaveToRow';
+import { SaveToCard } from '../components/add/SaveToCard';
+import { useSaveTo } from '../components/add/useSaveTo';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
 import { effectiveLanguages } from '../utils/subtitles/prefs';
@@ -30,6 +30,7 @@ import { NextTimeQuestion, SignInErrorBlock, useNextTimeQuestion } from '../comp
 import { isSignInCode, openSignInTab, startFailureText, takeSignedInBack } from '../utils/signIn';
 import { signInCopy } from '../constants/copy';
 import { duplicateNotice } from '../utils/duplicateNotice';
+import { queuedNotice } from '../utils/queueNotice';
 import {
   OPTIONS_COPY as C, activeModeOf, allQueueQuality, answerIsFresh, containerName, modeChoices, modeOptions, msLeftOfReadLimit, msUntilStale, mp3RowLabel, optionKey, splitSubtitles,
   subtitleSummary, youllGet, type DownloadMode,
@@ -124,7 +125,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
-  const { defaultStoragePath, storageStatus, onMeteredNetwork } = useEngineState();
+  const { onMeteredNetwork } = useEngineState();
   const { probeStream, startDownload, showNotice, restartEngine } = useEngineActions();
   const { settings } = useSettings();
   // The Video sites defaults are where this screen starts; every change below is for this download only.
@@ -159,11 +160,11 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const [subLangs, setSubLangs] = useState<string[]>([]);
   const [langOpen, setLangOpen] = useState(false);
   const [subsOpen, setSubsOpen] = useState(false);
-  const [folderLabel, setFolderLabel] = useState<string | null>(null);
-  const [folderPath, setFolderPath] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [addStopped, setAddStopped] = useState(false);
+  /** The last tap was Add to queue: that button shows the wait, and "Start the engine" tries the same add again. */
+  const [queuedAdd, setQueuedAdd] = useState(false);
   // A read again behind the open form: `checking` while it runs, `updated` when Download asked for it and it landed.
   const [refresh, setRefresh] = useState<'checking' | null>(null);
   // Your account: what the last read said, whether the Your account row shows, and the person's pick for this screen.
@@ -184,6 +185,8 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   // Download was tapped while the answer was being checked again: it starts by itself when the new answer is in, so a
   // tap is never lost and never runs on links the check is about to replace.
   const startAfterReadRef = useRef(false);
+  // Whether the tap that waited for a fresh read was Add to queue, so the download that follows it is queued too.
+  const queuedAfterReadRef = useRef(false);
   const [startAfterRead, setStartAfterRead] = useState(false);
   const [startTick, setStartTick] = useState(0);
   // Read when an answer lands: a re-read must not undo what you typed or ignore your subtitle languages, and the
@@ -228,6 +231,14 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const photoPicks = photos.length === 1 && activeMode === 'photo' ? photos : photos.filter((p) => !itemOff.includes(p.position));
   const videoPicks = activeMode === 'all' ? videoItems.filter((v) => !itemOff.includes(v.position)) : [];
   const itemCount = photoPicks.length + videoPicks.length;
+  // Where this download goes. A single file sends sort, type and folder; several photos or videos go through a queue,
+  // which can only name a folder (`save.queue()`).
+  const queueActive = itemMode && !(activeMode === 'photo' && photos.length === 1);
+  const typeFolderNames = settings.storage.sortByType.folders;
+  const save = useSaveTo({
+    detectedFolder: settings.storage.sortByType.enabled ? (activeMode === 'audio' ? typeFolderNames.music : activeMode === 'photo' ? typeFolderNames.images : typeFolderNames.videos) : null,
+    folderOnly: queueActive,
+  });
   const audioRow = displayed.find((o) => o.audioOnly) ?? null;
   const videoRows = displayed.filter((o) => !o.audioOnly);
   // Audio: every sound-only file the site offers becomes a ladder of rungs; a site with none (the sound is taken out of
@@ -256,7 +267,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const activeTier: SoundQuality = tier ?? defaultSoundQuality(picked, info?.audioOptions ?? []);
   const track = info?.audioTracks.find((t) => t.key === info.trackKey) ?? null;
   // A photo's size is not known before it downloads, so Photo has no space check here (the engine still has its own).
-  const space = useDownloadAdmission(itemMode ? null : (picked?.estBytes ?? null), phase === 'open', { estimate: true });
+  const space = useDownloadAdmission(itemMode ? null : (picked?.estBytes ?? null), phase === 'open', { estimate: true, folder: save.target.folder });
   const { doesntFit } = space;
 
   /**
@@ -467,29 +478,6 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const toggleSubtitle = (language: string, on: boolean) =>
     setSubLangs((l) => (on ? (l.includes(language) ? l : [...l, language]) : l.filter((x) => x !== language)));
 
-  const changeFolder = async () => {
-    haptic('tap');
-    try {
-      const res = await pickFolderForThisDownload(() => maglevEngine.pickFolder());
-      if (res.kind === 'cancelled') return;
-      if (res.kind === 'unsupported') {
-        setAddError(notices.inline.folderNotDirect);
-        return;
-      }
-      setFolderPath(res.path);
-      setFolderLabel(res.label);
-    } catch {
-      setAddError(notices.inline.folderPickerFailed);
-    }
-  };
-
-  // Back to the default folder: the label and the path go together, so sorting and its note return as well.
-  const clearFolder = () => {
-    haptic('tap');
-    setFolderPath(null);
-    setFolderLabel(null);
-  };
-
   const nameProblem = baseNameProblem(baseName);
   // Save subtitles is on but no language is picked: nothing would be saved, so Download waits and says why.
   const needsLanguage = activeMode === 'video' && subsOn && (info?.subtitles.length ?? 0) > 0 && subLangs.length === 0;
@@ -504,13 +492,13 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const downloadItems = async () => {
     if (!info || itemCount === 0) return;
     const base = sanitizeFileName(baseName.trim()) || photoCopy.label;
-    const folder = folderPath ? { folder: folderPath } : {};
     const all = activeMode === 'all';
     if (!all && photos.length === 1) {
       const p = photoPicks[0];
-      const res = await startDownload(p.url, { pageUrl: photoPage(url, p.position, photos.length), fromRead: true, name: `${base}.${p.ext}`, ...folder, ...statsOption({ via: 'video', format: photoFormatOf(`x.${p.ext}`) ?? undefined, ...(privateOpen ? { noSite: true } : {}) }) });
+      const res = await startDownload(p.url, { pageUrl: photoPage(url, p.position, photos.length), fromRead: true, name: `${base}.${p.ext}`, ...saveOptions(save.target), ...statsOption({ via: 'video', format: photoFormatOf(`x.${p.ext}`) ?? undefined, ...(privateOpen ? { noSite: true } : {}) }) });
       if (res.ok) {
         haptic('commit');
+        save.remember();
         router.dismissTo('/');
         return;
       }
@@ -520,6 +508,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         return;
       }
       haptic('fail');
+      save.noteAddFailure(res.code);
       const stopped = isEngineStopped(res);
       setAddStopped(stopped);
       setAddError(stopped ? engineStoppedBody(res) : startFailureText(res));
@@ -534,7 +523,8 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
       title: info.title || base,
       pageUrl: postLink(url),
       quality: all ? allQueueQuality(videoPrefs.streamQuality) : 'photo',
-      ...folder,
+      // A queue can only say a folder, so the card offers only choices that can be said as one.
+      ...(save.queue().folder ? { folder: save.queue().folder as string } : {}),
       signIn: accountModeRef.current === 'off' ? 'off' : 'auto',
       // The queue reads the post again for each item, so the account this read used travels as the queue's grant.
       ...(accountSite && accountOn ? { usedSite: accountSite, useAccount: true } : {}),
@@ -549,25 +539,30 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
     });
     if (res.ok) {
       haptic('commit');
+      save.remember();
       router.dismissTo('/');
       return;
     }
     haptic('fail');
+    save.noteAddFailure(res.code);
     setAddError(startFailureText(res));
   };
 
   /** `YouDownloadFromOptions`: only from an answer less than 10 minutes old; an older one is read again first. */
-  const download = async () => {
+  const download = async (queued = false) => {
     if (!info || (!picked && !itemMode) || addingRef.current || needsLanguage) return;
     if (itemMode && itemCount === 0) return;
+    setQueuedAdd(queued);
     if (refreshingRef.current) {
       // The answer is being checked again: wait for it, then start (see the effect below).
+      queuedAfterReadRef.current = queued;
       startAfterReadRef.current = true;
       setStartAfterRead(true);
       return;
     }
     if (!answerIsFresh(readAt, Date.now())) {
       // The links may have expired: read again behind the form, then the download starts by itself.
+      queuedAfterReadRef.current = queued;
       startAfterReadRef.current = true;
       setStartAfterRead(true);
       void startRead(true, null, true, true);
@@ -611,7 +606,8 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
             ...(privateOpen ? { noSite: true } : {}),
           }),
           name: `${sanitizeFileName(baseName.trim()) || 'Video'}.${outExt}`,
-          ...(folderPath ? { folder: folderPath } : {}),
+          ...saveOptions(save.target),
+          ...(queued ? { paused: true, queued: true } : {}),
           // A video Maglev joins (or rewraps from a stream) carries its title, channel, date, description, chapters and
           // thumbnail inside the file, with the subtitles asked for below, when the Video sites setting says so.
           ...(activeMode === 'video' && (joined || picked.stream) && videoPrefs.embedInVideo ? { videoTags: videoTagsOf(info) } : {}),
@@ -650,9 +646,11 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
       }
       if (res.ok) {
         haptic('commit');
+        save.remember();
         // The subtitles are fetched in the background and saved next to the video when it finishes.
         if (activeMode === 'video' && subsOn && subLangs.length > 0) void maglevEngine.videoSitesSubtitles(url, subLangs, res.id, accountModeRef.current === 'off' ? 'off' : 'auto');
-        await settleMorph();
+        if (queued) showNotice(queuedNotice());
+        else await settleMorph();
         if (leftRef.current) return;
         router.dismissTo('/');
         return;
@@ -675,7 +673,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   // The check a tap waited for is in: start the download it asked for, on the new answer.
   useEffect(() => {
     if (startTick === 0 || !startAfterReadRef.current || refreshingRef.current || addingRef.current || !info || (!picked && !itemMode)) return;
-    void download();
+    void download(queuedAfterReadRef.current);
     // Runs once per finished check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startTick, info]);
@@ -761,27 +759,10 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
     thumbUri && failedThumb !== thumbUri ? (
       <Image source={{ uri: thumbUri }} style={styles.thumb} resizeMode="cover" onError={() => setFailedThumb(thumbUri)} accessibilityIgnoresInvertColors />
     ) : null;
-  const sortOn = settings.storage.sortByType.enabled && !folderPath;
-  const destinationOf = (kind: DownloadMode) =>
-    buildSavePreview({
-      sortEnabled: sortOn,
-      customFolderLabel: folderLabel,
-      isStagingRoot: settings.downloadFolder?.mode === 'staging',
-      previewFolder: sortOn
-        ? kind === 'audio' ? settings.storage.sortByType.folders.music : kind === 'photo' ? settings.storage.sortByType.folders.images : settings.storage.sortByType.folders.videos
-        : null,
-      storageStatus,
-      rootDisplay: settings.downloadFolder?.displayName ?? storageStatus?.path ?? defaultStoragePath,
-    });
-  const destBlock = (savePreview: ReturnType<typeof buildSavePreview>) => (
-    <SaveToRow
-      destination={savePreview.destination}
-      note={savePreview.note}
-      onChange={() => void changeFolder()}
-      disabled={adding}
-      textFont="body"
-      onUseDefault={folderPath ? clearFolder : undefined}
-    />
+  const destBlock = (
+    <>
+      <SaveToCard save={save} disabled={adding} textFont="body" />
+    </>
   );
   const addErrorBlock = addError ? (
     addStopped ? (
@@ -790,7 +771,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         title={empty.engineStopped.title}
         body={addError}
         actionLabel={START_ENGINE_LABEL}
-        onAction={() => void restartEngine().then((ok) => { if (ok) void download(); })}
+        onAction={() => void restartEngine().then((ok) => { if (ok) void download(queuedAdd); })}
         actionBeside
       />
     ) : (
@@ -922,7 +903,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
           />
           {single ? null : <Text style={styles.meta}>{all ? photoCopy.itemNamesHint : photoCopy.namesHint(firstExt)}</Text>}
           {all ? <Text style={styles.meta}>{photoCopy.allOneByOne(allQueueQuality(videoPrefs.streamQuality))}</Text> : null}
-          {destBlock(destinationOf(all ? 'video' : 'photo'))}
+          {destBlock}
           {addErrorBlock}
         </ScrollView>
 
@@ -933,7 +914,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
             size="lg"
             fullWidth
             loading={adding || startAfterRead}
-            disabled={adding || nameProblem !== null || itemCount === 0}
+            disabled={adding || nameProblem !== null || itemCount === 0 || save.blocked}
             onPress={() => void download()}
           />
         </View>
@@ -954,7 +935,6 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const opusNote = audioMode && ladderMode && (audioFormat === 'opus' || ((audioFormat === 'original' || audioFormat === 'best') && audioSource?.codec === 'opus'));
   const aboveKbps = mp3Mode && rung ? mp3AboveSource(rung, mp3Rate) : null;
   // The same line the Add screen shows: a picked folder is used as is, otherwise the type folder the file will land in.
-  const savePreview = destinationOf(audioMode ? 'audio' : 'video');
   // No ladder (the sound is taken out of a video): the MP3's size is an estimate from the length, "—" when unknown.
   const mp3Est = mp3Mode && !ladderMode ? rungEstimate({ kbps: null, lossless: false, sources: [], best: true, smallest: true }, 'mp3', mp3Rate, durationSec).bytes : null;
   const shownPicked = mp3Mode && !ladderMode ? { ...picked, estBytes: mp3Est, sizeExact: false } : picked;
@@ -971,7 +951,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
     subtitleCount: subsOn && info.subtitles.length > 0 ? subLangs.length : 0,
   });
   const meta = [siteName, info.durationSec ? clock(info.durationSec) : null].filter(Boolean).join(' · ');
-  const blocked = adding || doesntFit || nameProblem !== null || needsLanguage;
+  const blocked = adding || doesntFit || nameProblem !== null || needsLanguage || save.blocked;
   return (
     <Screen title={C.title} onBack={close} edges={['top', 'left', 'right', 'bottom']}>
       <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
@@ -1091,7 +1071,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
           error={nameError ?? undefined}
           accessibilityLabel="File name"
         />
-        {destBlock(savePreview)}
+        {destBlock}
 
         {mobileNote ? <Banner tone="info" title={mobileNote} /> : null}
         <NoSpaceBanner admission={space} />
@@ -1100,7 +1080,12 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
 
       <View style={styles.footer}>
         <Text style={styles.footerSize} accessibilityLiveRegion="polite">{`${C.youllGet} ${summary}`}</Text>
-        <MorphButton label={C.download} morphed={adding || startAfterRead} disabled={blocked} onPress={() => void download()} />
+        <MorphButton label={C.download} morphed={(adding || startAfterRead) && !queuedAdd} disabled={blocked || ((adding || startAfterRead) && queuedAdd)} onPress={() => void download()} />
+        {/* A batch of photos or a whole post goes through the playlist queue, which has its own list. A full phone still
+            allows this: it downloads nothing. */}
+        {itemMode ? null : (
+          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={(adding || startAfterRead) && queuedAdd} disabled={((adding || startAfterRead) && !queuedAdd) || nameProblem !== null || needsLanguage || save.blocked} onPress={() => void download(true)} />
+        )}
       </View>
       </View>
 

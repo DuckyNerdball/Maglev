@@ -401,7 +401,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
     check('an add remembers its download for Undo, and a video already in Transfers by page link is not added again',
       /remember\(id, it\)/.test(jobs) && /if \(inTransfers\(url, audio != null\)\) \{ alreadyIn\(c, id, audio != null\)/.test(jobs) && /private fun alreadyIn[\s\S]{0,400}VideoWork\.delete\(c, id\)/.test(jobs));
     check('the duplicate check runs again inside the lock right before the add, and Undo measures its window from the tap, not from getting the lock',
-      /state"\) != "adding"\) return false[\s\S]{0,400}inTransfers\(url, audio != null\)[\s\S]{0,200}AudioAdd\.add/.test(jobs) && /val tapped = System\.currentTimeMillis\(\)[\s\S]{0,200}synchronized\(VideoWork\.lock\)[\s\S]{0,900}tapped - it\.at < RECENT_ADD_MS/.test(jobs));
+      /state"\) != "adding"\) return false[\s\S]{0,600}inTransfers\(url, audio != null\)[\s\S]{0,200}AudioAdd\.add/.test(jobs) && /val tapped = System\.currentTimeMillis\(\)[\s\S]{0,200}synchronized\(VideoWork\.lock\)[\s\S]{0,900}tapped - it\.at < RECENT_ADD_MS/.test(jobs));
     check('a remembered add is kept past the Undo window, so another job\'s add cannot drop it while Undo waits for the lock', /recentAdds\.entries\.removeIf \{ now - it\.value\.at > RECENT_ADD_MS \* 4 \}/.test(jobs));
     check('a waiting job starts its read only while fewer reads than Active downloads run',
       /awaitReadSlot\(c, id\) \|\| !startRead\(c, id\)/.test(jobs) && /max_active_downloads/.test(jobs));
@@ -487,7 +487,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
       const vs2 = read(`${KTR}VideoSites.kt`);
       check('photo sites: pin.it is Pinterest, a Tumblr video page gives no photos, a Bluesky original is offered only when it answers', /h == "pin\.it"/.test(read(`${KTR}VideoHosts.kt`)) && /if \(isVideoPage\(html\)\) return null/.test(pr) && /usable = original\?\.takeIf \{ reachable\(/.test(pr) && /Size\(usable \?: img\.optString\("fullsize"\), w, h\)/.test(pr) && /try \{ pdsOf\(did\) \} catch/.test(pr));
       check('photo sites: a Bluesky server on the local network, by name or by where its name points, or whose name does not answer, is refused, and a redirect from it counts as not reachable', /!OwnNetwork\.isOwn\(host, resolve = true, unresolvedIsOwn = true\)\) return end/.test(pr) && /catch \(_: Exception\) \{\s*unresolvedIsOwn\s*\}/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/util/OwnNetwork.kt')) && /instanceFollowRedirects = false/.test(pr));
-      check('photo sites: every redirect of a photo lookup is followed by hand and judged like the first (https, not the local network or this phone)', /for \(hop in 0\.\.MAX_HOPS\) \{\s*val u = publicHttps\(next\) \?: return null/.test(pr) && /fun publicHttps[\s\S]{0,200}OwnNetwork\.isOwn\(OwnNetwork\.hostOf\(u\), resolve = true\)/.test(pr) && !/getAllByName/.test(pr));
+      check('photo sites: every redirect of a photo lookup is followed by hand and judged like the first (https, not the local network or this phone)', /for \(hop in 0\.\.MAX_HOPS\) \{[\s\S]{0,300}?val u = publicHttps\(next\) \?: return null/.test(pr) && /fun publicHttps[\s\S]{0,200}OwnNetwork\.isOwn\(OwnNetwork\.hostOf\(u\), resolve = true\)/.test(pr) && !/getAllByName/.test(pr));
       check('photo sites: the photo fallback wraps the read with your account too', /viaAccount\(context, read, site, need\) \{ acct -> photosOr\(context, read\) \{ videoOnce\(context, read, acct\) \} \}/.test(read(`${KTR}VideoSites.kt`)));
       check('photo sites: the lookup is checked for a Stop after it returns, found or not', (vs2.match(/PhotoReader\.read\(VideoHosts\.postLink\(read\.url\), read\.photoStop\)\n\s*(?:\/\/[^\n]*\n\s*)?if \(read\.killing\)/g) || []).length === 2 && /read\.photoStop\.stop\(\)/.test(vs2) && /holdsForPhotos\(read\.url\)/.test(vs2));
     }
@@ -674,6 +674,9 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('card: says Video sites need an update for a refused video-site download', DC.downloadStatus(dl({})).lead === 'Video sites need an update');
   check('card: the button is Update, then Paste new link', DC.downloadActions(dl({})).map((a) => a.label).join() === 'Update,Paste new link');
   check('card: other sites keep Paste new link', DC.downloadActions(dl({ pageUrl: 'https://example.com/a' })).map((a) => a.label).join() === 'Paste new link');
+  // One you paused before the restart keeps that pause: the read's link leaves it paused, so it never flashes the error.
+  check('card: a wait that keeps your pause says Paused while the page is read again, and keeps its buttons',
+    DC.downloadStatus(dl({ keepsPause: true })).lead === 'Paused' && DC.downloadActions(dl({ keepsPause: true })).map((a) => a.label).join() === 'Update,Paste new link');
 
   // ---- TikTok (issue 689): links signed for the read's cookies, a restart, and a pasted page
   // TikTok signs each video link for the `tt_chain_token` cookie its page set; fetched without it, the link gets 403.
@@ -685,9 +688,11 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   const readCookies = read(ENGINE_KT2 + 'videosites/ReadCookies.kt');
   const engineHostSrc = read(ENGINE_KT2 + 'EngineHost.kt');
   const addBody = engineHostSrc.slice(engineHostSrc.indexOf('fun addDownload('), engineHostSrc.indexOf('fun pauseDownload('));
-  const refreshBody = engineHostSrc.slice(engineHostSrc.indexOf('fun refreshDownloadUrl('), engineHostSrc.indexOf('fun refreshDownloadUrl(') + 700);
+  const refreshBody = engineHostSrc.slice(engineHostSrc.indexOf('fun refreshDownloadUrl('), engineHostSrc.indexOf('fun refreshDownloadUrl(') + 900);
   check('tiktok: every add and every new link gets the cookies the read set for that link, before Rust sees the options',
-    /ReadCookies\.addTo\(opts, url\)\s*\n\s*val res = call \{ NativeCore\.nativeAddDownload\(url, Json\.toJson\(opts\)\)/.test(addBody)
+    /ReadCookies\.addTo\(opts, url\)\s*\n(\s*\/\/[^\n]*\n)*\s*val pausesBefore = pauseAlls\.get\(\)\s*\n\s*val optsJson = Json\.toJson\(opts\)\s*\n\s*val added = NotStarted\.held \{\s*\n\s*val added = call \{ NativeCore\.nativeAddDownload\(url, optsJson\)/.test(addBody)
+    // The same link given to a download that waits for it gets the same options, cookies included.
+    && /call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, optsJson\) \}/.test(addBody)
     && /ReadCookies\.addTo\(opts, url\)\s*\n\s*return call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, Json\.toJson\(opts\)\)/.test(refreshBody));
   check('tiktok: the read notes each kept format\'s cookies by its link; the answer never carries them', /trim\(raw, position, cookies\)/.test(kt) && /val keepsCookies = ReadCookies\.noteRead\(cookies\)/.test(kt) && /!keepsCookies\) store\(context, read\.url, text\)/.test(kt)
     && !/"cookies"/.test(kt.slice(kt.indexOf('private val FORMAT_KEYS'), kt.indexOf('fun requestedVideoMissing'))));
@@ -877,8 +882,8 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   const copySrc = read('constants/copy.ts');
   const chooseSrc = read('app/choose-videos.tsx');
   check('queue: one add takes at most 500 videos, in Kotlin and on the Choose videos screen, and the screen says so', queueSrc.includes('MAX_ENTRIES = 500') && queueSrc.includes('.take(MAX_ENTRIES)') && copySrc.includes('addLimit: 500') && chooseSrc.includes('.slice(0, C.addLimit)') && chooseSrc.includes('C.capNote('));
-  check('queue: the runner looks again after it lets go, so a queue saved as it left is not left waiting', /drained = loop\(c\)/.test(queueSrc) && /if \(drained && nextRunning\(c\) != null\) kick\(c\)/.test(queueSrc) && /return true/.test(queueSrc));
-  check('job: the runner looks again after it lets go, so a Try again as it left is not left waiting', /if \(clean && .*in BUSY.*kick\(c, id\)/.test(jobsSrc));
+  check('queue: the runner looks again after it lets go, so a queue saved as it left is not left waiting', /drained = loop\(c\)/.test(queueSrc) && /if \(drained && nextRunning\(c\) != null\) kick\(c(, byUser = false)?\)/.test(queueSrc) && /return true/.test(queueSrc));
+  check('job: the runner looks again after it lets go, so a Try again as it left is not left waiting', /if \(clean && [^\n]*in BUSY[\s\S]{0,60}kick\(c, id(, byUser = false)?\)/.test(jobsSrc));
   check('queue: every result after a Stop is written only while the queue runs (Stop wins over a read that finishes late)', /private fun update\([\s\S]*?\): Boolean = synchronized\(VideoWork\.lock\) \{[^}]*optString\("state"\) !in states\) return false/s.test(queueSrc) && /val RUNNING = setOf\("running"\)/.test(queueSrc) && /private fun commit\([\s\S]*?synchronized\(VideoWork\.lock\) \{[\s\S]*?optString\("state"\) != "running"\) return@synchronized null/.test(queueSrc) && /private fun claim\([\s\S]*?optString\("state"\) != "running"\) return false/.test(queueSrc));
   const mp3Src = read(`${ktDir}storage/Mp3Route.kt`);
   check('mp3: the final name is claimed with an exclusive create just before the rename, so another file is never overwritten', mp3Src.includes('output.createNewFile()') && mp3Src.indexOf('output.createNewFile()') < mp3Src.indexOf('tmp.renameTo(output)'));

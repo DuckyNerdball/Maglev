@@ -132,9 +132,6 @@ class FeedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     /** Background-start rule: a refused start becomes a "Tap to download." notification per rule. */
     private fun startDrain(c: Context, justQueued: List<PendingAdd>) {
         if (BackgroundStart.start(c, MaglevTorrentService.ACTION_DRAIN_FEED_ADDS)) return
-        val all = FeedStore.pending(c)
-        for ((ruleId, group) in all.groupBy { it.ruleId }) {
-            Notifications.notifyFeedMatches(c, ruleId, group.first().ruleName, group.size)
-        }
+        Notifications.notifyFeedMatches(c, FeedStore.pending(c))
     }
 }

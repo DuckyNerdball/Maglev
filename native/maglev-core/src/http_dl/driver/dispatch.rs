@@ -218,6 +218,28 @@ impl Downloads {
         self.dispatch_inner(id, ev, tag, None)
     }
 
+    /// `dispatch_tagged` for a rule, offline or a missing room that stops a download. One added to wait for you
+    /// (`start_paused`) is paused as paused by you instead, `by_you` being that event for the state it is in, and
+    /// loses the wait in the same lock. Paused for the rule with the wait still set, the rule's clearing would queue it
+    /// and it would download without a tap.
+    pub(super) fn dispatch_blocked(
+        self: &Arc<Self>,
+        id: &str,
+        ev: Event,
+        by_you: Event,
+        tag: Option<&str>,
+    ) -> (State, Vec<Effect>) {
+        self.dispatch_if(id, tag, None, |rec, _| {
+            if rec.start_paused {
+                rec.start_paused = false;
+                Some(by_you)
+            } else {
+                Some(ev)
+            }
+        })
+        .unwrap_or((State::Gone, vec![]))
+    }
+
     pub(super) fn dispatch_inner(self: &Arc<Self>, id: &str, ev: Event, tag: Option<&str>, err_msg: Option<&str>) -> (State, Vec<Effect>) {
         self.dispatch_if(id, tag, err_msg, |_, _| Some(ev)).unwrap_or((State::Gone, vec![]))
     }
@@ -294,10 +316,14 @@ impl Downloads {
             }
             _ => {}
         }
-        // Whatever leaves the wait for a link (a pause, an error, a removal path) ends what the wait was about.
+        // Whatever leaves the wait for a link (a pause, an error, a removal path) ends what the wait was about. The pause
+        // kept from before a restart (`resume_paused`) goes too: a new link has turned it into the `start_paused` hold in
+        // this same step, before the transition, and any other way out (Start over, another file) is your own, so a
+        // later wait must not pause it again.
         if before == State::NeedsLink && next != State::NeedsLink {
             rec.page_on_resume = false;
             rec.unproven_whole = false;
+            rec.resume_paused = false;
         }
         if next == State::Downloading && before != State::Downloading {
             live.bps = 0;

@@ -41,26 +41,27 @@ async function main() {
 
   console.log('wiring');
   const opts = read('app/download-options.tsx');
-  check('the options screen previews Save to with buildSavePreview', /buildSavePreview\(/.test(opts) && /savePreview\.destination/.test(opts) && !/friendlyPath\(folderLabel/.test(opts));
+  check('the options screen shows Save to through the shared card and hook', /<SaveToCard/.test(opts) && /useSaveTo\(/.test(opts) && !/buildSavePreview\(/.test(opts));
 
   const sheet = read('components/browser/FoundDownload.tsx');
-  const choice = read('components/browser/SaveToChoice.tsx');
-  check('the download sheet uses the one-download choice', /<SaveToChoice/.test(sheet) && !/<SaveToRow/.test(sheet));
+  const card = read('components/add/SaveToCard.tsx');
+  const hook = read('components/add/useSaveTo.ts');
+  check('the download sheet uses the one-download choice', /<SaveToCard/.test(sheet) && !/<SaveToRow/.test(sheet));
   const stream = read('components/browser/StreamSheet.tsx');
-  check('the stream sheet uses the one-download choice, never the global picker', /<SaveToChoice/.test(stream) && !/<SaveToRow|pickDownloadFolder/.test(stream));
-  check('the stream sheet passes the folder to startDownload', /startDownload\(startUrl,[^;]*folder/.test(stream));
+  check('the stream sheet uses the one-download choice, never the global picker', /<SaveToCard/.test(stream) && !/<SaveToRow|pickDownloadFolder/.test(stream));
+  check('the stream sheet passes the choice to startDownload', /startDownload\(startUrl,[^;]*saveOptions\(save\.target\)/.test(stream));
   check('the stream sheet previews Music by isAudioOnly, not by a null height', /isAudioOnly\(variant\)/.test(stream) && !/height === null/.test(stream));
-  check('the subfolder root is the real storage path, not the unwritten default', !/storage\.defaultPath/.test(sheet) && /useSaveRoot/.test(sheet) && /defaultStoragePath/.test(choice));
-  check('startDownload gets the folder', /startDownload\(t\.url,[^;]*folder/.test(sheet));
-  check('the choice never calls the folder picker', !/pickDownloadFolder/.test(choice) && !/maglevEngine/.test(choice));
+  check('the subfolder root is the real storage path, not the unwritten default', !/storage\.defaultPath/.test(sheet) && /saveRoot\(/.test(hook) && /defaultStoragePath/.test(hook));
+  check('startDownload gets the choice', /startDownload\(t\.url,[^;]*saveOptions\(save\.target\)/.test(sheet));
+  check('the card never calls the global folder picker', !/pickDownloadFolder/.test(card) && !/pickDownloadFolder/.test(hook));
   check('the sheet never changes the engine target', !/pickDownloadFolder|setStorage|setDownloadFolder/.test(sheet));
-  check('the default is to pass no folder', /folder\s*\?\s*\{\s*folder\s*\}|\.\.\.\(folder/.test(sheet));
+  check('a folder is sent only when one was chosen', /\.\.\.\(t\.folder \? \{ folder: t\.folder \}/.test(read('utils/saveChoice.ts')));
   const host = read('modules/maglev-engine/android/src/main/java/com/maglev/engine/EngineHost.kt');
   check('native: a given folder is used as is, the active target only fills a missing one', /opts\["folder"\] == null/.test(host));
   const bridge = read('modules/maglev-engine/src/MaglevNativeBridge.ts');
   check('native: pickDownloadFolder is the call that changes the target', /pickDownloadFolder\(\)/.test(bridge));
   const copy = await import('../constants/copy.ts');
-  check('copy exists', typeof copy.saveTo === 'object');
+  check('copy exists', typeof copy.saveToCard === 'object');
 }
 
 main().then(() => {

@@ -830,6 +830,14 @@ const ALL_SETTINGS: SettingEntry[] = [
     "Built in",
   ),
   e(
+    "browser-list-anti-adblock",
+    "Adblock Warning Removal List",
+    "browser-blocklists",
+    "Browser · Filter lists",
+    ["anti adblock", "adblock warning", "turn off ad blocker", "disable adblock", "ad blocker detected", "whitelist us", "filter list"],
+    "Built in",
+  ),
+  e(
     "browser-list-maglev-fixes",
     "Maglev fixes",
     "browser-blocklists",
@@ -2487,6 +2495,20 @@ const ALL_SETTINGS: SettingEntry[] = [
   ],
   ),
   e(
+    "storage-saved-folders",
+    "Saved folders",
+    "storage",
+    "Storage",
+    ["folders", "save to", "more", "new folder", "choose from phone", "remove folder", "clear", "forget", "recent folders", "one download"],
+  ),
+  e(
+    "saved-folders-clear",
+    "Clear all",
+    "saved-folders",
+    "Storage · Saved folders",
+    ["forget folders", "remove all", "saved folders", "recent folders", "reset"],
+  ),
+  e(
     "storage-hide-gallery",
     "Hide from gallery",
     "storage",
@@ -3238,6 +3260,20 @@ const ALL_SETTINGS: SettingEntry[] = [
     "about",
     "About",
     ["crash", "error", "log", "report", "bug", "copy", "problem"],
+  ),
+  e(
+    "about-clear-slow-start-notes",
+    "Clear slow start notes",
+    "about",
+    "About",
+    ["slow", "start", "splash", "log", "clear", "notes"],
+  ),
+  e(
+    "about-copy-slow-start-report",
+    "Copy slow start report",
+    "about",
+    "About",
+    ["slow", "start", "splash", "stuck", "log", "report", "bug", "copy", "problem"],
   ),
   e(
     "feeds-rule-skip-episodes",

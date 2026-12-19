@@ -25,6 +25,44 @@ sealed class RestartDecision {
     }
 }
 
+/** What a Stop Maglev tap does. The notification's button and the Settings row take the same path. */
+enum class StopAction {
+    /** The engine runs: pause everything, then stop. */
+    PauseNow,
+
+    /**
+     * No engine (the process was dead): starting one just to pause would first resume what was saved as running, maybe
+     * over mobile data. Save the stop instead; the next engine start pauses before anything runs.
+     */
+    PauseOnNextStart,
+
+    /** Maglev is already stopped by you and not started since: a second tap must not bring the service back. */
+    Ignore,
+}
+
+/** Pure decisions for Stop Maglev and what it holds back afterwards. No android.* imports. */
+object StopPolicy {
+    /**
+     * Decided under the lifecycle lock, after the tap was let through (a tap while another stop runs never gets here).
+     * [userShutdown] is cleared by everything that starts Maglev again (opening it, Resume all, a feed match's notice),
+     * so a tap on a Maglev that is starting is never taken for one on a stopped Maglev.
+     */
+    fun onStopTap(engineRunning: Boolean, userShutdown: Boolean): StopAction = when {
+        engineRunning -> StopAction.PauseNow
+        userShutdown -> StopAction.Ignore
+        else -> StopAction.PauseOnNextStart
+    }
+
+    /**
+     * Whether a feed drain leaves its matches queued (with their "Tap to download" notice) instead of adding them. Only
+     * Stop Maglev holds them: while it runs, even with the engine still up (a match added between its pause and its
+     * shutdown would be saved as running and start on the next open), and after it while no engine runs. Pause all, the
+     * schedule and the rules hold transfers, not new matches. A tap on the notice is the user starting Maglev again.
+     */
+    fun holdsFeedMatches(engineRunning: Boolean, stopping: Boolean, userShutdown: Boolean, byUser: Boolean): Boolean =
+        !byUser && (stopping || (!engineRunning && userShutdown))
+}
+
 object RestartPolicy {
     const val UNKNOWN_COUNT = -1
 

@@ -8,7 +8,12 @@ const CRASH_LOG_KEY = 'maglev.crashLog.v1';
 const MAX_CRASHES = 20;
 const MAX_STACK_CHARS = 4096;
 
-export type CrashSource = 'global' | 'boundary';
+/**
+ * global: an uncaught JS error. boundary: a screen's error boundary. startup: a slow start the native splash check saw
+ * and cleared (SplashWatchdog.kt). stuck: that check could not hide the splash at all, which is a crash. lazy-host-import: a
+ * host loaded after the first frame failed to import (components/AfterFirstPaint.tsx).
+ */
+export type CrashSource = 'global' | 'boundary' | 'startup' | 'stuck' | 'lazy-host-import';
 
 export interface CrashEntry {
   time: string;
@@ -19,6 +24,11 @@ export interface CrashEntry {
   stack: string;
   isFatal: boolean;
   source: CrashSource;
+}
+
+/** A start-up note is a slow start the splash check cleared, not a crash: About and the report count it apart. A stuck splash is a crash. */
+export function isCrash(entry: CrashEntry): boolean {
+  return entry.source !== 'startup';
 }
 
 export interface CrashEnv {
@@ -70,7 +80,7 @@ export function setEnvProvider(fn: (() => CrashEnv) | null): void {
   envProvider = fn ?? readEnv;
 }
 
-export function getCrashLog(): CrashEntry[] {
+function readStored(): CrashEntry[] {
   try {
     const raw = kvGet(CRASH_LOG_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
@@ -78,6 +88,61 @@ export function getCrashLog(): CrashEntry[] {
   } catch {
     return [];
   }
+}
+
+type StartupNotes = { takeStartupNotes?: () => string };
+let notesModule: StartupNotes | null | undefined;
+
+/** The native module that keeps the start-up notes; null on web, in the mock and under Node. */
+function startupNotesModule(): StartupNotes | null {
+  if (notesModule !== undefined) return notesModule;
+  let found: StartupNotes | null = null;
+  try {
+    const { Platform } = require('react-native');
+    if (Platform?.OS === 'android') found = require('expo-modules-core').requireOptionalNativeModule('MaglevDebug') ?? null;
+  } catch {
+    found = null;
+  }
+  notesModule = found;
+  return found;
+}
+
+/**
+ * Notes the native splash check wrote, as crash entries, taken once. That check runs when JS could not hide the splash
+ * itself (a blocked or broken start), so its note usually waits in native storage until this start reads it.
+ */
+function takeStartupEntries(): CrashEntry[] {
+  try {
+    const raw = startupNotesModule()?.takeStartupNotes?.();
+    const notes = typeof raw === 'string' && raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(notes)) return [];
+    const out: CrashEntry[] = [];
+    for (const n of notes) {
+      if (!n || typeof n.message !== 'string') continue;
+      out.push({
+        time: new Date(typeof n.time === 'number' ? n.time : Date.now()).toISOString(),
+        appVersion: typeof n.version === 'string' && n.version ? n.version : envProvider().appVersion,
+        route: 'start',
+        name: 'Start',
+        message: redact(n.message),
+        stack: '',
+        isFatal: false,
+        source: n.stuck === true ? 'stuck' : 'startup',
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function getCrashLog(): CrashEntry[] {
+  const stored = readStored();
+  const startup = takeStartupEntries();
+  if (startup.length === 0) return stored;
+  const next = [...stored, ...startup].slice(-MAX_CRASHES);
+  kvSet(CRASH_LOG_KEY, JSON.stringify(next));
+  return next;
 }
 
 export function clearCrashLog(): void {
@@ -115,18 +180,23 @@ export function recordCrash(
 
 /** Plain-text report the user can paste into an issue. Already redacted when recorded; redacted again to be safe. */
 export function formatReport(entries: CrashEntry[], env: CrashEnv = envProvider()): string {
+  const crashes = entries.filter(isCrash).length;
+  const slow = entries.length - crashes;
   const head = [
-    'Maglev crash report',
+    crashes === 0 && slow > 0 ? 'Maglev slow start report' : 'Maglev crash report',
     `App version: ${env.appVersion}`,
     `Android: ${env.androidVersion}`,
     `Device: ${env.deviceModel}`,
-    `Crashes: ${entries.length}`,
   ];
+  if (crashes > 0 || slow === 0) head.push(`Crashes: ${crashes}`);
+  if (slow > 0) head.push(`Slow starts: ${slow}`);
   const body = entries.map((c, i) =>
     [
       '',
-      `#${i + 1} ${c.time}${c.isFatal ? ' (fatal)' : ''}`,
-      `Version: ${c.appVersion}  Screen: ${c.route || 'unknown'}  Caught by: ${c.source}`,
+      `#${i + 1} ${isCrash(c) ? '' : 'Slow start '}${c.time}${c.isFatal ? ' (fatal)' : ''}`,
+      isCrash(c)
+        ? `Version: ${c.appVersion}  Screen: ${c.route || 'unknown'}  Caught by: ${c.source}`
+        : `Version: ${c.appVersion}`,
       `${c.name}: ${c.message}`,
       c.stack,
     ].join('\n'),

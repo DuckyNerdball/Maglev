@@ -1,6 +1,6 @@
 // Ported from prajwalch/TorrentSearch (MIT), https://github.com/prajwalch/TorrentSearch/blob/main/app/src/main/kotlin/com/prajwalch/torrentsearch/providers/AudioBookBay.kt
 import type { ParseContext, SearchProvider, SearchResult } from '../types.ts';
-import { httpText, ProviderError } from '../http.ts';
+import { httpText, ProviderError, onUserHost } from '../http.ts';
 import { buildMagnet, normalizeInfoHash } from '../magnet.ts';
 import { decodeEntities, stripTags } from '../text.ts';
 import { absUrl, parseBinarySize, parseEnDate } from './nicheText.ts';
@@ -63,8 +63,8 @@ export const audiobookbay: SearchProvider = {
     const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
-  async resolveMagnet(result, signal) {
+  async resolveMagnet(result, signal, userBase) {
     if (!result.detailUrl || !/^https?:\/\//i.test(result.detailUrl)) throw new ProviderError('parse', 'No page to read the magnet from');
-    return parseDetail(await httpText(result.detailUrl, { signal, accept: 'text/html' }), result.name);
+    return parseDetail(await httpText(result.detailUrl, { signal, allowOwnStart: onUserHost(result.detailUrl, userBase), accept: 'text/html' }), result.name);
   },
 };
