@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, I18nManager, StyleSheet, Text, View, type AccessibilityActionEvent, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -94,16 +94,17 @@ export function FilesButton({ label, accessibilityLabel, showButton, spot, onMov
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, dragging, spot.side, spot.y, area.w, area.h, group.w, group.h]);
 
-  const startDrag = () => {
+  // Stable across renders (they read the latest props through the ref), so the UI-thread pan is not rebuilt each render.
+  const startDrag = useCallback(() => {
     haptic('select');
     setDragging(true);
-  };
+  }, []);
   // `to` is the spot as stored (already mirrored back in a right-to-left language).
-  const dropped = (to: FilesButtonSpot) => {
+  const dropped = useCallback((to: FilesButtonSpot) => {
     live.current.settleTo = to;
     setDragging(false);
     live.current.onMove(to);
-  };
+  }, []);
 
   const pan = usePanGesture({
     enabled: showButton && ready,
@@ -166,6 +167,8 @@ export function FilesButton({ label, accessibilityLabel, showButton, spot, onMov
   const rest = area.w > 0 && area.h > 0 ? spotToPoint(place, area, anchorSize, EDGE) : null;
   const lower = !!rest && rest.y + anchorSize.h / 2 > area.h / 2;
   const gap = occupied ? spacing.sm : 0;
+  // With the button on, the note waits until the button is measured, so it never jumps on the first frame.
+  const placed = showButton ? ready : !!rest;
   const hintPlace = lower
     ? { bottom: area.h - (occupied ? rest!.y : rest!.y + anchorSize.h) + gap }
     : { top: (rest?.y ?? 0) + (occupied ? anchorSize.h : 0) + gap };
@@ -219,7 +222,7 @@ export function FilesButton({ label, accessibilityLabel, showButton, spot, onMov
           </GestureDetector>
         ) : null}
       </Animated.View>
-      {hint && rest && !dragging ? (
+      {hint && rest && placed && !dragging ? (
         <View
           style={[styles.hint, place.side === 'left' ? { left: EDGE } : { right: EDGE }, hintPlace]}
           pointerEvents="none"

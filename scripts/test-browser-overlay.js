@@ -36,7 +36,7 @@ check('the drag runs on the UI thread: worklet callbacks, no runOnJS', !/runOnJS
 const spotSrc = read('utils/browser/filesButton.ts');
 check('the spot maths the drag calls are worklets', ['otherSide', 'span', 'spotToPoint', 'clampPoint', 'pointToSpot'].every((n) => new RegExp(`function ${n}\\([^\\n]*\\{\\n\\s*'worklet';`).test(spotSrc)));
 check('placement is laid out left to right in every language, the side mirrored in right-to-left', /area: \{ \.\.\.StyleSheet\.absoluteFill, direction: 'ltr' \}/.test(fb) && /const RTL = I18nManager\.isRTL/.test(fb) && /RTL \? \{ side: otherSide\(to\.side\)/.test(fb));
-check('the found-files note shows with the button turned off too', /\{hint && rest && !dragging \?/.test(fb) && !/hint && showButton/.test(fb));
+check('the found-files note shows with the button turned off too', /\{hint && rest && placed && !dragging \?/.test(fb) && /const placed = showButton \? ready : !!rest;/.test(fb) && /const startDrag = useCallback\(/.test(fb) && /const dropped = useCallback\(/.test(fb) && !/hint && showButton/.test(fb));
 check('screen readers can open and move it', /name: 'activate'/.test(fb) && /name: 'moveSide'/.test(fb) && /accessibilityRole="button"/.test(fb));
 check('the screen reader hint names no gesture, and a move says the new side', !/drag/i.test(read('constants/copy.ts').match(/buttonHint: '[^']*'/)[0]) && /announceForAccessibility\(foundTray\.buttonMoved\(/.test(fb));
 check('the button keeps the 44 dp Button and no hex or shadow', /<Button label=\{label\} icon="file" variant="secondary" \/>/.test(fb) && !HEX.test(fb) && !/shadow|elevation/.test(fb));
