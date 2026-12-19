@@ -35,6 +35,7 @@ async function main() {
     'http://app.localhost/x',
     'http://nas.local/x',
     'http://printer.lan/x',
+    'http://nas.tail1234.ts.net/x',
     'http://box.internal/x',
     'http://127.0.0.1/x',
     'http://127.1/x',

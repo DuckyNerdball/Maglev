@@ -95,10 +95,10 @@ function isV4Literal(h: string): boolean {
   return nums[nums.length - 1] < 2 ** (8 * (4 - (nums.length - 1)));
 }
 
-/** A name that is local on its face: `localhost`, `*.local`, `*.lan`, a single word. Mirrors LocalHost.looksLikeLanName. IP literals are handled apart. */
+/** A name that is local on its face: `localhost`, `*.local`, `*.lan`, Tailscale `*.ts.net`, a single word. Mirrors LocalHost.looksLikeLanName. IP literals are handled apart. */
 function isLocalName(h: string): boolean {
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
-  return !h.includes('.') || h.endsWith('.lan') || h.endsWith('.home.arpa') || h.endsWith('.localdomain');
+  return !h.includes('.') || h.endsWith('.lan') || h.endsWith('.home.arpa') || h.endsWith('.localdomain') || h.endsWith('.ts.net');
 }
 
 /**
