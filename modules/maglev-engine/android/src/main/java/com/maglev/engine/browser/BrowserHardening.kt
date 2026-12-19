@@ -104,10 +104,12 @@ object BackRules {
 class HistoryFlags {
     private val urls = ArrayList<String>()
     private val made = ArrayList<Boolean>()
+    // Positions whose entry is only the error page of a failed https try. Back never lands on one.
+    private val failed = HashSet<Int>()
     private var index = -1
 
     /** A copy of the flags, kept with a slept tab's saved page state (TabStates). */
-    class Snapshot(val urls: List<String>, val made: List<Boolean>, val index: Int)
+    class Snapshot(val urls: List<String>, val made: List<Boolean>, val index: Int, val failed: Set<Int> = emptySet())
 
     /** One flag per entry, oldest first. */
     fun flags(): List<Boolean> = made
@@ -115,10 +117,14 @@ class HistoryFlags {
     fun clear() {
         urls.clear()
         made.clear()
+        failed.clear()
         index = -1
     }
 
-    fun snapshot(): Snapshot = Snapshot(ArrayList(urls), ArrayList(made), index)
+    /** False when every entry before the page on screen is a failed https try, so there is no page to go back to. */
+    fun hasStopBehind(): Boolean = failed.isEmpty() || (0 until index).any { it !in failed }
+
+    fun snapshot(): Snapshot = Snapshot(ArrayList(urls), ArrayList(made), index, HashSet(failed))
 
     /** Puts back what [snapshot] copied, for a WebView whose back/forward list was restored from the same moment. */
     fun restore(s: Snapshot) {
@@ -126,6 +132,7 @@ class HistoryFlags {
         if (s.urls.size != s.made.size) return
         urls.addAll(s.urls)
         made.addAll(s.made)
+        failed.addAll(s.failed)
         index = s.index
     }
 
@@ -145,6 +152,7 @@ class HistoryFlags {
             }
             urls.add(url)
             made.add(userMade)
+            failed.removeAll { it >= current }
             return
         }
         while (made.size <= current) {
@@ -153,13 +161,19 @@ class HistoryFlags {
         }
         if (current == prev) {
             urls[current] = url
-            if (userMade) made[current] = true
+            if (userMade) {
+                made[current] = true
+                failed.remove(current)
+            }
         }
     }
 
     /** Back should step over the current entry when it is [url] (a failed HTTPS try). */
     fun skipIfUrl(url: String) {
-        if (index in 0 until made.size && urls[index] == url) made[index] = false
+        if (index in 0 until made.size && urls[index] == url) {
+            made[index] = false
+            failed.add(index)
+        }
     }
 }
 

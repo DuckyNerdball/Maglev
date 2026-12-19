@@ -70,6 +70,7 @@ assert(applyKeepRules('').includes('com.maglev.engine'));
   assert(xml.includes('<base-config cleartextTrafficPermitted="true">'), 'base config permits cleartext');
   assert(xml.includes('<certificates src="system"/>'), 'system trust anchors');
   assert(!xml.includes('src="user"'), 'no user CAs');
+  assert(xml.includes('src="@raw/isrg_root_x1"') && require('fs').existsSync(require('path').join(__dirname, '..', 'modules/maglev-engine/android/src/main/res/raw/isrg_root_x1.crt')), 'the root Android 7.0 lacks');
   const node = { $: { 'android:allowBackup': 'true', 'android:usesCleartextTraffic': 'false' } };
   assert.strictEqual(applyNetworkSecurityConfig(node), true);
   assert.strictEqual(node.$['android:networkSecurityConfig'], '@xml/maglev_network_security_config');

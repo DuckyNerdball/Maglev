@@ -52,12 +52,13 @@ async function main() {
 
   console.log('wiring');
   const scr = read('app/browser.tsx');
+  const chip = read('components/browser/ActiveDownloadChip.tsx');
   const tray = read('components/browser/FoundTray.tsx');
   const sheet = read('components/browser/FoundDownload.tsx');
-  check('the screen reads the downloads list', /downloads/.test(scr) && /useMaglevEngine\(\)/.test(scr));
-  check('the screen computes the matches and the summary', /matchTransfers\(/.test(scr) && /activeSummary\(/.test(scr));
-  check('the footer chip opens Transfers', /activeLabel\(/.test(scr) && /router\.(push|navigate)\(/.test(scr));
-  check('the chip is at least 44 px and labelled', /accessibilityLabel=\{[^}]*download/i.test(scr));
+  check('BrowserScreen uses useEngineActions and does not subscribe to telemetry', /useEngineActions\(\)/.test(scr) && !/useMaglevEngine/.test(scr) && !/useEngineTelemetry/.test(scr));
+  check('FoundTray and ActiveDownloadChip read downloads locally and compute matches and summary', /useEngineTelemetry\(\)/.test(tray) && /matchTransfers\(/.test(tray) && /useEngineTelemetry\(\)/.test(chip) && /activeSummary\(/.test(chip));
+  check('the footer chip opens Transfers', /activeLabel\(/.test(chip) && /<ActiveDownloadChip\s+onPress=\{openTransfers\}/.test(scr) && /router\.(push|navigate)\(/.test(scr));
+  check('the chip is at least 44 px and labelled', /minHeight:\s*(44|touch\.min)/.test(chip) && /accessibilityLabel=\{[^}]*download/i.test(chip));
   check('the tray shows the tag', /foundTray\.inTransfers/.test(tray));
   check('tapping a tagged row opens that transfer', /onOpenTransfer/.test(tray) && /onOpenTransfer=/.test(scr));
   check('the notice offers View', /actionLabel:\s*foundTray\.view/.test(sheet) && /onAction/.test(sheet));

@@ -41,6 +41,11 @@ export interface BrowserPrefs {
   desktopMode: boolean;
   /** Hide video and audio under 1 MB and images under 50 KB in the found-files list. */
   hideSmallFiles: boolean;
+  /**
+   * Name a file found in the browser after the page it came from, so "videoplayback" or a hash is not what lands in
+   * Files. On by default; a missing or non-boolean value reads as on. UI only: the sheet shows the name before Download.
+   */
+  nameFilesAfterPage: boolean;
   /** A preset id, or `custom:<id>` of an entry in customEngines. Anything unknown reads as DuckDuckGo. */
   searchEngine: SearchEngineId;
   /** Search engines the user added (at most 8), in the order added. */
@@ -177,6 +182,7 @@ export function defaultBrowserPrefs(): BrowserPrefs {
     filterAutoApplied: [],
     desktopMode: false,
     hideSmallFiles: true,
+    nameFilesAfterPage: true,
     searchEngine: 'duckduckgo',
     customEngines: [],
     saveHistory: true,
@@ -270,6 +276,7 @@ export function normalizeBrowserPrefs(raw: unknown): BrowserPrefs {
     filterAutoApplied: [...new Set(strings(o.filterAutoApplied))],
     desktopMode: o.desktopMode === true,
     hideSmallFiles: o.hideSmallFiles !== false,
+    nameFilesAfterPage: o.nameFilesAfterPage !== false,
     // A selection that names a removed or broken custom engine falls back to DuckDuckGo.
     searchEngine: isKnownEngine(o.searchEngine, customEngines) ? o.searchEngine : d.searchEngine,
     customEngines,

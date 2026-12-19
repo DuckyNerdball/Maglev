@@ -29,7 +29,7 @@ export function TipCard({ tip, topic, onAction }: { tip: Tip; topic: DeckTopic; 
     <View style={s.card}>
       <Picture height={pictureHeight}>
         <View style={s.tile}>
-          <PixelIcon name={tip.icon} size={48} color={colors.accent} />
+          <PixelIcon name={tip.icon} size={48} color={colors.accentText} />
         </View>
       </Picture>
       <ScrollView style={s.textArea} contentContainerStyle={s.text} showsVerticalScrollIndicator={false}>

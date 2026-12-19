@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { maglevEngine } from 'maglev-engine';
 import type { DebridAccount, DebridConnectStart, DebridService, EngineErrorCode } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { debridSettingsCopy as settingsCopy, debridSheetCopy as copy } from '../../constants/debridSettingsCopy';
@@ -45,7 +45,7 @@ export function DebridAccountSheet({
 }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const name = DEBRID_NAMES[service];
   const [codeCopied, flashCode] = useCopied();
   const word = copy.codeWord[service];

@@ -72,7 +72,7 @@ export function SiteSettingsSheet({
     <Sheet visible={visible} onClose={onClose} title={c.title} stableHeight>
       <View style={styles.head}>
         <View style={styles.tile}>
-          <PixelIcon name={secure == null ? 'shield' : secure ? 'lock' : 'warning'} size={20} color={secure == null ? colors.textMuted : secure ? colors.accent : colors.warning} />
+          <PixelIcon name={secure == null ? 'shield' : secure ? 'lock' : 'warning'} size={20} color={secure == null ? colors.textMuted : secure ? colors.accentText : colors.warning} />
         </View>
         <View style={styles.headText}>
           <Text style={styles.host} numberOfLines={1}>

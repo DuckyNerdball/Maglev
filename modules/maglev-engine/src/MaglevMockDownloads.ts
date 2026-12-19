@@ -178,6 +178,7 @@ export class MockDownloads {
         sessionBytes: i.sessionBytes ?? 0,
         bytesWifi: i.bytesWifi ?? 0,
         bytesMobile: i.bytesMobile ?? 0,
+        boostMobileBytes: i.boostMobileBytes ?? 0,
         ...(i.debridJobId ? { debridJobId: i.debridJobId, fileKey: i.fileKey ?? null, secretLink: true } : {}),
       }));
   }
@@ -471,6 +472,7 @@ export class MockDownloads {
           else if (this.boostOn(i)) {
             const mobile = Math.floor(got * BOOST_SHARE);
             i.bytesMobile = (i.bytesMobile ?? 0) + mobile;
+            i.boostMobileBytes = (i.boostMobileBytes ?? 0) + mobile;
             i.bytesWifi = (i.bytesWifi ?? 0) + got - mobile;
             this.hooks.boostBytes?.(mobile);
           } else i.bytesWifi = (i.bytesWifi ?? 0) + got;

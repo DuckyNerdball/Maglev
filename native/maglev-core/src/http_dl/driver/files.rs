@@ -115,13 +115,20 @@ pub(super) fn delete_partial(rec: &DlRecord) {
     remove_stream_parts(&folder, &rec.name);
 }
 
-/// `Remove`: the sidecar always goes. The part file (or, for a finished download, the file) goes when asked.
+/// `Remove`: the part file (or, for a finished download, the file) goes when asked. The sidecar goes too, unless an
+/// unfinished part is kept: without its record, adding the link again could only start over beside a part nobody owns.
 pub(super) fn delete_files(rec: &DlRecord, delete: bool, was_finished: bool) {
     if rec.name.is_empty() {
         return;
     }
     let folder = PathBuf::from(&rec.folder);
-    let _ = std::fs::remove_file(sidecar_path(&folder, &rec.name));
+    let kept_part = !delete
+        && !was_finished
+        && (part_path(&folder, &rec.name).is_file()
+            || [".video.part", ".audio.part"].iter().any(|s| folder.join(format!("{}{s}", rec.name)).is_file()));
+    if !kept_part {
+        let _ = std::fs::remove_file(sidecar_path(&folder, &rec.name));
+    }
     if delete && !was_finished {
         remove_stream_parts(&folder, &rec.name);
     }
