@@ -5,7 +5,7 @@ import { maglevEngine, type SignInMode, type VideoQueue } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
-import { PLAYLIST_COPY as C, playlistCopy, linkBatchCopy as BC, signInCopy } from '../constants/copy';
+import { PLAYLIST_COPY as C, playlistCopy, linkBatchCopy as BC, signInCopy, videoReadErrorTitle } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Button, EmptyBlock, ListRow, MorphButton, PressableScale, ProgressBar, Screen, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
 import { SignInErrorBlock } from '../components/videoSites/SignInBlock';
@@ -13,10 +13,11 @@ import { isSignInCode } from '../utils/signIn';
 import { ChipGroup } from '../components/settings/SettingsParts';
 import { Checkbox } from '../components/detail/Checkbox';
 import { useBrowserPrefs } from '../utils/prefs/browser';
-import { isMusicLink, isVideoSiteErrorCode, videoSiteErrorMessage, type VideoSiteErrorDetails } from '../utils/videoSites';
+import { isMusicLink, isVideoSiteErrorCode, videoSiteErrorAction, videoSiteErrorMessage, type VideoSiteErrorDetails, type VideoSiteErrorStep } from '../utils/videoSites';
+import { openBrowser } from '../utils/browser/openBrowser';
 import {
   PLAYLIST_QUALITIES, addedCount, buildVideoPlaylistInfo, canTryWithAccount, defaultPlaylistQuality, needAccountCount, entryResultLabel, formatPlaylistDuration,
-  playlistNumber, rangeIndexes, retryableEntries, type PlaylistQuality, type VideoPlaylistEntry,
+  blocksRetry, notAddedCount, playlistNumber, rangeIndexes, retryableEntries, type PlaylistQuality, type VideoPlaylistEntry,
 } from '../utils/videoPlaylist';
 import { batchDone, listStoppedLine } from '../components/transfers/useVideoWork';
 
@@ -331,15 +332,26 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
     );
   }
   if (phase === 'error') {
+    // The buttons are the code's own steps, as on Add a link: a site that blocks the reader or a page Maglev can't read
+    // offers Maglev's browser, and Try again only shows where a second read can work. Update has no button here: Try again.
+    const steps = videoSiteErrorAction(errorCode ?? undefined);
+    const button = (step: VideoSiteErrorStep) =>
+      step === 'browser'
+        ? { label: "Open in Maglev's browser", onPress: () => openBrowser(router, { url }, 'replace') }
+        : step === 'close'
+          ? { label: C.back, onPress: onClose }
+          : { label: C.tryAgain, onPress: () => void read() };
+    // A code with its own title says it; the rest keep the playlist's.
+    const ownTitle = errorCode ? videoReadErrorTitle(errorCode) : null;
     return (
       <Screen title={C.title} onBack={onClose}>
         <EmptyBlock
           icon="warning"
           error
-          title={C.readFailedTitle}
+          title={ownTitle && ownTitle !== videoReadErrorTitle(null) ? ownTitle : C.readFailedTitle}
           body={error}
-          primary={{ label: C.tryAgain, onPress: () => void read() }}
-          secondary={{ label: C.back, onPress: onClose }}
+          primary={button(steps.primary)}
+          secondary={steps.secondary ? button(steps.secondary) : steps.primary === 'close' ? undefined : { label: C.back, onPress: onClose }}
         />
       </Screen>
     );
@@ -624,7 +636,7 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
         ? C.summary.full(added, queue.total)
         : queue.state === 'stopped'
           ? C.summary.stopped(added, queue.total)
-          : C.summary.done(added, queue.total, retryable);
+          : C.summary.done(added, queue.total, notAddedCount(queue.entries));
 
   return (
     <Screen title={isBatch ? BC.detailsTitle : queue.title || C.title} onBack={onClose}>
@@ -644,7 +656,7 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
         renderItem={({ item, index }) => {
           const failed = item.result === 'failed';
           // One failed video can run again by itself once the list has ended.
-          const canRetryOne = !isBatch && settled && queue.state === 'done' && (failed || item.result === 'timeout');
+          const canRetryOne = !isBatch && settled && queue.state === 'done' && (failed || item.result === 'timeout') && !blocksRetry(item.code);
           return (
             <View style={[styles.resultRow, canRetryOne && styles.resultRowInline]}>
               <View style={styles.resultText}>
