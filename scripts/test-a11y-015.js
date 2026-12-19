@@ -77,6 +77,7 @@ check('SegmentedControl keeps the ring inside its clipped segment', /focusRingOf
   // Focus goes back to the opener after every kind of overlay, and a late hand-back never takes focus from a newer one.
   const lp = read('utils/lastPressed.ts');
   check('the shared focus hand-back skips while a newer overlay is up, and that overlay falls back to its control', /export function overlayOpened\(\)/.test(lp) && /export function returnFocusTo\(node: unknown, overlay\?: number \| null\)/.test(lp) && /if \(!fallbacks\.has\(o\)\) fallbacks\.set\(o, target\)/.test(lp) && /if \(!target\) target = fallbacks\.get\(overlay\)/.test(lp));
+  check('a long press also counts as the opener of what it opens', /rest\.onLongPress\s*\?\s*\(e\) => \{\s*notePressed\(ownRef\);/.test(read('components/ui/PressableScale.tsx')));
   check('an explicit null returnFocusRef gives no focus back', /if \(explicit === null\) return null;/.test(lp));
   check('Show Feeds tab gives no focus back to the screen it leaves', /returnFocusRef=\{leaving \? null : undefined\}/.test(read('components/tabs/useOpenFeeds.tsx')));
   check('Sheet uses the shared hand-back with its overlay number', /returnFocusTo\(focusTarget\(returnRef\.current, openerRef\.current\), overlayRef\.current\)/.test(sheet) && !/function returnFocusTo/.test(sheet));

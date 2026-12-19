@@ -168,6 +168,15 @@ export function PressableScale({
         onPress?.(e);
         if (haptic) buzz(haptic);
       }}
+      // A hold that opens a menu makes this the menu's opener too, so focus comes back here when it closes.
+      onLongPress={
+        rest.onLongPress
+          ? (e) => {
+              notePressed(ownRef);
+              rest.onLongPress?.(e);
+            }
+          : undefined
+      }
     >
       <Animated.View style={[inner, fillStyle({ ...outer, ...StyleSheet.flatten(containerStyle) }), animated]}>{children}</Animated.View>
     </Pressable>
