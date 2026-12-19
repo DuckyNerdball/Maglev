@@ -14,7 +14,7 @@ const lintBlock = () => `
         fatal ${CHECKS.map((c) => `"${c}"`).join(', ')}
         abortOnError true
         checkDependencies false
-        // Resolved from android/, where Gradle runs (`expo prebuild` regenerates it, plugins/ stays).
+        // Resolved from android/, where Gradle runs (prebuild regenerates it, plugins/ stays).
         lintConfig = file("$rootDir/../plugins/newapi-lint.xml")
         // "stdout" prints the findings in the CI log; the html report is what the CI step uploads.
         textReport true
