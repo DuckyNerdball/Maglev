@@ -165,6 +165,7 @@ pub fn next_request(
 /// repeated once with that `Origin`. A refusal is asked again over the other HTTP version (`Client::execute`) only on
 /// the try that has no `Origin` retry after it, so the two retries never stack: a refused request costs at most
 /// three requests (without `Origin`, with it, with it over the other version), and two without a picker `Origin`.
+/// So a host that serves only HTTP/2 and also refuses a foreign `Origin` fails after those three.
 pub async fn send_following(
     client: &Client,
     first: reqwest::RequestBuilder,
@@ -175,10 +176,16 @@ pub async fn send_following(
         _ => None,
     };
     let Some(retry) = with_origin else { return follow(client, first, picker, true).await };
+    let again = first.try_clone();
     let resp = follow(client, first, picker, false).await?;
     if matches!(resp.status().as_u16(), 400 | 401 | 403) {
         info!("download request answered {} without Origin; one retry with it", resp.status().as_u16());
         return follow(client, retry, picker, true).await;
+    }
+    // A refusal the `Origin` retry doesn't take (a Cloudflare 503 page) is sent once more with the switch on, so it
+    // still reaches the other HTTP version. Still at most three requests.
+    if let (true, Some(again)) = (crate::http_dl::client::refused(&resp), again) {
+        return follow(client, again, picker, true).await;
     }
     Ok(resp)
 }
@@ -841,6 +848,12 @@ mod wire {
         let resp = send_following(&client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &p).await.unwrap();
         assert_eq!(resp.status().as_u16(), 200);
         assert_eq!(*log.lock(), ["h1", "h1", "h2", "h2"]);
+        // A Cloudflare 503 page is no case for `Origin`: the same request goes once more with the switch on.
+        let cf503 = "HTTP/1.1 503 Service Unavailable\r\nServer: cloudflare\r\nContent-Type: text/html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (port, log) = serve_by_agent(move |a| if a == "h2" { ok("video") } else { cf503.to_string() }).await;
+        let resp = send_following(&client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &p).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 200);
+        assert_eq!(*log.lock(), ["h1", "h1", "h2"]);
     }
 
     #[test]

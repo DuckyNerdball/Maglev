@@ -1303,6 +1303,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn two_open_stream_requests_never_share_a_lane_and_an_ended_ones_lane_goes_to_the_next() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let open = || rt.spawn(std::future::pending::<Fetched>());
+        let ended = || {
+            let h = rt.spawn(async { Ok(Vec::new()) as Fetched });
+            while !h.is_finished() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            h
+        };
+        let flight = |seq, lane, mobile, handle| Flight { seq, handle, weight: 1, mobile, result: None, lane };
+        let mut w = Window(VecDeque::new());
+        assert_eq!(free_lane(&w, false, 3), 0);
+        w.0.push_back(flight(0, 0, false, Some(open())));
+        w.0.push_back(flight(1, 1, false, Some(open())));
+        assert_eq!(free_lane(&w, false, 3), 2, "lanes 0 and 1 are taken");
+        // A mobile request and a segment given back by mobile (no request) hold no Wi-Fi lane.
+        w.0.push_back(flight(2, 2, true, Some(open())));
+        w.0.push_back(flight(3, 2, false, None));
+        assert_eq!(free_lane(&w, false, 3), 2);
+        assert_eq!(free_lane(&w, true, 2), 0);
+        // The request on lane 0 ended: its lane is the next one handed out.
+        w.0[0].handle = Some(ended());
+        assert_eq!(free_lane(&w, false, 3), 0);
+        // Every lane busy: the request shares lane 0.
+        w.0[0].handle = Some(open());
+        w.0.push_back(flight(4, 2, false, Some(open())));
+        assert_eq!(free_lane(&w, false, 3), 0);
+        drop(w);
+        rt.shutdown_background();
+    }
+
+    #[test]
     fn stream_errors_map_to_download_errors() {
         assert_eq!(stream_dl_error(StreamError::Protected), DlError::StreamProtected);
         assert_eq!(stream_dl_error(StreamError::Live), DlError::StreamLive);
