@@ -39,6 +39,9 @@ check('limit sheet opened in download mode', /mode="download"/.test(ds));
 const hook = read('components/transfers/useDownloadActions.ts');
 check('shared hook pulls setDownloadLimits', /setDownloadLimits,/.test(hook));
 check('shared hook passes the limit on and its answer back', /setLimit = useCallback\(\(id: string, bps: number\) => setDownloadLimits\(id, bps\)/.test(hook));
+// A screen reader step from a value between two stops must land on the next stop; the touch guard must not eat it.
+const slider = read('components/ui/StepSlider.tsx');
+check('reader increment and decrement bypass the between-stops touch guard', /if \(!stepping && !Number\.isInteger\(l\.index\) && next === l\.nearest\) return;/.test(slider) && /move\(Math\.floor\(live\.current\.index\) \+ 1, true\)/.test(slider) && /move\(Math\.ceil\(live\.current\.index\) - 1, true\)/.test(slider));
 (async () => {
   // Run the conversions themselves: the saved bytes per second <-> the slider's MB/s stops.
   const L = await import('../utils/speedLimits.ts');
@@ -51,6 +54,7 @@ check('shared hook passes the limit on and its answer back', /setLimit = useCall
   check('decrement from 4 MB/s goes to 3 MB/s', L.SPEED_STOPS[Math.ceil(stopPosition(L.SPEED_STOPS, 4)) - 1] === 3);
   check('typed values: comma decimal, range 0.1 to 1000', L.parseMb('2,5') === 2.5 && L.parseMb('0.05') === null && L.parseMb('1001') === null);
   check('sheet and page row use the same words', L.formatLimitMb(0.5) === L.formatLimit(512 * 1024) && L.formatLimitMb(0.5) === '512 KB/s' && L.formatLimitMb(Infinity) === 'No limit');
+  check('Settings uses the same words, typed values keep two decimals', L.formatMb(0.25) === '256 KB/s' && L.formatMb(Infinity) === 'No limit' && L.formatLimitMb(2.55) === '2.55 MB/s' && L.formatLimitMb(7.5) === '7.5 MB/s');
   if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
   console.log('\nall passed');
 })();

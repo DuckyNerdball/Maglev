@@ -14,15 +14,15 @@ export const SPEED_STOPS: readonly number[] = [0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 1
 export const MIN_MB = 0.1;
 export const MAX_MB = 1000;
 
-/** "512 KB/s" below 1 MB/s, "5 MB/s" or "7.5 MB/s" above; "Unlimited" for 0. */
+/** "512 KB/s" below 1 MB/s, "5 MB/s", "7.5 MB/s" or a typed "2.55 MB/s" above; "Unlimited" for 0. */
 export function formatLimit(bytesPerSec: number): string {
   if (bytesPerSec <= 0) return 'Unlimited';
   const mb = bytesPerSec / BYTES_PER_MB;
-  return mb >= 1 ? `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB/s` : `${Math.round(bytesPerSec / 1024)} KB/s`;
+  return mb >= 1 ? `${parseFloat(mb.toFixed(2))} MB/s` : `${Math.round(bytesPerSec / 1024)} KB/s`;
 }
 
-/** A slider value in MB/s as Settings shows it: "0.5 MB/s", "No limit". */
-export const formatMb = (mb: number) => (mb === Infinity ? 'No limit' : `${parseFloat(mb.toFixed(2))} MB/s`);
+/** A slider value in MB/s as Settings shows it, in the same words as a transfer's own limit: "512 KB/s", "No limit". */
+export const formatMb = (mb: number) => formatLimitMb(mb);
 
 /** Typed MB/s in [0.1, 1000], or null. A comma works as the decimal mark. */
 export function parseMb(raw: string): number | null {
