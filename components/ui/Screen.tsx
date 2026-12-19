@@ -1,12 +1,13 @@
 import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View, ViewStyle, StyleProp } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { IconButton } from './IconButton';
 import { ScreenTitleTrace } from '../debug/UiTraceHost';
 import { uiTraceOn } from '../../utils/debug/uiTrace';
-import { useKeyboardInset } from '../assistant/useKeyboardInset';
+import { useKeyboardPad } from './useKeyboardPad';
 
 export interface ScreenProps {
   /** Leave it out to keep back and actions with no title, when the screen shows its own heading. */
@@ -85,15 +86,19 @@ export function Screen({
 
 /** Edge-to-edge Android does not resize for the keyboard, so the list shrinks by what it covers: its last field and button stay reachable. */
 function ScrollBody({ contentStyle, children }: Pick<ScreenProps, 'contentStyle' | 'children'>) {
-  const { ref, inset } = useKeyboardInset();
+  const { ref: kbRef, style: kbPadStyle } = useKeyboardPad();
   return (
-    <View ref={ref} style={{ flex: 1, paddingBottom: inset }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
-        {children}
-      </ScrollView>
+    <View ref={kbRef} style={scrollFill}>
+      <Animated.View style={[scrollFill, kbPadStyle]}>
+        <ScrollView style={scrollFill} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
+          {children}
+        </ScrollView>
+      </Animated.View>
     </View>
   );
 }
+
+const scrollFill: StyleProp<ViewStyle> = { flex: 1 };
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({

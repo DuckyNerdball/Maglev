@@ -225,7 +225,7 @@ object VideoHosts {
         return body + (if (body.contains('?')) "&" else "?") + "img_index=$position"
     }
 
-    /** True for any link on a music site (JioSaavn, YouTube Music, SoundCloud): the card opens on Audio. Mirrors `isMusicLink`. */
+    /** True for any link on a music site (JioSaavn, YouTube Music, SoundCloud, Bandcamp, Audiomack): the card opens on Audio. Mirrors `isMusicLink`. */
     fun isMusic(list: List<Host>, url: String?): Boolean = siteOf(list, url)?.music == true
 
     fun isMusic(context: Context, url: String?): Boolean = isMusic(all(context), url)

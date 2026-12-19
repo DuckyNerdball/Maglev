@@ -5,6 +5,7 @@ import { haptic as buzz, HapticVerb } from '../../constants/haptics';
 import { motion } from '../../constants/theme';
 import { PRESS_SINK } from '../motion';
 import { useMotion } from './useMotion';
+import { useFocusRing } from './useFocusRing';
 import { useDebugButton } from '../../utils/debug/debugControls';
 import { notePressed } from '../../utils/lastPressed';
 
@@ -25,6 +26,8 @@ export interface PressableScaleProps extends Omit<PressableProps, 'style' | 'chi
   haptic?: HapticVerb | false;
   /** Ref to the outer Pressable, e.g. to return screen reader focus to it. */
   pressableRef?: React.Ref<any>;
+  /** Override the focus ring outlineOffset (default 2 dp). Pass `0` or a negative inset inside clipped containers. */
+  focusRingOffset?: number;
 }
 
 const OUTER_KEYS = new Set([
@@ -69,9 +72,13 @@ export function PressableScale({
   feedback = 'scale',
   haptic = false,
   pressableRef,
+  focusRingOffset,
   onPress,
   onPressIn,
   onPressOut,
+  onFocus,
+  onBlur,
+  focusable,
   disabled,
   ...rest
 }: PressableScaleProps) {
@@ -118,13 +125,30 @@ export function PressableScale({
   );
 
   const { outer, inner } = splitStyle(typeof style === 'function' ? style(pressed) : style);
+  const flatContainer = containerStyle ? StyleSheet.flatten(containerStyle) : undefined;
+  const ringRadius =
+    typeof inner.borderRadius === 'number'
+      ? inner.borderRadius
+      : typeof flatContainer?.borderRadius === 'number'
+        ? flatContainer.borderRadius
+        : undefined;
+  const { focusStyle, onFocus: handleFocus, onBlur: handleBlur } = useFocusRing({
+    disabled,
+    onFocus,
+    onBlur,
+    borderRadius: ringRadius,
+    offset: focusRingOffset,
+  });
 
   return (
     <Pressable
       {...rest}
       ref={setRef}
-      style={[outer, containerStyle]}
+      focusable={focusable ?? !disabled}
+      style={[outer, containerStyle, focusStyle]}
       disabled={disabled}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
       onPressIn={(e) => {
         if (tracksPressed) setPressed(true);
         to(1);

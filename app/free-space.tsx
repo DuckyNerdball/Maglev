@@ -6,6 +6,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useMaglevEngine } from '../context/EngineContext';
 import { ThemeColors, radius, spacing, type } from '../constants/theme';
 import { formatBytes } from '../constants/format';
+import { haptic } from '../constants/haptics';
 import { storageCopy } from '../constants/copy';
 import { Button, EmptyBlock, IconButton, Screen, SelectionRow } from '../components/ui';
 import { DeleteSheet } from '../components/transfers/DeleteSheet';
@@ -97,6 +98,7 @@ export default function FreeSpaceScreen() {
               accessibilityLabel={`${storageCopy.removeAction}: ${item.name}`}
               onPress={() => {
                 setSelected(new Set([item.id]));
+                haptic('warn');
                 setConfirmOpen(true);
               }}
             />
@@ -138,7 +140,16 @@ export default function FreeSpaceScreen() {
       )}
       {selected.size > 0 ? (
         <View style={styles.bar}>
-          <Button label={storageCopy.removeSelected(selected.size)} icon="trash" variant="danger" fullWidth onPress={() => setConfirmOpen(true)} />
+          <Button
+            label={storageCopy.removeSelected(selected.size)}
+            icon="trash"
+            variant="danger"
+            fullWidth
+            onPress={() => {
+              haptic('warn');
+              setConfirmOpen(true);
+            }}
+          />
         </View>
       ) : null}
       <DeleteSheet

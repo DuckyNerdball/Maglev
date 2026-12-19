@@ -63,7 +63,7 @@ stateDiagram-v2
   Running --> ChangedAtEnd: no ETag or date, and the finished bytes differ from the link
   ChangedAtEnd --> Running: Download again
   Paused --> NeedsLink: Android closed Maglev, the link needed a browser cookie
-  Checking --> Paused: same file, you had paused it before Android closed Maglev
+  Checking --> Paused: same file, you had paused it before Android closed Maglev, or Pause all or Stop Maglev paused it while it waited
 ```
 
 ## Rules
@@ -82,7 +82,7 @@ stateDiagram-v2
 | `ExpiredReadLinkIsRead` | A link from a video-site read that a restart lost waits as an expired link (`LINK_EXPIRED`), never a sign-in (`AUTH_REQUIRED`), and an expired link of a read is always read again: the read can start whenever no other link is being checked or asked about. |
 | `NeedsLinkUnchanged` | `needs_link` behaves as before: the same file queues with its bytes (or stays paused, when you had paused it before the restart); another file is `FILE_CHANGED` with its bytes kept until Restart. The one exception: the same link pasted again on an `unproven` wait starts over (to a probe, or a pause for a rule). |
 | `UnprovenWaitsWithBytes` | Only a wait for a new link that holds bytes carries the `unproven` mark, and it reads as an expired link, also after a restart. |
-| `PausedByYouStaysPaused` | A download you had paused when Maglev opens again (Stop Maglev pauses the same way) runs only when you start it, not when the app reads its page again for the link the restart lost. |
+| `PausedByYouStaysPaused` | A download you had paused when Maglev opens again (Stop Maglev pauses the same way), or one waiting for its link when you tapped Pause all or Stop Maglev, runs only when you start it, not when the app reads its page again for its link. |
 | `PauseMarkOnlyWhileWaiting` | The mark that keeps your pause lives only while the download waits for its link. |
 | `StartOverNeedsAWorkingLink` | Start over on the card never drops bytes for a link that can't be shown to answer: a wait that isn't `unproven` (a page, a 404, a sign-in), a browser link with cookies, or a video-site read's link. |
 | `RangedLinkResumes` | A link that answers a range request with its total size never starts over from byte 0 because it sends no ETag or date. |
@@ -93,8 +93,9 @@ stateDiagram-v2
 
 | Design | What it did | Result |
 |---|---|---|
-| `LinkRefresh.cfg` | The design above. | All rules hold in all 8,595,672 reachable states. |
+| `LinkRefresh.cfg` | The design above. | All rules hold in all 11,531,840 reachable states. |
 | `ForgetsPause.cfg` | Only a debrid link keeps your pause through a restart (how it was at first). | `PausedByYouStaysPaused` breaks in 8 steps: you pause, take a link found on the page (with its cookies), Android closes Maglev, on opening the download waits for its link with no mark, the app reads the page again, and the fresh link starts it. |
+| `PauseAllSkipsWaiting.cfg` | Pause all and Stop Maglev pause only what runs or a rule holds (how it was before): a download waiting for its link gets no mark. | `PausedByYouStaysPaused` breaks in 4 steps: the link of a video-site download expires, you tap Pause all, the app reads the page again, and the fresh link starts it. |
 | `StopSkipsWaiting.cfg` | The pause a stop that couldn't pause leaves for the next start pauses only what runs, as Pause all does. | `PausedByYouStaysPaused` breaks in 5 steps: the link expires, Stop Maglev can't pause, on opening the owed pause skips the wait, and you give it the same link, which starts it. |
 | `StartOverAnyWait.cfg` | Start over on the card of any wait for a new link with bytes (the first version of the way out of Link expired). | `StartOverNeedsAWorkingLink` breaks in 3 steps: some bytes, the link answers a resume with a page, and Start over drops the bytes for a link that only sends a page (or, after a restart, lost its secret), so the probe that follows fails with nothing kept. |
 | `ReadLostAsSignIn.cfg` | A video-site link lost to a restart waits as a sign-in, like a browser link (the first version of TikTok downloads). | `ExpiredReadLinkIsRead` breaks in 5 steps: the link expires, the app reads the page again, the read's link (with its cookies) is taken, Android closes Maglev, and on opening it waits for a sign-in that the app never refreshes. |
@@ -116,12 +117,14 @@ stateDiagram-v2
 | Action | Code |
 |---|---|
 | `Probe` | `native/maglev-core/src/http_dl/driver.rs` `do_probe`, from the `Probe` effect, or from `transfer` when the record has no name; what it finds (`facts`) is `classify_probe` in `http_dl/rules.rs`: a 206 with a total is `resumable`, with or without a validator |
-| `ResumeFromZero` | `driver/transfer.rs` `resume_point` and `prepare_part`: a record `can_resume` refuses goes on from byte 0 (`NO_RESUME_NOTICE`) |
+| `ResumeFromZero` | `driver/transfer.rs` `resume_point` and `prepare_part`: a record `can_resume` refuses goes on from byte 0 (`NO_RESUME_NOTICE`). Also `transfer` (`sent_whole`): a resume of a record with no validator whose server answered the probe with a 206 but now answers the open range with a 200 (another node that ignores `Range`) starts again from byte 0 instead of waiting for a new link; the model has no step for it, as `ResumeFromZero` there needs a record that can't resume at all |
 | `ResumeWrite` | `driver.rs` `transfer`: `recheck_bare` before the first request and after every break or stall of a record with no validator (`run_parts` does it before a split layout goes on), and the strict total in `judge_get` |
-| `Finish` | `driver/transfer.rs` `finish_checked` (`stitched`: `offset > 0` in `transfer`, always for the parts of a split): `check_finished_bare` reads the spread again for a record with no validator whose bytes came from more than one answer; other bytes are `ChangedAtEnd`, a refusal or a page is the `Auth` wait (`LinkExpires`), anything else is retried |
+| `Finish` | `driver/transfer.rs` `finish_checked` (`stitched`: `offset > 0` in `transfer`, always for the parts of a split): `check_finished_bare` reads the spread again for a record with no validator whose bytes came from more than one answer; other bytes are `ChangedAtEnd`, a 401, 404, 410 or a page is the `Auth` wait (`LinkExpires`), a 403 is retried with back-off and is that wait only after three in a row (as in a transfer), anything else is retried |
 | `Write`, `LinkExpires` | `driver.rs` `transfer` (bytes) and the `Auth` event (`needs_link`), also sent by `driver/transfer.rs` `wait_after_page` (the marks and the step under one lock) when a resume holding bytes, or a part of a split download (`driver/segments.rs`, `PartReply::Page`), gets a web page back, or the file sent whole with nothing to prove it (`unproven_whole`, the `unproven` mark) |
 | `RuleHolds`, `RuleClears` | governance: `GovBlock` and `GovClear` in `http_dl/machine.rs` |
-| `YouPause`, `YouResume` | `driver.rs` `pause`, `resume`; Stop Maglev pauses every running download the same way (`EngineHost.kt` `pauseAll`, `specs/service-restart`) |
+| `YouPause`, `YouResume` | `driver.rs` `pause`, `resume` |
+| `YouPauseAll` | `EngineHost.kt` `pauseAll` (Pause all in the app, on the notification and the tile, and Stop Maglev's own pause, `specs/service-restart`): a running or rule-held download gets `driver/actions.rs` `pause` (`UserPause`), and a `needs_link` one the same call, which only saves the `resume_paused` mark |
+| `YouResumeWaiting` | `EngineHost.kt` `resumeAll` (rows with `keeps_pause`), and `resumeDownload` (Start all): `driver/actions.rs` `resume` takes the `resume_paused` mark of a `needs_link` download away and saves, under the lock `refresh_url` reads it in |
 | `YouTapUpdateOnRunning` | `app/download/[id].tsx` `startUpdateLink`: pauses a downloading download and remembers to run it again (memory only) |
 | `YouGiveLink`, `YouEditField` | `app/download/[id].tsx` `applyLink`; any change to the field closes the choice |
 | `YouOpenPage`, `YouUseFoundLink` | `[id].tsx` `linkFromPage` opens the browser with `relink=<id>` (`utils/browser/openBrowser.ts`); `components/browser/useRelinkHandOff.ts` keeps it in memory; `components/browser/FoundDownload.tsx` "Use this link for …" sends the page's headers and cookies |

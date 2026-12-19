@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
 import { PixelIcon } from '../PixelIcon';
-import { TextField } from '../ui';
+import { PressableScale, TextField } from '../ui';
 
 export interface ComposerProps {
   /** A turn is in flight: Send becomes Stop. */
@@ -38,9 +38,9 @@ export function Composer({ busy, onSend, onStop, modelText, onOpenModel, context
   return (
     <View style={styles.outer}>
     <View style={styles.meta}>
-      <Pressable
+      <PressableScale
         onPress={onOpenModel}
-        style={({ pressed }) => [styles.model, pressed && styles.pressed]}
+        style={(pressed) => [styles.model, pressed && styles.pressed]}
         accessibilityRole="button"
         accessibilityLabel={`Model: ${modelText}. Open Assistant settings`}
       >
@@ -48,7 +48,7 @@ export function Composer({ busy, onSend, onStop, modelText, onOpenModel, context
         <Text style={styles.modelText} numberOfLines={1}>
           {modelText}
         </Text>
-      </Pressable>
+      </PressableScale>
       <Text style={styles.context} accessibilityLabel={contextText}>
         {contextText}
       </Text>
@@ -68,25 +68,25 @@ export function Composer({ busy, onSend, onStop, modelText, onOpenModel, context
         />
       </View>
       {busy ? (
-        <Pressable
+        <PressableScale
           onPress={onStop}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          style={(pressed) => [styles.action, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Stop"
         >
           <Text style={[styles.actionText, { color: colors.danger }]}>Stop</Text>
-        </Pressable>
+        </PressableScale>
       ) : (
-        <Pressable
+        <PressableScale
           onPress={submit}
           disabled={!canSend}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed, !canSend && styles.off]}
+          style={(pressed) => [styles.action, pressed && styles.pressed, !canSend && styles.off]}
           accessibilityRole="button"
           accessibilityLabel="Send"
           accessibilityState={{ disabled: !canSend }}
         >
           <Text style={[styles.actionText, { color: colors.accentText }]}>Send</Text>
-        </Pressable>
+        </PressableScale>
       )}
     </View>
     </View>

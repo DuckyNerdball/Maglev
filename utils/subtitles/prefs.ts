@@ -146,11 +146,29 @@ export function setSubtitleState(videoKey: string, entry: SubtitleState): void {
   writeAll(all);
 }
 
-export function clearSubtitleState(videoKey: string): void {
+/** Several entries in one write: a card's state goes under its video and its card key, and each write saves the whole map. */
+export function setSubtitleStates(entries: readonly (readonly [string, SubtitleState])[]): void {
+  if (entries.length === 0) return;
   const all = readAll();
-  if (!(videoKey in all)) return;
-  delete all[videoKey];
+  for (const [videoKey, entry] of entries) all[videoKey] = entry;
   writeAll(all);
+}
+
+export function clearSubtitleState(videoKey: string): void {
+  clearSubtitleStates([videoKey]);
+}
+
+/** Clears several keys in one write (a season pack clears every episode at once); no write when none was stored. */
+export function clearSubtitleStates(videoKeys: readonly string[]): void {
+  const all = readAll();
+  let removed = false;
+  for (const k of videoKeys) {
+    if (k && Object.prototype.hasOwnProperty.call(all, k)) {
+      delete all[k];
+      removed = true;
+    }
+  }
+  if (removed) writeAll(all);
 }
 
 /**

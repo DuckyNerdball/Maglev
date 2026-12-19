@@ -8,12 +8,13 @@ import {
   type StorageStatus,
 } from 'maglev-engine';
 import { useSettings } from '../../context/SettingsContext';
-import { useEngineState } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { Banner, Button, ListRow, Toggle } from '../../components/ui';
 import { FocusAnchor, rowKey } from '../../components/settings/settingsFocus';
 import { Caption, Card, Section, SettingsPage, friendlyPath } from '../../components/settings/SettingsParts';
 import { RenameTypeFolderSheet } from '../../components/settings/RenameTypeFolderSheet';
 import { banners, notices, savedFoldersCopy, sortByTypeCopy } from '../../constants/copy';
+import { haptic } from '../../constants/haptics';
 
 const hideCopy = {
   title: 'Hide from gallery',
@@ -25,8 +26,9 @@ export default function StorageSettings() {
   const { settings, updateSettings } = useSettings();
   const router = useRouter();
   const { storageStatus: contextStorageStatus, defaultStoragePath } = useEngineState();
+  const { showNotice } = useEngineActions();
   const [liveStorageStatus, setLiveStorageStatus] = useState<StorageStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ kind: 'pick' | 'reset'; message: string } | null>(null);
   const [editingCategory, setEditingCategory] = useState<SortCategoryId | null>(null);
   const folder = settings.downloadFolder;
   const sortByType = settings.storage.sortByType;
@@ -53,8 +55,11 @@ export default function StorageSettings() {
       const res = await maglevEngine.pickDownloadFolder();
       if ('cancelled' in res) return;
       updateSettings({ downloadFolder: { uri: res.uri, displayName: res.displayName, mode: res.mode } });
+      haptic('done');
+      showNotice({ message: notices.storage.folderUpdated }, 2500);
     } catch {
-      setError(notices.inline.folderPickerFailed);
+      haptic('fail');
+      setError({ kind: 'pick', message: notices.inline.folderPickerFailed });
     }
   };
 
@@ -64,8 +69,11 @@ export default function StorageSettings() {
     try {
       await maglevEngine.useDefaultDownloadFolder();
       updateSettings({ downloadFolder: null });
+      haptic('done');
+      showNotice({ message: notices.storage.defaultFolderRestored }, 2500);
     } catch {
-      setError(notices.inline.folderPickerFailed);
+      haptic('fail');
+      setError({ kind: 'reset', message: notices.inline.defaultFolderFailed });
     }
   };
 
@@ -115,18 +123,26 @@ export default function StorageSettings() {
           actionBeside
         />
       ) : null}
-      {error ? <Banner tone="danger" title={error} actionLabel="Retry" onAction={change} /> : null}
+      {error ? (
+        <Banner
+          tone="danger"
+          title={error.message}
+          actionLabel="Retry"
+          onAction={error.kind === 'reset' ? useDefault : change}
+        />
+      ) : null}
       <Card>
         <ListRow
           icon="folder"
           title="Download folder"
           subtitle={rootDisplay}
+          onPress={change}
         />
       </Card>
       <Caption>{caption}</Caption>
-      <Button label="Change folder" onPress={change} variant="secondary" />
+      <Button label="Change folder" onPress={change} variant="primary" fullWidth />
       {folder ? (
-        <Button label="Use default folder" onPress={useDefault} variant="ghost" />
+        <Button label="Use default folder" onPress={useDefault} variant="ghost" fullWidth />
       ) : null}
       <Card>
         <ListRow

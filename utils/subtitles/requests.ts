@@ -307,15 +307,21 @@ export function isNewTransfer(key: string, baseline: ReadonlySet<string> | null)
 }
 
 const BASELINE_KEY = 'subtitles.autoBaseline';
+/**
+ * Read once (undefined: not read yet). Every engine tick asks for it twice, and this file is the only writer of the key,
+ * so the copy stays right.
+ */
+let baselineCache: Set<string> | null | undefined;
 export function getAutoBaseline(): Set<string> | null {
+  if (baselineCache !== undefined) return baselineCache;
   try {
     const raw = kvGet(BASELINE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set(parsed.filter((x): x is string => typeof x === 'string')) : null;
+    const parsed = raw ? JSON.parse(raw) : null;
+    baselineCache = Array.isArray(parsed) ? new Set(parsed.filter((x): x is string => typeof x === 'string')) : null;
   } catch {
-    return null;
+    baselineCache = null;
   }
+  return baselineCache;
 }
 /**
  * The switch follows the baseline. Off clears it. On takes it from the ids present in both engine lists; when the
@@ -323,12 +329,17 @@ export function getAutoBaseline(): Set<string> | null {
  */
 export function syncAutoBaseline(on: boolean, present: readonly string[] | null): 'off' | 'kept' | 'pending' | 'taken' {
   if (!on) {
-    if (getAutoBaseline() !== null) kvSet(BASELINE_KEY, '');
+    if (getAutoBaseline() !== null) {
+      baselineCache = null;
+      kvSet(BASELINE_KEY, '');
+    }
     return 'off';
   }
   if (getAutoBaseline() !== null) return 'kept';
   if (present === null) return 'pending';
-  kvSet(BASELINE_KEY, JSON.stringify([...new Set(present)]));
+  const taken = new Set(present);
+  baselineCache = taken;
+  kvSet(BASELINE_KEY, JSON.stringify([...taken]));
   return 'taken';
 }
 
@@ -598,6 +609,7 @@ export function setPresentKeys(keys: ReadonlySet<string> | null): void {
 export function resetRequestsForTests(): void {
   resetAbortersForTests();
   cache = {};
+  baselineCache = undefined;
   typedNames.clear();
   presentKeys = null;
   try {
