@@ -579,6 +579,11 @@ impl Downloads {
                 if rec.state != State::NeedsLink {
                     return None;
                 }
+                // A kept link given back is checked again in the step that takes it: the wait it was kept for and the
+                // saved path, so a link pasted while it was probed is never overwritten by the stored one.
+                if opts.kept_link && !(lost_kept_link(rec) && safe_url(clean.as_str()) == rec.url) {
+                    return None;
+                }
                 if same {
                     bind.apply(rec, live);
                     // The hold is set in the same locked step that gives the link and saves it, so a list saved before

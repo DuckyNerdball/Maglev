@@ -1066,7 +1066,10 @@ object EngineHost {
     private fun giveKeptLink(id: String, link: String) {
         ioScope.launch {
             val res = call { NativeCore.nativeRefreshDownloadUrl(id, link, """{"kept_link":true}""") }
-            if (!isOk(res)) Log.w(TAG, "a kept link did not go back to its download: ${res["code"]}")
+            val code = if (isOk(res)) null else (res["code"] as? String ?: "INTERNAL")
+            if (code != null) Log.w(TAG, "a kept link did not go back to its download: $code")
+            // A failure that may pass (no network yet, Wi-Fi only on mobile data) is given again after the backoff.
+            KeptLinkStore.afterGiveBack(id, code)
             pollNow()
         }
     }
