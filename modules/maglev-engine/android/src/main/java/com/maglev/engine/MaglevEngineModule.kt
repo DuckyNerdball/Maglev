@@ -148,6 +148,7 @@ class MaglevEngineModule : Module() {
             promise.resolve(Json.failure(VideoSites.UNAVAILABLE, "Video sites aren't available in this build."))
             return
         }
+        val arrived = com.maglev.engine.videosites.ReadTiming.now()
         EngineHost.ioScope.launch {
             val result: Map<String, Any?> = try {
                 val answer = lookup(c)
@@ -166,6 +167,9 @@ class MaglevEngineModule : Module() {
                 Json.failure(VideoSites.FAILED, "Couldn't read this video. Try again.")
             }
             promise.resolve(result)
+            // The last mark Kotlin can make for a screen's read: the screen shows its qualities after this, and no clock
+            // on the JavaScript side reaches logcat in a release build.
+            android.util.Log.i(com.maglev.engine.videosites.YouTubePeek.TIMING_TAG, "screen read stage=handed_to_js ms=${com.maglev.engine.videosites.ReadTiming.now() - arrived} bytes=${(result["json"] as? String)?.length ?: 0}")
         }
     }
 
