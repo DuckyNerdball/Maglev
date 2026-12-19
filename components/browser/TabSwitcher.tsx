@@ -20,6 +20,7 @@ import {
 } from '../../utils/browser/tabs';
 import { Button, IconButton, ListRow, PressableScale, Sheet, useNarrowText } from '../ui';
 import { afterSheetCloses } from './FloatingSheet';
+import { overlayComing } from '../../utils/lastPressed';
 import { GroupDot, colourName, groupTitle } from './groupParts';
 import { GroupPage } from './GroupPage';
 import { GroupPicker } from './GroupPicker';
@@ -80,11 +81,33 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   const focusTab = useRef<string | null>(null);
   if (tabMenu) focusTab.current = tabMenu;
   if (picker) focusTab.current = picker;
-  const tabRowRef = useMemo(() => ({ get current() { return rowRefs.current.get(focusTab.current ?? '') ?? null; } }), []);
+  // Read when focus moves, so they hold what is on screen then, not when the menu opened.
+  const latest = useRef({ state, page: null as string | null });
+  const tabRowRef = useMemo(
+    () => ({
+      get current() {
+        const id = focusTab.current ?? '';
+        const { state: now, page: onPage } = latest.current;
+        if (!onPage) return rowRefs.current.get(id) ?? null;
+        // On a group page the list under it is hidden from TalkBack, so never its rows. While the tab is still in the
+        // group, its own ⋮ button (the control that opened the menu) takes focus back; once it left (removed, moved to
+        // another group, closed), the page's title does.
+        return getTab(now, id)?.group === onPage ? null : titleRef.current;
+      },
+    }),
+    [],
+  );
+  // Opens a sheet once the menu that asked for it is gone. The menu's own hand-back waits for it, so its tab row is not
+  // read just before the new sheet's title.
+  const openNext = (fn: () => void) => {
+    overlayComing();
+    afterSheetCloses(fn);
+  };
   // Large text: the words "New tab" would leave no room for the heading.
   const narrow = useNarrowText();
 
   const pageGroup = getGroup(state, page);
+  latest.current = { state, page: pageGroup?.id ?? null };
   // The group page is drawn over this list, not in a modal, so while it is open the list and its header are hidden
   // from a screen reader; otherwise it would walk the covered tabs behind the group.
   const underGroup = pageGroup ? ({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const) : null;
@@ -259,7 +282,7 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
           onPress={() => {
             setMenuOpen(false);
             haptic('select');
-            afterSheetCloses(() => setSheet({ mode: 'create', tabId: null }));
+            openNext(() => setSheet({ mode: 'create', tabId: null }));
           }}
         />
         <ListRow
@@ -301,7 +324,7 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
         onAddToGroup={() => {
           const id = tabMenu;
           setTabMenu(null);
-          afterSheetCloses(() => setPicker(id));
+          openNext(() => setPicker(id));
         }}
         onRemoveFromGroup={() => {
           if (tabMenu) groups.removeFromGroup(tabMenu);
@@ -329,7 +352,7 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
         onNewGroup={() => {
           const id = picker;
           setPicker(null);
-          afterSheetCloses(() => setSheet({ mode: 'create', tabId: id }));
+          openNext(() => setSheet({ mode: 'create', tabId: id }));
         }}
         onClose={() => setPicker(null)}
       />

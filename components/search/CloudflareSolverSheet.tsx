@@ -11,7 +11,7 @@ import { useReduceMotion } from '../motion/useReduceMotion';
 import { noWebView } from '../../constants/copy';
 import { clearanceValue, hostOf, isCheckPageTitle, solveVerdict } from '../../utils/search/challenge';
 import { setClearance } from '../../utils/search/clearance';
-import { overlayOpened, returnFocusTo } from '../../utils/lastPressed';
+import { focusTarget, overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
 
 /** The WebView gives up after this long. */
 const SOLVE_TIMEOUT_MS = 60_000;
@@ -37,6 +37,7 @@ export function CloudflareSolverSheet({
   solverUrl,
   onClose,
   onSolved,
+  returnFocusRef,
 }: {
   visible: boolean;
   providerName: string;
@@ -44,6 +45,11 @@ export function CloudflareSolverSheet({
   onClose: () => void;
   /** Called after the clearance is stored: re-run that provider's search once. */
   onSolved: () => void;
+  /**
+   * Where TalkBack focus goes once the check is gone, read at that moment: the screen's control for it, or what it falls
+   * back to when that control left (a Fix line gone once every source passed). Without it, the control pressed to open it.
+   */
+  returnFocusRef?: React.RefObject<any>;
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -62,9 +68,11 @@ export function CloudflareSolverSheet({
   const hasWebView = useWebViewAvailable();
 
   // TalkBack focus goes to the title once the window is up, and again when the check moves on to the next source, so
-  // the new "Check <name>" is read. The screen that shows the check gives focus back itself when it closes (to its Fix
-  // button), so this only marks the window open and closed: an older sheet's late hand-back then leaves it alone.
+  // the new "Check <name>" is read. When the check closes (Close, back, a pass, the end of a run of checks), this hands
+  // focus back with the same late retries as every other overlay, since Android moves focus after the window goes.
   const titleRef = useRef<any>(null);
+  const returnRef = useRef(returnFocusRef);
+  returnRef.current = returnFocusRef;
   const shown = useRef(false);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusTitle = useCallback(() => {
@@ -80,8 +88,9 @@ export function CloudflareSolverSheet({
       shown.current = false;
       return;
     }
+    const opener = recentlyPressed();
     const overlay = overlayOpened();
-    return () => returnFocusTo(false, overlay);
+    return () => returnFocusTo(focusTarget(returnRef.current, opener), overlay);
   }, [visible]);
   useEffect(() => {
     if (visible && shown.current) focusTitle();
