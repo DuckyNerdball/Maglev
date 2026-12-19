@@ -380,8 +380,9 @@ object PhotoReader {
             val end = sv.optString("serviceEndpoint").trimEnd('/')
             // The host comes from the author's own document: never one on the local network.
             val host = end.removePrefix("https://")
-            // A public-looking name can still point at a phone on the local network, so the name is looked up too.
-            if (Regex("^https://[\\w.-]+$").matches(end) && !OwnNetwork.isOwn(host, resolve = true)) return end
+            // A public-looking name can still point at a phone on the local network, so the name is looked up too, and a
+            // name that does not answer is refused: its server is read later, when the name may answer differently.
+            if (Regex("^https://[\\w.-]+$").matches(end) && !OwnNetwork.isOwn(host, resolve = true, unresolvedIsOwn = true)) return end
         }
         return null
     }

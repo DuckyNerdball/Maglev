@@ -37,8 +37,12 @@ object StreamLinkRefresh {
         val outer = referer?.takeIf { it.isNotBlank() && originOnly(frameUrl) }
         val page = outer ?: frameUrl
         val sites = listOfNotNull(hostOf(frameUrl), hostOf(page))
+        // The page the user has open: the tab's page when [frameUrl] is a frame in it, else [frameUrl] itself. When that
+        // page is on the own network (a media server at home, a Tailscale address), it is the user's own choice, so its
+        // refresh may read there too, as the rule for feeds and torrent links allows a start at home.
+        val homeStart = startsAtHome(referer?.takeIf { it.isNotBlank() } ?: frameUrl)
         val html = try {
-            fetch(page, userAgent, cookie, frameUrl, if (outer != null) null else referer, readMs)
+            fetch(page, userAgent, cookie, frameUrl, if (outer != null) null else referer, readMs, homeStart)
         } catch (e: IllegalArgumentException) {
             return Json.failure("INVALID_SOURCE", "That page address isn't one Maglev can read.")
         } catch (e: java.net.SocketTimeoutException) {
@@ -50,7 +54,7 @@ object StreamLinkRefresh {
         // The player is often an iframe of the page: read those too, a few at most, the player's own site first.
         for (src in iframeSources(html, page, sites).take(MAX_IFRAMES)) {
             val inner = try {
-                fetch(src, userAgent, cookie, frameUrl, page, readMs)
+                fetch(src, userAgent, cookie, frameUrl, page, readMs, homeStart)
             } catch (e: Exception) {
                 continue
             }
@@ -108,15 +112,26 @@ object StreamLinkRefresh {
     private fun pathOf(url: String): String? = try { URI(url).rawPath?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
     private fun hostOf(url: String): String? = try { URI(url).host?.lowercase() } catch (_: Exception) { null }
 
-    /** Reads [start], following redirects. [cookie] is the one the browser holds for [cookieUrl]. */
-    private fun fetch(start: String, ua: String, cookie: String?, cookieUrl: String, referer: String?, readMs: Int): String {
+    /** True when [page]'s host is on the own network or this phone, by its written form or by what its name answers. */
+    private fun startsAtHome(page: String): Boolean = try {
+        OwnNetwork.isOwn(OwnNetwork.hostOf(URL(page)), resolve = true)
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Reads [start], following redirects. [cookie] is the one the browser holds for [cookieUrl]. [homeStart] lets the first
+     * address be on the own network; after that, as in OwnNetwork.open, no outside hop may lead there.
+     */
+    private fun fetch(start: String, ua: String, cookie: String?, cookieUrl: String, referer: String?, readMs: Int, homeStart: Boolean): String {
         var url = start
+        var own = homeStart
         // An address that isn't a web page's owns no cookie; the page itself can still be read.
         val owner = try { URL(cookieUrl) } catch (_: Exception) { null }
         for (hop in 0..MAX_REDIRECTS) {
             val u = URL(url)
             require(u.protocol == "http" || u.protocol == "https")
-            // A page on the local network or on this phone is never read, whether its address says so or a public-looking
+            // An outside page never leads to the local network or this phone, whether an address says so or a public-looking
             // name answers with such an address. Asked again on every hop, so a redirect cannot lead there either. An
             // address two URL parsers could read as different hosts is refused: the host judged must be the one reached.
             val host = try {
@@ -124,7 +139,9 @@ object StreamLinkRefresh {
             } catch (e: java.net.MalformedURLException) {
                 throw IllegalArgumentException("unclear host", e)
             }
-            require(!OwnNetwork.isOwn(host, resolve = true))
+            val hopOwn = OwnNetwork.isOwn(host, resolve = true)
+            require(own || !hopOwn)
+            own = hopOwn
             val conn = u.openConnection() as HttpURLConnection
             try {
                 conn.connectTimeout = CONNECT_MS
