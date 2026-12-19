@@ -17,4 +17,5 @@ native/maglev-core/src/http_dl/driver/actions.rs
 native/maglev-core/src/http_dl/driver/dispatch.rs
 native/maglev-core/src/http_dl/driver/govern.rs
 native/maglev-core/src/http_dl/driver/manager.rs
+native/maglev-core/src/http_dl/driver/stream_run.rs
 native/maglev-core/src/http_dl/driver/transfer.rs

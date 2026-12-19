@@ -34,6 +34,10 @@ stateDiagram-v2
   Downloading --> Paused: you pause it
   Paused --> Queued: Resume or Resume all
   NotStarted --> Paused: Android closes Maglev before the mark reaches the disk
+  state "Waiting for its link" as NeedsLink
+  NotStarted --> NeedsLink: Android closes Maglev and the signed link is lost
+  NeedsLink --> NotStarted: the same link added with Add to queue (the mark stays)
+  NeedsLink --> Queued: the same link added the normal way (the mark goes first)
 ```
 
 ## Rules
@@ -51,15 +55,15 @@ stateDiagram-v2
 
 ## Designs tried
 
-`FIXES` switches six code changes on and off, so one `.tla` holds the shipped code and the design it should become. `AddToQueue.cfg`, `OneLink.cfg` and `OneTorrent.cfg` have all six. The `Open*.cfg` files each leave one out. They are the code before the change, kept so the failure stays checked: each file shows what goes wrong without that change.
+`FIXES` switches nine code changes on and off, so one `.tla` holds the shipped code and the design it should become. `AddToQueue.cfg`, `OneLink.cfg` and `OneTorrent.cfg` have all nine. The `Open*.cfg` files each leave one out. They are the code before the change, kept so the failure stays checked: each file shows what goes wrong without that change.
 
 | Design | What it did | Result |
 |---|---|---|
-| `AddToQueue.cfg` | All six fixes, one link download and one torrent, rules and free space fixed. | Every rule holds in all 830,419 reachable states. |
-| `OneLink.cfg` | The same on one link download, with rules and free space coming and going. | Every rule holds (18,072 states). |
+| `AddToQueue.cfg` | All nine fixes, one link download and one torrent, rules and free space fixed. | Every rule holds in all 900,637 reachable states. |
+| `OneLink.cfg` | The same on one link download, with rules and free space coming and going. | Every rule holds (18,768 states). |
 | `OneTorrent.cfg` | The same on one torrent. | Every rule holds (15,824 states). |
 | `TorrentsToday.cfg` | The code as it is (no fixes), on one torrent. | `NeverStartsByItself` and `LostMarkStaysPaused` hold (1,558,208 states): a torrent has no link check to go wrong. |
-| `ZeroBytes.cfg` | Rejected: no mark; a row paused by you with no bytes counts as Not started. | `NotStartedIsTrue` breaks in 4 steps: you add a link the normal way and pause it during its check; it shows under Not started. |
+| `ZeroBytes.cfg` | Rejected: no mark; a row paused by you with no bytes counts as Not started. | `NotStartedIsTrue` breaks in 3 steps: you add a link the normal way, Android closes Maglev during its check and the signed link is lost, and you add the link again with Add to queue; it shows under Not started. Pausing it during its check does the same in 4. |
 | `StoragePause.cfg` | Rejected: a queued add's first check also checks the room and pauses for storage. | `NeverStartsByItself` breaks in 6 steps: the phone is full when the check ends, so it is held as Storage full; room comes back and it downloads by itself. |
 | `ResumeAllTakesAll.cfg` | Rejected: Resume all starts everything paused by you. | `ResumeAllSkipsMarked` breaks in 4 steps. |
 | `StartAllGoesOn.cfg` | Rejected: Start all works through its rows without looking for a Pause all. | `PauseAllEndsStartAll` breaks in 5 steps. |
@@ -71,9 +75,11 @@ stateDiagram-v2
 | `OpenHoldOffFirst.cfg` | Fixed (`pauseInOneLock`): the hold was taken away one lock before the pause that replaces it. | `LostMarkStaysPaused` breaks in 5 steps: the check ends and drops the hold in memory, another download's save writes that, Android closes Maglev before the pause is saved, and it comes back queued. Without a restart the same gap lets a check that ends during your Pause start it for a moment. |
 | `OpenNotificationPauseAll.cfg` | Fixed (`pauseAllTold`): only the app's Pause all stopped a running Start all. | `PauseAllEndsStartAll` breaks in 5 steps: you tap Start all, then Pause all on the notification or the tile; Start all starts the next row. |
 | `OpenResumeAllDuringAdd.cfg` | Fixed (`oneLock`): an add and Resume all didn't share a lock. | `QueuedWaitsForYou` breaks in 4 steps: Rust has added the torrent paused, Resume all reads the list and the marks before Kotlin marks it, and starts it. |
-| `OpenClearedMarkLost.cfg` | Fixed (`clearFirst`): a start by hand called Rust first and cleared the mark after, with `apply()`. | `NotStartedIsTrue` breaks in 10 steps: you resume a Not started link, it downloads, Android closes Maglev before the cleared mark is on disk; after the restart and a pause it shows under Not started again. |
+| `OpenClearedMarkLost.cfg` | Fixed (`clearFirst`): a start by hand called Rust first and cleared the mark after, with `apply()`. | `NotStartedIsTrue` breaks in 9 steps: you resume a Not started link, it downloads, Android closes Maglev before the cleared mark is on disk and the signed link is lost; you add the link again with Add to queue and it shows under Not started again. Without the lost link, a pause after the restart does the same in 10. |
+| `OpenRelinkStarts.cfg` | Fixed (`relinkHeld`): the link of a waiting download added again with Add to queue put it back in the queue, and Kotlin paused it afterwards. | `NeverStartsByItself` breaks in 4 steps: you add a signed link with Add to queue, Android closes Maglev during its check, you add the link again with Add to queue, and the queue starts it before Kotlin's pause. |
+| `OpenRelinkDropsMark.cfg` | Fixed (`relinkKeepsMark`): giving a waiting download its link always cleared the Not started mark. | `QueuedWaitsForYou` breaks in 9 steps: a Not started link waits for its link after a restart; you add the link again with Add to queue, it stays paused but leaves Not started, and Resume all starts it. |
 
-## The seven fixes
+## The nine fixes
 
 | Fix | What the code does after it |
 |---|---|
@@ -83,6 +89,8 @@ stateDiagram-v2
 | `oneLock` | An add, a removal, a start by hand, Resume all and Pause all hold `NotStarted.held` over Rust's part and the mark, or over reading the list and the marks (`EngineHost.listWithMarks`, `clearedFirst`, `addTorrent`, `addDownload`). |
 | `clearFirst` | A start by hand, Try again or a removal clears the mark with `NotStarted.clearNow` (`commit()`) before calling Rust (`EngineHost.clearedFirst`); a call that fails puts the mark back. |
 | `leavingSkipped` | The app tells the engine side which rows are hidden for Undo (`setLeaving`, `EngineHost.leaving`, not queued behind `maglev-control`); `EngineHost.startQueued` skips such a row, and the mark ends on Undo or when the delete finishes. |
+| `relinkHeld` | `refresh_url` (`actions.rs`) and `refresh_stream_url` (`stream_run.rs`), under `start_lock`: the new link and `start_paused` (set from `paused`, which Add to queue's `queued` becomes) in one `dispatch_if`, then `hold_after_link` clears `start_paused` and steps `UserPause` in one `dispatch_if`. The queue takes `start_lock` to start a download, and a list saved in between restores it paused. |
+| `relinkKeepsMark` | `EngineHost.giveWaitingLink`: a paused add (Add to queue) leaves the Not started mark alone; a plain one clears it with `NotStarted.clearNow` (`commit()`) before Rust takes the link, and puts it back when that fails. |
 | `pauseAllTold` | Every Pause all path counts `EngineHost.pauseAlls` on its caller's thread; Start all is one call, `EngineHost.startQueued`, that looks at the count before each row. |
 
 ## Actions and the code they stand for
@@ -106,18 +114,19 @@ One step in the model is one lock or one write in the code. "Matches" means the 
 | `YouStartAll`, `StartAllGoesOn` | `NotStartedHeader.tsx` → `app/(tabs)/index.tsx` → `EngineContext.tsx` `startQueued` → `MaglevNativeBridge.ts` `startQueued` → `EngineHost.startQueued`: one call on `maglev-control`, one row at a time, stops when `pauseAlls` changed since the tap, and skips a row in `EngineHost.leaving` (named in `skipped`, so the screen stops showing it as starting). An engine found stopped ends the call with `NOT_INITIALIZED`; the bridge restarts it and calls again, and the row it stopped at keeps its mark. | Matches. |
 | `HideRow` | `EngineContext.tsx` `removeTransfers` / `deleteTorrent` → `maglevEngine.setLeaving` → `EngineHost.setLeaving`; cleared by `undoRemove`, or when the engine delete ends. | Matches. |
 | `YouRetry`, `RetryGoesOn` | `EngineHost.retryDownload` → `clearedFirst`: `NotStarted.clearNow`, then `nativeRetryDownload`, then `nativeResumeDownload` when it was marked and not `held`, all under `NotStarted.held`. Rust: `actions.rs` `retry` (`UserRetryBlocked` for a rule or no room, else `UserRetry` → `run_probe`); a held item gets `UserRetryBlocked(User)` through `dispatch_blocked`, except a tap on Try again without room: that one is held as Storage full (`retry`, `auto` false), so it starts when room is back, as `RetryNative` has it; Maglev's own retry (`retry_auto`) leaves it paused by you. | Matches. |
+| `YouRelink`, `RelinkGoesOn` | `EngineHost.addDownload` → `nativeAddDownload` answers `refresh_link` for the link a `needs_link` download waits for → `giveWaitingLink`, after the add let go of `NotStarted.held` (the refresh reads the network): a plain add clears the mark first (`clearNow`), then `nativeRefreshDownloadUrl` (`refresh_url` / `refresh_stream_url`). | Matches: Rust's part is one `start_lock` section. |
 | `AutoRetry` | `AutoRetryWorker.kt` → `EngineHost.autoRetryDownload` (on `maglev-control`, skips while a rule blocks; starts the engine in a fresh process if needed) → `nativeRetryDownload`. | Matches. |
 | `YouPause`, `PauseGoesOn` | `EngineHost.pauseDownload` → `actions.rs` `pause`: one `dispatch_if` that clears `start_paused` and steps `UserPause`. Torrents: `engine/control.rs` `pause`, one step. | Matches. |
 | `YouPauseAll` | In the app: `EngineContext.tsx` `pauseAll` → `MaglevEngineModule.kt` `pauseAll`, which counts `EngineHost.pauseAlls` (`pauseAllRequested`) on its own thread, then `EngineHost.pauseAll`. Notification and tile: `MaglevTorrentService` / `MaglevTileService` → `EngineHost.pauseAllFromNotification`, which counts before it queues, → `pauseAll`. A stop's `pauseAll` counts too. | Matches. |
 | `YouResumeAll`, `ResumeAllGoesOn` | `EngineHost.resumeAll`: `listWithMarks` reads the list and `NotStarted.marks` under `NotStarted.held`, drops rows that `NotStarted.waits`, resumes the rest one by one. | Matches: an add holds the same lock over Rust's part and its mark. |
 | `PollReads`, `PollSettles` | `EngineHost.pollLocked`: `NotStarted.addsSoFar`, the list, then `NotStarted.settle` (leaves everything when an add came since; drops marks of items that ran, and of items missing for 120 polls in a row). | Matches; the 120 polls are drawn as "any poll, once the item is gone". |
-| `MaglevRestarts` | Android does this. What runs after: `manager.rs` restore (`Restore`, `RestoreStartPaused`, then `start_paused = false` on every record except one in error), librqbit's session restore, `NotStarted.load`. | Matches. |
+| `MaglevRestarts` | Android does this. What runs after: `manager.rs` restore (`Restore`, `RestoreStartPaused`, then `start_paused = false` on every record except one in error, then `SecretsLost` for a link that needed a signed query, a cookie or a sign-in), librqbit's session restore, `NotStarted.load`. | Matches. |
 | `TorrentsLoad` | librqbit finishing its session restore; until then the list has no torrents. | No code of its own. |
 | `RuleChanges`, `RoomChanges` | Wi-Fi, battery, schedule, network and free space change. | No Maglev code runs. |
 
 ## What the model leaves out
 
-- Waiting for a new link (`needs_link`), the "file already in the folder" question, Continue from existing files and Resume anyway. Each ends in a tap, and each clears the mark when it lets the item go on. Adding the link a `needs_link` download waits for adds nothing: the download takes the link and goes on, losing its mark, and is paused again when it came from Add to queue or a Pause all was tapped meanwhile.
+- Giving a `needs_link` download its link from its own page (Change link), the "file already in the folder" question, Continue from existing files and Resume anyway. Each ends in a tap, and each clears the mark when it lets the item go on. Adding the link it waits for, with Add to queue or plainly, is in the model (`YouRelink`).
 - Pause all's own record of what it stopped (`pausedByAll`) and the notification's Resume all, which starts only that. Both skip marked items the same way.
 - A mark whose torrent exists but stays out of a non-empty list for 120 polls in a row. The code drops that mark; the model only drops marks of items that are gone.
 - Speeds, slots beyond one, and the subtitle and lyrics work an add starts.
@@ -129,3 +138,4 @@ One step in the model is one lock or one write in the code. "Matches" means the 
 3. Add three items to the queue, tap Start all and at once Pause all on the notification. Nothing after the first row starts.
 4. Add three items to the queue, tap Start all and at once swipe-remove the last one (Undo still open). It does not start.
 5. Resume all never starts a Not started row; Start all and its own Resume do.
+6. Add to queue a link with a token in its address, swipe Maglev away and open it again: the row waits for its link. Share the same link again with Add to queue. It stays under Not started and downloads nothing.

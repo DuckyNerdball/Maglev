@@ -458,7 +458,13 @@ impl Downloads {
             .map_err(|e| probe_error(with_link_login(probe_fail_of(e, &host), auth.is_some())))?;
         let same = known_total == 0 || resolved.total_items() == known_total;
         let needs_login = auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty() || has_secret_query(clean.as_str());
+        // Added again with Add to queue (`paused`): it takes the link and stays paused, as in `refresh_url`. The hold,
+        // the new link and the pause run under `start_lock`, so the queue can't start it in between.
+        let _start = self.start_lock.lock();
         self.update(id, |rec, live| {
+            if opts.paused && rec.state == State::NeedsLink {
+                rec.start_paused = true;
+            }
             if !same {
                 delete_partial(rec);
                 rec.held = 0;
@@ -487,6 +493,8 @@ impl Downloads {
             live.denied = 0;
         });
         self.dispatch(id, Event::NewLink { matches: true });
+        self.hold_after_link(id);
+        drop(_start);
         self.pump();
         Ok(())
     }
