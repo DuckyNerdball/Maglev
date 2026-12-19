@@ -150,7 +150,7 @@ object QuickShareText {
     const val NO_AUDIO = "This video has no sound Maglev can save."
     const val TALLEST = "The tallest this video has"
     /** The picked height has no decoder on this phone (every other height is the same, or it was picked by hand). */
-    const val WONT_PLAY = "Your phone can't play this format. VLC can."
+    const val WONT_PLAY = "This phone's player can't play this format."
     /** The Video quality setting reaches a taller height, but this phone can't play it, so a shorter one is picked. */
     const val TALLER_WONT_PLAY = "Taller sizes won't play on this phone"
 

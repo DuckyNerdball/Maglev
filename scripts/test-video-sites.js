@@ -635,6 +635,10 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('pick: same height from a fresh page', R.pickSameOption(yt, `${yt.title} 720p.mp4`)?.height === 720);
   check('pick: audio only gets the audio option', R.pickSameOption(yt, `${yt.title}.m4a`)?.id === 'audio-140');
   check('pick: a height the page no longer has gives null', R.pickSameOption(yt, 'X 4320p.mp4') === null);
+  {
+    const two = { options: [{ id: 'w', height: 720, ext: 'webm', audioOnly: false }, { id: 'm', height: 720, ext: 'mp4', audioOnly: false }] };
+    check('pick: of two rows at one height the one in the saved file\'s container wins, so a refresh keeps its codec', R.pickSameOption(two, 'X 720p.mp4')?.id === 'm' && R.pickSameOption(two, 'X 720p.webm')?.id === 'w' && R.pickSameOption(two, 'X 720p.mkv')?.id === 'w');
+  }
   check('pick: no height (Instagram) takes the only plain video', R.pickSameOption(ig, 'Reel.mp4')?.id === '2');
   check('pick: .m4a on combined site picks its audio extraction option', R.pickSameOption(x, 'Post.m4a')?.extractAudio === true && R.pickSameOption(ig, 'Reel.m4a')?.extractAudio === true);
   check('pick: no height on a page of many qualities gives null', R.pickSameOption(yt, 'Clip.mp4') === null);

@@ -800,8 +800,8 @@ class QuickVideoFlow(
                 if (!audio && !ask && want != null && pick?.height != null && pick.height < want && pick.height == tallest) lines += QuickShareText.TALLEST
                 // A picture this phone can't decode is said plainly: the row it got, or the taller ones the setting skipped.
                 if (!audio && pick != null && !pick.audioOnly) {
-                    val skipped = !ask && want != null && pick.height != null &&
-                        info.options.any { !it.audioOnly && it.wontPlay && it.height != null && it.height > pick.height && it.height <= want }
+                    val skipped = !ask && pick.height != null &&
+                        info.options.any { !it.audioOnly && it.wontPlay && it.height != null && it.height > pick.height && (want == null || it.height <= want) }
                     if (pick.wontPlay) lines += QuickShareText.WONT_PLAY else if (skipped) lines += QuickShareText.TALLER_WONT_PLAY
                 }
                 lines += shareLines()
