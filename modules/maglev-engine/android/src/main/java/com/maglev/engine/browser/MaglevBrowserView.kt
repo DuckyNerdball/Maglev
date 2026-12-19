@@ -296,7 +296,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     /** The address whose certificate was refused as a main-frame load; null when none. Main thread. */
     private var sslRefusedUrl: String? = null
     /** True from a main-frame load error until the next load starts. Main thread. */
-    private var loadFailed = false
+    @Volatile private var loadFailed = false
 
     /** The current load has a page on screen (onPageCommitVisible), so WebView's raw error page is gone from view. */
     private var pageCommitted = false
@@ -1794,6 +1794,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         val ua = seen?.userAgent ?: currentUserAgent.takeIf { it.isNotEmpty() }
         val item = FoundClassifier.item(url, c, "stream-sniff", curUrl, curTitle, mime = m.mime, referer = referer, userAgent = ua) ?: return
         Log.i("MaglevBrowserView", "stream found by type: ${FoundClassifier.forLog(url)}")
+        if (loadFailed) return
         tracker.setPageUserAgents(null, currentUserAgent)
         synchronized(sniffed) { if (sniffed.size < MAX_SNIFFED) sniffed.add(item) }
         if (tracker.add(item)) scheduleFlush()
@@ -1802,6 +1803,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private fun onScanReport(json: String) {
         // Runs on a WebView bridge thread. The report is untrusted: parse() checks nonce, size and fields.
         val report = PageScan.parse(json, nonce) ?: return
+        // A failed load shows Maglev's error page: nothing the last page still reports belongs to it.
+        if (loadFailed) return
         var added = false
         if (report.userAgent != null && tracker.setPageUserAgents(report.userAgent, currentUserAgent)) added = true
         for (e in report.entries) {
@@ -2479,6 +2482,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                     if (isOffline()) "offline" else "refused"
                 else -> "other"
             }
+            // The page that failed has no files. The last page can keep reporting until something replaces it (its
+            // scan, its own requests), so what it found is forgotten and nothing more is taken until the next load.
+            tracker.clear()
+            synchronized(sniffed) { sniffed.clear() }
+            mainHandler.removeCallbacks(scanRunnable)
+            scanAfterLoad = false
+            newNonce()
             loadFailed = true
             // The bar must end on an error: nothing more arrives for a load that never got a page.
             loading = false
@@ -2774,6 +2784,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         val pageUrl = if (mainFrame) url else curUrl
         val pageTitle = if (mainFrame) "" else curTitle
         val item = FoundClassifier.item(url, c, "network", pageUrl, pageTitle, referer = referer, userAgent = resolvedUa) ?: return
+        // A request of the page being left, while the error page shows, is not a file of that page.
+        if (loadFailed && !mainFrame) return
         // Every distinct UA a request carried is kept (the playlist's may differ from the one the player page was served to).
         tracker.setPageUserAgents(null, currentUserAgent)
         if (tracker.add(item)) scheduleFlush()
