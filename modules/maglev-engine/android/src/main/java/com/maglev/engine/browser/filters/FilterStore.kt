@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -254,48 +255,47 @@ object FilterStore {
         loadResources(c)
         val gen = readCurrent(root)
         root.listFiles()?.forEach { if (it.isDirectory && it.name.startsWith("gen-") && it != gen?.dir) it.deleteRecursively() }
-        if (gen != null) {
-            val target = synchronized(lock) { enabled intersect gen.have }
-            // engine.bin is loaded only when it was built from exactly the lists switched on now.
-            if (gen.engine == target && gen.engineFile.isFile) {
-                var loaded = false
-                // The model's Load is one step: the check that nothing else started and the load itself are under one
-                // lock, so Rust never holds an engine that Kotlin doesn't know about.
-                synchronized(lock) {
-                    if (active == null && job == "idle") {
-                        val r = JSONObject(NativeCore.nativeFiltersLoad(gen.engineFile.path, -1))
-                        if (r.optBoolean("ok")) {
-                            active = gen
-                            engineSerial++
-                            writeTries(c, 0)
-                            afterLiveLocked()
-                            lock.notifyAll()
-                            loaded = true
-                        } else {
-                            Log.i(TAG, "engine.bin not usable (${r.optString("code")}), compiling the stored texts")
-                        }
-                    }
-                }
-                if (loaded) {
-                    Log.i(TAG, "engine loaded: ${gen.engine.size} lists")
-                    emit()
-                    return
-                }
-            }
-        }
+        val hasEngineFile = gen != null && gen.engineFile.isFile
+        var loaded = false
+        var unusableCode: String? = null
+        // The model's Load is one step: checking the switches, verifying nothing else started, loading engine.bin,
+        // or falling back to a compile are all under one lock, so Rust never holds an engine that Kotlin doesn't
+        // know about and a concurrent switch cannot slip in between check and load.
         synchronized(lock) {
             // A page that waited a whole budget may already have started the APK's texts.
             if (active != null || job != "idle") return
-            val tries = readTries(c)
-            if (gen == null || tries >= MAX_TRIES) {
-                // First launch has only the APK's texts; after two starts that never finished compiling, the stored
-                // texts are left alone and the APK's are used.
-                if (gen == null) writeTries(c, minOf(tries + 1, MAX_TRIES))
-                startCompileLocked("start", floor = true)
-            } else {
-                writeTries(c, tries + 1)
-                startCompileLocked("start", floor = false, base = gen)
+            // engine.bin is loaded only when it was built from exactly the lists switched on now.
+            if (gen != null && hasEngineFile && gen.engine == (enabled intersect gen.have)) {
+                val r = JSONObject(NativeCore.nativeFiltersLoad(gen.engineFile.path, -1))
+                if (r.optBoolean("ok")) {
+                    active = gen
+                    engineSerial++
+                    writeTries(c, 0)
+                    afterLiveLocked()
+                    lock.notifyAll()
+                    loaded = true
+                } else {
+                    unusableCode = r.optString("code")
+                }
             }
+            if (!loaded) {
+                val tries = readTries(c)
+                if (gen == null || tries >= MAX_TRIES) {
+                    // First launch has only the APK's texts; after two starts that never finished compiling, the stored
+                    // texts are left alone and the APK's are used.
+                    if (gen == null) writeTries(c, minOf(tries + 1, MAX_TRIES))
+                    startCompileLocked("start", floor = true)
+                } else {
+                    writeTries(c, tries + 1)
+                    startCompileLocked("start", floor = false, base = gen)
+                }
+            }
+        }
+        if (unusableCode != null) {
+            Log.i(TAG, "engine.bin not usable ($unusableCode), compiling the stored texts")
+        }
+        if (loaded && gen != null) {
+            Log.i(TAG, "engine loaded: ${gen.engine.size} lists")
         }
         emit()
     }
@@ -793,9 +793,13 @@ object FilterStore {
         }
     }
 
-    /** After an engine went live: a list switched on that isn't on the phone is fetched, else nothing runs. */
+    /** After an engine went live: rebuild if the switches moved ahead of it, fetch any missing lists, else go idle. */
     private fun afterLiveLocked() {
         val a = active ?: return
+        if (a.engine != (enabled intersect a.have)) {
+            startCompileLocked("rebuild", floor = false, base = a)
+            return
+        }
         // A list that already failed to download waits for the daily update instead of being fetched at every start.
         // A list only the APK carries whose copy in use differs from the APK's (the app was updated) is taken again now.
         val outdated = enabled.filter { id ->
@@ -812,7 +816,7 @@ object FilterStore {
 
     private fun apkShaLocked(id: String): String? = apkShas.getOrPut(id) {
         try {
-            app?.assets?.open("$ASSETS/$id.txt")?.use { sha256(it.readBytes().toString(Charsets.UTF_8)) }
+            app?.assets?.open("$ASSETS/$id.txt")?.use { sha256(it) }
         } catch (_: Exception) {
             null
         }
@@ -1015,10 +1019,13 @@ object FilterStore {
                 val v = if (old != null && !hasIncludes) Validators(old.etag, old.lastModified) else null
                 val f = FilterFetch.fetch(list, v, haveCopy = old != null, user = user)
                 val text = f.text ?: continue // 304: nothing changes
-                val sha = sha256(text)
-                if (old != null && sha == old.sha) continue
                 val target = File(File(staging, "lists"), "$id.txt")
                 target.writeText(text)
+                val sha = target.inputStream().use { sha256(it) }
+                if (old != null && sha == old.sha) {
+                    target.delete()
+                    continue
+                }
                 val checked = checkList(c, list, target, oldFile, old, f.mirror)
                 if (checked !is Checked.Ok) {
                     if (checked is Checked.Refused) o.refused.add(id)
@@ -1330,7 +1337,7 @@ object FilterStore {
         val first = dest.bufferedReader().use { it.readLine() } ?: ""
         val at = first.removePrefix("! maglev-updated-at:").trim().toLongOrNull()?.takeIf { first.startsWith("! maglev-updated-at:") }
         val r = JSONObject(NativeCore.nativeFiltersInspect(dest.path, formatOf(id), ""))
-        Meta(at, null, null, r.optInt("rules"), r.optInt("bad_lines"), sha256(dest.readText()), apk = true)
+        Meta(at, null, null, r.optInt("rules"), r.optInt("bad_lines"), dest.inputStream().use { sha256(it) }, apk = true)
     } catch (_: Exception) {
         null
     }
@@ -1374,9 +1381,16 @@ object FilterStore {
         }
     }
 
-    private fun sha256(text: String): String {
-        val d = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        return d.joinToString("") { "%02x".format(it) }
+    /** Read in pieces: the largest list is over 5 MB, and as one string it doesn't fit the 48 MB heap of some Android 7 phones. */
+    private fun sha256(input: InputStream): String {
+        val d = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            d.update(buf, 0, n)
+        }
+        return d.digest().joinToString("") { "%02x".format(it) }
     }
 
     // endregion

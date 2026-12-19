@@ -72,7 +72,12 @@ object FeedParser {
                                 "infohash" -> infoHash = attr(p, "value")
                             }
                         }
-                        "magneturl" -> magnetAttr = text(p).also { depth-- }.trim()
+                        "magneturl", "magneturi" -> {
+                            val value = text(p).also { depth-- }.trim()
+                            if (isMagnet(value) && (magnetAttr == null || !isMagnet(magnetAttr))) {
+                                magnetAttr = value
+                            }
+                        }
                         "infohash" -> infoHash = text(p).also { depth-- }.trim()
                     }
                 }
@@ -106,14 +111,17 @@ object FeedParser {
     }
 
     private fun isMagnet(s: String) = s.startsWith("magnet:", ignoreCase = true)
+    /** A feed may only hand over a magnet or a web link: never file:, content:, jar: or anything else on this phone. */
+    private fun isFetchable(s: String) = isMagnet(s) || s.startsWith("http://", ignoreCase = true) || s.startsWith("https://", ignoreCase = true)
     private fun isTorrentish(s: String) = isMagnet(s) || s.substringBefore('?').endsWith(".torrent", ignoreCase = true)
 
     private fun pickSource(
         title: String, magnetAttr: String?, enclosure: String?, link: String, guid: String, infoHash: String?,
     ): String? {
         if (!magnetAttr.isNullOrBlank() && isMagnet(magnetAttr)) return magnetAttr
-        if (!enclosure.isNullOrBlank()) return enclosure
-        if (link.isNotEmpty() && isTorrentish(link)) return link
+        val enc = enclosure?.trim()
+        if (!enc.isNullOrEmpty() && isFetchable(enc)) return enc
+        if (link.isNotEmpty() && isTorrentish(link) && isFetchable(link)) return link
         if (isMagnet(guid)) return guid
         val hash = infoHash?.trim()
         if (hash != null && Regex("^[0-9a-fA-F]{40}$").matches(hash)) {

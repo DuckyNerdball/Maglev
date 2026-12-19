@@ -44,7 +44,7 @@ export function SpeedSection({ cards }: SectionProps) {
   };
   const tallest = hist.tallest;
   const histSentence = tallest == null ? '' : range(tallest)[1] === '' ? C.speed.histTop(range(tallest)[0]) : C.speed.histMost(range(tallest)[0], range(tallest)[1]);
-  const histSel = bar >= 0 ? C.speed.histRead(SPEED_LABELS[bar], fmtCount(hist.counts[bar])) : '';
+  const histSel = bar >= 0 ? C.speed.histRead(SPEED_LABELS[bar], hist.counts[bar], fmtCount(hist.counts[bar])) : '';
 
   return (
     <View>
@@ -69,7 +69,7 @@ export function SpeedSection({ cards }: SectionProps) {
 
       {boost ? (
         <Card gap>
-          <Text style={h.sub}>{`${C.speed.boost} · ${fmtCount(boost.downloads)} ${C.speed.boosted}`}</Text>
+          <Text style={h.sub}>{`${C.speed.boost} · ${fmtCount(boost.downloads)} ${C.speed.boosted(boost.downloads)}`}</Text>
           <View style={h.boostBar} accessible accessibilityLabel={`${C.speed.wifi} ${fmtSize(boost.wifiBytes)}, ${C.speed.mobile} ${fmtSize(boost.mobileBytes)}`}>
             <View style={{ flex: Math.max(1, 100 - boost.mobilePct), backgroundColor: ink.data }} />
             <View style={{ flex: Math.max(1, boost.mobilePct), backgroundColor: ink.hi }} />

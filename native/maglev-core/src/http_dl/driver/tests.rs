@@ -361,9 +361,10 @@ fn remove_keeps_or_deletes_the_files() {
     std::fs::write(d.join("a.bin.maglev-dl.json"), b"{}").unwrap();
     delete_files(&rec, false, false);
     assert!(d.join("a.bin.part").exists());
-    assert!(!d.join("a.bin.maglev-dl.json").exists());
+    assert!(d.join("a.bin.maglev-dl.json").exists(), "a kept part keeps its resume record");
     delete_files(&rec, true, false);
     assert!(!d.join("a.bin.part").exists());
+    assert!(!d.join("a.bin.maglev-dl.json").exists());
     std::fs::write(d.join("a.bin"), b"done").unwrap();
     delete_files(&rec, false, true);
     assert!(d.join("a.bin").exists());
@@ -646,40 +647,44 @@ async fn the_download_json_carries_the_page_url() {
 
 #[test]
 fn a_lost_login_asks_to_sign_in_again() {
-    let e = needs_link_info(None, true, false, false);
+    let e = needs_link_info(None, true, false, false, false);
     assert_eq!(e.code, "AUTH_REQUIRED");
     assert_eq!(e.message, "Sign in again: paste the link again.");
-    assert_eq!(needs_link_info(Some(401), false, false, false).code, "AUTH_REQUIRED");
-    let gone = needs_link_info(Some(410), true, false, false);
+    assert_eq!(needs_link_info(Some(401), false, false, false, false).code, "AUTH_REQUIRED");
+    let gone = needs_link_info(Some(410), true, false, false, false);
     assert_eq!(gone.code, "LINK_EXPIRED");
     assert_eq!(gone.http_status, Some(410));
-    assert_eq!(needs_link_info(None, false, false, false).code, "LINK_EXPIRED");
+    assert_eq!(needs_link_info(None, false, false, false, false).code, "LINK_EXPIRED");
+    // A resume that got a web page back: the link expired, even one that carried a cookie or a signed query.
+    let page = needs_link_info(None, true, false, false, true);
+    assert_eq!(page.code, "LINK_EXPIRED");
+    assert_eq!(page.message, needs_link_info(Some(410), true, false, false, false).message);
 }
 
 #[test]
 fn a_video_site_link_lost_on_restart_has_expired_not_asked_for_a_sign_in() {
     // Its signed query and the read's cookies were in memory only: the app reads the page again for a fresh link.
-    let e = needs_link_info(None, true, false, true);
+    let e = needs_link_info(None, true, false, true, false);
     assert_eq!(e.code, "LINK_EXPIRED");
     assert_eq!(e.message, "This link expired. It needs a fresh one to continue.");
-    assert_eq!(needs_link_info(Some(410), true, false, true).message, "This link expired. It needs a fresh one to continue.");
+    assert_eq!(needs_link_info(Some(410), true, false, true, false).message, "This link expired. It needs a fresh one to continue.");
     // A refusal stays a refusal, and a 401 still asks for a sign in.
-    assert_eq!(needs_link_info(Some(403), true, false, true).code, "LINK_REFUSED");
-    assert_eq!(needs_link_info(Some(401), true, false, true).code, "AUTH_REQUIRED");
+    assert_eq!(needs_link_info(Some(403), true, false, true, false).code, "LINK_REFUSED");
+    assert_eq!(needs_link_info(Some(401), true, false, true, false).code, "AUTH_REQUIRED");
 }
 
 #[test]
 fn a_403_is_a_refused_link_unless_the_link_carried_a_login() {
     // No sign-in details: the site refused the link.
-    let e = needs_link_info(Some(403), false, false, false);
+    let e = needs_link_info(Some(403), false, false, false, false);
     assert_eq!(e.code, "LINK_REFUSED");
     assert_eq!(e.message, "The site refused this link. Open its page again, then retry.");
     assert_eq!(e.http_status, Some(403));
     // Browser cookies set `needs_login` but never `link_login`: still a refused link.
-    assert_eq!(needs_link_info(Some(403), true, false, false).code, "LINK_REFUSED");
+    assert_eq!(needs_link_info(Some(403), true, false, false, false).code, "LINK_REFUSED");
     // A user name and password in the link: a sign in.
-    assert_eq!(needs_link_info(Some(403), true, true, false).code, "AUTH_REQUIRED");
-    assert_eq!(needs_link_info(Some(401), false, false, false).code, "AUTH_REQUIRED");
+    assert_eq!(needs_link_info(Some(403), true, true, false, false).code, "AUTH_REQUIRED");
+    assert_eq!(needs_link_info(Some(401), false, false, false, false).code, "AUTH_REQUIRED");
 }
 
 #[test]
@@ -1460,15 +1465,26 @@ fn restore_keeps_good_entries_and_a_copy_of_a_damaged_file() {
 fn restore_sends_a_download_that_needs_a_login_to_needs_link() {
     let (rt, dir) = (rt(), tmp("login"));
     let rec = DlRecord { id: "dl_a".into(), state: State::Downloading, needs_login: true, ..DlRecord::default() };
+    // Already waiting because a resume got a web page back: it stays an expired link.
+    let expired = DlRecord {
+        id: "dl_b".into(),
+        state: State::NeedsLink,
+        needs_login: true,
+        error: Some(needs_link_info(None, true, false, false, true)),
+        ..DlRecord::default()
+    };
     std::fs::write(
         dir.join(STORE_FILE),
-        serde_json::to_vec(&StoreFile { version: 1, downloads: vec![rec] }).unwrap(),
+        serde_json::to_vec(&StoreFile { version: 1, downloads: vec![rec, expired] }).unwrap(),
     )
     .unwrap();
     let d = manager(&rt, &dir, &[]);
     assert_eq!(d.state_of("dl_a"), Some(State::NeedsLink));
+    assert_eq!(d.state_of("dl_b"), Some(State::NeedsLink));
     let snap = d.snapshots();
-    assert_eq!(snap[0]["error"]["code"], "AUTH_REQUIRED");
+    let code = |id: &str| snap.iter().find(|s| s["id"] == id).unwrap()["error"]["code"].clone();
+    assert_eq!(code("dl_a"), "AUTH_REQUIRED");
+    assert_eq!(code("dl_b"), "LINK_EXPIRED");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1518,8 +1534,12 @@ async fn a_late_flush_cannot_bring_back_a_removed_sidecar() {
     // Present: written.
     d.flush_side("dl_a", &mut sc, &side_path, &file, 5, true);
     assert!(side_path.exists());
-    // Removed (the sidecar goes with it), then a late flush: nothing comes back.
+    // Removed with the file kept: the record stays beside the part, so adding the link again can continue.
     d.remove("dl_a", false).unwrap();
+    assert!(side_path.exists());
+    // Removed with the file (the sidecar goes with it), then a late flush: nothing comes back.
+    put(&d, "dl_a", State::Paused(PauseReason::User), |r| r.name = "a.bin".into());
+    d.remove("dl_a", true).unwrap();
     assert!(!side_path.exists());
     d.flush_side("dl_a", &mut sc, &side_path, &file, 7, true);
     assert!(!side_path.exists());

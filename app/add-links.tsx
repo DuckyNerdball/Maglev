@@ -6,11 +6,12 @@ import { useTheme } from '../context/ThemeContext';
 import { useSettings } from '../context/SettingsContext';
 import { effectiveDefault } from '../utils/debridAdd';
 import { useMaglevEngine } from '../context/EngineContext';
-import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
+import { ThemeColors, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { PLAYLIST_COPY, empty, linkBatchCopy as C, mobileDataCountLine, notices } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
-import { Banner, Button, Chip, EmptyBlock, MorphButton, PressableScale, Screen, Sheet, useMorphSettle } from '../components/ui';
+import { Banner, Button, ButtonPair, Chip, EmptyBlock, MorphButton, PressableScale, Screen, Sheet, useMorphSettle } from '../components/ui';
+import { SaveToRow } from '../components/add/SaveToRow';
 import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
 import { useBrowserPrefs } from '../utils/prefs/browser';
 import { PLAYLIST_QUALITIES, defaultPlaylistQuality, type PlaylistQuality } from '../utils/videoPlaylist';
@@ -251,6 +252,12 @@ export default function AddLinksScreen() {
     }
   };
 
+  const clearFolder = () => {
+    haptic('tap');
+    setFolder(null);
+    setFolderError(null);
+  };
+
   const add = useCallback(async () => {
     if (adding || !pickedRows.length) return;
     setAdding(true);
@@ -345,13 +352,15 @@ export default function AddLinksScreen() {
             .filter(Boolean)
             .join(' · ')}
         </Text>
-        <View style={styles.chips}>
-          <Chip label={C.filters.all} selected={filter === 'all'} onPress={() => setFilter('all')} />
-          <Chip label={C.filters.ticked} selected={filter === 'ticked'} onPress={() => setFilter('ticked')} />
-          <Chip label={C.filters.notTicked} selected={filter === 'notTicked'} onPress={() => setFilter('notTicked')} />
-          <Chip label={C.filters.selectAll} onPress={selectAll} />
-          <Chip label={C.filters.clear} onPress={clear} />
+        <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={C.filters.label}>
+          <Chip label={C.filters.all} role="radio" selected={filter === 'all'} onPress={() => setFilter('all')} />
+          <Chip label={C.filters.ticked} role="radio" selected={filter === 'ticked'} onPress={() => setFilter('ticked')} />
+          <Chip label={C.filters.notTicked} role="radio" selected={filter === 'notTicked'} onPress={() => setFilter('notTicked')} />
         </View>
+        <ButtonPair keepOrder>
+          <Button label={C.filters.selectAll} variant="secondary" onPress={selectAll} />
+          <Button label={C.filters.clear} variant="secondary" onPress={clear} />
+        </ButtonPair>
         {links.length > MAX_LINKS ? <Banner tone="warning" title={C.capNote(MAX_LINKS)} /> : null}
       </View>
       <FlatList data={shown} keyExtractor={(r) => r.link.key} renderItem={renderItem} style={styles.list} initialNumToRender={20} windowSize={9} />
@@ -379,14 +388,15 @@ export default function AddLinksScreen() {
       </View>
       <Sheet visible={optionsOpen} onClose={() => setOptionsOpen(false)} title={C.options.title} returnFocusRef={optionsRowRef}>
         <View style={styles.sheetBody}>
-          <View style={styles.destRow}>
-            <View style={styles.destText}>
-              <Text style={styles.line}>{C.options.saveTo}</Text>
-              <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`${C.options.saveTo} ${folderLabel}`}>{folderLabel}</Text>
-            </View>
-            <Button label={C.options.change} variant="secondary" onPress={() => void changeFolder()} />
-          </View>
-          {folderError ? <Text style={styles.error}>{folderError}</Text> : null}
+          <SaveToRow
+            plain
+            textFont="body"
+            destination={folderLabel}
+            onChange={() => void changeFolder()}
+            error={folderError}
+            disabled={adding}
+            onUseDefault={folder ? clearFolder : undefined}
+          />
           {hasVideo ? (
             <>
               <ChipGroup label={C.options.videoPages} options={QUALITY_OPTIONS} value={chosen} onChange={(q) => { haptic('select'); setQuality(q); }} />
@@ -414,13 +424,9 @@ const makeStyles = (c: ThemeColors) =>
     icon: { width: 28, alignItems: 'center' },
     text: { flex: 1, paddingLeft: spacing.sm, paddingVertical: spacing.sm },
     name: { ...type.mono, fontSize: type.size.md, color: c.text },
-    line: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: 2 },
+    line: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.xs },
     foot: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
     optionsRow: { flexDirection: 'row', alignItems: 'center', minHeight: touch.min, gap: spacing.sm },
     optionsText: { ...type.body, fontSize: type.size.md, color: c.text, flex: 1 },
     sheetBody: { gap: spacing.md, paddingBottom: spacing.lg },
-    destRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    destText: { flex: 1 },
-    dest: { ...type.mono, fontSize: type.size.md, color: c.text },
-    error: { ...type.body, fontSize: type.size.md, color: c.danger },
   });

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, motion, spacing, touch, type } from '../../constants/theme';
 import { addressCopy, copiedCopy, historyCopy } from '../../constants/copy';
@@ -11,7 +11,7 @@ import { useBookmarks, filterBookmarks, normalizeUrl } from '../../utils/browser
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
 import { IconButton, PressableScale } from '../ui';
 import { animateTo, useCopied, useReduceMotion } from '../motion';
-import { MAX_IDLE_BOOKMARKS, mergeSuggestions } from './suggestionMerge';
+import { MAX_BOOKMARK_SUGGESTIONS, MAX_IDLE_BOOKMARKS, mergeSuggestions } from './suggestionMerge';
 
 /** Wait this long after the last keystroke before asking the store. */
 export const SUGGEST_DEBOUNCE_MS = 120;
@@ -74,7 +74,7 @@ export function HistorySuggestions({ text, skip, pageTitle, pageUrl, copied, onP
   const query = text.trim();
   const idle = query === '' || query === (skip ?? '').trim();
   const typed = !idle;
-  const matches = useMemo(() => (typed ? filterBookmarks(bookmarks, query) : bookmarks), [typed, bookmarks, query]);
+  const matches = useMemo(() => (typed ? filterBookmarks(bookmarks, query, MAX_BOOKMARK_SUGGESTIONS) : bookmarks), [typed, bookmarks, query]);
   const rows = useMemo(() => mergeSuggestions(matches, history, typed ? undefined : MAX_IDLE_BOOKMARKS), [matches, history, typed]);
 
   useEffect(() => {
@@ -175,7 +175,7 @@ export function HistorySuggestions({ text, skip, pageTitle, pageUrl, copied, onP
                   accessibilityLabel={r.sub ? `${r.title}, ${r.sub}${r.icon === 'bookmark' ? `, ${historyCopy.bookmarkHint}` : ''}` : r.title}
                   style={styles.main}
                 >
-                  <PixelIcon name={r.icon} color={r.accent ? colors.accent : colors.textMuted} />
+                  <PixelIcon name={r.icon} color={r.accent ? colors.accentText : colors.textMuted} />
                   <View style={styles.text}>
                     <Text style={styles.title} numberOfLines={1}>
                       {r.title}
@@ -188,11 +188,11 @@ export function HistorySuggestions({ text, skip, pageTitle, pageUrl, copied, onP
                   </View>
                 </PressableScale>
                 {r.fill ? (
-                  <Pressable onPress={() => onFill(r.fill)} accessibilityRole="button" accessibilityLabel={addressCopy.fill(r.title)} style={styles.fill}>
+                  <PressableScale onPress={() => onFill(r.fill)} feedback="sink" accessibilityRole="button" accessibilityLabel={addressCopy.fill(r.title)} style={styles.fill}>
                     <View style={styles.arrow}>
                       <PixelIcon name="back" size={20} color={colors.textMuted} />
                     </View>
-                  </Pressable>
+                  </PressableScale>
                 ) : null}
               </View>
             </View>

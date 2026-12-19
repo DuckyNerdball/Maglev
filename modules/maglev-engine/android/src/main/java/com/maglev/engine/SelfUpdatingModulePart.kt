@@ -22,7 +22,7 @@ internal fun ModuleDefinitionBuilder.selfUpdatingFunctions(context: () -> Contex
         true
     }
 
-    // What Settings says about yt-dlp: `{ version, lastCheckAt, result, error, builtIn }`, or null without a context.
+    // What Settings says about yt-dlp: `{ version, lastCheckAt, result, error, errorKind, builtIn }`, or null without a context.
     // Hashes the file once per change, so it runs off the main thread.
     AsyncFunction("videoSitesReport") { promise: Promise ->
         val c = context()

@@ -68,6 +68,7 @@ export const notices = {
     notTorrentFile: "That isn't a .torrent file.",
     openFileFailed: "Couldn't open that file.",
     clipboardEmpty: 'Your clipboard is empty.',
+    clipboardNoLink: "What you copied isn't a link.",
     startDownloadFailed: "Couldn't start this download.",
     folderPickerFailed: "Couldn't open the folder picker. Try again.",
     folderNotDirect: "Maglev can't save straight into that folder. Pick another one.",
@@ -191,7 +192,7 @@ export const banners = {
   },
   storage: {
     folderAccessLost: { title: 'Folder access lost', body: 'Maglev can no longer write to your chosen folder.' },
-    appStorageFallback: { title: 'Files are saved in app storage', body: "The download folder isn't available right now." },
+    appStorageFallback: { title: 'Files are saved in app storage', body: 'Choose a folder to save them where your file manager can see them.' },
   },
   browser: {
     installer: { title: 'This is an app installer', body: 'Only download it if you trust the site.' },
@@ -242,9 +243,16 @@ export const banners = {
 // ---------------------------------------------------------------------------------------------
 /** Prompt shown when switched-off sources could have answered. */
 export const SEARCH_TURN_ON_MORE = 'Turn on more sources';
+/** The button on the idle Search screen that opens Settings → Search sources. */
+export const SEARCH_ADD_SOURCES = 'Add sources';
 export const offSourcesSentence = (k: number): string => (k === 1 ? '1 more source is off.' : `${k} more sources are off.`);
 
 export const empty = {
+  settingsFeedRules: { title: 'No rules yet', body: 'A rule picks which new items to download.' },
+  settingsFeedRulesNoFeeds: { title: 'No feeds followed', body: 'Add a feed in Feeds first, then make a rule here.' },
+  settingsScheduleRules: { title: 'No rules yet', body: 'Add one to pause or limit speed at certain times.' },
+  settingsSourcesNoneOn: { title: 'No sources on', body: 'Turn on a source below.' },
+  settingsSourcesNoneCover: (category: string) => ({ title: 'Nothing covers this', body: `No source that's on covers ${category}.` }),
   statsCargo: { title: 'Nothing finished here', body: 'Finished downloads in this range show up here, by where they came from.' },
   statsSites: { title: 'No sites yet', body: 'Downloads from video sites, links and the browser show their site here. Torrents have none.' },
   statsQuality: { title: 'No site downloads yet', body: 'Pick a quality when you download from a video site and it shows up here.' },
@@ -267,9 +275,10 @@ export const empty = {
     noSource: { title: 'No source covers this category', body: 'Turn on a source that searches it.' },
     /** Every source is off, so no category (including All) can be searched. */
     noneOn: { title: 'No sources are on', body: 'Turn on a source in Settings → Search sources.' },
-    idle: (sources: number | string) => ({
+    /** `canAdd`: some source is still off and can be turned on, so the body points at the Add sources button. */
+    idle: (sources: number | string, canAdd = false) => ({
       title: `Search ${toName(sources)} ${Number(sources) === 1 ? 'source' : 'sources'} at once`,
-      body: 'Tap the box to see your recent searches.',
+      body: canAdd ? 'Add more sources for wider results. Tap the box for recent searches.' : 'Tap the box to see your recent searches.',
     }),
     noAnswer: { title: 'No source answered', body: 'Check your connection or try other sources.' },
     /** `off`: the sources that are switched off and could have answered. */
@@ -290,6 +299,8 @@ export const empty = {
     timedOutMagnet: 'No peers answered in time. Retry, or add it anyway and Maglev keeps looking.',
     timedOutFile: 'No peers answered in time.',
     readFailed: { title: "Couldn't read this torrent" },
+    /** A .torrent another app handed over could not be read (Android only shares it for a moment): the picker is the way out. */
+    fileUnreadable: { title: "Couldn't read this file", body: 'Pick it again.' },
   },
   addDownload: {
     waitingForNetwork: { title: 'Waiting for Wi-Fi' },
@@ -449,8 +460,10 @@ export const historyCopy = {
       'Off: sites you allow or block in a private tab go back to normal when you leave private browsing.',
     save: 'Save history',
     saveSubtitle: 'Keeps the pages you open on this phone.',
+    savePrivateNote: 'Nothing is saved while Private browsing is on.',
     suggest: 'Suggest from history',
     suggestSubtitle: 'Shows matching pages while you type an address.',
+    suggestPrivateNote: 'Hidden while Private browsing is on.',
     clearOnClose: 'Clear history when Maglev closes',
     clearOnCloseSubtitle: 'Clears history when you close Maglev, and again when it next starts.',
     open: 'History',
@@ -560,7 +573,7 @@ export const browserTabs = {
     editGroup: 'Edit group',
     nameLabel: 'Name',
     namePlaceholder: 'Optional',
-    colourLabel: 'Colour',
+    colourLabel: 'Color',
     create: 'Create group',
     done: 'Done',
     count: (n: number) => (n === 1 ? '1 tab' : `${n} tabs`),
@@ -572,7 +585,7 @@ export const browserTabs = {
     openInGroup: 'Open in new tab in group',
     newTabInGroup: 'New tab in group',
     rename: 'Rename',
-    changeColour: 'Change colour',
+    changeColour: 'Change color',
     ungroup: 'Ungroup',
     deleteGroup: 'Delete group',
     menuLabel: 'Group options',
@@ -593,12 +606,12 @@ export const browserTabs = {
       yellow: 'Yellow',
       green: 'Green',
       cyan: 'Cyan',
-      grey: 'Grey',
+      grey: 'Gray',
     },
     cardLabel: (name: string, n: number, colour: string) =>
       name ? `${name}, group, ${n === 1 ? '1 tab' : `${n} tabs`}, ${colour.toLowerCase()}` : `Group, ${n === 1 ? '1 tab' : `${n} tabs`}, ${colour.toLowerCase()}`,
     deleteGroupLabel: (name: string) => (name ? `Delete group ${name}` : 'Delete group'),
-    colourDotLabel: (colour: string) => `Colour: ${colour.toLowerCase()}. Change colour`,
+    colourDotLabel: (colour: string) => `Color: ${colour.toLowerCase()}. Change color`,
     titleLabel: (title: string) => `${title}. Rename group`,
     newTabInLabel: (name: string) => (name ? `New tab in ${name}` : 'New tab in group'),
     stripGroupLabel: (name: string, n: number) => `${name ? `${name} group` : 'Group'}, ${n === 1 ? '1 tab' : `${n} tabs`}. Show group`,
@@ -620,6 +633,10 @@ export const foundTray = {
   view: 'View',
   downloading: (n: string | number) => `${n} downloading`,
   downloadingLabel: (text: string) => `${text}. Open Transfers`,
+  select: 'Select',
+  /** Button on the already-in-Transfers notice. */
+  open: 'Open',
+  selectLabel: 'Select several files',
   selectAll: 'Select all',
   selectNone: 'Select none',
   cancelSelect: 'Cancel',
@@ -686,13 +703,23 @@ export const onboarding = {
 export const addMenu = {
   title: 'Add',
   magnet: 'Magnet link',
-  copyFirst: 'Copy a link first',
+  pasteHint: 'Use the link you copied',
   typeHint: 'Enter any link, including a magnet link',
   fileHint: 'Pick one from your phone',
   searchHint: 'Look in your sources',
   browseHint: 'Find a file or video on a web page',
   multipleTitle: 'Add multiple links',
   multipleHint: 'Paste a list or import a .txt file',
+} as const;
+
+/** The "Save to" row on the add screens (components/add/SaveToRow.tsx). */
+export const saveToRowCopy = {
+  title: 'Save to',
+  change: 'Change',
+  /** The wide label on the stacked row, where the button has a whole line to itself. */
+  changeFolder: 'Change folder',
+  /** Clears the folder picked for this add only. */
+  useDefault: 'Use default folder',
 } as const;
 
 /** Add multiple links: the Add a link field's count, the review screen, and what Add says. */
@@ -712,7 +739,7 @@ export const linkBatchCopy = {
     inTransfers: (n: number) => `${n} already in Transfers`,
     cantAdd: (n: number) => `${n} can't be added`,
   },
-  filters: { all: 'All', ticked: 'Ticked', notTicked: 'Not ticked', selectAll: 'Select all', clear: 'Clear' },
+  filters: { label: 'Show', all: 'All', ticked: 'Ticked', notTicked: 'Not ticked', selectAll: 'Select all', clear: 'Clear' },
   add: (n: number) => `Add ${n} ${n === 1 ? 'link' : 'links'}`,
   addNone: 'Tick at least one link',
   capNote: (n: number) => `Only the first ${n} are added`,
@@ -743,8 +770,6 @@ export const linkBatchCopy = {
     row: (folder: string, videos: string | null, paused: boolean) =>
       ['Options', folder, videos, paused ? 'Add paused' : 'Start now'].filter(Boolean).join(' · '),
     title: 'Options for these links',
-    saveTo: 'Save to',
-    change: 'Change',
     videoPages: 'Video pages',
     videoNote: (q: string) => `Each video gets the tallest picture up to ${q}. Sound follows your Audio settings.`,
     audioNote: 'Each video is saved as sound only, in your Audio settings format.',
@@ -760,6 +785,7 @@ export const linkBatchCopy = {
     adding: (at: number, total: number) => `Adding links: ${at} of ${total}`,
     videos: (n: number) => `${n} video ${n === 1 ? 'page is' : 'pages are'} read one at a time.`,
     waitingWifi: 'Waiting for Wi-Fi',
+    waitingOnline: 'No internet connection',
     waitingTurn: 'Waiting for the list before it',
     removing: 'Removing the links you added',
   },
@@ -843,6 +869,12 @@ export const tabsCopy = {
   label: 'Tabs',
   hint: 'Choose which tabs show and their order. Applies as soon as you change it.',
   reorderHint: 'Hold a tab and drag to reorder.',
+  reorder: {
+    title: 'Reorder tabs',
+    position: (n: number, total: number) => `Position ${n} of ${total}`,
+    moveUp: (name: string) => `Move ${name} up`,
+    moveDown: (name: string) => `Move ${name} down`,
+  },
   alwaysShown: 'Always shown',
   assistantNote: 'Turn the Assistant on in Settings to add its tab here.',
   names: {
@@ -1063,7 +1095,7 @@ export const statsCopy = {
   cargo: {
     title: 'Where it came from', size: 'Size', count: 'Count', measureLabel: 'Measure by',
     biggest: 'Biggest share', selected: 'Selected', ofDownloads: 'of all downloads',
-    items: (n: string) => `${n} items`,
+    items: (count: number, shown: string) => `${shown} ${count === 1 ? 'item' : 'items'}`,
     olderLeftOut: "Some older downloads aren't counted here",
     ofFinishedBytes: 'of finished bytes',
   },
@@ -1082,18 +1114,18 @@ export const statsCopy = {
   },
   quality: {
     title: 'Quality and format',
-    mostly: (q: string) => `Mostly ${q}.`, picked4k: (n: string) => ` You picked 4K ${n} times.`,
+    mostly: (q: string) => `Mostly ${q}.`, picked4k: (count: number, shown: string) => ` You picked 4K ${shown} ${count === 1 ? 'time' : 'times'}.`,
     video: 'Video', audio: 'Audio only', photo: 'Photos',
     videos: (n: number) => (n === 1 ? 'video' : 'videos'), tracks: (n: number) => (n === 1 ? 'track' : 'tracks'), photosUnit: (n: number) => (n === 1 ? 'photo' : 'photos'),
     lowest: '480p or less', original: 'Original',
-    favouriteNote: 'Lime squares are your favourite in each group.',
+    favouriteNote: 'Lime squares are your favorite in each group.',
   },
   speed: {
     title: 'Speed corner', scope: 'for the nerds',
     fastest: 'Fastest download', bySource: 'Average speed by where it came from',
     debridFaster: (x: string) => `Debrid ran ${x}× faster than your torrents.`,
     boostFaster: (x: string) => `Boosted downloads ran ${x}× faster than your others from the same site.`,
-    boost: 'Boost mode', boosted: 'downloads boosted', boostOf: 'Of the bytes in boosted downloads.',
+    boost: 'Boost mode', boosted: (count: number) => (count === 1 ? 'download boosted' : 'downloads boosted'), boostOf: 'Of the bytes in boosted downloads.',
     wifi: 'Wi-Fi', mobile: 'Mobile',
     busiest: 'Busiest day and hour', usually: (h: string) => `Downloads usually finish around ${h}`,
     heatHint: 'Tap or drag across the squares to read them.', heatLabel: 'Downloads finished by weekday and hour',
@@ -1101,7 +1133,7 @@ export const statsCopy = {
     histTitle: 'How fast your downloads ran, in MB/s',
     histMost: (a: string, b: string) => `Most ran at ${a} to ${b} MB/s. Tap a bar to read it.`,
     histTop: (a: string) => `Most ran at ${a} MB/s or more. Tap a bar to read it.`,
-    histRead: (k: string, n: string) => `${k} MB/s · ${n} downloads`,
+    histRead: (k: string, count: number, shown: string) => `${k} MB/s · ${shown} ${count === 1 ? 'download' : 'downloads'}`,
   },
   blocker: {
     title: 'Ad blocker', lead: 'Blocked in the browser', sub: 'ads, trackers and cookie notices',
@@ -1126,19 +1158,28 @@ export const statsCopy = {
   },
   year: {
     title: 'Year in review',
-    band: (y: string) => `MAGLEV · ${y}`, noSites: 'Not enough sites yet',
-    teaser: (y: string) => `Your ${y} ticket arrives on 1 December`, teaserSub: 'It stays here until 31 January.',
-    here: (y: string) => `Your ${y} ticket is here until 31 January. Pick what it shows, then share it.`,
-    shareTicket: 'Share ticket', shareLabel: 'Share year ticket', nothing: 'Nothing to put on a ticket yet',
-    sheetTitle: (y: string) => `Your ${y} ticket`,
+    teaser: (y: string) => `Your ${y} card arrives on 1 December`, teaserSub: 'It stays here until 31 January.',
+    here: (y: string) => `Your ${y} card is here until 31 January. Pick what it shows, then share it.`,
+    shareTicket: 'Share card', shareLabel: 'Share year card', nothing: 'Nothing to put on a card yet',
+    sheetTitle: (y: string) => `Your ${y} card`,
     sheetLead: 'Made on this phone. Nothing leaves it until you share the image.',
-    show: 'Show on the ticket',
-    options: { total: 'Total, downloads, hours and songs', sites: 'Top 3 sites', hour: 'Usual hour', streak: 'Longest streak', quality: 'Favourite quality', ads: 'Ads blocked' },
-    privacyNote: 'Counts and site names only. Never titles, file names, page addresses or search words.',
+    show: 'Show on the card',
+    options: { media: 'Video and music', shared: 'Shared back', run: 'Longest run', speed: 'Top speed', biggest: 'Biggest file', site: 'Top site', ads: 'Ads and trackers blocked', hour: 'Usual departure time' },
+    /** The short labels under each figure on the card. */
+    labels: { media: 'video & music', shared: 'shared back', run: 'longest run', speed: 'top speed', biggest: 'biggest file', site: 'top site', ads: 'blocked' },
+    /** "blocked" counts ads and trackers; the longer words do not fit under a figure in a row of three. */
+    loadFailed: "Your card couldn't be loaded.", retry: 'Retry',
+    downloadsUnit: (count: number) => (count === 1 ? 'download' : 'downloads'),
+    privacyNote: 'Amounts and one site name at most. Never titles, file names, page addresses or search words.',
     shareImage: 'Share image', close: 'Close',
-    admit: (from: string, to: string) => `Admit one · ${from} to ${to}`,
-    rows: { sites: 'Top stations', hour: 'Usually departs', nightTrain: ', a night train', streak: 'Longest run', streakValue: (n: string) => `${n} days in a row`, quality: 'Favourite quality', ads: 'Ads blocked' },
-    stub: { year: 'Year', no: (n: string) => `No. ${n}` },
+    /** Drawn in capitals on the card (textTransform), so the copy itself stays in sentence case. */
+    kicker: (y: string) => `My ${y} on Maglev`,
+    /** "1,284 downloads, mostly after dark." The night words only when most finishes were from 21:00 to 04:59. Without the count (it is the big number) only the night words. */
+    story: (n: string, count: number, night: boolean, withCount = true) =>
+      withCount ? `${n} ${count === 1 ? 'download' : 'downloads'}${night ? ', mostly after dark.' : '.'}` : night ? 'Mostly after dark.' : '',
+    /** The hour goes where the bar is, so it can be bold. */
+    departs: 'Usually departs at |.',
+    tagline: 'downloads almost any link',
   },
   board: {
     title: 'Nerd details', button: 'Departure board', sub: 'Raw numbers for this range',
@@ -1146,11 +1187,12 @@ export const statsCopy = {
     p1: 'Platform 1 · Torrents', p2: 'Platform 2 · Network', p3: 'Platform 3 · Reliability', p4: 'Platform 4 · Time',
     downloaded: 'Downloaded', uploaded: 'Uploaded', ratio: 'Share ratio',
     wifi: 'Over Wi-Fi', mobile: 'Over mobile data', boost: 'Boost mode mobile bytes', debrid: 'Through debrid',
-    firstTry: 'Finished first try', retried: 'Retried', failed: 'Failed', cancelled: 'Cancelled',
+    firstTry: 'Finished first try', retried: 'Retried', failed: 'Failed', cancelled: 'Canceled',
     downloading: 'Downloading', avgWait: 'Average wait to finish', kept: 'Records kept',
   },
   tabsLabel: 'Range', prev: (k: string) => `Previous ${k}`, next: (k: string) => `Next ${k}`,
-  footer: 'Stats stay on this phone.', privacyLink: 'Privacy',
+  footer: 'Stats stay on this phone.',
+  menu: { title: 'Stats options', label: 'More options', shareCard: 'Share year card', keepsLabel: 'What Stats keeps' },
   privacy: {
     title: 'What Stats keeps',
     rows: { title: 'One row per finished download', keep: '1 year', what: 'Size, time, Wi-Fi and mobile bytes, retries, kind, file name, where it came from, site name (host only), format, length.' },
@@ -1160,6 +1202,7 @@ export const statsCopy = {
     never: 'Never kept: page addresses, page titles, search words.',
     backup: 'Stats, new data included, go in a backup when you tick them.',
     forget: 'Forget history', close: 'Close',
+    keep: 'Keep stats', keepOn: 'New downloads are counted on this phone.', keepOff: "Off: nothing new is counted. What's kept stays until you forget it.",
   },
   forget: {
     title: 'Forget Stats history?',
@@ -1273,7 +1316,7 @@ export const quickShareCopy = {
   bar: {
     startsLater: 'It starts when you open the app.',
     already: 'Already adding this video',
-    cancelled: 'Cancelled',
+    cancelled: 'Canceled',
     undo: 'Undo',
     open: 'Open',
   },
@@ -1358,7 +1401,8 @@ export const watchCopy = {
   rowTitle: 'Watches',
   rowValue: (n: number) => (n === 0 ? 'None' : n === 1 ? '1 title' : `${n} titles`),
   intro: 'Maglev checks for new copies of a title in the background and tells you when one shows up.',
-  empty: 'You are not watching anything yet. Search for a title and tap Watch.',
+  emptyTitle: 'Not watching anything',
+  empty: 'Search for a title and tap Watch.',
   watchButton: 'Watch',
   watchHint: 'Watch this search',
   watching: (q: string) => `Watching "${q}"`,
@@ -1595,6 +1639,7 @@ export const subtitleSettingsCopy = {
     all: 'All languages',
     search: 'Search languages',
     followsPhone: 'Follows your phone until you pick a language.',
+    noMatchTitle: 'No language found',
     noMatch: (query: string) => `No language matches "${query}".`,
     moveUp: (name: string) => `Move ${name} up`,
     moveDown: (name: string) => `Move ${name} down`,
@@ -1612,7 +1657,8 @@ export const subtitleSettingsCopy = {
     emptyBody: 'Sources arrive with app and list updates.',
     on: (n: number) => `On · ${n}`,
     off: 'Off',
-    nothingOn: 'Nothing is on. Turn on a source below.',
+    nothingOnTitle: 'No sources on',
+    nothingOn: 'Turn on a source below.',
     footer: "Maglev doesn't host any subtitles. Sources are third-party websites.",
     listLine: (when: string) => `Source list: ${when}`,
     toggle: (name: string) => `Use ${name} for subtitles`,
@@ -1750,6 +1796,8 @@ export const networkCopy = {
     stripWaiting: 'Waiting for mobile data',
     stripUnavailable: "Mobile data isn't available",
     stripUnavailableLine: 'Turn on mobile data for Boost mode.',
+    stripMobileFailing: "Mobile data isn't reaching the server",
+    stripMobileFailingLine: 'Wi-Fi carries on. Boost mode keeps trying.',
     stripPaused: 'Boost mode paused',
     stripLimitDay: (size: string) => `You've used today's ${size}. Wi-Fi carries on.`,
     stripLimitMonth: (size: string) => `You've used this month's ${size}. Wi-Fi carries on.`,
@@ -1960,6 +2008,22 @@ export const PLAYLIST_COPY = {
   cancelJob: 'Cancel',
 } as const;
 
+/** The same screen on a music site's album or set: songs, not videos. Only the words that name the items differ. */
+const PLAYLIST_SONGS_COPY = {
+  ...PLAYLIST_COPY,
+  title: 'Choose songs',
+  reading: 'Reading the list…',
+  readFailedTitle: "Couldn't read this list",
+  pickAtLeastOne: 'Pick at least one song',  download: (n: number) => `Download ${n} ${n === 1 ? 'song' : 'songs'}`,
+  capNote: (limit: number, picked: number) =>
+    `Only the first ${limit.toLocaleString('en-US')} of ${picked.toLocaleString('en-US')} songs are added at once. Pick the rest again afterwards.`,
+} as const;
+
+/** The Choose videos words for a video list, or the song words for a music list. */
+export function playlistCopy(music: boolean): typeof PLAYLIST_COPY | typeof PLAYLIST_SONGS_COPY {
+  return music ? PLAYLIST_SONGS_COPY : PLAYLIST_COPY;
+}
+
 // region sign-in
 /**
  * Sign-in for video sites: every word a screen shows about it. Built from codes only (never an engine message or a
@@ -2008,6 +2072,10 @@ export const signInCopy = {
     SIGN_IN_FILE_UNREADABLE: 'Import your cookies file again.',
     SIGN_IN_BROWSER_UNSUPPORTED: "Maglev's browser can't share its sign-in on this phone.",
   },
+  listStoppedRateLimited: (site?: string | null) =>
+    site && site !== 'youtube.com'
+      ? `${site} is limiting your account or connection for now.`
+      : 'YouTube is limiting your account for up to an hour.',
   listStoppedNotSignedIn: (site: string) => `Maglev isn't signed in to ${site}.`,
   settingsRow: 'Sites that use your account',
   settingsRowNone: 'None yet',
@@ -2164,6 +2232,7 @@ export const RELINK = {
   useForThis: 'Use this link',
   useForThisLabel: 'Use this link for this download',
   heldWifi: 'Waits until Wi-Fi only allows downloads.',
+  heldOffline: 'Waits until you are back online.',
   heldVpn: 'Waits until VPN only allows downloads.',
   updated: 'Link updated.',
   /** A pasted link the site refused, after the download's own page gave a fresh one. */
@@ -2295,11 +2364,11 @@ export const audioCopy = {
 
 /** Download notifications: the menu row that gives one download its own notification, and Stop Maglev (the row in Settings and in the Transfers menu, and its confirmation). */
 export const notificationsCopy = {
-  downloadsTitle: 'Downloads in notifications',
+  downloadsTitle: 'How downloads look in notifications',
   summaryTitle: 'One summary',
-  summaryBody: 'One calm notification for everything.',
+  summaryBody: 'One notification lists everything that is downloading, with one bar for all of it.',
   eachTitle: 'One per download',
-  eachBody: 'A notification for each download, up to 5.',
+  eachBody: 'Each download gets its own notification with its own bar, Pause and Cancel. Up to 5.',
   bigTitle: 'Own notification for big downloads',
   bigBody: 'Downloads over 1 GB get their own notification.',
   followTitle: 'Show in notifications',
@@ -2316,29 +2385,36 @@ export const notificationsCopy = {
 /**
  * Sample words for the drawn notification previews in Settings → Notifications. They copy the real lines built in
  * modules/maglev-engine/android/src/main/java/com/maglev/engine/service/DownloadNoticeText.kt (severalTitle,
- * everyOwnTitle, oneText, EACH_HAS_OWN, and the PAUSE, CANCEL, PAUSE_ALL and OPEN_MAGLEV labels). Names and numbers
+ * everyOwnTitle, oneText, EACH_HAS_OWN, and the PAUSE, CANCEL, PAUSE_ALL and STOP_MAGLEV labels). Names and numbers
  * are made up, never live data. With several downloads the real summary has no text line: its expanded view lists
  * one "name · percent" row per file, so the preview does the same.
  */
 export const notificationPreviewCopy = {
-  summaryTitle: '3 on the way · 12.4 MB/s · about 4 min left',
-  eachSummaryTitle: '3 on the way',
-  eachSummaryText: 'Each has its own notification',
+  summaryTitle: '4 on the way · 12.4 MB/s · about 4 min left',
   bigSummaryTitle: '2 on the way · 9.1 MB/s · about 3 min left',
   files: [
-    { file: 'Holiday video.mp4', pct: 72, text: '72% · 5.2 MB/s · 2 min left' },
-    { file: 'Album.zip', pct: 41, text: '41% · 3.9 MB/s · 4 min left' },
-    { file: 'Linux.iso', pct: 18, text: '18% · 3.3 MB/s · 21 min left' },
+    { file: 'Holiday video.mp4', pct: 72, text: '72% · 5.2 MB/s' },
+    { file: 'Album.zip', pct: 41, text: '41% · 3.9 MB/s' },
+    { file: 'Linux.iso', pct: 18, text: '18% · 3.3 MB/s' },
+    { file: 'Podcast.mp3', pct: 9, text: '9% · 1.2 MB/s' },
   ],
   pauseAll: 'Pause all',
-  openMaglev: 'Open Maglev',
-  example: 'Example',
+  stopMaglev: 'Stop Maglev',
+  previewLabel: 'How it looks in your notifications',
   pause: 'Pause',
   cancel: 'Cancel',
   appName: 'Maglev',
   spokenSummary: 'One notification shows everything that is downloading.',
   spokenSummaryBig: 'One notification shows everything that is downloading, and big downloads get their own.',
   spokenEach: 'Each download gets its own notification with its own progress bar.',
+} as const;
+
+/** Asked when an "Open Feeds" button is used while the Feeds tab is turned off. */
+export const feedsTabOffCopy = {
+  title: 'Feeds is turned off',
+  body: 'Show the Feeds tab to see your feeds and add new ones.',
+  show: 'Show Feeds tab',
+  notNow: 'Not now',
 } as const;
 
 /** The header menu on the Transfers tab. */
@@ -2358,6 +2434,9 @@ export const transfersMenuCopy = {
   openFolder: 'Open download folder',
   openFolderBody: 'Shows your downloads in the Files app.',
   openFolderFailed: "Couldn't open the download folder. Open your Files app and look in Downloads.",
+  /** Shown while a message on the message bar is hidden: puts every hidden one back. */
+  showHidden: (n: number) => `Show hidden messages (${n})`,
+  showHiddenBody: 'Puts the messages you hid back on the bar.',
 } as const;
 
 // ---------------------------------------------------------------------------------------------
@@ -2393,7 +2472,7 @@ export const copiedCopy = {
 
 /** The line under the Add a link field: what Maglev recognised, before the person taps anything. */
 export const recognisedCopy = {
-  line: (what: string) => `Recognised: ${what}`,
+  line: (what: string) => `Recognized: ${what}`,
   /** A video page: "YouTube video". Posts and songs are named by the site's own word. */
   video: (site: string) => `${site} video`,
   post: (site: string) => `${site} post`,
@@ -2462,7 +2541,8 @@ export const existingFile = {
 /** The message bar above Transfers: one line for what is not one download (see handbook/designs/message-bar.md). */
 export const messageBarCopy = {
   notices: {
-    hidden: 'Message bar hidden.',
+    /** After a swipe hid one message: its Undo brings back only that one. */
+    hidden: 'Message hidden.',
     /** Once, for someone who had blocked the old Problems channel: where those notices went. */
     needsYou: "Videos and links that couldn't be added now send a notification.",
     undoFailed: "Couldn't remove the links you added. Try again.",
@@ -2477,9 +2557,19 @@ export const messageBarCopy = {
   undo: 'Undo',
   tryAgain: 'Try again',
   openSettings: 'Open settings',
-  /** A batch's or playlist's line while it is being added (folded, each item's words joined). One link has no count. */
+  /** A batch's or playlist's line while it is being added (the folded bar's words when it leads). One link has no count. */
   adding: (done: number, total: number, noun: 'links' | 'videos' | null) =>
     total === 1 ? `Adding 1 ${noun === 'videos' ? 'video' : 'link'}` : `Adding ${done} of ${total}${noun ? ` ${noun}` : ''}`,
+  /**
+   * What a screen reader hears when links being added start to lead the bar: the batch's size and not how many are in
+   * yet, so it is said once per batch, and a new batch leading says it again.
+   */
+  addingAnnounce: (total: number, noun: 'links' | 'videos') =>
+    total === 1 ? (noun === 'videos' ? 'Adding 1 video' : 'Adding 1 link') : `Adding ${total} ${noun}`,
+  /** What a screen reader hears when Boost leads the bar, the same for every Boost state: its details are in the open bar. */
+  boostAnnounce: 'Boost',
+  /** The muted count after the lead's words: how many more items the bar holds. */
+  more: (n: number) => `+${n}`,
   /** The bar's line while the train docks. */
   arrived: (n: number, batch: boolean) => {
     const noun = batch ? 'link' : 'video';
@@ -2490,7 +2580,12 @@ export const messageBarCopy = {
   label: (n: number, line: string) => `Message bar, ${n} ${n === 1 ? 'item' : 'items'}. ${line}`,
   openHint: 'Shows the details.',
   foldHint: 'Hides the details.',
-  hide: 'Hide the message bar',
+  /** The screen reader's action on one open message. */
+  hideOne: 'Hide this message',
+  /** The screen reader's action on the folded bar: it hides the message its line names. */
+  hideLead: 'Hide the message on the bar',
+  /** The same action while the train plays: it ends the arrival's line ("All 8 links added"). */
+  hideArrival: (line: string) => `Hide "${line}"`,
 } as const;
 
 /** Rows in the Transfers list for links and videos that aren't transfers yet. */
@@ -2500,4 +2595,47 @@ export const workRowCopy = {
   freeSpace: 'Free up space',
   update: 'Update',
   openHint: 'Opens the details.',
+} as const;
+
+/** Folders in a torrent's file list: rows, the bar over them and the sort sheet. See handbook/designs/folder-view.md. */
+export const folderViewCopy = {
+  files: (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`,
+  filesOf: (k: number, n: number) => `${k} of ${n} files`,
+  skipped: 'Skipped',
+  upTitle: '..',
+  backToAll: 'Back to all files',
+  backTo: (name: string) => `Back to ${name}`,
+  upLabel: (to: string) => `Up one folder, back to ${to}`,
+  openFolder: 'Opens the folder',
+  folderWord: 'folder',
+  ticked: { all: 'all ticked', some: (k: number, n: number) => `${k} of ${n} ticked`, none: 'none ticked' },
+  /** The torrent page says what is wanted, not what is ticked: a box there only means "selected" in selection mode. */
+  wanted: { all: 'all wanted', some: (k: number, n: number) => `${k} of ${n} wanted`, none: 'all skipped' },
+  selection: { all: 'selected', some: (k: number, n: number) => `${k} of ${n} selected`, none: 'not selected' },
+  missing: (n: number) => `${n} missing`,
+  selectAllIn: (name: string) => `Select all files in ${name}`,
+  deselectAllIn: (name: string) => `Deselect all files in ${name}`,
+  tickFolder: (name: string) => `Include all files in ${name}`,
+  selectFolder: (name: string) => `Select all files in ${name}`,
+  search: 'Search files',
+  closeSearch: 'Close search',
+  sort: 'Sort files',
+  sortTitle: 'Sort by',
+  ascending: 'Ascending',
+  descending: 'Descending',
+  sortKeys: { name: 'Name', size: 'Size', type: 'Type' },
+  show: 'Show',
+  all: 'All',
+  kinds: { video: 'Videos', audio: 'Audio', subtitles: 'Subtitles', image: 'Images', other: 'Other' },
+  /** What a folder row counts while one Show kind is on: "9 of 10 videos". */
+  kindNouns: { video: 'videos', audio: 'audio files', subtitles: 'subtitle files', image: 'images', other: 'other files' },
+  matches: (n: number) => `${n} ${n === 1 ? 'match' : 'matches'}`,
+  only: (kind: string) => `${kind} only`,
+  clear: 'Clear',
+  clearLabel: 'Clear search and filter',
+  selectedOf: (a: string, b: string) => `${a} of ${b} selected`,
+  doneOf: (a: string, b: string) => `${a} of ${b} done`,
+  doneLine: (files: number, skipped: number) => (skipped > 0 ? `${files} files · ${skipped} skipped` : `${files} files`),
+  doneFilesOf: (k: number, n: number, skipped: number) => `${k} of ${n} files${skipped > 0 ? ` · ${skipped} skipped` : ''}`,
+  done: 'Done',
 } as const;

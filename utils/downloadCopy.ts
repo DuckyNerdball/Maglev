@@ -6,7 +6,7 @@ import type { DownloadSnapshot } from 'maglev-engine';
 import { formatBytes, formatCompactAmount, formatSpeed } from '../constants/format.ts';
 import { formatEta, smoothRate } from './rates.ts';
 import { doneLead } from './stats/format.ts';
-import { reasonFor, wifiOverrideAllowed, type BlockContext } from './blocks/reasons.ts';
+import { displayHold, reasonFor, wifiOverrideAllowed, type BlockContext } from './blocks/reasons.ts';
 import { QUIET_MS } from '../components/transfers/flowClock.ts';
 import { offersFreshLink } from './videoSiteRefresh.ts';
 import { isVideoSiteUrl } from './videoSites.ts';
@@ -330,7 +330,7 @@ export function downloadStatus(
       // Same as a torrent: danger, with the card's button ("Free up space") as the way out.
       if (d.pausedBy === 'storage_full') return held(reasonFor('storage_full')!.short, 'danger');
       if (d.pausedBy === 'storage_unavailable') return held(FOLDER_GONE_CARD, 'danger', FOLDER_GONE_TEXT);
-      return held(reasonFor(d.pausedBy, ctx)?.short ?? 'Paused', 'muted');
+      return held(reasonFor(displayHold(d.pausedBy, ctx.blocks), ctx)?.short ?? 'Paused', 'muted');
     }
     case 'verifying': {
       // A conversion (MP3 or Opus) says so for its whole length. The percent shows once the conversion has reported one; before
@@ -502,8 +502,13 @@ export function downloadActions(d: DownloadSnapshot, ctx: BlockContext = {}): Do
       }
       return [A.resume];
     }
-    case 'needs_link':
-      return offersFreshLink(d) ? [A.freshLink, A.newLink] : [A.newLink];
+    case 'needs_link': {
+      const links = offersFreshLink(d) ? [A.freshLink, A.newLink] : [A.newLink];
+      // Bytes kept for a link that sends the file whole with nothing to compare (`unprovenWhole`): Start over drops them
+      // and downloads the file again from the start on that link. Only then: any other wait keeps its bytes for a new
+      // link, since a probe of a link that ran out (or lost its secret to a restart) would fail with the bytes gone.
+      return d.unprovenWhole === true && !d.stream ? [...links, A.restart] : links;
+    }
     case 'finished':
       // Open needs the file. When a check found it gone, offer what the torrent banner offers for a deleted file.
       // While the move into the chosen folder runs there is no file there to open yet.
@@ -589,6 +594,9 @@ export function actionRoute(kind: DownloadActionKind, route?: string | null): st
   return null;
 }
 
+const NO_CONNECTION_TITLE = 'No connection';
+const NO_CONNECTION_BODY = 'Check your connection, then try again.';
+
 /** What the add screen says when checking a link fails, and what its main button does. */
 export function probeErrorView(
   code: string | undefined,
@@ -596,8 +604,10 @@ export function probeErrorView(
   httpStatus?: number | null,
   /** 'sheet': a sheet in the browser, which has no field to paste into, so the lines send people back to the page. */
   where: 'add' | 'sheet' = 'add',
-): { body: string; primary: 'pasteAnother' | 'retry' | 'blocked' | 'allowDevice' } {
+): { body: string; primary: 'pasteAnother' | 'retry' | 'blocked' | 'allowDevice'; title?: string } {
   const k = (code ?? '').toUpperCase();
+  // No connection says nothing is wrong with the link, so the page must not blame it.
+  if (k === 'NETWORK') return { title: NO_CONNECTION_TITLE, body: NO_CONNECTION_BODY, primary: 'retry' };
   if (where === 'sheet') {
     if (k === 'NOT_A_FILE') return { body: 'This is a web page, not a file. Open the page and use its own download button.', primary: 'pasteAnother' };
     if (k === 'AUTH_REQUIRED') return { body: 'This site wants you to sign in. Sign in on the site, then use its download button again.', primary: 'pasteAnother' };

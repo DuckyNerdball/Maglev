@@ -290,7 +290,7 @@ impl MaglevEngine {
             HealthChange::ClearMissing => {
                 // Every missing file is back. Check the torrent again, then let the planner resume it.
                 let rechecked =
-                    tokio::time::timeout(DELETE_TIMEOUT, self.recheck_async(id, h.info_hash(), h, None, false)).await;
+                    tokio::time::timeout(DELETE_TIMEOUT, self.recheck_async(id, h.info_hash(), h, None, None, false)).await;
                 match rechecked {
                     Ok(Ok(())) => {
                         self.set_meta_health(id, None);

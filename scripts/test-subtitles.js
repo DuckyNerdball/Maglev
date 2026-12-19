@@ -379,7 +379,7 @@ const utf8 = (s) => Uint8Array.from(Buffer.from(s, 'utf8'));
   const pending = srch.searchSubtitles({ fileName: 'a.mkv', videoBytes: 1 }, { providers: [fake('slow2', hang)], languages: ['en'], hearingImpaired: 'both', waitSeconds: 30, signal: ac.signal });
   setTimeout(() => ac.abort(), 20);
   const cancelled = await pending;
-  check('cancelling ends the search at once', cancelled.done === true && cancelled.sources[0].state === 'error' && cancelled.sources[0].message === 'Cancelled');
+  check('cancelling ends the search at once', cancelled.done === true && cancelled.sources[0].state === 'error' && cancelled.sources[0].message === 'Canceled');
   const tried = [];
   const retry = mk('retry', true, { mirrors: ['https://one.example', 'https://two.example', 'https://three.example'], async search(q, ctx) { tried.push(ctx.baseUrl); if (ctx.baseUrl === 'https://one.example') throw new http.ProviderError('network', 'down'); return [c1({})]; } });
   const rr = await srch.searchSubtitles({ fileName: 'a.mkv', videoBytes: 1 }, { providers: [retry], languages: ['en'], hearingImpaired: 'both' });

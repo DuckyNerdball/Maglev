@@ -20,6 +20,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.core.view.WindowCompat
 import com.maglev.engine.EngineHost
+import com.maglev.engine.NativeCore
 import com.maglev.engine.debrid.DebridService
 import com.maglev.engine.storage.StorageManager
 import com.maglev.engine.videosites.VideoHosts
@@ -363,7 +364,7 @@ class QuickShareActivity : Activity() {
     }
 
     /** The link waits in the one-shot store and the app starts with no data. Null starts the app with nothing waiting. */
-    private fun launchApp(link: String?, trustedUrl: String? = null) {
+    private fun launchApp(link: String?, trustedUrl: String? = null, grantRead: Boolean = false) {
         val launcher = packageManager.getLaunchIntentForPackage(packageName)
         val main = launcher?.component
         if (launcher == null || main == null) { finish(); return }
@@ -373,6 +374,12 @@ class QuickShareActivity : Activity() {
         val i = Intent(launcher)
         i.component = main
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // A content address this card could read is passed on with its grant, so Maglev's main screen can read it too
+        // (the grant the sender gave dies with this card, but a grant on the start intent lives as long as the screen).
+        if (grantRead && link != null && link.startsWith("content://", ignoreCase = true)) {
+            i.clipData = ClipData.newRawUri("", Uri.parse(link))
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         try {
             startActivity(i)
         } catch (e: Exception) {
@@ -393,6 +400,9 @@ class QuickShareActivity : Activity() {
             ui.post {
                 if (isDestroyed) return@post
                 when {
+                    // One file that could not be copied (the sender's grant, or a path Maglev may not read): Add torrent opens on it
+                    // and says so with a way to pick the file again, instead of the card closing on a toast.
+                    kept.isEmpty() && !packed && sources.size == 1 -> launchApp(sources[0], grantRead = true)
                     kept.isEmpty() -> { toast(QuickShareText.COULD_NOT_ADD); finish() }
                     !packed && kept.size == 1 -> launchApp(kept[0])
                     else -> {
@@ -432,14 +442,41 @@ class QuickShareActivity : Activity() {
         }.takeIf { it.isNotEmpty() }
     }
 
-    private fun folderName(): String {
+    /**
+     * The folder music is sorted into, or null while unknown or when Sort by type is off. The core call is not free and
+     * blocks, so it runs on a worker and the card draws again when it answers. It is asked only once the core has
+     * loaded: on a cold start the core isn't up yet, and an early null must not stick as "Sort by type is off".
+     */
+    private var musicFolder: String? = null
+    private var musicFolderAsked = false
+
+    private fun musicFolderName(): String? {
+        if (!musicFolderAsked && NativeCore.loaded) {
+            musicFolderAsked = true
+            worker.execute {
+                val name = EngineHost.typeFolderName("music")
+                ui.post {
+                    if (isDestroyed || name == null) return@post
+                    musicFolder = name
+                    render()
+                }
+            }
+        }
+        return musicFolder
+    }
+
+    private fun folderName(audio: Boolean = false): String {
         val t = StorageManager.activeTarget(applicationContext)
         val tree = t.treeUri
-        if (tree != null && t.mode != "default") {
+        val root = if (tree != null && t.mode != "default") {
             val last = Uri.parse(tree).lastPathSegment ?: ""
-            return last.substringAfter(':').ifEmpty { last }.ifEmpty { t.path }
+            last.substringAfter(':').ifEmpty { last }.ifEmpty { t.path }
+        } else {
+            t.path.trimEnd('/').split('/').filter { it.isNotEmpty() }.takeLast(2).joinToString("/")
         }
-        return t.path.trimEnd('/').split('/').filter { it.isNotEmpty() }.takeLast(2).joinToString("/")
+        // A song is sorted into its own folder under the root (a picked folder too), so the line names that, not the root.
+        val music = if (audio) musicFolderName() else null
+        return if (music != null) "$root/$music" else root
     }
 
     private fun size(bytes: Long): String {
@@ -472,7 +509,7 @@ class QuickShareActivity : Activity() {
             override fun finishCard() = finish()
             override fun launch(link: String, trustedUrl: String?) = launchApp(link, trustedUrl)
             override fun toast(text: String) = this@QuickShareActivity.toast(text)
-            override fun folderName(): String = this@QuickShareActivity.folderName()
+            override fun folderName(audio: Boolean): String = this@QuickShareActivity.folderName(audio)
             override fun gone(): Boolean = isDestroyed || isFinishing
         }
         val flow = QuickVideoFlow(app, ui, worker, host)
@@ -554,7 +591,7 @@ class QuickShareActivity : Activity() {
         ui.postDelayed(closeBar, QuickShareBar.showMs(this))
     }
 
-    /** Undo on the bar: the job goes at whatever state it reached, then "Cancelled" for a moment. Nothing is posted. */
+    /** Undo on the bar: the job goes at whatever state it reached, then "Canceled" for a moment. Nothing is posted. */
     private fun undo() {
         val id = barJob ?: return
         barJob = null

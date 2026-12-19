@@ -47,7 +47,7 @@ name: transfers-link-download
 # remove-all-with-files.yaml waits for id "transfer-card", which this card does not have, so the steps are spelled out.
 - longPressOn: "sintel_trailer-480p\\.mp4, .*"
 - tapOn: "Delete selected"
-- tapOn: "Remove and delete files"
+- tapOn: "Delete files"
 - tapOn: "Delete files|Delete [0-9.]+ (B|KB|MB|GB|TB)"
 - extendedWaitUntil:
     notVisible: "sintel_trailer-480p\\.mp4, .*"

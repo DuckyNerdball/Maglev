@@ -18,7 +18,7 @@ use crate::engine::MaglevEngine;
 use crate::error::{ok_empty, ok_envelope, panic_envelope, result_envelope, EngineError};
 use crate::mp3::{Mp3Encoder, Mp3Error, Mp3Spec};
 use crate::mp4_tags::{Mp4TagError, Mp4Tags};
-use crate::ogg_opus::{OpusError, OpusFile};
+use crate::ogg_opus::{OpusError, OpusFile, SongTags};
 use crate::simd::MATRIX_SIZE;
 
 static ENGINE: Mutex<Option<Arc<MaglevEngine>>> = Mutex::new(None);
@@ -1168,7 +1168,8 @@ fn mp3_reply(r: Result<(), Mp3Error>) -> jint {
 }
 
 /// Opens `path` (which must not exist) for an MP3 and returns a handle: 0 when that failed (bad settings or an
-/// unwritable folder), -1 when the storage is full. `title`, `artist`, `lyrics` and `cover` may be empty.
+/// unwritable folder), -1 when the storage is full. `title`, `artist`, `album`, `lyrics` and `cover` may be empty;
+/// `track` (the song's place on its album or in its playlist) and `track_total` are 0 when unknown.
 #[no_mangle]
 pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeMp3Open(
     mut env: JNIEnv,
@@ -1179,19 +1180,37 @@ pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeMp3Open(
     kbps: jint,
     title: JString,
     artist: JString,
+    album: JString,
+    track: jint,
+    track_total: jint,
     lyrics: JString,
     cover: JByteArray,
 ) -> jlong {
-    let (Some(path), Some(title), Some(artist), Some(lyrics)) =
-        (read_str(&mut env, &path), read_str(&mut env, &title), read_str(&mut env, &artist), read_str(&mut env, &lyrics))
-    else {
+    let (Some(path), Some(title), Some(artist), Some(album), Some(lyrics)) = (
+        read_str(&mut env, &path),
+        read_str(&mut env, &title),
+        read_str(&mut env, &artist),
+        read_str(&mut env, &album),
+        read_str(&mut env, &lyrics),
+    ) else {
         return 0;
     };
     let cover = env.convert_byte_array(&cover).unwrap_or_default();
     if sample_rate <= 0 || channels <= 0 || kbps < 0 {
         return 0;
     }
-    let spec = Mp3Spec { sample_rate: sample_rate as u32, channels: channels as u32, kbps: kbps as u32, title, artist, lyrics, cover };
+    let spec = Mp3Spec {
+        sample_rate: sample_rate as u32,
+        channels: channels as u32,
+        kbps: kbps as u32,
+        title,
+        artist,
+        album,
+        track: track.max(0) as u32,
+        track_total: track_total.max(0) as u32,
+        lyrics,
+        cover,
+    };
     catch_unwind(AssertUnwindSafe(|| match Mp3Encoder::create(std::path::Path::new(&path), &spec) {
         Ok(enc) => {
             let handle = NEXT_ENCODER.fetch_add(1, Ordering::Relaxed);
@@ -1273,7 +1292,7 @@ fn opus_reply(r: Result<(), OpusError>) -> jint {
 
 /// Opens `path` (which must not exist) for an Ogg Opus file and writes its header pages. `head` is the OpusHead packet.
 /// Returns a handle: 0 when that failed (a bad head or an unwritable folder), -1 when the storage is full. `title`,
-/// `artist`, `lyrics` and `cover` may be empty.
+/// `artist`, `album`, `lyrics` and `cover` may be empty; `track` and `track_total` are 0 when unknown.
 #[no_mangle]
 pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeOpusOpen(
     mut env: JNIEnv,
@@ -1282,14 +1301,18 @@ pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeOpusOpen(
     head: JByteArray,
     title: JString,
     artist: JString,
+    album: JString,
+    track: jint,
+    track_total: jint,
     lyrics: JString,
     cover: JByteArray,
     cover_mime: JString,
 ) -> jlong {
-    let (Some(path), Some(title), Some(artist), Some(lyrics), Some(mime)) = (
+    let (Some(path), Some(title), Some(artist), Some(album), Some(lyrics), Some(mime)) = (
         read_str(&mut env, &path),
         read_str(&mut env, &title),
         read_str(&mut env, &artist),
+        read_str(&mut env, &album),
         read_str(&mut env, &lyrics),
         read_str(&mut env, &cover_mime),
     ) else {
@@ -1297,7 +1320,15 @@ pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeOpusOpen(
     };
     let head = env.convert_byte_array(&head).unwrap_or_default();
     let cover = env.convert_byte_array(&cover).unwrap_or_default();
-    catch_unwind(AssertUnwindSafe(|| match OpusFile::create(std::path::Path::new(&path), &head, &title, &artist, &lyrics, &cover, &mime) {
+    let tags = SongTags {
+        title: &title,
+        artist: &artist,
+        album: &album,
+        track: track.max(0) as u32,
+        track_total: track_total.max(0) as u32,
+        lyrics: &lyrics,
+    };
+    catch_unwind(AssertUnwindSafe(|| match OpusFile::create(std::path::Path::new(&path), &head, &tags, &cover, &mime) {
         Ok(f) => {
             let handle = NEXT_OPUS_WRITER.fetch_add(1, Ordering::Relaxed);
             OPUS_WRITERS.lock().insert(handle, Arc::new(Mutex::new(f)));
@@ -1352,8 +1383,8 @@ pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeOpusAbort(
 }
 
 /// Writes a copy of the MP4 or M4A at `src` to `dst` (which must not exist) with `title`, `artist`, `album`, the track
-/// number (0: none), `lyrics` and `cover` (JPEG or PNG bytes) as iTunes-style tags; any of them may be empty. With `audio_only`
-/// a file with a picture track is refused. Returns 0 done, 1 the storage is full, 2 anything else, 3 not a plain MP4
+/// number (0: none) and the album's or playlist's size (`track_total`, 0: unknown), `lyrics` and `cover` (JPEG or PNG
+/// bytes) as iTunes-style tags; any of them may be empty. With `audio_only` a file with a picture track is refused. Returns 0 done, 1 the storage is full, 2 anything else, 3 not a plain MP4
 /// this writer can tag (fragmented, or not an MP4); the caller rewrites it with the muxer and tries again, or keeps it
 /// untagged. A failed copy is deleted here.
 #[no_mangle]
@@ -1366,6 +1397,7 @@ pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeMp4Tag(
     artist: JString,
     album: JString,
     track: jint,
+    track_total: jint,
     lyrics: JString,
     cover: JByteArray,
     audio_only: jboolean,
@@ -1381,7 +1413,16 @@ pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeMp4Tag(
         return MP3_FAILED;
     };
     let cover = env.convert_byte_array(&cover).unwrap_or_default();
-    let tags = Mp4Tags { title, artist, album, track: u16::try_from(track).unwrap_or(0), lyrics, cover, ..Default::default() };
+    let tags = Mp4Tags {
+        title,
+        artist,
+        album,
+        track: u16::try_from(track).unwrap_or(0),
+        track_total: u16::try_from(track_total).unwrap_or(0),
+        lyrics,
+        cover,
+        ..Default::default()
+    };
     catch_unwind(AssertUnwindSafe(|| {
         match crate::mp4_tags::tag_file(std::path::Path::new(&src), std::path::Path::new(&dst), &tags, audio_only != 0) {
             Ok(_) => MP3_OK,

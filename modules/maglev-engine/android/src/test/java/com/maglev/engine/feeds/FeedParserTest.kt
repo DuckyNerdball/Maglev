@@ -4,11 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.kxml2.io.KXmlParser
+import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
 
 class FeedParserTest {
-    private fun parse(xml: String): List<FeedItem> {
+    private fun parse(xml: String, namespaceAware: Boolean = false): List<FeedItem> {
         val p = KXmlParser()
+        if (namespaceAware) p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
         p.setInput(StringReader(xml))
         return FeedParser.parse(p)
     }
@@ -80,5 +82,70 @@ class FeedParserTest {
     @Test fun nonTorrentEnclosureIsIgnored() {
         val items = parse("""<rss><channel><item><title>Podcast</title><guid>p</guid><enclosure url="https://x.test/a.mp3" type="audio/mpeg"/></item></channel></rss>""")
         assertNull(items[0].source)
+    }
+
+    @Test fun torrentMagnetUriExtracted() {
+        val xml = """<rss version="2.0" xmlns:torrent="http://xmlns.ezrss.it/0.1/"><channel>
+            <item><title>Show S01E03</title><guid>g-3</guid><link>https://x.test/show/3</link>
+            <torrent:magnetURI>magnet:?xt=urn:btih:1111111111111111111111111111111111111111&amp;dn=Show</torrent:magnetURI></item>
+            <item><title>Show S01E04</title><guid>g-4</guid><link>https://x.test/show/4</link>
+            <magnetURI>magnet:?xt=urn:btih:2222222222222222222222222222222222222222</magnetURI></item>
+            </channel></rss>"""
+        for (ns in listOf(false, true)) {
+            val items = parse(xml, namespaceAware = ns)
+            assertEquals(2, items.size)
+            assertEquals("magnet:?xt=urn:btih:1111111111111111111111111111111111111111&dn=Show", items[0].source)
+            assertEquals("magnet:?xt=urn:btih:2222222222222222222222222222222222222222", items[1].source)
+        }
+    }
+
+    @Test fun torrentMagnetUriWithCdata() {
+        val xml = """<rss version="2.0" xmlns:torrent="http://xmlns.ezrss.it/0.1/"><channel>
+            <item><title>Show S01E05</title><guid>g-5</guid>
+            <torrent:magnetURI>
+                <![CDATA[  magnet:?xt=urn:btih:3333333333333333333333333333333333333333&dn=Show+S01E05&tr=udp://tracker.test:80  ]]>
+            </torrent:magnetURI></item>
+            </channel></rss>"""
+        for (ns in listOf(false, true)) {
+            val items = parse(xml, namespaceAware = ns)
+            assertEquals(1, items.size)
+            assertEquals(
+                "magnet:?xt=urn:btih:3333333333333333333333333333333333333333&dn=Show+S01E05&tr=udp://tracker.test:80",
+                items[0].source,
+            )
+        }
+    }
+
+    @Test fun torrentMagnetUriWinsOverEnclosure() {
+        val xml = """<rss version="2.0" xmlns:torrent="http://xmlns.ezrss.it/0.1/"><channel>
+            <item><title>Movie 2025</title><guid>g-6</guid><link>https://x.test/movie/6</link>
+            <enclosure url="https://x.test/dl/6.torrent" type="application/x-bittorrent"/>
+            <torrent:magnetURI>magnet:?xt=urn:btih:4444444444444444444444444444444444444444</torrent:magnetURI></item>
+            </channel></rss>"""
+        val items = parse(xml, namespaceAware = true)
+        assertEquals("magnet:?xt=urn:btih:4444444444444444444444444444444444444444", items[0].source)
+    }
+
+    @Test fun emptyOrInvalidMagnetUriFallsBackAndPreservesValidMagnet() {
+        val xml = """<rss version="2.0" xmlns:torrent="http://xmlns.ezrss.it/0.1/" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
+            <item><title>Empty falls back to enclosure</title><guid>g-7</guid>
+            <enclosure url="https://x.test/dl/7.torrent" type="application/x-bittorrent"/>
+            <torrent:magnetURI>   </torrent:magnetURI></item>
+            <item><title>Invalid with no fallback</title><guid>g-8</guid><link>https://x.test/page/8</link>
+            <torrent:magnetURI>https://x.test/not-a-magnet</torrent:magnetURI></item>
+            <item><title>Invalid does not overwrite valid magnet</title><guid>g-9</guid>
+            <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:5555555555555555555555555555555555555555"/>
+            <torrent:magnetURI>https://x.test/not-a-magnet</torrent:magnetURI>
+            <torrent:magnetURI></torrent:magnetURI></item>
+            <item><title>Second valid does not overwrite first valid magnet</title><guid>g-10</guid>
+            <torrent:magnetURI>magnet:?xt=urn:btih:6666666666666666666666666666666666666666</torrent:magnetURI>
+            <torrent:magnetURI>magnet:?xt=urn:btih:7777777777777777777777777777777777777777</torrent:magnetURI></item>
+            </channel></rss>"""
+        val items = parse(xml, namespaceAware = true)
+        assertEquals(4, items.size)
+        assertEquals("https://x.test/dl/7.torrent", items[0].source)
+        assertNull(items[1].source)
+        assertEquals("magnet:?xt=urn:btih:5555555555555555555555555555555555555555", items[2].source)
+        assertEquals("magnet:?xt=urn:btih:6666666666666666666666666666666666666666", items[3].source)
     }
 }

@@ -123,7 +123,7 @@ async function main() {
   })() && /return lastTick === null \|\| now - lastTick >= FINISH_TICK_GAP_MS/.test(hap));
   const flip = srcOf('components/transfers/FinishFlip.tsx');
   check('finish flip: reads reduce motion and calls the tick only through finishTick', /useMotion/.test(flip) && /finishTick\(focused\)/.test(flip) && /useIsFocused/.test(flip) && !/haptic\(/.test(flip));
-  check('finish flip: a finished card with no action still shows the check (the flip is not inside the action branch)', /\(action \|\| finishing\) && !selectionMode/.test(srcOf('components/TransferCard.tsx')));
+  check('finish flip: a finished card with no action still shows the check (the flip is not inside the action branch)', /\(!!action \|\| finishing\) && !selectionMode/.test(srcOf('components/TransferCard.tsx')));
   check('finish flip: TransferCard shows it for the finish transition, also with motion off', /<FinishFlip/.test(srcOf('components/TransferCard.tsx')) && !/isFinishTransition\(prev, next\) && !m\.disabled/.test(srcOf('components/TransferCard.tsx')));
   const morph = srcOf('components/ui/MorphButton.tsx');
   check('morph button: stepped squeeze, reads reduce motion', /MORPH_STEPS/.test(morph) && /useMotion/.test(morph));
@@ -157,6 +157,43 @@ async function main() {
   check('message bar: with Remove animations on, the height is set at once', /if \(reduce\) height\.value = target;/.test(messageBar) && /entering=\{reduce \? undefined/.test(messageBar));
   check('message bar: the train runs only in the lane right of the text', /onLayout=\{onLaneLayout\}/.test(messageBar) && /<BarTrain[^>]*left=\{lane\.x\}/.test(messageBar));
   check('message bar: the hide Undo is kept, only an error takes its slot and it comes back after', /keep: true,\s*\},\s*UNDO_BASE_MS/.test(srcOf('components/transfers/useMessageBar.ts')) && /const held = noticeHold\.current != null/.test(srcOf('context/EngineContext.tsx')) && /cur\.next\.keep && next\.error/.test(srcOf('context/EngineContext.tsx')));
+  // One swipe hides one message: the folded bar's lead (or the arrival's line, which ends the train), or one row of the
+  // open bar, which a vertical drag still scrolls. Its Undo brings back only that message, and the Transfers menu
+  // shows every hidden one again.
+  const messageBarHook = srcOf('components/transfers/useMessageBar.ts');
+  check('message bar: a folded swipe hides only what its line shows, never mid cross-fade, and only while folded', /lineKey === null \|\| lineKey !== want\s*\? null/.test(messageBar) && /lineHeld && lineItem && hideable\(lineItem\)/.test(messageBar) && /const canSwipe = !open;/.test(messageBar) && /if \(swipeKeySV\.value !== null\) tx\.value = e\.translationX;/.test(messageBar) && /\.enabled\(canSwipe\)/.test(messageBar));
+  check('message bar: a folded swipe keeps the old words hidden while they are on screen, and a new lead clears it once it takes the line', /if \(lineKeyRef\.current === key\) flown\.current = key;/.test(messageBar) && /oldGone\.value = 1;/.test(messageBar) && /if \(flying\.current !== null\) return;/.test(messageBar) && /if \(lineKey !== swiped\.current\) oldGone\.value = 0;/.test(messageBar));
+  check('message bar: what the bar held at finger-lift goes with the swipe, hidden as it commits so the next lead is ready when the card lands', /onDismiss\(key, held\.current\)/.test(messageBar) && /hideKey\(key, keysNow\.current\)/.test(messageBar) && /dismissAll\(before, \[key\], seen\)/.test(messageBarHook));
+  check('message bar: rows after a hidden one glide up, and a hidden row never flashes back with Remove animations on', /layout=\{reduce \? undefined : ROW_MOVE\}/.test(messageBar) && !/tx\.value = reduce \? 0 : withDelay/.test(messageBar));
+  check('message bar: each open row swipes on its own and a vertical drag scrolls', /<MessageRow\s+key=\{item\.key\}/.test(messageBar) && /function MessageRow\([\s\S]*\.enabled\(canHide\)\s*\.activeOffsetX\(\[-12, 12\]\)\s*\.failOffsetY\(\[-8, 8\]\)/.test(messageBar) && /import \{ Gesture, GestureDetector, ScrollView \} from 'react-native-gesture-handler';/.test(messageBar));
+  check('message bar: a screen reader hides one message (then focus goes to the bar), and the folded bar its lead', /label: copy\.hideOne/.test(messageBar) && /copy\.hideLead/.test(messageBar) && /copy\.hideArrival\(/.test(messageBar) && /AccessibilityInfo\.setAccessibilityFocus\(tag\)/.test(messageBar));
+  check('message bar: a swipe\'s Undo brings back only that message', /dismissAll\(before, \[key\], seen\)/.test(messageBarHook) && /undoDismiss\(getDismissed\(\), \[key\]\)/.test(messageBarHook));
+  check('message bar: the Transfers menu shows hidden messages while there are any', /hiddenMessages=\{bar\.hiddenCount\}/.test(srcOf('app/(tabs)/index.tsx')) && /p\.hiddenMessages > 0/.test(srcOf('components/transfers/TransfersMenuSheet.tsx')) && /setDismissed\(NOTHING_HIDDEN\)/.test(messageBarHook));
+  check('message bar: a swipe on the arrival ends the train', /onDismissArrival=\{dismissArrival\}/.test(srcOf('app/(tabs)/index.tsx')) && /if \(key\.startsWith\('arrival:'\)\) onDismissArrival\(\);/.test(messageBar));
+
+  // The message bar's settle times and swipe rules are the model's (specs/message-bar/MessageBar.cfg): storage full
+  // never waits, only the model's Delayed keys wait, the Pinned keys can't be swiped away and the Revivers bring back
+  // what a swipe hid. Boost is not in the model; it behaves as a rule does.
+  const MB = await import('../components/transfers/messageBarModel.ts');
+  const cfg = srcOf('specs/message-bar/MessageBar.cfg');
+  const cfgSet = (name) => {
+    const m = cfg.match(new RegExp(`\\b${name} = \\{([^}]*)\\}`));
+    return m ? new Set(m[1].split(',').map((s) => s.trim().replace(/"/g, '')).filter(Boolean)) : null;
+  };
+  const pinned = cfgSet('Pinned');
+  const revivers = cfgSet('Revivers');
+  const delayed = cfgSet('Delayed');
+  const kindOf = { storage: 'danger', adding: 'adding', rule: 'rule', clip: 'clip' };
+  const item = (kind) => ({ key: kind, kind, tone: 'neutral', icon: 'bell', short: '', title: '', actions: [] });
+  check('message bar: storage full shows at once (SETTLE.danger.show is 0)', MB.SETTLE.danger.show === 0);
+  check('message bar: the model names Pinned, Revivers and Delayed', !!pinned && !!revivers && !!delayed);
+  if (pinned && revivers && delayed) {
+    const keys = Object.keys(kindOf);
+    check('message bar: hideable is the model\'s Pinned, the other way round', keys.every((k) => MB.hideable(item(kindOf[k])) === !pinned.has(k)));
+    check('message bar: revives is the model\'s Revivers', keys.every((k) => MB.revives(item(kindOf[k])) === revivers.has(k)));
+    check('message bar: only the model\'s Delayed keys wait before they show', keys.every((k) => MB.SETTLE[kindOf[k]].show > 0 === delayed.has(k)));
+    check('message bar: Boost is like a rule (waits, hideable, no revive)', MB.SETTLE.boost.show > 0 && MB.hideable(item('boost')) && !MB.revives(item('boost')));
+  }
 
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);

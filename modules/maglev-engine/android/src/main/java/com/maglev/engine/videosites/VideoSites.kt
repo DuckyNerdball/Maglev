@@ -19,6 +19,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.youtubedl_android.YoutubeDLResponse
 import java.io.BufferedInputStream
+import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 import org.json.JSONArray
@@ -195,6 +196,12 @@ object VideoSites {
     const val CURRENT = "current"
     const val UPDATE_FAILED = "failed"
 
+    /** Why a release was marked bad (`badKind`): its test run ended in an error, or ran out of time. */
+    const val KIND_ERROR = "error"
+    const val KIND_TIMEOUT = "timeout"
+    /** The status-file keys that mark a release whose test run failed; a good install clears them all. */
+    private val BAD_KEYS = listOf("badSha", "badReason", "badKind", "badTries")
+
     /** What the Settings line and the debug log say about the last check (`result` in the status file). */
     const val RESULT_UPDATED = "updated"
     const val RESULT_CURRENT = "current"
@@ -215,10 +222,12 @@ object VideoSites {
      *
      * [manual] is "Check now" or an Update button. It may use mobile data even with "Update on mobile data" off,
      * because the person asked for it now. Both kinds honour Wi-Fi only and VPN only, as every other download does.
+     * A manual check also tries a release that failed its test run before: the cause may have been a bug that is fixed,
+     * and the person asking is the one who sees the reason if it fails again. The mark stays until a run passes, so a
+     * download that dies halfway doesn't hand the background check another go at it.
      */
     fun update(context: Context, manual: Boolean): UpdateResult = synchronized(updateLock) { updateLocked(context, manual) }
 
-    @Suppress("UNUSED_PARAMETER")
     private fun updateLocked(context: Context, manual: Boolean): UpdateResult {
         return try {
             ensureInit(context)
@@ -234,11 +243,19 @@ object VideoSites {
                 note(context, RESULT_CURRENT, null, checked = true)
                 return UpdateResult(CURRENT, versionLabel(context))
             }
-            if (latest.sha256 == YtDlpInstall.readStatus(context).optString("badSha", "")) {
+            val status = YtDlpInstall.readStatus(context)
+            val markedBad = latest.sha256 == status.optString("badSha", "")
+            val badKind = status.optString("badKind", "")
+            // A timeout may be a busy phone, not a bad release: it gets one more automatic try. A mark with no count
+            // (written before counting) had one try. An error skips at once.
+            val retryTimeout = badKind == KIND_TIMEOUT && status.optInt("badTries", 1) < 2
+            if (markedBad && !manual && !retryTimeout) {
                 // This release already failed its test run here. Keep the copy that works until a newer one is out.
-                note(context, RESULT_ROLLED_BACK, null, checked = true)
+                // The reason from that run stays, so Settings still says why. Nothing was attempted, so "checked" doesn't move.
+                note(context, RESULT_ROLLED_BACK, status.optString("badReason", "").ifEmpty { null }, checked = false, kind = badKind.ifEmpty { null })
                 return UpdateResult(UPDATE_FAILED, versionLabel(context))
             }
+            val priorTries = if (markedBad) status.optInt("badTries", 1) else 0
             val tmp = YtDlpInstall.downloadFile(context)
             val got = YtDlpRelease.download(latest.tag, tmp)
             if (got != latest.sha256) {
@@ -252,16 +269,27 @@ object VideoSites {
             } catch (t: Throwable) {
                 null
             }
-            when (YtDlpInstall.install(context, version)) {
+            val install = YtDlpInstall.install(context, version)
+            when (install.outcome) {
                 YtDlpInstall.Outcome.INSTALLED -> {
-                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256).remove("badSha") }
+                    YtDlpInstall.writeStatus(context) { it.put("installedSha", latest.sha256); for (k in BAD_KEYS) it.remove(k) }
                     Log.i(TAG, "yt-dlp ${version ?: latest.tag} installed and ran")
                     note(context, RESULT_UPDATED, null, checked = true)
                     UpdateResult(UPDATED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.ROLLED_BACK -> {
-                    YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256) }
-                    note(context, RESULT_ROLLED_BACK, "yt-dlp ${version ?: latest.tag} didn't run on this phone.", checked = true)
+                    // Every failed run marks the release. The run holds the swap lock for up to a minute, so a timeout is
+                    // retried automatically once, an error not at all; after that only Check now tries again.
+                    val kind = if (install.timedOut) KIND_TIMEOUT else KIND_ERROR
+                    val reason = "yt-dlp ${version ?: latest.tag}: ${install.reason ?: "didn't run"}"
+                    YtDlpInstall.writeStatus(context) { it.put("badSha", latest.sha256).put("badReason", reason).put("badKind", kind).put("badTries", priorTries + 1) }
+                    note(context, RESULT_ROLLED_BACK, reason, checked = true, kind = kind)
+                    UpdateResult(UPDATE_FAILED, versionLabel(context))
+                }
+                YtDlpInstall.Outcome.STOPPED -> {
+                    // The old copy is back and the release isn't marked: the run ended for a reason that isn't its fault.
+                    tmp.delete()
+                    note(context, RESULT_FAILED, "The test run was stopped before it finished. It tries again later.", checked = true)
                     UpdateResult(UPDATE_FAILED, versionLabel(context))
                 }
                 YtDlpInstall.Outcome.BUSY -> {
@@ -287,10 +315,11 @@ object VideoSites {
     }
 
     /** Records the outcome; [checked] moves "checked …" only when GitHub was reached. Never throws. */
-    private fun note(context: Context, result: String, error: String?, checked: Boolean) {
+    private fun note(context: Context, result: String, error: String?, checked: Boolean, kind: String? = null) {
         YtDlpInstall.writeStatus(context) {
             it.put("result", result)
             if (error == null) it.remove("error") else it.put("error", error)
+            if (error == null || kind == null) it.remove("errorKind") else it.put("errorKind", kind)
             if (checked) it.put("checkedAt", System.currentTimeMillis())
         }
         Log.i(TAG, "yt-dlp status: ${statusLine(context)}")
@@ -303,10 +332,10 @@ object VideoSites {
     fun statusLine(context: Context): String {
         val s = YtDlpInstall.readStatus(context)
         return "running=${versionLabel(context) ?: "built-in"} checked=${YtDlpInstall.runsCheckedDownload(context)} jsEngine=${JsEngine.file(context) != null} " +
-            "lastCheckAt=${s.optLong("checkedAt", 0L)} result=${s.optString("result", "none")} error=${s.optString("error", "")}"
+            "lastCheckAt=${s.optLong("checkedAt", 0L)} result=${s.optString("result", "none")} error=${s.optString("error", "")} badReason=${s.optString("badReason", "")}"
     }
 
-    /** `{ version, lastCheckAt, result, error, builtIn }` for Settings. */
+    /** `{ version, lastCheckAt, result, error, errorKind, builtIn }` for Settings; errorKind is "error" or "timeout" for a rolled-back run. */
     fun report(context: Context): Map<String, Any?> {
         val s = YtDlpInstall.readStatus(context)
         val last = s.optLong("checkedAt", 0L)
@@ -315,6 +344,7 @@ object VideoSites {
             "lastCheckAt" to (if (last > 0L) last.toDouble() else null),
             "result" to (if (s.has("result")) s.optString("result") else null),
             "error" to (if (s.has("error")) s.optString("error") else null),
+            "errorKind" to (if (s.has("errorKind")) s.optString("errorKind") else null),
             "builtIn" to !YtDlpInstall.runsCheckedDownload(context),
         )
     }
@@ -336,7 +366,14 @@ object VideoSites {
             if (ready) return
             try {
                 YtDlpInstall.recover(context)
-                YoutubeDL.init(context)
+                try {
+                    YoutubeDL.init(context)
+                } catch (e: NoSuchMethodError) {
+                    // Replacing an older app version's Python, the library deletes it with a call that needs API 26. Gone
+                    // already, there is nothing to delete, and the library unpacks its own.
+                    File(File(context.noBackupFilesDir, YoutubeDL.baseName), "packages/python").deleteRecursively()
+                    YoutubeDL.init(context)
+                }
             } catch (t: Throwable) {
                 throw VideoSitesException(UNAVAILABLE, "Video sites aren't available in this build.")
             }
@@ -1212,7 +1249,8 @@ object VideoSites {
                 failed(NOT_SUPPORTED, "No video Maglev can read here. Open it in Maglev's browser to find the video.")
             NO_VIDEO_HINTS.any { m.contains(it) } -> failed(NO_VIDEO, "There's no video in this post. Open it in Maglev's browser to see it.")
             DRM_HINTS.any { m.contains(it) } -> failed(PROTECTED, "The site locks this video, so Maglev can't save it.")
-            m.contains("rate-limited by youtube") -> failed(RATE_LIMITED, "YouTube is limiting this connection or account for up to an hour.")
+            m.contains("rate-limited by youtube") ->
+                VideoSitesException(RATE_LIMITED, "YouTube is limiting this connection or account for up to an hour.", SignInSites.YOUTUBE, null, stale)
             m.contains("--cookies") -> signIn { it.contains("--cookies") }
             UNAVAILABLE_HINTS.any { m.contains(it) } -> failed(VIDEO_UNAVAILABLE, "It may be private, removed or blocked where you are.")
             UPCOMING_HINTS.any { m.contains(it) } -> failed(UPCOMING, "Try again once it's out.")

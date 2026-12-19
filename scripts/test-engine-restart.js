@@ -236,11 +236,17 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
   const ongoing = fnBody(notif, 'fun ongoing(');
   const model = fs.readFileSync(path.join(dir, 'service/DownloadNoticeModel.kt'), 'utf8');
   const poster = fs.readFileSync(path.join(dir, 'service/NoticePoster.kt'), 'utf8');
-  ok('ongoing(): there is no Shut down on the notification', !/Shut down|ACTION_SHUTDOWN/.test(ongoing));
+  ok('ongoing(): Stop Maglev is always the last action and goes to the service (the same path as the Settings row)',
+    /b\.addAction\(0, DownloadNoticeText\.STOP_MAGLEV, serviceAction\(context, MaglevTorrentService\.ACTION_SHUTDOWN, 3\)\)\s*return b\.build\(\)/.test(ongoing) &&
+    !/DownloadNoticeText\.OPEN_MAGLEV|openLabel/.test(ongoing + model) &&
+    /ACTION_SHUTDOWN -> EngineHost\.shutdownFromNotification\(\)/.test(fs.readFileSync(path.join(dir, 'service/MaglevTorrentService.kt'), 'utf8')));
+  ok('Stop Maglev from the notification starts the engine when the process was dead, so the pause reaches what was running',
+    /engineReadyForAction\("stop"\)\) pauseAll\(\)/.test(host));
+  ok('a feed drain after Stop Maglev stays stopped', /fun drainFeedAdds\(\)[\s\S]{0,600}StayStopped/.test(host));
   ok('ongoing(): Pause all only when something runs', /val pauseAll = s\.busy > 0/.test(model) && /if \(n\.pauseAll\) b\.addAction\(0, DownloadNoticeText\.PAUSE_ALL/.test(ongoing));
   ok('ongoing(): Resume all only when Pause all stopped something', /val resumeAll = s\.pausedByAll > 0/.test(model) && /if \(n\.resumeAll\) b\.addAction\(0, DownloadNoticeText\.RESUME_ALL/.test(ongoing));
   const batch = fnBody(notif, 'fun batchDone(');
-  ok('the batch-done notice is a CH_COMPLETED notice: no Pause/Resume/Shut down', batch.includes('CH_COMPLETED') && !/Pause all|Resume all|Shut down/.test(batch));
+  ok('the batch-done notice is a CH_COMPLETED notice: no Pause/Resume/Stop Maglev', batch.includes('CH_COMPLETED') && !/Pause all|Resume all|Shut down|STOP_MAGLEV/.test(batch));
   ok('the foreground service always starts with the actionful ongoing() notification',
     fs.readFileSync(path.join(dir, 'service/MaglevTorrentService.kt'), 'utf8').includes('Notifications.ongoing(this, EngineHost.foregroundNotice())'));
   ok('the poster skips a post only when the whole content key is the same, so the buttons change with the state',

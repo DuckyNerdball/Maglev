@@ -118,7 +118,10 @@ impl Downloads {
             // The password, cookie or signed query lived in memory only: ask for the link again. A join that has all its
             // parts on disk (`mux_needed` in `verifying`) fetches nothing more, so it never needs one; a joined pair
             // still downloading does, like any other link (a video-site read's pair waits as `LINK_EXPIRED`).
-            if rec.needs_login && !(rec.mux_needed && rec.state == State::Verifying) {
+            // A download already waiting as an expired link (a resume got a web page back) keeps that error: the
+            // link is what failed, not a sign in the restart lost.
+            let expired = rec.state == State::NeedsLink && rec.error.as_ref().is_some_and(|e| e.code == "LINK_EXPIRED");
+            if rec.needs_login && !expired && !(rec.mux_needed && rec.state == State::Verifying) {
                 let (st, _) = step(rec.state, Event::SecretsLost);
                 if st == State::NeedsLink {
                     if rec.secret_link && rec.state == State::Paused(PauseReason::User) {
@@ -127,7 +130,7 @@ impl Downloads {
                     rec.state = st;
                     rec.paused_tag = None;
                     rec.status = None;
-                    rec.error = Some(needs_link_info(None, true, false, rec.from_read));
+                    rec.error = Some(needs_link_info(None, true, false, rec.from_read, false));
                 }
             }
             inner.live.insert(rec.id.clone(), Live::default());
@@ -263,7 +266,7 @@ impl Downloads {
         if !self.boost_eligible(id) {
             return None;
         }
-        let relay = boost::relay_url(&self.handle)?;
+        let relay = boost::relay_url(&self.handle, boost::RelayUse::Downloads)?;
         let (url, allow, pinned) = self.update(id, |r, _| (r.url.clone(), r.allow_lan, r.lan_pinned.clone()))?;
         let scope = LanScope::for_host(&host_of(&url), allow, &pinned);
         self.cached_client(Some(relay), scope, false).ok()

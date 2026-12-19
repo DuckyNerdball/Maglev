@@ -1,5 +1,4 @@
-# Run: python3 scripts/build-logo.py "$PWD"  then  node scripts/generate-icons.js
-# Maglev mark: the traced train redrawn on a pixel grid (1 unit = 16 px of the 2048 trace).
+# Run: python3 scripts/build-logo.py "$PWD"  then  node scripts/generate-icons.js# Maglev mark: the traced train redrawn on a pixel grid (1 unit = 16 px of the 2048 trace).
 import sys, json, re
 root = sys.argv[1]
 # Nose: fine 1 x 0.75 steps read as a smooth slope; the last steps round off the tip into the base.

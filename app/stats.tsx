@@ -10,8 +10,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors, motion, spacing, type } from '../constants/theme';
 import { empty, statsCopy as C } from '../constants/copy';
-import { Button, IconButton, Screen, SegmentedControl } from '../components/ui';
-import { PressableScale } from '../components/ui/PressableScale';
+import { Chip, EmptyBlock, IconButton, Screen, SegmentedControl } from '../components/ui';
 import { useMotion } from '../components/ui/useMotion';
 import { CountUpProvider, useStartCountUp } from '../components/stats/CountUp';
 import { SECTION_KEYS, type SectionKey, type StatsKind } from '../components/stats/cards';
@@ -21,7 +20,7 @@ import { SavedSection } from '../components/stats/SavedSection';
 import { SpeedSection } from '../components/stats/SpeedSection';
 import { BlockerSection } from '../components/stats/BlockerSection';
 import { RecordsSection } from '../components/stats/RecordsSection';
-import { PrivacySheets } from '../components/stats/PrivacySheets';
+import { PrivacySheets, StatsMenuSheet } from '../components/stats/PrivacySheets';
 import { TicketSheet, useTicketOffer } from '../components/stats/YearTicket';
 import { getLiveCounts, getStatsStore, subscribeLive } from '../utils/stats';
 import type { LiveCounts } from '../utils/stats/recorder';
@@ -107,6 +106,8 @@ const isSection = (v: unknown): v is SectionKey => typeof v === 'string' && (SEC
 function StatsBody() {
   const router = useRouter();
   const params = useLocalSearchParams<{ section?: string; sheet?: string }>();
+  // A link or a Settings search result can ask for the year card; it opens over whatever section is showing.
+  const askTicket = params.sheet === 'ticket';
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const m = useMotion();
@@ -118,9 +119,30 @@ function StatsBody() {
   const [view, setView] = useState<View_>(() => ({ kind: 'week', range: rangeOf('week', today0) }));
   const [shown, setShown] = useState<View_>(view);
   const [section, setSection] = useState<SectionKey>(() => (isSection(params.section) ? params.section : 'overview'));
+  const [menu, setMenu] = useState(false);
+  const moreRef = useRef<any>(null);
   const [privacy, setPrivacy] = useState(params.sheet === 'privacy');
   const [forget, setForget] = useState(false);
-  const [ticket, setTicket] = useState(false);
+  const [ticket, setTicket] = useState(askTicket);
+  // True while the year card was asked for by a link, not by a tap on Stats.
+  const askedByLink = useRef(askTicket);
+  const ticketOpen = useRef(askTicket);
+  // A link or a Settings search result can arrive while Stats is already open: open the sheet it asks for, then clear the
+  // param so a re-render or coming back to this screen does not open it again.
+  useEffect(() => {
+    if (params.sheet === 'ticket') {
+      // Only a link that opens the card counts: with it already open there is nothing to fall back from.
+      if (!ticketOpen.current) askedByLink.current = true;
+      setTicket(true);
+    } else if (params.sheet === 'menu') {
+      setMenu(true);
+    } else if (params.sheet === 'privacy') {
+      setPrivacy(true);
+    } else {
+      return;
+    }
+    router.setParams({ sheet: undefined });
+  }, [params.sheet, router]);
 
   const sr: SliceRange = shown.range ? asSliceRange(shown.range) : allRange(today0);
   const { slice: loaded, failed, live, now } = useStatsSlice(sr);
@@ -130,6 +152,17 @@ function StatsBody() {
   const cards = useMemo(() => cardsOf(slice, { today, live }), [slice, today, live]);
   const firstDay = slice.firstDay;
   const offer = useTicketOffer(slice.dailyAll, now);
+  // A deep link may ask for the sheet before the year's days are in. Once they are and there is nothing to share, drop the
+  // request, so the sheet cannot appear later (a new finish, a new day) that nobody asked for.
+  // Records says when the card arrives, so a link that finds nothing to share lands there instead of on a dead end.
+  useEffect(() => {
+    ticketOpen.current = ticket;
+    if (ticket && loaded != null && !offer.ready) {
+      setTicket(false);
+      if (askedByLink.current) pickSection('records');
+    }
+    if (!ticket) askedByLink.current = false;
+  }, [ticket, loaded, offer.ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // `view` follows the controls at once; `shown` is what the sections draw, swapped mid cross-fade.
   const pending = useRef<View_>(view);
@@ -188,13 +221,10 @@ function StatsBody() {
   let body: React.ReactNode;
   if (failed && loaded == null) {
     body = (
-      <View style={s.offCard}>
-        <Text style={s.emptyTitle}>{C.failedRead.title}</Text>
-        <Text style={s.offText}>{C.failedRead.body}</Text>
-      </View>
+      <EmptyBlock icon="warning" error title={C.failedRead.title} body={C.failedRead.body} />
     );
   } else if (off && section !== 'overview') {
-    body = <OffCard s={s} />;
+    body = <OffCard />;
   } else {
     body = (
       <>
@@ -204,7 +234,7 @@ function StatsBody() {
         {section === 'speed' ? <SpeedSection {...props} /> : null}
         {section === 'blocker' ? <BlockerSection {...props} /> : null}
         {section === 'records' ? <RecordsSection {...props} off={off} now={now} onTicket={() => setTicket(true)} /> : null}
-        {off && section === 'overview' ? <OffCard s={s} /> : null}
+        {off && section === 'overview' ? <OffCard /> : null}
       </>
     );
   }
@@ -214,7 +244,12 @@ function StatsBody() {
       title={C.title}
       onBack={() => router.back()}
       edges={['top', 'left', 'right', 'bottom']}
-      actions={offer.ready && !off ? <IconButton icon="share" accessibilityLabel={C.year.shareLabel} onPress={() => setTicket(true)} /> : undefined}
+      actions={
+        <>
+          {offer.ready && !off ? <IconButton icon="share" accessibilityLabel={C.year.shareLabel} onPress={() => setTicket(true)} /> : null}
+          <IconButton icon="more" accessibilityLabel={C.menu.label} pressableRef={moreRef} onPress={() => setMenu(true)} />
+        </>
+      }
     >
       <Stack.Screen options={{ headerShown: false }} />
       <ScrollView
@@ -267,43 +302,33 @@ function StatsBody() {
         >
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} accessibilityLabel={C.sectionBarLabel}>
             {SECTION_KEYS.map((k) => (
-              <PressableScale
-                key={k}
-                onPress={() => pickSection(k)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: section === k }}
-                accessibilityLabel={C.sections[k]}
-                style={[s.chip, section === k && s.chipOn]}
-              >
-                <Text style={[s.chipText, section === k && s.chipTextOn]}>{C.sections[k]}</Text>
-              </PressableScale>
+              <Chip key={k} label={C.sections[k]} role="tab" selected={section === k} onPress={() => pickSection(k)} />
             ))}
           </ScrollView>
         </View>
 
         <Animated.View style={[fadeStyle, slideStyle]}>{body}</Animated.View>
 
-        <View style={s.footRow}>
-          <Text style={s.foot}>{C.footer}</Text>
-          <PressableScale onPress={() => setPrivacy(true)} accessibilityRole="link" accessibilityLabel={C.privacyLink} style={s.link}>
-            <Text style={s.linkText}>{C.privacyLink}</Text>
-          </PressableScale>
-        </View>
+        <Text style={s.foot}>{C.footer}</Text>
       </ScrollView>
 
-      <PrivacySheets privacy={privacy} onClosePrivacy={() => setPrivacy(false)} onOpenForget={() => setForget(true)} forget={forget} onCloseForget={() => setForget(false)} />
-      <TicketSheet visible={ticket} onClose={() => setTicket(false)} now={now} />
+      <StatsMenuSheet
+        visible={menu}
+        onClose={() => setMenu(false)}
+        returnFocusRef={moreRef}
+        onOpenKeeps={() => setPrivacy(true)}
+        onOpenForget={() => setForget(true)}
+        onShare={offer.ready && !off ? () => setTicket(true) : undefined}
+      />
+      <PrivacySheets privacy={privacy} onClosePrivacy={() => setPrivacy(false)} forget={forget} onCloseForget={() => setForget(false)} />
+      {/* Asked for from Settings, the sheet waits for the year's days; with nothing to share, Records says so instead. */}
+      <TicketSheet visible={ticket && offer.ready && !off} onClose={() => setTicket(false)} now={now} />
     </Screen>
   );
 }
 
-function OffCard({ s }: { s: ReturnType<typeof makeStyles> }) {
-  return (
-    <View style={s.offCard}>
-      <Text style={s.offText}>{C.off.card}</Text>
-      <Button label={C.off.turnOn} variant="secondary" onPress={() => setStatsPrefs({ keepStats: true })} />
-    </View>
-  );
+function OffCard() {
+  return <EmptyBlock icon="bandwidth" title={C.off.title} body={C.off.card} primary={{ label: C.off.turnOn, onPress: () => setStatsPrefs({ keepStats: true }) }} />;
 }
 void empty;
 
@@ -316,17 +341,7 @@ const makeStyles = (c: ThemeColors) =>
     rl: { ...type.bodyStrong, fontSize: type.size.lg, color: c.text, fontVariant: ['tabular-nums'] },
     bar: { backgroundColor: c.bg, marginHorizontal: -spacing.lg, paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: c.border },
     chips: { gap: spacing.sm, paddingHorizontal: spacing.lg },
-    chip: { minHeight: 44, paddingHorizontal: spacing.lg, borderRadius: 999, borderWidth: 1, borderColor: c.borderStrong, justifyContent: 'center' },
-    chipOn: { backgroundColor: c.accent, borderColor: c.accent },
-    chipText: { ...type.bodyStrong, fontSize: type.size.md, color: c.text },
-    chipTextOn: { color: c.onAccent },
-    offCard: { marginTop: spacing.xxl, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 14, padding: spacing.lg, gap: spacing.md },
-    emptyTitle: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
-    offText: { ...type.body, fontSize: type.size.base, lineHeight: 20, color: c.textMuted },
-    footRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: spacing.lg, paddingHorizontal: spacing.xs },
-    foot: { ...type.body, fontSize: type.size.sm, color: c.textFaint, flex: 1 },
-    link: { minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
-    linkText: { ...type.body, fontSize: type.size.md, color: c.text, textDecorationLine: 'underline' },
+    foot: { ...type.body, fontSize: type.size.sm, color: c.textMuted, paddingTop: spacing.lg, paddingHorizontal: spacing.xs },
   });
 
 export { ErrorBoundary } from '../components/ErrorScreen';

@@ -26,6 +26,7 @@ const MAP = {
   coffee: 'coffee',
   upi: 'qr-code',
   code: 'code',
+  github: 'github',
   // actions
   plus: 'plus',
   minus: 'minus',

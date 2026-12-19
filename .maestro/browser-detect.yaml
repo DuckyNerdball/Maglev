@@ -51,7 +51,7 @@ name: browser-detect
 # remove-all-with-files.yaml waits for id "transfer-card", which this card does not have, so the steps are spelled out.
 - longPressOn: ".*Big_Buck_Bunny_360_10s_1MB\\.mp4, .*"
 - tapOn: "Delete selected"
-- tapOn: "Remove and delete files"
+- tapOn: "Delete files"
 - tapOn: "Delete files|Delete [0-9.]+ (B|KB|MB|GB|TB)"
 - extendedWaitUntil:
     notVisible: ".*Big_Buck_Bunny_360_10s_1MB\\.mp4, .*"

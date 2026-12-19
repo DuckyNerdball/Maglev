@@ -31,6 +31,8 @@ export type FoundItem = {
   pageTitle: string;
   /** Referer header of the intercepted network request (e.g. an embedded player iframe), when captured. */
   referer?: string | null;
+  /** A typed file address: a download of it sends no Referer, even though another page was showing. */
+  noReferer?: boolean;
   /** User-Agent header of the intercepted network request (or the WebView's active UA), when captured. */
   userAgent?: string | null;
   /**
@@ -92,6 +94,8 @@ export type BrowserDownloadRequestEvent = {
   name: string | null;
   userAgent: string;
   referer: string | null;
+  /** The address was typed or opened by Maglev with no Referer: the tab's previous page asked for nothing, so no Referer goes with the file. */
+  noReferer?: boolean;
   /** The page built this file itself (a blob or data link): `url` is a one-off address on this phone for the finished copy. */
   handed?: boolean;
   /** The file is an installer or script, so the save sheet warns. Set for page-built files only. */
@@ -241,6 +245,8 @@ export type MaglevBrowserRef = {
   setVisitExempt(on: boolean): void;
   /** The blocked page's Open anyway: loads `url` once without the page check. */
   openAnyway(url: string): void;
+  /** The tab turns into the start page: this view's page is not saved for when the tab loads again. */
+  forgetPage(): void;
 };
 
 type NativeEvent<T> = { nativeEvent: T };
@@ -355,6 +361,16 @@ function markNoWebView() {
   }
 }
 
+// The first WebView check runs a moment after start (`onWebViewChanged`); screens that mounted before it read an open
+// answer, so an unavailable result is pushed to them here.
+try {
+  Native?.addListener?.('onWebViewChanged', (p: { available?: boolean }) => {
+    if (p?.available === false) markNoWebView();
+  });
+} catch {
+  // No events without the native module.
+}
+
 /**
  * `webViewAvailable()` as React state. Read again when Maglev comes back to the front (the person may have turned
  * Chrome or Android System WebView on in Settings) and when a browser view reports that it couldn't make its WebView.
@@ -453,6 +469,7 @@ export const MaglevBrowser = React.forwardRef<MaglevBrowserRef, MaglevBrowserPro
       clearSiteStorage: () => nativeRef.current?.clearSiteStorage() ?? Promise.resolve(),
       setVisitExempt: (on: boolean) => nativeRef.current?.setVisitExempt(on),
       openAnyway: (url: string) => nativeRef.current?.openAnyway(url),
+      forgetPage: () => nativeRef.current?.forgetPage(),
       openApp: async (url: string): Promise<OpenAppResult> => {
         try {
           return (await nativeRef.current?.openApp(url)) ?? { opened: false, fallbackUrl: null };

@@ -190,15 +190,6 @@ export function usableEstimate(bytes: number | null | undefined, totalBytes: num
   return bytes;
 }
 
-export type OneTapDecision = 'add' | 'addWithNotice' | 'openSheet';
-
-/** Search one-tap column: Fits adds, Tight adds with a notice, DoesntFit opens the file sheet. */
-export function oneTapDecision(result: AdmissionResult): OneTapDecision {
-  if (result === 'Fits') return 'add';
-  if (result === 'Tight') return 'addWithNotice';
-  return 'openSheet';
-}
-
 /** Decide whether a selection fits. Fits: need <= budget - 1 GB. Tight: need <= budget. Else DoesntFit. */
 export function admit({ freeBytes, pendingNeed, stagingFactor, selectionBytes }: AdmissionInput): AdmissionOutcome {
   const need = selectionBytes * stagingFactor;

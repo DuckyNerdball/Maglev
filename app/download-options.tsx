@@ -3,7 +3,7 @@ import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { consumeTrustedShare, maglevEngine, sanitizeFileName, type SignInMode, type SignInUse } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
-import { useMaglevEngine } from '../context/EngineContext';
+import { useEngineActions, useEngineState } from '../context/EngineContext';
 import { useSettings } from '../context/SettingsContext';
 import { ThemeColors, radius, spacing, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
@@ -11,11 +11,13 @@ import { audioCopy, empty, mobileDataLine, notices, photoCopy, videoReadErrorTit
 import { hostOf } from '../utils/browserUrl';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Banner, Button, EmptyBlock, ExperimentalTag, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
+import { useKeyboardInset } from '../components/assistant/useKeyboardInset';
 import { Checkbox } from '../components/detail/Checkbox';
 import { ChipGroup } from '../components/settings/SettingsParts';
 import { pickFolderForThisDownload } from '../utils/downloadFolder';
 import { buildSavePreview } from '../utils/sortDestination';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
+import { SaveToRow } from '../components/add/SaveToRow';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
 import { effectiveLanguages } from '../utils/subtitles/prefs';
@@ -27,6 +29,7 @@ import { photoFormatOf } from '../utils/stats/media';
 import { NextTimeQuestion, SignInErrorBlock, useNextTimeQuestion } from '../components/videoSites/SignInBlock';
 import { isSignInCode, openSignInTab, startFailureText, takeSignedInBack } from '../utils/signIn';
 import { signInCopy } from '../constants/copy';
+import { duplicateNotice } from '../utils/duplicateNotice';
 import {
   OPTIONS_COPY as C, activeModeOf, allQueueQuality, answerIsFresh, containerName, modeChoices, modeOptions, msLeftOfReadLimit, msUntilStale, mp3RowLabel, optionKey, splitSubtitles,
   subtitleSummary, youllGet, type DownloadMode,
@@ -70,7 +73,7 @@ const dotExt = (ext: string) => (ext ? `.${ext}` : '');
  * this download only.
  */
 export default function DownloadOptionsScreen() {
-  const params = useLocalSearchParams<{ url?: string; holder?: string; since?: string; signInTicket?: string; from?: string; account?: string; private?: string }>();
+  const params = useLocalSearchParams<{ url?: string; holder?: string; since?: string; signInTicket?: string; from?: string; account?: string; fresh?: string; private?: string }>();
   const router = useRouter();
   const url = typeof params.url === 'string' ? params.url.trim() : '';
   const ticket = typeof params.signInTicket === 'string' ? params.signInTicket.trim() : '';
@@ -96,7 +99,8 @@ export default function DownloadOptionsScreen() {
   // one video's answer is never used for another link.
   // Add a link hands a post with photos over with `from=add-link`. The app's own links never carry `from` from outside
   // (the native intent strips it), so it vouches for the link like the Quick card does: the read starts without a second tap.
-  // `account=on` is the account choice that read already succeeded with, and `private=1` keeps the host out of Stats.
+  // `account` is the account choice (on or off) the person made there, `fresh=1` is Try again (read the page again, not the engine's cached answer),
+  // and the old line follows: `account=on` is the account choice that read already succeeded with, and `private=1` keeps the host out of Stats.
   const handoff = params.from === 'add-link';
   return (
     <DownloadOptions
@@ -106,17 +110,21 @@ export default function DownloadOptionsScreen() {
       since={since}
       handoff={handoff}
       ticketSite={ticketSite}
-      account={handoff && params.account === 'on' ? 'on' : null}
+      account={handoff && (params.account === 'on' || params.account === 'off') ? params.account : null}
+      fresh={handoff && params.fresh === '1'}
       privateOpen={params.private === '1'}
     />
   );
 }
 
-function DownloadOptions({ url, holder, since, handoff, ticketSite, account, privateOpen }: { url: string; holder: string | null; since: number | null; handoff: boolean; ticketSite: { current: string | null }; account: SignInMode | null; privateOpen: boolean }) {
+function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fresh, privateOpen }: { url: string; holder: string | null; since: number | null; handoff: boolean; ticketSite: { current: string | null }; account: SignInMode | null; fresh: boolean; privateOpen: boolean }) {
   const { colors } = useTheme();
+  // Edge-to-edge Android does not resize for the keyboard, so lift the list and the Download button by what it covers.
+  const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
-  const { defaultStoragePath, storageStatus, probeStream, startDownload, showNotice, onMeteredNetwork, restartEngine } = useMaglevEngine();
+  const { defaultStoragePath, storageStatus, onMeteredNetwork } = useEngineState();
+  const { probeStream, startDownload, showNotice, restartEngine } = useEngineActions();
   const { settings } = useSettings();
   // The Video sites defaults are where this screen starts; every change below is for this download only.
   const [videoPrefs] = useBrowserPrefs();
@@ -386,7 +394,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
     }
     let alive = true;
     if (handoff) {
-      void startRead(false, holder, false, false, account ?? undefined);
+      void startRead(fresh, holder, false, false, account ?? undefined);
       return;
     }
     void consumeTrustedShare(url).then((trusted) => {
@@ -470,6 +478,13 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
     }
   };
 
+  // Back to the default folder: the label and the path go together, so sorting and its note return as well.
+  const clearFolder = () => {
+    haptic('tap');
+    setFolderPath(null);
+    setFolderLabel(null);
+  };
+
   const nameProblem = baseNameProblem(baseName);
   // Save subtitles is on but no language is picked: nothing would be saved, so Download waits and says why.
   const needsLanguage = activeMode === 'video' && subsOn && (info?.subtitles.length ?? 0) > 0 && subLangs.length === 0;
@@ -495,7 +510,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
         return;
       }
       if (res.code === 'DUPLICATE') {
-        showNotice({ message: notices.addDownload.duplicate });
+        showNotice(duplicateNotice(res.id));
         router.dismissTo('/');
         return;
       }
@@ -638,7 +653,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
         return;
       }
       if (res.code === 'DUPLICATE') {
-        showNotice({ message: notices.addDownload.duplicate });
+        showNotice(duplicateNotice(res.id));
         router.dismissTo('/');
         return;
       }
@@ -754,16 +769,14 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
       rootDisplay: settings.downloadFolder?.displayName ?? storageStatus?.path ?? defaultStoragePath,
     });
   const destBlock = (savePreview: ReturnType<typeof buildSavePreview>) => (
-    <View style={styles.destRow}>
-      <View style={styles.destText}>
-        <Text style={styles.meta}>{C.saveTo}</Text>
-        <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`${C.saveTo} ${savePreview.destination}`}>
-          {savePreview.destination}
-        </Text>
-        {savePreview.note ? <Text style={styles.meta}>{savePreview.note}</Text> : null}
-      </View>
-      <Button label="Change" variant="secondary" disabled={adding} onPress={() => void changeFolder()} />
-    </View>
+    <SaveToRow
+      destination={savePreview.destination}
+      note={savePreview.note}
+      onChange={() => void changeFolder()}
+      disabled={adding}
+      textFont="body"
+      onUseDefault={folderPath ? clearFolder : undefined}
+    />
   );
   const addErrorBlock = addError ? (
     addStopped ? (
@@ -821,6 +834,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
     const meta = [siteName, single ? null : counted.filter(Boolean).join(', ')].filter(Boolean).join(' · ');
     return (
       <Screen title={C.title} onBack={close} edges={['top', 'left', 'right', 'bottom']}>
+        <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
         <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.head}>
             {headImage}
@@ -919,6 +933,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
             onPress={() => void download()}
           />
         </View>
+        </View>
       </Screen>
     );
   }
@@ -955,6 +970,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
   const blocked = adding || doesntFit || nameProblem !== null || needsLanguage;
   return (
     <Screen title={C.title} onBack={close} edges={['top', 'left', 'right', 'bottom']}>
+      <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
       <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.head}>
           {headImage}
@@ -1083,6 +1099,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, pri
         <Text style={styles.footerSize} accessibilityLiveRegion="polite">{`${C.youllGet} ${summary}`}</Text>
         <MorphButton label={C.download} morphed={adding || startAfterRead} disabled={blocked} onPress={() => void download()} />
       </View>
+      </View>
 
       <Sheet visible={langOpen} onClose={() => setLangOpen(false)} title={C.soundLanguage}>
         {info.audioTracks.map((t) => (
@@ -1138,25 +1155,13 @@ const makeStyles = (c: ThemeColors) =>
     loadingBar: { width: '70%' },
     head: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
     thumb: { width: 96, height: 54, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
-    headText: { flex: 1, gap: 2 },
+    headText: { flex: 1, gap: spacing.xs },
     title: { ...type.bodyStrong, fontSize: type.size.md, color: c.text },
     meta: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     label: { ...type.bodyStrong, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.sm },
     cards: { gap: spacing.sm },
     ext: { ...type.mono, fontSize: type.size.lg, color: c.textMuted },
-    destRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.md,
-      padding: spacing.md,
-    },
-    destText: { flex: 1 },
-    dest: { ...type.mono, fontSize: type.size.md, color: c.text, marginTop: 2 },
     footer: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
     footerSize: { ...type.body, fontSize: type.size.sm, color: c.textMuted, textAlign: 'center' },
     subRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 },

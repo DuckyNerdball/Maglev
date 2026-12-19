@@ -3,7 +3,9 @@
 //! librqbit picks which peers go to mobile data and makes sure they are only downloaded from (see its
 //! `maglev_mobile` module). Everything about mobile data itself stays in `boost`: each mobile peer is a SOCKS5
 //! connection to Boost's relay, so it registers before it connects, is cancelled when the handle goes, and every byte
-//! both ways is counted against the limit before it moves, exactly like a link part.
+//! both ways is counted against the limit before it moves, exactly like a link part. Peers use their own relay user
+//! name, so their failed connects never count toward "mobile data isn't reaching the server": peers refuse and time
+//! out all the time on a line that works.
 
 use parking_lot::Mutex;
 use std::sync::{Arc, LazyLock};
@@ -19,7 +21,7 @@ impl librqbit::maglev_mobile::MobileLine for Line {
         if !boost::enabled() || !boost::network_on() || boost::cap_hit() {
             return None;
         }
-        boost::relay_url(&self.rt)
+        boost::relay_url(&self.rt, boost::RelayUse::Peers)
     }
 
     fn incoming_on_mobile(&self, stream: &tokio::net::TcpStream) -> bool {

@@ -3,7 +3,7 @@ import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimension
 import * as Clipboard from 'expo-clipboard';
 import type { FoundItem } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineTelemetry } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { banners, empty, foundTray, notices } from '../../constants/copy';
@@ -14,6 +14,7 @@ import { useFoundSize } from './useFoundSize';
 import { stripSiteSuffix } from './defaultName';
 import { BATCH_CAP, allSelected, canSelect, selectAllIds, toggleSelected } from './foundBatch';
 import { FILTER_LABEL, chosenFilter, countByKind, defaultFilter, effectiveFilter, foundDetail, foundSizeLabel, isInstaller, pageKeyOf, sortFound, sourceLabel, splitSmall, streamHostLabel, visibleFilters, type FoundFilter } from './foundFilter';
+import { matchTransfers } from './foundTransfers';
 
 const KIND_ICON: Record<FoundItem['kind'], PixelIconName> = {
   video: 'file-video',
@@ -52,9 +53,11 @@ function Row({
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { probeStream } = useMaglevEngine();
+  const { probeStream } = useEngineActions();
   const [thumbFailed, setThumbFailed] = useState(false);
   const installer = isInstaller(item);
+  // While ticking, a stream can't be ticked (it is saved from its own sheet): it is dimmed and takes no tap.
+  const unavailable = selecting && !canSelect(item);
   const probed = useFoundSize(item, userAgent, probeStream);
   const detail = foundDetail({ ...item, height: item.height ?? probed.height });
   const sizeText = foundSizeLabel(probed);
@@ -66,16 +69,17 @@ function Row({
       <PressableScale
         onPress={onPress}
         onLongPress={onLongPress}
+        disabled={unavailable}
         accessibilityRole="button"
         accessibilityLabel={`${item.name}, ${meta}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
         accessibilityHint={selecting ? undefined : 'Long-press to select several files'}
-        accessibilityState={selecting ? { checked } : undefined}
-        style={styles.row}
+        accessibilityState={selecting ? (unavailable ? { disabled: true } : { checked }) : undefined}
+        style={[styles.row, unavailable && styles.rowUnavailable]}
         containerStyle={styles.rowMain}
       >
         <View style={[styles.thumb, selecting && checked && styles.thumbChecked]}>
-          {selecting ? (
-            <PixelIcon name={checked ? 'check' : 'checkbox-empty'} size={20} color={checked ? colors.accent : colors.textMuted} />
+          {selecting && !unavailable ? (
+            <PixelIcon name={checked ? 'check' : 'checkbox-empty'} size={20} color={checked ? colors.accentText : colors.textMuted} />
           ) : item.kind === 'image' && !thumbFailed ? (
             <Image source={{ uri: item.url }} style={styles.thumbImage} resizeMode="cover" onError={() => setThumbFailed(true)} />
           ) : (
@@ -130,8 +134,6 @@ export interface FoundTrayProps {
   onScanAgain: () => void;
   /** The picked rows go to the batch sheet. */
   onDownloadSelected: (items: FoundItem[]) => void;
-  /** Found item id to the id of the download that already has its link (foundTransfers.matchTransfers). */
-  transfers?: ReadonlyMap<string, string>;
   /** A row tagged "In Transfers" was tapped. */
   onOpenTransfer?: (downloadId: string) => void;
   /** Set for 5 seconds after Remove or Clear. Shows a one-line Undo row. */
@@ -141,11 +143,75 @@ export interface FoundTrayProps {
   userAgent?: string;
 }
 
+interface FoundListProps {
+  items: readonly FoundItem[];
+  shown: readonly FoundItem[];
+  picked: ReadonlySet<string> | null;
+  setPicked: React.Dispatch<React.SetStateAction<ReadonlySet<string> | null>>;
+  selecting: boolean;
+  userAgent: string;
+  maxHeight: number;
+  onOpenTransfer?: (downloadId: string) => void;
+  onPickStream: (item: FoundItem) => void;
+  onPick: (item: FoundItem) => void;
+  onRemove: (item: FoundItem) => void;
+}
+
+/** The rows. Mounted only while the tray is open, so a closed tray reads no downloads. */
+function FoundList({
+  items,
+  shown,
+  picked,
+  setPicked,
+  selecting,
+  userAgent,
+  maxHeight,
+  onOpenTransfer,
+  onPickStream,
+  onPick,
+  onRemove,
+}: FoundListProps) {
+  const { downloads } = useEngineTelemetry();
+  const transfers = useMemo(() => matchTransfers(items, downloads), [items, downloads]);
+  const extraData = useMemo(() => ({ picked, transfers }), [picked, transfers]);
+  return (
+    <FlatList
+      data={shown}
+      extraData={extraData}
+      keyExtractor={(i) => i.id}
+      style={{ maxHeight }}
+      renderItem={({ item }) => (
+        <Row
+          item={item}
+          userAgent={userAgent}
+          inTransfers={transfers.has(item.id)}
+          selecting={selecting}
+          checked={picked?.has(item.id) ?? false}
+          onPress={() => {
+            if (picked) {
+              if (canSelect(item)) setPicked(toggleSelected(picked, item.id));
+              return;
+            }
+            const dl = transfers.get(item.id);
+            if (dl && onOpenTransfer) onOpenTransfer(dl);
+            else if (item.stream) onPickStream(item);
+            else onPick(item);
+          }}
+          onLongPress={() => {
+            if (!picked && canSelect(item)) setPicked(new Set([item.id]));
+          }}
+          onRemove={() => onRemove(item)}
+        />
+      )}
+    />
+  );
+}
+
 /** The files the page loaded or links to, filtered by kind. Tap a row to download it. */
-export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRemove, onClear, onScanAgain, onDownloadSelected, undo = null, onUndo, transfers, onOpenTransfer, userAgent = '' }: FoundTrayProps) {
+export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRemove, onClear, onScanAgain, onDownloadSelected, undo = null, onUndo, onOpenTransfer, userAgent = '' }: FoundTrayProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const { height } = useWindowDimensions();
   const [prefs, updatePrefs] = useBrowserPrefs();
   const [choice, setChoice] = useState<{ key: string; filter: FoundFilter } | null>(null);
@@ -162,6 +228,7 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const selecting = picked != null;
   const pickedItems = useMemo(() => (picked ? shown.filter((i) => picked.has(i.id)) : []), [picked, shown]);
+  const selectable = useMemo(() => shown.filter(canSelect).length, [shown]);
   const everything = picked != null && allSelected(picked, shown);
   const stopSelecting = () => setPicked(null);
   const close = () => {
@@ -219,24 +286,36 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
               <PressableScale onPress={stopSelecting} haptic="select" accessibilityRole="button" style={styles.selectButton}>
                 <Text style={styles.selectText}>{foundTray.cancelSelect}</Text>
               </PressableScale>
-              <View style={styles.selectSpacer} />
-              <Button
-                label={foundTray.downloadN(pickedItems.length)}
-                disabled={pickedItems.length === 0}
-                onPress={() => {
-                  onDownloadSelected(pickedItems);
-                  stopSelecting();
-                }}
-              />
+              <View style={styles.selectDownload}>
+                <Button
+                  label={foundTray.downloadN(pickedItems.length)}
+                  disabled={pickedItems.length === 0}
+                  onPress={() => {
+                    onDownloadSelected(pickedItems);
+                    stopSelecting();
+                  }}
+                />
+              </View>
             </View>
           ) : null}
           {selecting && picked && picked.size >= BATCH_CAP ? <Text style={styles.capNote}>{foundTray.capNote(BATCH_CAP)}</Text> : null}
           <View style={[styles.chipRow, selecting && styles.hidden]} pointerEvents={selecting ? 'none' : 'auto'} accessibilityElementsHidden={selecting} importantForAccessibility={selecting ? 'no-hide-descendants' : 'auto'}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips} accessibilityRole="radiogroup">
               {visibleFilters(counts).map((f) => (
-                <Chip key={f} label={FILTER_LABEL[f]} count={counts[f]} selected={f === active} onPress={() => setChoice({ key: pageKey, filter: f })} />
+                <Chip key={f} role="radio" label={FILTER_LABEL[f]} count={counts[f]} selected={f === active} onPress={() => setChoice({ key: pageKey, filter: f })} />
               ))}
             </ScrollView>
+            {selectable >= 2 ? (
+              <PressableScale
+                onPress={() => setPicked(new Set())}
+                haptic="select"
+                accessibilityRole="button"
+                accessibilityLabel={foundTray.selectLabel}
+                style={styles.clear}
+              >
+                <Text style={styles.selectText}>{foundTray.select}</Text>
+              </PressableScale>
+            ) : null}
             <PressableScale
               onPress={onClear}
               haptic="select"
@@ -268,34 +347,18 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
               </PressableScale>
             ) : null}
           </View>
-          <FlatList
-            data={shown}
-            extraData={picked}
-            keyExtractor={(i) => i.id}
-            style={{ maxHeight: height * 0.55 }}
-            renderItem={({ item }) => (
-              <Row
-                item={item}
-                userAgent={userAgent}
-                inTransfers={transfers?.has(item.id) ?? false}
-                selecting={selecting}
-                checked={picked?.has(item.id) ?? false}
-                onPress={() => {
-                  if (picked) {
-                    if (canSelect(item)) setPicked(toggleSelected(picked, item.id));
-                    return;
-                  }
-                  const dl = transfers?.get(item.id);
-                  if (dl && onOpenTransfer) onOpenTransfer(dl);
-                  else if (item.stream) onPickStream(item);
-                  else onPick(item);
-                }}
-                onLongPress={() => {
-                  if (!picked && canSelect(item)) setPicked(new Set([item.id]));
-                }}
-                onRemove={() => onRemove(item)}
-              />
-            )}
+          <FoundList
+            items={items}
+            shown={shown}
+            picked={picked}
+            setPicked={setPicked}
+            selecting={selecting}
+            userAgent={userAgent}
+            maxHeight={height * 0.55}
+            onOpenTransfer={onOpenTransfer}
+            onPickStream={onPickStream}
+            onPick={onPick}
+            onRemove={onRemove}
           />
           <PressableScale
             onPress={onScanAgain}
@@ -304,7 +367,7 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
             accessibilityLabel={foundTray.scanAgainLabel}
             style={styles.scanAgain}
           >
-            <PixelIcon name="retry" size={20} color={colors.accent} />
+            <PixelIcon name="retry" size={20} color={colors.accentText} />
             <Text style={styles.scanAgainText}>{foundTray.scanAgain}</Text>
           </PressableScale>
         </View>
@@ -320,10 +383,12 @@ const makeStyles = (c: ThemeColors) =>
     chips: { flexDirection: 'row', gap: spacing.sm },
     clear: { minWidth: touch.min, minHeight: touch.min, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center' },
     clearText: { ...type.mono, fontSize: type.size.md, color: c.danger },
-    selectBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingBottom: spacing.sm },
+    // Wraps, so with large text on a narrow phone Download drops to its own line instead of running off the edge.
+    selectBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, paddingBottom: spacing.sm },
     selectButton: { minWidth: touch.min, minHeight: touch.min, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center' },
     selectText: { ...type.mono, fontSize: type.size.md, color: c.accent },
-    selectSpacer: { flex: 1 },
+    rowUnavailable: { opacity: 0.45 },
+    selectDownload: { marginLeft: 'auto' },
     capNote: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, paddingBottom: spacing.sm },
     hidden: { display: 'none' },
     thumbChecked: { backgroundColor: c.selBg, borderColor: c.selBorder },

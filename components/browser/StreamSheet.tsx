@@ -2,13 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { getCookies, sanitizeFileName, type FoundItem, type StreamProbe } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { banners, copiedCopy, mobileDataLine, notices, streamSheet } from '../../constants/copy';
 import { useCopied } from '../motion';
 import { probeErrorView } from '../../utils/downloadCopy';
 import { useDownloadAdmission } from '../../utils/useDownloadAdmission';
+import { duplicateNotice } from '../../utils/duplicateNotice';
 import { NoSpaceBanner } from '../add/NoSpaceBanner';
 import { hostOf } from '../../utils/browserUrl';
 import { Banner, Button, LoadingDots, MorphButton, RadioCard, TextField, useMorphSettle } from '../ui';
@@ -51,7 +52,8 @@ interface Props {
 export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onClose, onStarted, onCopyLink }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { probeStream, resolveFreshStreamLink, startDownload, showNotice, onMeteredNetwork } = useMaglevEngine();
+  const { onMeteredNetwork } = useEngineState();
+  const { probeStream, resolveFreshStreamLink, startDownload, showNotice } = useEngineActions();
   const { settings } = useSettings();
   const last = useRef<FoundItem | null>(item);
   if (item) last.current = item;
@@ -105,7 +107,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
     void (async () => {
       const outcome = await probeStreamWithAgents(
         { headersFor: streamHeaders, probeStream, resolveFreshStreamLink, cookieFor: getCookies },
-        { url, pageUrl: item.pageUrl || pageUrl, referer, userAgents: userAgentCandidates(item, userAgent), settingsUa: userAgent },
+        { url, pageUrl: item.pageUrl || pageUrl, referer, noReferer: item.noReferer, userAgents: userAgentCandidates(item, userAgent), settingsUa: userAgent },
         () => mine !== token.current,
       );
       const res = outcome.res;
@@ -187,7 +189,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
       // The pair the probe was answered with, so the download is fetched the way the probe was.
       const ok = accepted.current;
       const startUrl = ok?.url ?? it.url;
-      const headers = await streamHeaders({ url: startUrl, pageUrl: it.pageUrl || pageUrl, referer: it.referer, userAgent: ok?.userAgent ?? (it.userAgent || userAgent) });
+      const headers = await streamHeaders({ url: startUrl, pageUrl: it.pageUrl || pageUrl, referer: it.referer, noReferer: it.noReferer, userAgent: ok?.userAgent ?? (it.userAgent || userAgent) });
       if (mine !== token.current) return;
       const res = await startDownload(startUrl, {
         headers,
@@ -210,7 +212,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
       }
       if (res.code === 'DUPLICATE') {
         (onStarted ?? onClose)();
-        afterSheetCloses(() => showNotice({ message: notices.addDownload.duplicate }));
+        afterSheetCloses(() => showNotice(duplicateNotice(res.id)));
         return;
       }
       haptic('fail');
@@ -232,7 +234,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', onC
       <View style={styles.body}>
         {phase === 'probing' ? (
           <View style={styles.reading} accessibilityLiveRegion="polite">
-            <LoadingDots color={colors.accent} />
+            <LoadingDots color={colors.accentText} />
             <Text style={styles.meta}>{streamSheet.reading}</Text>
           </View>
         ) : null}

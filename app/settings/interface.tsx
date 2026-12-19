@@ -8,7 +8,7 @@ import { ThemeColors, accents, radius, spacing, touch, type } from '../../consta
 import { PixelIcon } from '../../components/PixelIcon';
 import { ListRow, PressableScale, RadioCard, SegmentedControl, Toggle } from '../../components/ui';
 import { Card, Caption, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
-import { useTransferNameLines, type NameLines } from '../../utils/prefs/transfers';
+import { useFileNameLines, useTransferNameLines, type NameLines } from '../../utils/prefs/transfers';
 import { FontStyle, TelemetryDensity } from 'maglev-engine';
 import { fontFamilies, resolveFontStyle } from '../../constants/fontStyles';
 import { fontStyleCopy, tabsCopy } from '../../constants/copy';
@@ -59,6 +59,7 @@ export default function InterfaceSettings() {
   const fontStyle = resolveFontStyle(a.fontStyle);
   const [densityOpen, setDensityOpen] = useState(false);
   const [transferNameLines, setTransferNameLines] = useTransferNameLines();
+  const [fileNameLines, setFileNameLines] = useFileNameLines();
   const set = (patch: Partial<typeof a>) => updateSettings((prev) => ({ appearance: { ...prev.appearance, ...patch } }));
 
   return (
@@ -151,6 +152,14 @@ export default function InterfaceSettings() {
           options={TRANSFER_LINE_CHOICES}
           value={transferNameLines}
           onChange={setTransferNameLines}
+          minChipWidth={touch.min}
+        />
+        <ChipGroup
+          label="File name lines"
+          caption="How many lines a long file or folder name can use in a torrent's file list. Full name shows all of it."
+          options={TRANSFER_LINE_CHOICES}
+          value={fileNameLines}
+          onChange={setFileNameLines}
           minChipWidth={touch.min}
         />
         <ListRow

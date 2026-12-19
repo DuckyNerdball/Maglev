@@ -81,7 +81,7 @@ import type {
 import { HEALTH_TAGS, LINK_QUEUE_MAX_ENTRIES, subtitleError } from './MaglevEngine.types.ts';
 import { blocksChanged } from './blocksDiff.ts';
 import {
-  AUTO_RETRY_DELAYS,
+  isAutoRetryDelay,
   DEFAULT_SETTINGS,
   DEFAULT_SORT_FOLDERS,
   SORT_CATEGORY_IDS,
@@ -139,6 +139,7 @@ interface TorrentMeta {
   sessionBytes?: number;
   bytesWifi?: number;
   bytesMobile?: number;
+  boostMobileBytes?: number;
 }
 
 /** Messages for a Resume the engine refuses while a health tag is set, same as the Rust engine. */
@@ -875,6 +876,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
       sessionBytes: m.sessionBytes ?? 0,
       bytesWifi: m.bytesWifi ?? 0,
       bytesMobile: m.bytesMobile ?? 0,
+      boostMobileBytes: m.boostMobileBytes ?? 0,
       stalledSecs: null,
     };
   }
@@ -885,8 +887,17 @@ export class MaglevMockEngine implements MaglevEngineApi {
     m.activeMs = (m.activeMs ?? 0) + ms;
     m.sessionBytes = (m.sessionBytes ?? 0) + downBytes;
     const moved = downBytes + upBytes;
-    if (this.settings.network.networkType === 'CELLULAR') m.bytesMobile = (m.bytesMobile ?? 0) + moved;
-    else m.bytesWifi = (m.bytesWifi ?? 0) + moved;
+    if (this.settings.network.networkType === 'CELLULAR') {
+      m.bytesMobile = (m.bytesMobile ?? 0) + moved;
+    } else if (downBytes > 0 && this.boostState() === 'boosting') {
+      const boostMobile = Math.floor(downBytes * 0.3);
+      m.bytesMobile = (m.bytesMobile ?? 0) + boostMobile;
+      m.boostMobileBytes = (m.boostMobileBytes ?? 0) + boostMobile;
+      m.bytesWifi = (m.bytesWifi ?? 0) + moved - boostMobile;
+      this.boostUsed += boostMobile;
+    } else {
+      m.bytesWifi = (m.bytesWifi ?? 0) + moved;
+    }
   }
 
   private snapshots(): Snapshot[] {
@@ -936,6 +947,11 @@ export class MaglevMockEngine implements MaglevEngineApi {
 
   public async shareDebugLog(_uri: string): Promise<EngineResult> {
     return ok();
+  }
+
+  /** Reading a ZIP needs the phone's file system: the mock has none and never invents a file's content. */
+  public async readZipEntryText(_uri: string, _nameContains: string, _maxBytes: number): Promise<EngineResult<{ name: string; text: string }>> {
+    return { ok: false, code: 'UNSUPPORTED', debugMessage: 'Reading a ZIP is not available in this build.' };
   }
 
   /** Restart: the simulated session "restarts" and now matches the saved config. INVALID_STATE while one runs. */
@@ -1000,7 +1016,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
           },
         });
       });
-      if (cancelled) return fail('CANCELLED', 'Cancelled.');
+      if (cancelled) return fail('CANCELLED', 'Canceled.');
     }
     const name = parsed.name || `Torrent_${parsed.infoHash.slice(0, 8)}`;
     const total = parsed.exactLength && parsed.exactLength > 5120 ? parsed.exactLength : DEFAULT_PAYLOAD_BYTES;
@@ -2084,7 +2100,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
     const k = g as GovernanceConfig & Partial<KotlinOnlySettings>;
     if (typeof k.hideFromGallery === 'boolean') this.settings.storage.hideFromGallery = k.hideFromGallery;
     if (k.autoRetry === 'off' || k.autoRetry === 'after') this.settings.bandwidth.autoRetry = k.autoRetry;
-    if (k.autoRetryDelayMin !== undefined && AUTO_RETRY_DELAYS.includes(k.autoRetryDelayMin)) this.settings.bandwidth.autoRetryDelayMin = k.autoRetryDelayMin;
+    if (isAutoRetryDelay(k.autoRetryDelayMin)) this.settings.bandwidth.autoRetryDelayMin = k.autoRetryDelayMin;
     if (typeof k.autoRetryAlways === 'boolean') this.settings.bandwidth.autoRetryAlways = k.autoRetryAlways;
     if (k.boost) this.settings.network.boost = { enabled: k.boost.enabled, limitMb: k.boost.limitMb, period: k.boost.period, monthStartDay: k.boost.monthStartDay, chargingOnly: k.boost.chargingOnly };
     this.recalculateGovernance();

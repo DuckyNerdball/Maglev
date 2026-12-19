@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View, ViewStyle, StyleProp } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { IconButton } from './IconButton';
 import { ScreenTitleTrace } from '../debug/UiTraceHost';
 import { uiTraceOn } from '../../utils/debug/uiTrace';
+import { useKeyboardInset } from '../assistant/useKeyboardInset';
 
 export interface ScreenProps {
   /** Leave it out to keep back and actions with no title, when the screen shows its own heading. */
@@ -30,6 +31,16 @@ export interface ScreenProps {
 /** The tab bar owns the bottom inset, so a tab screen leaves that edge out. */
 export const EDGES_NO_BOTTOM: NonNullable<ScreenProps['edges']> = ['top', 'left', 'right'];
 const EDGES_ALL: NonNullable<ScreenProps['edges']> = ['top', 'left', 'right', 'bottom'];
+
+/**
+ * Bottom padding for a bar or list end that a screen draws itself (the screen leaves the bottom edge out). The inset is the
+ * height of the system navigation bar, so padding by it alone leaves the last control touching the bar; the extra
+ * keeps it clear. The window reaches under that bar on every Android version, and Android 8.1 reports the bar's height
+ * like any other, so one rule serves them all.
+ */
+export function useBottomBarPadding(): number {
+  return useSafeAreaInsets().bottom + spacing.sm;
+}
 
 export function Screen({
   title,
@@ -64,13 +75,23 @@ export function Screen({
         </View>
       ) : null}
       {scroll ? (
-        <ScrollView style={styles.fill} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
+        <ScrollBody contentStyle={contentStyle}>{children}</ScrollBody>
       ) : (
         <View style={[styles.fill, contentStyle]}>{children}</View>
       )}
     </SafeAreaView>
+  );
+}
+
+/** Edge-to-edge Android does not resize for the keyboard, so the list shrinks by what it covers: its last field and button stay reachable. */
+function ScrollBody({ contentStyle, children }: Pick<ScreenProps, 'contentStyle' | 'children'>) {
+  const { ref, inset } = useKeyboardInset();
+  return (
+    <View ref={ref} style={{ flex: 1, paddingBottom: inset }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
+        {children}
+      </ScrollView>
+    </View>
   );
 }
 

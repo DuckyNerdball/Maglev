@@ -15,6 +15,7 @@ import { useDownloadActions } from '../../components/transfers/useDownloadAction
 import { FloatingActionButton } from '../../components/FloatingActionButton';
 import { SpeedTelemetryHeader } from '../../components/SpeedTelemetryHeader';
 import { BulkBar } from '../../components/transfers/BulkBar';
+import { afterSheetCloses } from '../../components/browser/FloatingSheet';
 import { SubtitleSheet } from '../../components/subtitles/SubtitleSheet';
 import { useSubtitleAvailability } from '../../components/subtitles/useSubtitleEntry';
 import { useSubtitleStateVersion } from '../../components/subtitles/useSubtitleStates';
@@ -32,10 +33,12 @@ import { TeachingEmptyState } from '../../components/transfers/TeachingEmptyStat
 import { FILTERS, TransferFilter, countByFilter, debridMatchesFilter, downloadMatchesFilter, finishedTransfers, isHeldByFiles, magnetHash, matchesFilter, mergeTransfers, sortTorrents, splitDebridChildren, type DebridRow, type TransferItem } from '../../components/transfers/model';
 import { Button, EmptyBlock, IconButton, TextField } from '../../components/ui/index';
 import { ProgressMotionContext, type ProgressMotion } from '../../components/ui/ProgressBar';
-import { steadyResolvingSecs } from '../../components/transfers/snapshots';
+import { sameFields, steadyResolvingSecs } from '../../components/transfers/snapshots';
 import { lowSpaceWarning, usableFreeOf, type LowSpaceWarning } from '../../components/transfers/lowSpace';
+import { clockNow } from '../../components/transfers/messageBarModel';
 import { guardReserveOf } from '../../components/transfers/freeSpace';
 import { SPACE_RECHECK_MS } from '../../utils/useDownloadAdmission';
+import { useForegroundPoll } from '../../utils/useForegroundPoll';
 import { MessageBar, type Arrival } from '../../components/transfers/MessageBar';
 import { useMessageBar } from '../../components/transfers/useMessageBar';
 import { batchCanUndo, useVideoWork } from '../../components/transfers/useVideoWork';
@@ -43,6 +46,7 @@ import { WorkRows, filterRows, rowShown, useWorkRows } from '../../components/tr
 import { TRAIN_MS } from '../../components/brand/BarTrain';
 import { batchUndoWindowMs } from '../../utils/undoWindow';
 import { BlockContextProvider, queueLimitOf, useActiveBlocks } from '../../utils/blocks/useActiveBlocks';
+import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { maglevEngine, openQuickShare, type DownloadSnapshot, type VideoQueue } from 'maglev-engine';
 import { haptic } from '../../constants/haptics';
@@ -60,6 +64,7 @@ import { TransferSort, loadTransferSort, saveTransferSort, useTransferNameLines 
 import { empty, messageBarCopy, notices, playCopy, transfersMenuCopy } from '../../constants/copy';
 import { clipboardRoute, clipboardUsesCard } from '../../constants/clipboardCopy';
 import { dismissClip, isDismissedClip } from '../../utils/prefs/clipboard';
+import { isAddableLink } from '../../utils/addableLink';
 import { openBrowser } from '../../utils/browser/openBrowser';
 
 const Separator = () => <View style={{ height: CARD_GAP }} />;
@@ -76,10 +81,13 @@ const LIST_END = 96;
 
 /** How often free space is read while Transfers is on screen. */
 const FREE_SPACE_EVERY_MS = 30_000;
+/** A free-space reading is dropped after this many failed reads in a row, or once it is this old with no good read. */
+const FREE_SPACE_MAX_FAILS = 3;
+const FREE_SPACE_STALE_MS = 60_000;
 // While the low-space banner shows, read as often as the add screens do so it clears soon after room comes back.
 const FREE_SPACE_BANNER_EVERY_MS = SPACE_RECHECK_MS;
 
-/** The arrival's line, rail and train last as long as the train's run (glide, dock, sparks), then the bar folds. */
+/** The arrival's line, rail and train last as long as the train's run (one glide, then standing at the dock), then the bar folds. */
 const ARRIVAL_HOLD_MS = TRAIN_MS;
 
 /** How long a "went in" toast without Undo stays; one with Undo stays for exactly what is left of the batch's window. */
@@ -216,7 +224,8 @@ export default function TransfersScreen() {
   const [clearOpen, setClearOpen] = useState(false);
 
   const all = telemetry.torrents;
-  const cruising = focused && (all.some((t) => t.state === 'DOWNLOADING') || downloads.some((d) => d.state === 'downloading'));
+  const hasDownloading = all.some((t) => t.state === 'DOWNLOADING') || downloads.some((d) => d.state === 'downloading');
+  const cruising = focused && hasDownloading;
   // Link downloads obey the same filters and name filter as torrents, and share one sorted list with them.
   const shownDownloads = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -305,6 +314,9 @@ export default function TransfersScreen() {
     },
     [showNotice],
   );
+  // A swipe on the arrival's line ends it there: the train stops and the bar shows what else holds, or folds. It gives
+  // no Undo of its own: the batch's "Added" toast already says it, and its Undo (of the batch) must keep its place.
+  const dismissArrival = useCallback(() => setArrival(null), []);
   useEffect(() => {
     if (!arrival) return;
     const timer = setTimeout(() => setArrival(null), ARRIVAL_HOLD_MS);
@@ -336,46 +348,79 @@ export default function TransfersScreen() {
 
   // Low-space banner. Free space and what unfinished downloads still need are read at the same
   // moment, so the numbers agree with each other (and the text changes every 30 s, not every tick).
-  // Read again when the unfinished set changes. Unknown free space shows nothing.
+  // Read again when the unfinished set changes. Free space never read shows nothing; a failed read keeps the last one.
   const [lowSpace, setLowSpace] = useState<LowSpaceWarning | null>(null);
-  const bannerShown = lowSpace !== null;
+  const bannerShownRef = useRef(false);
+  bannerShownRef.current = lowSpace !== null;
   // Link downloads count too: see pendingNeedOf for which states and sizes.
   const allRef = useRef(all);
   allRef.current = all;
   const downloadsRef = useRef(downloads);
   downloadsRef.current = downloads;
+  // The last good free-space reading, kept across failed reads (see read below).
+  const lastFree = useRef<{ free: number; reserve: number; at: number; fails: number } | null>(null);
   const unfinishedKey = useMemo(
     () =>
       [...all.filter((t) => !t.finished).map((t) => t.id), ...downloads.filter((d) => d.state !== 'finished').map((d) => `d:${d.id}`)].join(','),
     [all, downloads],
   );
+  const unfinishedKeyRef = useRef(unfinishedKey);
+  unfinishedKeyRef.current = unfinishedKey;
+
   useEffect(() => {
-    if (!focused) return;
-    let alive = true;
-    const read = () => {
-      if (AppState.currentState === 'background') return;
-      void getFreeSpace()
-        .then((res) => {
-          if (!alive) return;
-          // The line named is the storage guard's own reserve, from the total of the volume the guard reads.
-          setLowSpace(res.ok ? lowSpaceWarning(usableFreeOf(res), allRef.current, downloadsRef.current, guardReserveOf(res)) : null);
-        })
-        .catch(() => {
-          if (alive) setLowSpace(null);
+    if (!unfinishedKey) {
+      lastFree.current = null;
+      bannerShownRef.current = false;
+      setLowSpace((cur) => (cur === null ? cur : null));
+    }
+  }, [unfinishedKey]);
+
+  const readFreeSpace = useCallback(
+    async (isAlive: () => boolean) => {
+      /*
+       * A read that failed, or gave no free space, works on with the last good reading: clearing the warning for one
+       * read would make the storage item leave and come back, and with it the bar. The warning is still worked out
+       * again from that reading and the downloads now, so a download that finished or was removed clears it (the
+       * storage item can't be swiped away, so a stale one would stay). A reading is dropped after a few failed reads
+       * in a row or once it is a minute old: then the warning goes, as free space is unknown.
+       */
+      const apply = (good: { free: number; reserve: number } | null) => {
+        if (!isAlive() || !unfinishedKeyRef.current) return;
+        const at = clockNow();
+        const prev = lastFree.current;
+        if (good) lastFree.current = { ...good, at, fails: 0 };
+        else if (prev) {
+          const fails = prev.fails + 1;
+          lastFree.current = fails >= FREE_SPACE_MAX_FAILS || at - prev.at >= FREE_SPACE_STALE_MS ? null : { ...prev, fails };
+        }
+        const l = lastFree.current;
+        const next = l ? lowSpaceWarning(l.free, allRef.current, downloadsRef.current, l.reserve) : null;
+        bannerShownRef.current = next !== null;
+        setLowSpace((cur) => {
+          if (cur === next) return cur;
+          if (cur && next && sameFields(cur, next)) return cur;
+          return next;
         });
-    };
-    read();
-    const timer = setInterval(read, bannerShown ? FREE_SPACE_BANNER_EVERY_MS : FREE_SPACE_EVERY_MS);
-    // Coming back to the app reads at once: the interval doesn't run while it is in the background.
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') read();
-    });
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      sub.remove();
-    };
-  }, [focused, unfinishedKey, getFreeSpace, bannerShown]);
+      };
+      try {
+        const res = await getFreeSpace();
+        if (!isAlive() || !unfinishedKeyRef.current) return;
+        if (!res.ok) return apply(null);
+        const free = usableFreeOf(res);
+        // The line named is the storage guard's own reserve, from the total of the volume the guard reads.
+        apply(free === null ? null : { free, reserve: guardReserveOf(res) });
+      } catch {
+        apply(null);
+      }
+    },
+    [getFreeSpace],
+  );
+
+  useForegroundPoll(readFreeSpace, {
+    enabled: focused && unfinishedKey.length > 0,
+    intervalMs: () => (bannerShownRef.current ? FREE_SPACE_BANNER_EVERY_MS : FREE_SPACE_EVERY_MS),
+    resetKey: unfinishedKey,
+  });
 
   const clipboardIsNew = useMemo(() => {
     if (!clipboardMagnet || isDismissedClip(clipboardMagnet)) return false;
@@ -616,14 +661,30 @@ export default function TransfersScreen() {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const addFabRef = useRef<any>(null);
   const goAdd = useCallback(() => router.push('/add-torrent'), [router]);
-  const addClipboard = useCallback(() => {
-    if (!clipboardMagnet) return;
-    dismissClip(clipboardMagnet);
+  const openCopied = useCallback((link: string) => {
+    dismissClip(link);
     clearClipboardMagnet();
     // A plain file link opens the same quick share card as a share from another app: one tap to Download.
-    if (clipboardUsesCard(clipboardMagnet) && openQuickShare(clipboardMagnet)) return;
-    router.push(clipboardRoute(clipboardMagnet));
-  }, [clipboardMagnet, clearClipboardMagnet, router]);
+    if (clipboardUsesCard(link) && openQuickShare(link)) return;
+    router.push(clipboardRoute(link));
+  }, [clearClipboardMagnet, router]);
+  const addClipboard = useCallback(() => {
+    // Answered already: a second quick tap must not open the same link twice.
+    if (clipboardMagnet && !isDismissedClip(clipboardMagnet)) openCopied(clipboardMagnet);
+  }, [clipboardMagnet, openCopied]);
+  // Paste link in the + menu reads the clipboard on the tap: the last foreground read misses a link copied inside
+  // Maglev (its browser), and there is none at all while the offer to download copied links is off.
+  const pasteLink = useCallback(async () => {
+    let clip = '';
+    try {
+      clip = (await Clipboard.getStringAsync()).trim();
+    } catch {
+      // No clipboard access reads as empty.
+    }
+    if (isAddableLink(clip)) openCopied(clip);
+    // The menu is its own window while it closes, so a notice raised now would show under it.
+    else afterSheetCloses(() => showNotice({ message: clip ? notices.inline.clipboardNoLink : notices.inline.clipboardEmpty }));
+  }, [openCopied, showNotice]);
   const dismissClipboard = useCallback(() => {
     if (clipboardMagnet) dismissClip(clipboardMagnet);
     clearClipboardMagnet();
@@ -636,6 +697,7 @@ export default function TransfersScreen() {
     blocks: activeBlocks,
     hasTransfers: !noTransfers,
     hasUnfinished,
+    hasDownloading,
     hasSeedEligible,
     lowSpace,
     onFreeSpace,
@@ -807,7 +869,7 @@ export default function TransfersScreen() {
         </View>
       ) : null}
 
-      <MessageBar shown={bar.shown} items={bar.items} rail={bar.rail} arrival={arrival} onDismiss={bar.dismiss} />
+      <MessageBar shown={bar.shown} items={bar.items} lead={bar.lead} rail={bar.rail} arrival={arrival} onDismiss={bar.dismiss} onDismissArrival={dismissArrival} />
 
       {/* Off by default (Settings → Appearance → Speed totals); Pause all / Resume all also live in the notification. */}
       {settings.appearance.showSpeedTotals && !noTransfers ? (
@@ -898,7 +960,7 @@ export default function TransfersScreen() {
             returnFocusRef={addFabRef}
             onClose={() => setAddMenuOpen(false)}
             clipboard={clipboardMagnet ?? undefined}
-            onPaste={addClipboard}
+            onPaste={() => void pasteLink()}
             onType={goAdd}
             onAddMultiple={() => router.push({ pathname: '/add-torrent', params: { multiple: '1' } })}
             onOpenFile={() => void openFile()}
@@ -927,6 +989,8 @@ export default function TransfersScreen() {
         canResume={anyPaused}
         canSelect={items.length > 0}
         finishedCount={finishedCount}
+        hiddenMessages={bar.hiddenCount}
+        onShowHidden={bar.showHidden}
         onPauseAll={() => void pauseAll()}
         onResumeAll={() => void resumeAll()}
         onSelect={selectFirstRow}

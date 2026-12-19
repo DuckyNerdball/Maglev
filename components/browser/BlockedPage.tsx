@@ -66,7 +66,7 @@ export function BlockedPage({ url, reason, list, onGoBack, onOpenAnyway, onTryAg
         : c.adBody(host, name);
   return (
     <ScrollView style={s.root} contentContainerStyle={s.content}>
-      <PixelIcon name="shield" size={48} color={colors.accent} />
+      <PixelIcon name="shield" size={48} color={colors.accentText} />
       <Text style={s.title} accessibilityRole="header">
         {tracker ? c.linkTitle : c.siteTitle}
       </Text>

@@ -151,6 +151,8 @@ pub enum Event {
     UserResume,
     /// A retryable failure. `attempts` is the number of retries already made.
     Transient { attempts: u32 },
+    /// A 200 to a resume that proves it is the same file (it sends back the stored length and validator and they
+    /// match, and it is not a web page): the server ignores `Range`, so the file is written again from 0.
     Got200OnResume,
     ValidatorChanged,
     /// The last look at a link with no ETag or date found other bytes than the ones on disk.
@@ -384,6 +386,10 @@ pub fn step(state: State, event: Event) -> (State, Vec<Effect>) {
         (S::Paused(r), E::NewLink { matches: true }) => (S::Paused(r), vec![Effect::RebindUrl]),
         (S::Paused(_), E::UserStartOver) => (S::Resolving, vec![Effect::Probe]),
         (S::Paused(_), E::UserStartOverBlocked(r)) => (S::Paused(r), vec![]),
+        // Extra: Start over from a wait for a new link that holds bytes no link can prove (a link that sends the file
+        // whole with nothing to compare). The driver has already dropped them, so this is a new probe too.
+        (S::NeedsLink, E::UserStartOver) => (S::Resolving, vec![Effect::Probe]),
+        (S::NeedsLink, E::UserStartOverBlocked(r)) => (S::Paused(r), vec![]),
 
         // Extra (streams).
         (S::Resolving, E::StreamRefused(e)) => (S::Error(e), vec![]),
@@ -581,7 +587,7 @@ mod tests {
     }
 
     #[test]
-    fn a_200_on_resume_restarts_from_zero() {
+    fn a_200_on_resume_of_the_same_file_restarts_from_zero() {
         assert_eq!(
             step(S::Downloading, E::Got200OnResume),
             (
@@ -713,14 +719,17 @@ mod tests {
     }
 
     #[test]
-    fn start_over_probes_only_from_a_pause() {
-        assert_eq!(step(S::Paused(PauseReason::User), E::UserStartOver), (S::Resolving, vec![F::Probe]));
-        assert_eq!(
-            step(S::Paused(PauseReason::User), E::UserStartOverBlocked(PauseReason::Network)),
-            (S::Paused(PauseReason::Network), vec![])
-        );
+    fn start_over_probes_only_from_a_pause_or_a_wait_for_a_link() {
+        for s in [S::Paused(PauseReason::User), S::NeedsLink] {
+            assert_eq!(step(s, E::UserStartOver), (S::Resolving, vec![F::Probe]), "{s:?}");
+            assert_eq!(
+                step(s, E::UserStartOverBlocked(PauseReason::Network)),
+                (S::Paused(PauseReason::Network), vec![]),
+                "{s:?}"
+            );
+        }
         // Resumed (or anything else) while the link was checked: no second transfer.
-        for s in [S::Queued, S::Downloading, S::Resolving, S::NeedsLink, S::Finished] {
+        for s in [S::Queued, S::Downloading, S::Resolving, S::Finished] {
             assert_eq!(step(s, E::UserStartOver), (s, vec![]));
         }
     }

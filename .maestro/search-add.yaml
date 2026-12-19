@@ -1,4 +1,4 @@
-# Search for a public-domain title, add the first result, expect it in Transfers.
+# Search for a public-domain title, add the first result through Add torrent, expect it in Transfers.
 appId: com.maglev
 name: search-add
 ---
@@ -16,8 +16,13 @@ name: search-add
     text: "Add .*"
     index: 0
 - extendedWaitUntil:
-    visible: "Added to Transfers"
-    timeout: 60000
+    visible: "Start download.*"
+    timeout: 90000
+- tapOn: "Start download.*"
+- extendedWaitUntil:
+    visible: "Files"
+    timeout: 30000
+- back
 - tapOn: "Transfers"
 - extendedWaitUntil:
     visible:

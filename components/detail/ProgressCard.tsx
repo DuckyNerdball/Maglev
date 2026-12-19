@@ -11,9 +11,7 @@ export function ProgressBadge({ label, tint }: { label: string; tint: string }) 
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={[styles.badge, { borderColor: tint, backgroundColor: alpha(tint, 0.12) }]}>
-      <Text style={[styles.badgeText, { color: tint }]} numberOfLines={1}>
-        {label}
-      </Text>
+      <Text style={[styles.badgeText, { color: tint }]}>{label}</Text>
     </View>
   );
 }
@@ -68,5 +66,5 @@ const makeStyles = (c: ThemeColors) =>
     summaryTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
     badge: { flexShrink: 1, alignSelf: 'flex-start', paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.sm, borderWidth: 1 },
     badgeText: { ...type.bodyStrong, fontSize: type.size.sm },
-    percent: { ...type.monoBold, fontSize: type.size.xxl, color: c.text },
+    percent: { flexShrink: 0, ...type.monoBold, fontSize: type.size.xxl, color: c.text },
   });

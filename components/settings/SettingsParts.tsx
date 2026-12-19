@@ -13,14 +13,11 @@ export function SettingsPage({
   title,
   children,
   scrollToRef,
-  onScrollBeginDrag,
 }: {
   title: string;
   children: React.ReactNode;
   /** Filled with the page's scroll function, so a control on the page can bring another part into view. */
   scrollToRef?: React.MutableRefObject<((y: number, animated: boolean) => void) | null>;
-  /** The page's own scroll started a drag. */
-  onScrollBeginDrag?: () => void;
 }) {
   const router = useRouter();
   const { focus } = useLocalSearchParams<{ focus?: string }>();
@@ -52,7 +49,7 @@ export function SettingsPage({
   }, [router]);
   return (
     <Screen title={title} onBack={() => router.back()} edges={['top', 'left', 'right', 'bottom']}>
-      <ScrollView ref={scrollRef} style={pageFill} keyboardShouldPersistTaps="handled" onScrollBeginDrag={onScrollBeginDrag}>
+      <ScrollView ref={scrollRef} style={pageFill} keyboardShouldPersistTaps="handled">
         <View ref={contentRef} collapsable={false} style={pageStyle}>
           <SettingsFocusProvider target={target} contentRef={contentRef} scrollTo={scrollTo} onDone={onDone}>
             {children}
@@ -126,7 +123,7 @@ export function ChipGroup<T extends string | number>({
         {control ?? (
           <View style={s.chips}>
           {options.map((o) => {
-            const chip = <Chip key={String(o.value)} label={o.label} selected={o.value === value} onPress={() => onChange?.(o.value)} />;
+            const chip = <Chip key={String(o.value)} role="radio" label={o.label} selected={o.value === value} onPress={() => onChange?.(o.value)} />;
             // The wrapper sets the floor and the chip stretches to it.
             return minChipWidth ? (
               <View key={String(o.value)} style={{ minWidth: minChipWidth }}>
@@ -265,7 +262,7 @@ const makeStyles = (c: ThemeColors) =>
     group: { padding: spacing.lg, gap: spacing.sm },
     groupLabel: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    unit: { ...type.mono, fontSize: type.size.md, color: c.textMuted },
+    unit: { ...type.mono, fontSize: type.size.md, color: c.textMuted, paddingHorizontal: spacing.md },
     sheetActions: {
       flexDirection: 'row',
       justifyContent: 'flex-end',

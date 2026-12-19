@@ -5,7 +5,8 @@ import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme
 import { formatBytes } from '../../constants/format';
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
 import { MEDIA_WORD, mediaKind, type MediaKind } from '../../utils/search/mediaType';
-import { IconButton, LoadingDots } from '../ui';
+import { IconButton, LoadingDots, useNarrowText } from '../ui';
+import { haptic } from '../../constants/haptics';
 import { useSearchPrefs } from '../../utils/prefs/search';
 import { isLowShare, sharingBadge } from './sharing';
 
@@ -25,7 +26,7 @@ export interface ResultRowProps {
   added: boolean;
   busy?: boolean;
   onAdd: () => void;
-  /** Tapping the row opens the preview. */
+  /** Tapping or holding the row opens the preview, which has Add, Share, Copy and Open in browser. */
   onOpen: () => void;
   /** Set only for TV and anime episodes or season packs. */
   onFollow?: () => void;
@@ -48,6 +49,8 @@ function ResultRowImpl({ name, category, sizeBytes, seeders, leechers, age, via,
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [{ resultNameLines }] = useSearchPrefs();
+  // Large text: the counts and the source wrap to a next line instead of running under the Add button.
+  const narrow = useNarrowText();
   const size = sizeBytes ? formatBytes(sizeBytes) : '—';
   const kind = mediaKind({ name, category });
   const seedWords = seeders === undefined ? 'seeders unknown' : `${seeders.toLocaleString('en-US')} seeding`;
@@ -61,6 +64,11 @@ function ResultRowImpl({ name, category, sizeBytes, seeders, leechers, age, via,
       <Pressable
         style={styles.main}
         onPress={onOpen}
+        onLongPress={() => {
+          haptic('select');
+          onOpen();
+        }}
+        accessibilityHint="Press and hold for the same details"
         onPressIn={() => setPressed(true)}
         onPressOut={() => setPressed(false)}
         accessibilityRole="button"
@@ -73,7 +81,7 @@ function ResultRowImpl({ name, category, sizeBytes, seeders, leechers, age, via,
           <Text style={styles.name} numberOfLines={resultNameLines === 0 ? undefined : resultNameLines}>
             {name}
           </Text>
-          <View style={styles.meta}>
+          <View style={[styles.meta, narrow && styles.metaWrap]}>
             <Text style={styles.metaText}>{size}</Text>
             <View style={styles.stat}>
               <PixelIcon name="upload" size={16} color={colors.accentText} />
@@ -84,7 +92,7 @@ function ResultRowImpl({ name, category, sizeBytes, seeders, leechers, age, via,
               <Text style={styles.metaText}>{count(leechers)}</Text>
             </View>
           </View>
-          <View style={styles.meta}>
+          <View style={[styles.meta, narrow && styles.metaWrap]}>
             {age ? (
               <View style={styles.stat}>
                 <PixelIcon name="clock" size={16} color={colors.textMuted} />
@@ -92,7 +100,7 @@ function ResultRowImpl({ name, category, sizeBytes, seeders, leechers, age, via,
               </View>
             ) : null}
             <Text style={[styles.age, styles.via]} numberOfLines={1}>
-              {age ? '· ' : ''}
+              {age && !narrow ? '· ' : ''}
               {via}
             </Text>
           </View>
@@ -162,6 +170,7 @@ const makeStyles = (c: ThemeColors) =>
     text: { flex: 1, gap: spacing.xs, justifyContent: 'center' },
     name: { ...type.mono, fontSize: type.size.md, lineHeight: 18, color: c.text },
     meta: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    metaWrap: { flexWrap: 'wrap', rowGap: spacing.xs },
     stat: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     metaText: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     age: { ...type.body, fontVariant: ['tabular-nums'], fontSize: type.size.xs, color: c.textMuted },

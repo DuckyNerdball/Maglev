@@ -119,12 +119,18 @@ export function enqueueNotice(queue: WaitingNotice[], w: WaitingNotice, first = 
 
 /**
  * Takes the next notice out of line, errors first, with the time it gets now: one with a deadline keeps only what is
- * left of it, or loses its action once too little is left. Null when nothing waits.
+ * left of it, or loses its action once too little is left. A kept notice (a swipe's "Message hidden.") that waited
+ * longer than its own time is stale and goes without showing. Null when nothing waits.
  */
 export function nextWaiting(queue: WaitingNotice[], now: number, plainMs: number): { next: Omit<EngineNotice, 'id'>; ms: number } | null {
-  if (queue.length === 0) return null;
-  const err = queue.findIndex((q) => q.next.error);
-  const [w] = queue.splice(err >= 0 ? err : 0, 1);
+  let w: WaitingNotice | undefined;
+  while (queue.length > 0) {
+    const err = queue.findIndex((q) => q.next.error);
+    [w] = queue.splice(err >= 0 ? err : 0, 1);
+    if (!(w.next.keep && now - w.at > w.ms)) break;
+    w = undefined;
+  }
+  if (!w) return null;
   if (w.next.expiresAt == null) return { next: w.next, ms: w.ms };
   const left = w.next.expiresAt - now;
   if (left >= MIN_NOTICE_MS) return { next: w.next, ms: Math.min(w.ms, left) };
@@ -503,6 +509,9 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const noticeHold = useRef<number | null>(null);
   const noticeQueue = useRef<WaitingNotice[]>([]);
   const noticeShown = useRef<WaitingNotice & { id: number } | null>(null);
+  // The notice on screen (its id) when it has an action of its own that is not a kept notice: a removal's Undo (no
+  // timeout) or a batch's "Added … Undo". A swipe's toast waits behind it rather than taking its Undo away.
+  const noticeAction = useRef<number | null>(null);
   const putNotice = useCallback((next: Omit<EngineNotice, 'id'>, autoDismissMs: number | null) => {
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = null;
@@ -510,6 +519,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setNotice({ ...next, id });
     noticeHold.current = next.keep && autoDismissMs != null ? id : null;
     noticeShown.current = autoDismissMs != null ? { id, next, ms: autoDismissMs, at: Date.now() } : null;
+    noticeAction.current = next.onAction && !next.keep ? id : null;
     if (autoDismissMs != null) {
       noticeTimer.current = setTimeout(() => {
         setNotice((n) => (n && n.id === id ? null : n));
@@ -524,6 +534,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (notice) return;
     noticeShown.current = null;
     noticeHold.current = null;
+    noticeAction.current = null;
     const w = nextWaiting(noticeQueue.current, Date.now(), ERROR_NOTICE_MS);
     if (w) putNotice(w.next, w.ms);
   }, [notice, putNotice]);
@@ -541,9 +552,19 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       enqueueNotice(noticeQueue.current, { next, ms: autoDismissMs, at: now });
       return;
     }
+    // A kept notice (a swipe's "Message hidden.") never replaces a notice whose own action is live (a removal's Undo,
+    // a batch's "Added … Undo"): it waits at the front of the line, taking the place of an earlier swipe's toast still
+    // waiting, and shows when that notice ends, or goes unseen if it waited past its own time (nextWaiting).
+    if (next.keep && autoDismissMs != null && noticeAction.current != null) {
+      const q = noticeQueue.current;
+      for (let i = q.length - 1; i >= 0; i--) if (q[i].next.keep) q.splice(i, 1);
+      enqueueNotice(q, { next, ms: autoDismissMs, at: now }, true);
+      return;
+    }
     // What goes at once never drops an error: one it replaces goes back to the front of the line for the rest of its
-    // time. An error also takes the slot from a swipe's Undo, which comes back after it with what is left of its own
-    // time rather than making a failed Pause or Remove wait the whole Undo window.
+    // time. A second swipe's toast simply replaces the first. An error also takes the slot from a swipe's Undo, which
+    // comes back after it with what is left of its own time rather than making a failed Pause or Remove wait the whole
+    // Undo window.
     if (cur && left >= MIN_NOTICE_MS && (cur.next.error || (cur.next.keep && next.error))) {
       enqueueNotice(noticeQueue.current, { next: cur.next, ms: left, at: now }, true);
     }
@@ -554,6 +575,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = null;
     noticeHold.current = null;
+    noticeAction.current = null;
     setNotice(null);
   }, []);
 
@@ -672,7 +694,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const checkClipboard = useCallback(async () => {
-    // Off: never read it. Android 13+ shows a notice on every read.
+    // Off: not read unless you tap Paste link. Android 13+ shows a notice on every read.
     if (!getCatchCopiedLinks()) {
       setClipboardMagnet(null);
       return;

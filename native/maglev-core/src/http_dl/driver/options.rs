@@ -99,7 +99,7 @@ pub struct DownloadOptions {
     pub sound: Option<bool>,
     /// For MP3: 0 / none is Variable (about 190 kbps on music); 96, 128, 192, 256 or 320 is that constant bit rate.
     pub mp3_bitrate: Option<u32>,
-    /// Written into the MP3 as its title and artist, when not empty.
+    /// Written into the MP3, Opus or M4A file as its title and artist, when not empty.
     pub audio_title: Option<String>,
     pub audio_artist: Option<String>,
     /// A picture file in the app's own storage (the thumbnail as JPEG) to embed as the cover. Kotlin shrinks it to fit.
@@ -108,9 +108,12 @@ pub struct DownloadOptions {
     /// sorted by type (`Videos/<name>`), else inside the download folder. Cleaned like a type folder's name; a name
     /// that cleans to nothing means no folder.
     pub subfolder: Option<String>,
-    /// Written into an M4A as its album and track number. MP3 and Opus files carry only the title, artist and cover.
+    /// Written into the MP3, Opus or M4A file as its album and track number: the song's place on its album (the read's
+    /// own), or its place in the playlist it was picked from.
     pub audio_album: Option<String>,
     pub audio_track: Option<u32>,
+    /// How many songs that album or playlist holds. Kept only with `audio_track`.
+    pub audio_track_total: Option<u32>,
     /// Set by `parse_options` for `audio_format: "m4a"` on a plain file that is already the sound (no stream, no
     /// `extract_audio`): a tag write that fails then keeps the downloaded file as it is. Never read from JSON.
     #[serde(skip)]
@@ -134,12 +137,15 @@ pub struct AudioConvert {
     pub title: String,
     pub artist: String,
     pub cover_path: String,
-    /// M4A only. Records saved by earlier builds have none.
+    /// Records saved by earlier builds have none.
     #[serde(default)]
     pub album: String,
-    /// M4A only: the track number, 0 for none.
+    /// The track number, 0 for none.
     #[serde(default)]
     pub track: u32,
+    /// How many songs the album or playlist holds, 0 for unknown (always 0 without a track).
+    #[serde(default)]
+    pub track_total: u32,
     /// M4A only: the downloaded file is the sound itself, not a stream or a video, so a tag write that fails keeps it
     /// as it is instead of failing the download.
     #[serde(default)]

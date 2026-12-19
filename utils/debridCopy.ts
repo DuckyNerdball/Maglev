@@ -217,7 +217,6 @@ export const debridDetailCopy = {
   chooseTitle: 'Choose files',
   chooseHint: 'Pick what to download. The rest stays on the service.',
   chooseStart: (count: number, bytes: string) => (count === 0 ? 'Select a file to start' : `Start download · ${bytes}`),
-  allNone: { all: 'All', none: 'None' },
   copyMagnet: 'Copy magnet link',
   magnetCopied: 'Magnet link copied',
   magnetFailed: "Couldn't copy the magnet link",

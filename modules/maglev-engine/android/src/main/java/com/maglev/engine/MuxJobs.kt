@@ -7,8 +7,9 @@ import java.io.File
  * How the extracted sound is converted (`audio_convert` in the download's snapshot). [format] is `mp3` (decoded and
  * encoded again), `opus` (the Opus packets rewrapped into an Ogg Opus file as they are) or `m4a` (the AAC sound kept
  * and tagged). [kbps] is for MP3 only: 0 means variable bit rate, otherwise a constant one; it is 0 for the others.
- * [coverPath] is a picture file in app storage, empty for none. [album], [track] and [asIs] are M4A's: [asIs] says the
- * downloaded file is the sound itself, so it is kept as it came when the tags can't be written.
+ * [coverPath] is a picture file in app storage, empty for none. [album], [track] (the song's place on its album or in its
+ * playlist, 0 for none) and [trackTotal] (that list's size, 0 when unknown) go into every format's tags. [asIs] is M4A's:
+ * it says the downloaded file is the sound itself, so it is kept as it came when the tags can't be written.
  */
 internal data class AudioConvert(
     val format: String,
@@ -19,6 +20,7 @@ internal data class AudioConvert(
     val album: String = "",
     val track: Int = 0,
     val asIs: Boolean = false,
+    val trackTotal: Int = 0,
 ) {
     companion object {
         /** Reads the snapshot's `audio_convert` map. Null when the download keeps the site's sound as it is. */
@@ -35,6 +37,7 @@ internal data class AudioConvert(
                 album = m["album"] as? String ?: "",
                 track = (m["track"] as? Number)?.toInt() ?: 0,
                 asIs = m["as_is"] == true,
+                trackTotal = (m["track_total"] as? Number)?.toInt() ?: 0,
             )
         }
     }

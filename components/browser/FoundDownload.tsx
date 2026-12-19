@@ -2,13 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { getCookies, maglevEngine, sanitizeFileName, type DownloadOptions, type DownloadSnapshot, type UrlProbe } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
 import { banners, foundTray, mobileDataLine, notices } from '../../constants/copy';
 import { probeErrorView } from '../../utils/downloadCopy';
 import { useDownloadAdmission } from '../../utils/useDownloadAdmission';
+import { duplicateNotice } from '../../utils/duplicateNotice';
 import { NoSpaceBanner } from '../add/NoSpaceBanner';
 import { hostOf } from '../../utils/browserUrl';
 import { buildDownloadHeaders } from './downloadHeaders';
@@ -37,8 +38,12 @@ export interface DownloadTarget {
   pageTitle?: string;
   /** The type the page reported for the file, used to give a title an extension. */
   mime?: string | null;
+  /** The file is a video found playing on the page, so a number-only name gives way to the page's title. */
+  video?: boolean;
   /** Referer header from the intercepted request (e.g. an iframe player), when different from pageUrl. */
   referer?: string | null;
+  /** The file was opened by its address with no Referer (typed): send none, even though a page was showing. */
+  noReferer?: boolean;
   /** The user agent the page used. Sent as the User-Agent. */
   userAgent: string;
   installer?: boolean;
@@ -49,12 +54,12 @@ export interface DownloadTarget {
 type Phase = 'probing' | 'ready' | 'error' | 'adding';
 
 /** Headers for a direct file or media link: cookies, referer and user agent, never `Origin` (see `buildDownloadHeaders`). */
-export function downloadHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer'>): Promise<NonNullable<DownloadOptions['headers']>> {
+export function downloadHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer' | 'noReferer'>): Promise<NonNullable<DownloadOptions['headers']>> {
   return buildDownloadHeaders(t, getCookies);
 }
 
 /** The same for a stream (HLS or DASH), whose requests also carry the page's `Origin`. */
-export function streamHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer'>): Promise<NonNullable<DownloadOptions['headers']>> {
+export function streamHeaders(t: Pick<DownloadTarget, 'url' | 'pageUrl' | 'userAgent' | 'referer' | 'noReferer'>): Promise<NonNullable<DownloadOptions['headers']>> {
   return buildDownloadHeaders(t, getCookies, { stream: true });
 }
 
@@ -88,7 +93,8 @@ export function FoundDownloadSheet({
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { probeUrl, startDownload, showNotice, onMeteredNetwork, refreshDownloadUrl, resumeDownload } = useMaglevEngine();
+  const { onMeteredNetwork } = useEngineState();
+  const { probeUrl, startDownload, showNotice, refreshDownloadUrl, resumeDownload } = useEngineActions();
   const { settings } = useSettings();
   const last = useRef<DownloadTarget | null>(target);
   if (target) last.current = target;
@@ -124,7 +130,7 @@ export function FoundDownloadSheet({
     setPhase('probing');
     setProbe(null);
     setMessage(null);
-    setName(preferredFoundFileName({ pageTitle: target.pageTitle, itemName: target.name, pageUrl: target.pageUrl, mime: target.mime }));
+    setName(preferredFoundFileName({ pageTitle: target.pageTitle, itemName: target.name, pageUrl: target.pageUrl, mime: target.mime, video: target.video, titleFirst: getBrowserPrefs().nameFilesAfterPage }));
     setSub(null);
     setChoice(null);
     void (async () => {
@@ -140,6 +146,8 @@ export function FoundDownloadSheet({
             itemName: target.name,
             pageUrl: target.pageUrl,
             mime: res.contentType || target.mime,
+            video: target.video,
+            titleFirst: getBrowserPrefs().nameFilesAfterPage,
           });
           if (nextName) setName(nextName);
         }
@@ -263,7 +271,7 @@ export function FoundDownloadSheet({
       }
       if (res.code === 'DUPLICATE') {
         onClose();
-        afterSheetCloses(() => showNotice({ message: notices.addDownload.duplicate }));
+        afterSheetCloses(() => showNotice(duplicateNotice(res.id)));
         return;
       }
       haptic('fail');

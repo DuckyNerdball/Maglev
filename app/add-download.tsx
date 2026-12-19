@@ -1,21 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
 import { DownloadParts, PART_CHOICES, useLinkDownloadPrefs } from '../utils/prefs/linkDownloads';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { consumeTrustedShare, getLinkHeaders, maglevEngine, infoHashToMagnet, isDownloadLink, isShareOpen, isTorrentSource, normalizeIncoming, sanitizeFileName, type SignInMode, type SignInUse, type UrlProbe } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
 import { useMaglevEngine } from '../context/EngineContext';
-import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
+import { ThemeColors, radius, spacing, type } from '../constants/theme';
 import { formatBytes } from '../constants/format';
 import { haptic } from '../constants/haptics';
 import { StreamSheet } from '../components/browser/StreamSheet';
 import { streamKindOfLink } from '../components/browser/streamChoice';
 import type { DownloadOptions, FoundItem, VideoSitePeek } from 'maglev-engine';
-import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, ProgressBar, RadioCard, Screen, TextField, useMorphSettle } from '../components/ui';
+import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, PressableScale, ProgressBar, RadioCard, Screen, TextField, useMorphSettle } from '../components/ui';
 import { openBugReport } from '../utils/update/reportBug';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
+import { duplicateNotice } from '../utils/duplicateNotice';
+import { SaveToRow } from '../components/add/SaveToRow';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { actionRoute, probeErrorView } from '../utils/downloadCopy';
 import { banners, empty, mobileDataLine, notices, recognisedCopy } from '../constants/copy';
@@ -34,10 +36,9 @@ import { SubtitlesAutoRow, useSubtitlesAuto } from '../components/search/Subtitl
 import { askSubtitles, markNotThisOne } from '../utils/subtitles/requests';
 import { buildAsk } from '../utils/addedTray';
 import { videoSitesCopy } from '../constants/selfUpdateCopy';
-import { joinTrayIfShowing } from '../components/search/AddedTray';
 import {
   applySoundQuality, baseNameProblem, buildVideoSiteInfo, defaultSoundQuality, defaultVideoOption, engineHeaders, errorEndsHere, errorOffersBrowser,
-  isNoVideoError, videoSiteErrorAction, isPostLink, isVideoLink, offersReaderUpdate, partsOption, suggestedBaseName, videoSiteErrorMessage,
+  isMusicLink, isNoVideoError, videoSiteErrorAction, isPostLink, isVideoLink, offersReaderUpdate, partsOption, suggestedBaseName, videoSiteErrorMessage,
   type SoundQuality, type VideoSiteErrorDetails, type VideoSiteInfo,
 } from '../utils/videoSites';
 import { startVideoSiteStream } from '../utils/videoSiteStream';
@@ -234,9 +235,9 @@ export default function AddDownloadScreen() {
         if (leftRef.current) return true;
         // `from=add-link` vouches for the link (the user already tapped Get info), `account` keeps a sign-in choice this
         // read succeeded with, and `private` keeps the host out of Stats.
-        router.replace({
+        router.push({
           pathname: '/download-options',
-          params: { url: input, from: 'add-link', ...(signIn === 'on' ? { account: 'on' } : {}), ...(privateOpen ? { private: '1' } : {}) },
+          params: { url: input, from: 'add-link', ...(signIn === 'on' || signIn === 'off' ? { account: signIn } : {}), ...(privateOpen ? { private: '1' } : {}) },
         });
         return true;
       }
@@ -303,13 +304,32 @@ export default function AddDownloadScreen() {
         router.replace({ pathname: '/choose-videos', params: { url: input } });
         return;
       }
+      // A song on a music site (YouTube Music, SoundCloud, JioSaavn) is chosen on Download options, which opens on Audio like
+      // the share card. This screen's quality list is for video: it would open on 1080p with no audio row. An album or
+      // set went to Choose videos above. The read is cached by the engine, and `from=add-link` vouches for the link.
+      // Only a page of one song goes: an artist page or a file on a music host keeps the paths below. Every choice the
+      // person made here travels along (the account pick either way, Try again as a fresh read), as the photo hand-off
+      // does. `allowLan` is left out: a music host is a known public site, so no private-address check applies.
+      if (!cloudShare && isMusicLink(input) && isVideoLink(input)) {
+        router.push({
+          pathname: '/download-options',
+          params: {
+            url: input,
+            from: 'add-link',
+            ...(signIn === 'on' || signIn === 'off' ? { account: signIn } : {}),
+            ...(fresh ? { fresh: '1' } : {}),
+            ...(privateOpen ? { private: '1' } : {}),
+          },
+        });
+        return;
+      }
       resetState();
       const mine = ++token.current;
       urlRef.current = input;
       linkHeadersRef.current = {};
       allowLanRef.current = allowLan;
-      // A video page (YouTube, X, Instagram...) has no file to probe: read the page for its videos.
-      if (!cloudShare && isVideoLink(input)) {
+      // A video page (YouTube, X, Instagram...) or an account retry has no file to probe: read the page for its videos.
+      if (!cloudShare && (isVideoLink(input) || signIn === 'on')) {
         await readSite(input, mine, false, fresh, signIn);
         return;
       }
@@ -356,13 +376,13 @@ export default function AddDownloadScreen() {
       // The engine reports a 403 as LINK_REFUSED (a 403 on a link with a login is AUTH_REQUIRED, which is not guessed).
       const code = (res.code ?? '').toUpperCase();
       const pageGuess = !cloudShare && (code === 'NOT_A_FILE' || code === 'LINK_REFUSED');
-      if (pageGuess && (await readSite(input, mine, true))) return;
+      if (pageGuess && (await readSite(input, mine, true, fresh, signIn))) return;
       if (mine !== token.current) return;
       setNotAFile((res.code ?? '').toUpperCase() === 'NOT_A_FILE');
       setErrorView(probeErrorView(res.code, res.debugMessage, res.httpStatus));
       setPhase('error');
     },
-    [probeUrl, probeStream, router, readSite, resetState],
+    [probeUrl, probeStream, router, readSite, resetState, privateOpen],
   );
 
   // Update now: the person asked, so this may use mobile data even with "Update on mobile data" off. Then the same
@@ -514,6 +534,13 @@ export default function AddDownloadScreen() {
     }
   };
 
+  // Back to the default folder: the label and the path go together, so sorting and its note return as well.
+  const clearFolder = () => {
+    haptic('tap');
+    setFolderPath(null);
+    setFolderLabel(null);
+  };
+
   const nameProblem = baseNameProblem(baseName);
   const nameInvalid = nameProblem !== null;
   const nameError = nameProblem === 'empty' ? 'Enter a file name.' : nameProblem === 'slash' ? "A file name can't contain a slash." : null;
@@ -545,11 +572,9 @@ export default function AddDownloadScreen() {
         haptic('commit');
         if (probe && subs.show) {
           const ask = buildAsk({ infoHash: '', key: `d:${res.id}`, name: renamed ?? probe.name, sizeBytes: probe.size ?? undefined });
-          // A link added while the Added message is on screen joins it; otherwise Auto asks on its own.
-          const joined = joinTrayIfShowing({ hash: ask.key, name: renamed ?? probe.name, ask, auto: subs.on });
-          if (!joined && subs.on) askSubtitles([ask], { auto: true });
+          if (subs.on) askSubtitles([ask], { auto: true });
           // Settings auto is on and this screen's switch is off: "not this one".
-          else if (!joined && !subs.on && subs.settingsOn) markNotThisOne([ask]);
+          else if (subs.settingsOn) markNotThisOne([ask]);
         }
         await settleMorph();
         if (leftRef.current) return;
@@ -557,7 +582,7 @@ export default function AddDownloadScreen() {
         return;
       }
       if (res.code === 'DUPLICATE') {
-        showNotice({ message: notices.addDownload.duplicate });
+        showNotice(duplicateNotice(res.id));
         router.dismissTo('/');
         return;
       }
@@ -638,7 +663,7 @@ export default function AddDownloadScreen() {
         return;
       }
       if (res.code === 'DUPLICATE') {
-        showNotice({ message: notices.addDownload.duplicate });
+        showNotice(duplicateNotice(res.id));
         router.dismissTo('/');
         return;
       }
@@ -799,7 +824,7 @@ export default function AddDownloadScreen() {
         <EmptyBlock
           icon="warning"
           error
-          title={empty.addDownload.badLink.title}
+          title={errorView?.title ?? empty.addDownload.badLink.title}
           body={errorView?.body}
           primary={
             notAFile
@@ -885,26 +910,23 @@ export default function AddDownloadScreen() {
         ) : null}
         <View style={styles.captionRow}>
           <Text style={styles.caption}>Video links are experimental. If this one fails,</Text>
-          <Pressable
+          <PressableScale
             onPress={openBugReport}
             hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}
             accessibilityRole="link"
             accessibilityLabel="Report a bug"
           >
             <Text style={styles.captionLink}>report it</Text>
-          </Pressable>
+          </PressableScale>
           <Text style={styles.caption}>.</Text>
         </View>
-        <View style={styles.destRow}>
-          <View style={styles.destText}>
-            <Text style={styles.meta}>Save to</Text>
-            <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`Save to ${savePreview.destination}`}>
-              {savePreview.destination}
-            </Text>
-            {savePreview.note ? <Text style={styles.meta}>{savePreview.note}</Text> : null}
-          </View>
-          <Button label="Change" variant="secondary" disabled={adding} onPress={() => void handleChangeFolder()} />
-        </View>
+        <SaveToRow
+          destination={savePreview.destination}
+          note={savePreview.note}
+          onChange={() => void handleChangeFolder()}
+          disabled={adding}
+          onUseDefault={folderPath ? clearFolder : undefined}
+        />
         {mobileNote ? <Banner tone="info" title={mobileNote} /> : null}
         <NoSpaceBanner admission={space} />
         {addError ? (
@@ -954,16 +976,13 @@ export default function AddDownloadScreen() {
         <Text style={styles.meta}>
           {probe.resumable ? 'You can pause and resume this one.' : "This server can't resume. It starts over if it stops."}
         </Text>
-        <View style={styles.destRow}>
-          <View style={styles.destText}>
-            <Text style={styles.meta}>Save to</Text>
-            <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`Save to ${savePreview.destination}`}>
-              {savePreview.destination}
-            </Text>
-            {savePreview.note ? <Text style={styles.meta}>{savePreview.note}</Text> : null}
-          </View>
-          <Button label="Change" variant="secondary" disabled={adding} onPress={() => void handleChangeFolder()} />
-        </View>
+        <SaveToRow
+          destination={savePreview.destination}
+          note={savePreview.note}
+          onChange={() => void handleChangeFolder()}
+          disabled={adding}
+          onUseDefault={folderPath ? clearFolder : undefined}
+        />
         {subs.show ? <SubtitlesAutoRow on={subs.on} onChange={subs.setOn} disabled={adding} /> : null}
         {subs.node}
         <ChipGroup label="Parts" options={PART_OPTIONS} value={parts} onChange={(v) => setPartsOverride(v)} />
@@ -1030,7 +1049,7 @@ const makeStyles = (c: ThemeColors) =>
     labelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     captionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
     caption: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
-    captionLink: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText, marginLeft: 4 },
+    captionLink: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText, marginLeft: spacing.xs },
     centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, paddingHorizontal: spacing.xxxl },
     heading: { ...type.bodyStrong, fontSize: type.size.xl, color: c.text, textAlign: 'center' },
     loadingBar: { width: '70%' },
@@ -1040,17 +1059,4 @@ const makeStyles = (c: ThemeColors) =>
     peekChannel: { ...type.body, fontSize: type.size.sm, color: c.textMuted, textAlign: 'center' },
     ext: { ...type.mono, fontSize: type.size.lg, lineHeight: Math.round(type.size.lg * 1.4), color: c.textMuted },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    destRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.md,
-      padding: spacing.md,
-      minHeight: touch.min,
-    },
-    destText: { flex: 1 },
-    dest: { ...type.mono, fontSize: type.size.md, color: c.text, marginTop: 2 },
   });

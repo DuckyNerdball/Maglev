@@ -35,14 +35,19 @@ const TARGETS_KEY = 'subtitles.targets';
 const MAX_TARGETS = 100;
 type StoredTarget = Pick<SubtitleTarget, 'videoPath' | 'fileName' | 'videoBytes'>;
 
+/** Parsed once: cards recall their target on every render, and this module is the only writer of the key. */
+let targetsCache: Record<string, StoredTarget> | null = null;
+
 function readTargets(): Record<string, StoredTarget> {
+  if (targetsCache) return targetsCache;
   try {
     const raw = kvGet(TARGETS_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, StoredTarget>) : {};
+    targetsCache = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, StoredTarget>) : {};
   } catch {
-    return {};
+    targetsCache = {};
   }
+  return targetsCache;
 }
 
 /** Which video a card key stands for, so the card icon can reopen the sheet without a file list. */

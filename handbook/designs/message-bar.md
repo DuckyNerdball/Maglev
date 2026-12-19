@@ -62,31 +62,51 @@ The "Queued 8 links." toast on Add multiple is gone: the bar's adding item appea
 
 ## The message bar
 
-`components/transfers/MessageBar.tsx` is one bar above the list for things that are not one download. It is drawn only while at least one item holds and the bar was not dismissed for every item it holds.
+`components/transfers/MessageBar.tsx` is one bar above the list for things that are not one download. It is drawn only while at least one item holds that a swipe hasn't hidden, or while the train plays.
 
-Items, in order:
+Items, in order (the order is also who leads):
 
-1. **Adding** — one per batch or playlist that is adding. Line "Adding 3 of 8 links" ("videos" for a playlist; "Adding 1 link" when there is one), with "Waiting for Wi-Fi" or "Waiting for the list before it" under it when that holds. Buttons: **Stop adding**, **Stop using my account** when the playlist uses one, **Undo** while the batch can be undone, **Show details**. A swipe never hides it: it has no row, so these are its only controls while it runs. After Undo it reads "Removing the links you added" with no buttons until that ends. Their progress together drives the rail. The count steps up one link at a time toward what the last read found (larger steps when it is far behind, as after coming back to Transfers), so it never jumps by a whole poll.
-2. **Storage** — low space or storage full (`lowSpace.ts` and the `storage_full` block), with Free up space.
-3. **Held by** — each rule or schedule block (`utils/blocks/reasons.ts`), with its setting button.
-4. **Boost** — `boostStripModel`, with Stop boost, Change limit or Open settings.
-5. **Copied link** — the clipboard offer, with Download and Not now.
+1. **Storage** — low space or storage full (`lowSpace.ts` and the `storage_full` block), with Free up space. A free space read that fails works on with the last good reading (the warning is still worked out again from it and the downloads now, so one that finished clears it); that reading is dropped after 3 failed reads in a row or once it is a minute old.
+2. **Adding** — one per batch or playlist that is adding. Line "Adding 3 of 8 links" ("videos" for a playlist; "Adding 1 link" when there is one), with "Waiting for Wi-Fi" or "Waiting for the list before it" under it when that holds. Buttons: **Stop adding**, **Stop using my account** when the playlist uses one, **Undo** while the batch can be undone, **Show details**. A swipe never hides it: it has no row, so these are its only controls while it runs. After Undo it reads "Removing the links you added" with no buttons until that ends. Their progress together drives the rail. The count is what the last poll read: it moves once per poll, with no counting up in between, in tabular figures so the line never shifts.
+3. **Held by** — each rule or schedule block (`utils/blocks/reasons.ts`), with its setting button. No internet and Wi-Fi only are one item (`mergeNetworkBlocks`, one key `block:network`): with no network at all it says "No internet connection", with a network and the Wi-Fi only rule holding it says "Waiting for Wi-Fi".
+4. **Copied link** — the clipboard offer, with Download and Not now. It is an offer with a button and Boost only reports, so it comes before Boost.
+5. **Boost** — `boostStripModel`, with Stop boost, Change limit or Open settings.
 
-The folded bar is one line: an icon for the first item, then the items' short labels joined with " · " (ellipsized). Danger items use `danger` text. A chevron on the right says it opens. The whole bar is the button (44 dp tall at least); a screen reader hears "Message bar, 3 items. Shows details." and gets an action to hide it while something on it can be hidden. The header line is a live region ("assertive" while its first item is a danger one, "polite" otherwise), and the bar is announced when it gains an item.
+The folded bar is one line and names one item, the lead: its icon, its short words (ellipsized), then a muted "+2" when more items hold, then a chevron that says it opens. While a copied link leads, its **Download** button sits before the chevron, so adding it is one tap with the bar folded (the icon alone when the screen is too narrow for the font size, so the words still fit); it opens what Download in the open bar opens. The colour and the icon follow the lead only (`danger` text for storage). Items are never joined into one "A · B" line. The whole bar is the button, apart from that Download (44 dp tall at least); a screen reader hears "Message bar, 3 items. Low space. Shows details." and gets an action to dismiss the lead while a swipe can hide it. A live region, read by the screen reader only, holds the lead's title with no running counts in it ("Adding 8 links", not "Adding 3 of 8 links"; Boost always says "Boost"), so it speaks only when the lead changes or the bar comes back: polite, and assertive only when storage full or low space appears (it leads at once, also over the arrival's line while the train plays).
 
-Tap opens it in place: the items drop in one after another, each with its title, one line and its buttons. Tap the header again to fold it.
+Tap opens it in place: the items fade in together, each with its title, one line and its buttons. Tap the header again to fold it. An open bar stays open through a hide shorter than the linger; it folds once it has really been gone 3 s (`OPEN_FORGET_MS`) or when Transfers loses focus.
+
+### Settling
+
+The bar reads its items through a settle layer (`settleItems` in `messageBarModel.ts`, keyed by item key), so a thing that flips for a moment never makes it jump. Each kind waits before it shows and stays after it goes:
+
+| Kind | Waits before it shows | Stays after it goes |
+|---|---|---|
+| Storage full, low space | 0 | 3 s |
+| Links being added | 0 | 0 (the arrival's line stands in for a batch that ended) |
+| Copied link | 0 | 0 |
+| A network or rule hold (no internet, internet, VPN, Wi-Fi only, charger, battery, schedule, seeding) | 2 s | 3 s |
+| Boost | 2 s | 5 s |
+
+A thing that goes before its wait ends never shows; one that comes back while it stays never left. The times live in one table, `SETTLE`.
+
+The lead is the first item in the order above, but a new first item takes over only once it has held 1 s (`LEAD_HOLD_MS`), so two things trading places never make the line flicker. Storage takes over at once, and so does anything when the lead itself has gone.
 
 ### Dismissing
 
-Swipe it sideways. Past a third of its width it flies off and the list slides up; short of that it springs back. A toast says "Message bar hidden." with Undo for 5 s (`UNDO_BASE_MS`), and no other notice replaces it in that time: one raised meanwhile (a batch ending right after the swipe) waits until it ends (`keep` in `showNotice`). While the train plays the bar can't be swiped (and the screen reader's hide action is off): it holds only the arrival then. A swipe hides what the bar held when the finger lifted, not what came during the fly-off; if it ends with the bar still shown (something new came at that moment), the card springs back. A swipe that hides nothing new gives no toast, so Undo never does nothing. Undo shows again only what that swipe hid; whatever was hidden before it, or came and went since, stays as it is now. A danger item (storage full, low space) and links being added are never hidden by a swipe: the first stops every download, the second holds the only Stop adding, so the bar stays with those items, and the swipe hides the rest. With only those on the bar it can't be swiped.
+One swipe hides one message, left or right. Folded, the bar's swipe takes the lead: past a third of its width the card flies off, comes back in place at once, and the next message's words fade in as the new lead, with "+N" one lower; with nothing left the bar folds away. Open, each message's row swipes on its own the same way and the rows below it glide up into its place (a layout transition in `motion.duration.base`, none with Remove animations); a vertical drag fails the swipe and scrolls the open list. Short of a third the card or row goes back. While the train plays, the folded bar's swipe takes the arrival's line ("All 8 links added"): the train ends there and the bar shows what else holds, or folds. That swipe has no Undo of its own: the batch's "Added all 8 links." toast already says it, and its Undo (of the batch) keeps its place.
 
-Dismissing remembers the keys of the items it held. The bar comes back only when an item appears whose key was not held at the swipe, and then it shows everything it holds, so the set empties: what you see is on the bar again until it leaves or you swipe again (a copied link shown again beside a new batch stays when that batch ends). An item that has been gone for 3 s (`ABSENCE_GRACE_MS`) is forgotten from that set, so the same thing coming back later counts as new; one back sooner (a failed read, Boost idle between two files) is the same thing and stays hidden. A failed queue read keeps the last good lists instead of emptying them. Keys:
+Each swipe gives a toast, "Message hidden.", with Undo for 5 s (`UNDO_BASE_MS`) that brings back only that message. No other notice replaces it in that time: one raised meanwhile (a batch ending right after the swipe) waits until it ends (`keep` in `showNotice`); the next swipe's toast takes its place, and its Undo is for that next message. A notice with an action that the toast replaces (the batch's "Added all 8 links." with its Undo) comes back after it with what is left of its time. The folded swipe goes by the words on screen, and can't start while the line cross-fades to a new lead. The key is read when the finger lifts, so a lead that took over during the fly-off is never the one hidden (and its words show at once); if the swipe hid nothing for good (something reviving came at that moment), the card goes back. A swipe that hides nothing new gives no toast, so Undo never does nothing. Whatever was hidden before, or came and went since, stays as it is now. A danger item (storage full, low space) and links being added are never hidden by a swipe: the first stops every download, the second holds the only Stop adding. When one of them leads, the folded bar can't be swiped; open it to swipe the others.
+
+The Transfers menu (⋮) shows **Show hidden messages (N)** while N messages on the bar are hidden; it brings every one back. A screen reader gets "Hide this message" on each open message's words, after which its focus goes to the bar's head, and "Hide the message on the bar" on the folded bar, which hides the lead; while the train plays it is "Hide "All 8 links added"", which ends the arrival.
+
+Dismissing remembers the keys of every item the bar held at the swipe, the ones a swipe leaves (storage, links being added) too. Only news brings back what it hid: storage running out, a new batch or a new copied link, whose key was not held at the swipe. Then the bar shows everything it holds, so the set empties: what you see is on the bar again until it leaves or you swipe again (a copied link shown again beside a new batch stays when that batch ends). A network or rule hold or Boost that comes after the swipe shows on its own, and what you hid stays hidden: they follow the phone's state, so they are not news. An item that has been gone from the bar for 10 s (`ABSENCE_GRACE_MS`) is forgotten from that set, so the same thing coming back later counts as new; one back sooner (a failed read, Boost idle between two files) is the same thing and stays hidden. A failed queue read keeps the last good lists instead of emptying them. Keys:
 
 | Item | Key |
 |---|---|
 | Adding | `adding:` + the queue's id (a new batch is new) |
 | Storage | `storage` |
-| Held by | `block:` + the block's tag |
+| Held by | `block:` + the block's tag; no internet and Wi-Fi only share `block:network` |
 | Boost | `boost` (one key for every Boost state, so a flip between boosting and waiting does not bring back what a swipe hid) |
 | Copied link | `clip:` + the link |
 
@@ -96,25 +116,28 @@ The set lives in memory for the app run (module state), so switching tabs does n
 
 A 2 dp rail runs along the bar's bottom edge while something is being added, filled in `download` with the adding progress.
 
-When a batch or playlist that the bar was showing as adding ends with everything in, the bar plays the arrival (about 1.6 s): the line becomes "All 8 links added" in `accentText` with a check, the rail fills with the accent, a small pixel maglev train (the brand's body, window band, nose, speed lines and rails from `components/brand/markPaths.ts`, drawn as 1 dp pixels, 19 dp tall) rides on the rail in the free lane right of the line's text: it comes in at the lane's left edge, clipped by a straight edge (not the card's round corner), glides right, docks just left of the chevron with one small overshoot, and four lime (`accent`) sparks pop up from its nose and fade. The check, the words and the chevron are never covered; a lane too short for the train shows none. Then the adding item goes; if nothing else holds, the bar folds away. The toast "Added all 8 links." comes at the same time. A batch that ended with problems has no train: its row stays.
+When a batch or playlist that the bar was showing as adding ends with everything in, the bar plays the arrival (about 1.6 s): the line becomes "All 8 links added" in `accentText` with a check, the rail fills with the accent, a small pixel maglev train (the brand's body, window band, nose, speed lines and rails from `components/brand/markPaths.ts`, drawn as 1 dp pixels, 19 dp tall) rides on the rail in the free lane right of the line's text: it comes in at the lane's left edge, clipped by a straight edge (not the card's round corner), glides right once and stops just left of the chevron, with no overshoot. The check, the words and the chevron are never covered; a lane too short for the train shows none. The adding item goes at once (an open bar never keeps "Adding 23 of 24" under the train); when the train ends, if nothing else holds, the bar folds away. A new batch that starts during the train shows on the bar as usual. The toast "Added all 8 links." comes at the same time. A batch that ended with problems has no train: its row stays.
 
 The arrival plays only while the bar is on screen and not dismissed, only on Transfers in front, and only when no other batch or playlist is still adding: "All 8 links added" and a full rail would stand over the other one's count. The toast still says it.
 
 ## Motion
 
-The owner approved this motion for the message bar; it is the one place springs are allowed, and each line carries a `// design-exception:` comment.
-
+Every move is one ease-out timing from the theme's tokens: no springs, no bounce, no slides and no stagger (DESIGN.md's rules hold here as everywhere).
 | What | How |
 |---|---|
-| Open, fold | Height and chevron on a spring (damping 18, stiffness 220): settles in about 450 ms with a small overshoot. The card fills the animated height, so its edge and the list move together, with no blank strip between them |
-| Items dropping in | Fade 150 ms and slide 6 dp down on the same spring, 40 ms apart |
-| Swipe | Follows the finger (Reanimated, gesture handler pan), tilts `dx / 60` degrees, fades to 30% at full width. Off while the train plays and when nothing on the bar can be hidden |
-| Fly off | 220 ms ease-out to 1.3 × width, then the bar's height collapses 220 ms ease-out and the list slides up |
-| Spring back | Spring to 0 |
-| Rail | Width animates 220 ms ease-out to each new value |
-| Train | The arrival lasts 1.6 s. Glides 760 ms ease-out to 3 dp past the dock, settles back 200 ms; moves land on whole device pixels. Sparks start as it reaches the dock: fully lit, rising 6–14 dp over 600 ms, fading over the last 45% |
+| Show | Height from 0 to the content in 220 ms; the words fade in over 150 ms. The card fills the animated height, so its edge and the list move together, with no blank strip between them |
+| Hide | The words fade out in 120 ms, then the height goes to 0 in 220 ms. The arrival ending and the last open message swiped away hide this way too |
+| A new lead | Cross-fade in place: out 120 ms, in 150 ms. The height doesn't change and nothing slides |
+| "+N" | Changes with no animation |
+| Open, fold | Open: the height grows in 220 ms and the items fade in together over 150 ms, landing with it; the card clips them while it grows. Fold: the items fade out in 120 ms, then the height goes to the folded line in 220 ms, and only then do they leave. The chevron turns in 180 ms |
+| Open bar | A new set moves the height once, to the size it settles at. Its height changes only when its set of items changes, never for words changing inside an item (Boost's live speed, a count). Words that wrap onto a new line would be cut off, so then it grows |
+| Swipe | Follows the finger (Reanimated, gesture handler pan) and fades to 30% at full width, with no tilt. Folded, the card moves; open, the one row. Off on the folded bar when its lead can't be hidden, and on rows that can't be |
+| Fly off | 220 ms ease-out to 1.3 × width. Folded: the card is back in place at once and the next lead fades in (150 ms), or the hide above when nothing is left. Open: the row leaves and the height follows the new set (220 ms) |
+| Go back | 220 ms ease-out to 0 |
+| Rail | Fades in or out in 150 ms; its width moves in 220 ms, at most once per poll |
+| Train | The arrival lasts 1.6 s. One plain 760 ms ease-out glide to the dock, where it stops; moves land on whole device pixels. The 760 ms is past `motion.duration.max` on purpose and says `// design-exception:` |
 
-With Android's **Remove animations** on (`useReduceMotion`, which also counts an animator duration scale of 0): no glide, no sparks, no spring and no bounce. Open and fold jump; a swipe past the third hides the bar at once; the arrival still shows, standing still: the line with its check and the full rail, with no train, for the same 1.6 s, then the bar folds. The swipe itself still follows the finger, because that is direct manipulation, not animation.
+With Android's **Remove animations** on (`useReduceMotion`, which also counts an animator duration scale of 0) none of it runs: the bar, a new lead, opening and folding all jump; a swipe past the third hides the message at once; the arrival still shows, standing still: the line with its check and the full rail, with no train, for the same 1.6 s, then the bar folds. The swipe itself still follows the finger, because that is direct manipulation, not animation.
 
 ## Notifications
 
@@ -163,4 +186,4 @@ The hash is `String.hashCode() and 0xFFFF` everywhere; the watch id is computed 
 
 ## The model
 
-[specs/message-bar](../../specs/message-bar/) checks the bar's rules with the poll, the swipe, Undo and the arrival interleaving: a new item always shows the bar, a dismissed bar stays away until something new comes (a thing that flickers out for a moment is not new), Undo brings back exactly what was hidden, storage full and links being added are never hidden, and the bar is never drawn with nothing in it.
+[specs/message-bar](../../specs/message-bar/) checks the bar's rules with the poll, the settle waits, the swipe, Undo and the arrival interleaving: a new item shows within its settle time, a message you swiped stays away until news comes (a thing that flickers out for a moment is not new, and a rule or Boost shows only itself), a swipe never takes another message with it, Undo brings back exactly that message, the menu brings back all, a swipe on the arrival ends the train, storage full and links being added are never hidden and never wait, and the bar is never drawn with nothing in it.

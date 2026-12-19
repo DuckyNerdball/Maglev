@@ -319,10 +319,15 @@ async function main() {
   check('siteHost: host only, lowercase, no userinfo, port, www or m', sh('https://User:pw@WWW.Example.com:8443/a/b?q=1') === 'example.com' && sh('http://m.youtube.com/watch?v=1') === 'youtube.com' && sh('https://www.www.x.org/') === 'www.x.org');
   check('siteHost: a trailing dot is dropped', sh('https://cdn.example.com./f') === 'cdn.example.com');
   check('siteHost: capped at 253 characters', sh('https://' + 'a'.repeat(300) + '.com/').length === 253);
-  check('siteHost: private and loopback addresses are never kept', ['http://10.1.2.3/', 'http://172.16.0.1/', 'http://172.31.9.9/', 'http://192.168.1.5:8080/f', 'http://127.0.0.1/', 'http://169.254.1.1/', 'http://[::1]/', 'http://[fc00::1]/', 'http://[fd12:3456::1]/', 'http://[fe80::1]/'].every((u) => sh(u) === null));
+  check('siteHost: private and loopback addresses are never kept', ['http://10.1.2.3/', 'http://172.16.0.1/', 'http://172.31.9.9/', 'http://192.168.1.5:8080/f', 'http://127.0.0.1/', 'http://127.1/', 'http://0177.0.0.1/', 'http://0x7f000001/', 'http://[::ffff:192.168.1.4]/', 'http://169.254.1.1/', 'http://[::1]/', 'http://[fc00::1]/', 'http://[fd12:3456::1]/', 'http://[fe80::1]/'].every((u) => sh(u) === null));
   check('siteHost: public addresses are kept', sh('http://8.8.8.8/x') === '8.8.8.8' && sh('http://172.32.0.1/') === '172.32.0.1' && sh('http://[2001:db8::1]:80/') === '2001:db8::1');
   check('siteHost: local names and names with no dot are never kept', ['http://nas.local/', 'http://box.lan/', 'http://x.home/', 'http://svc.internal/', 'http://a.localhost/', 'http://nas/', 'http://localhost:3000/'].every((u) => sh(u) === null));
   check('siteHost: no address, no host', sh('magnet:?xt=urn:btih:abc') === null && sh('') === null && sh(null) === null && sh('not a url') === null);
+
+  const Net = await import('../utils/ownNetwork.ts');
+  check('own network: every written form of a local host is one', ['127.0.0.1', '127.1', '127.9.9.9', '0177.0.0.1', '0x7f.0.0.1', '0x7f000001', '2130706433', '0', '10.0.0.2', '172.16.0.1', '172.31.255.255', '192.168.1.4', '169.254.169.254', '100.64.0.1', '224.0.0.1', 'localhost', 'localhost.', 'app.localhost', 'nas', 'nas.', 'nas.local', 'box.lan', 'x.home.arpa', 'svc.localdomain', '[::1]', '::1', '::', 'fd12:3456::1', '[fe80::1]', '[::ffff:192.168.1.4]'].every((h) => Net.isOwnNetworkHost(h) === true));
+  check('own network: a public host is not one', ['8.8.8.8', '1.1.1.1', '172.15.0.1', '172.32.0.1', '192.169.0.1', '11.0.0.1', '999.1.1.1', 'example.com', 'cdn.example.co.uk', '2001:db8::1', 'fe::1'].every((h) => Net.isOwnNetworkHost(h) === false));
+  check('own network: a written form of an address is still an address', Net.isIpAddressHost('1.2.3.4') && Net.isIpAddressHost('127.1') && Net.isIpAddressHost('::1') && !Net.isIpAddressHost('example.com'));
 
   check('statsTag: off attaches nothing', Tag.statsTag({ via: 'video', format: '1080p' }, false) === undefined);
   check('statsTag: long text and bad lengths are dropped', eq(Tag.statsTag({ via: 'video', format: 'x'.repeat(25), durationSec: 172801, batch: 'abcdef012345' }, true), { via: 'video', batch: 'abcdef012345' }) && eq(Tag.statsTag({ durationSec: 0 }, true), undefined) && Tag.statsTag({ durationSec: 90.4 }, true).durationSec === 90);
@@ -344,6 +349,12 @@ async function main() {
   check('derive: no tag falls back by what the snapshot says', derive('link', dsnap({ debridJobId: 'j' })).via === 'debrid' && derive('link', dsnap({ fromRead: true })).via === 'video' && derive('link', dsnap({ pageUrl: 'https://a.test/' })).via === 'browser' && derive('link', dsnap({})).via === 'link' && derive('torrent', { id: 'tt' }, true).via === 'torrent');
   check('derive: a shared magnet is share with no host', (() => { const x = derive('torrent', { id: 'tt', stats: { via: 'share' } }, true); return x.via === 'share' && x.host === null; })());
   check('derive: junk in the tag is ignored', (() => { const x = derive('link', dsnap({ stats: { via: 'nope', durationSec: 999999 } })); return x.via === 'link' && x.durationSecs === null; })());
+  const deriveWithBytes = (kind, snap, sessionBytes, tsn) => {
+    Der.rememberSnapshots(tsn ? [snap] : [], tsn ? undefined : [snap]);
+    return Der.deriveStats({ ...base, id: snap.id, kind, sessionBytes, urlDisplay: snap.urlDisplay ?? '' }, {});
+  };
+  check('derive: boostMobileBytes flows from DownloadSnapshot and Snapshot', deriveWithBytes('link', dsnap({ boostMobileBytes: 300 }), 1000).boostMobileBytes === 300 && deriveWithBytes('torrent', { id: 'tt', boostMobileBytes: 450 }, 1000, true).boostMobileBytes === 450);
+  check('derive: boostMobileBytes clamps to [0, sessionBytes] finite integer', deriveWithBytes('link', dsnap({ boostMobileBytes: 1500 }), 1000).boostMobileBytes === 1000 && deriveWithBytes('link', dsnap({ boostMobileBytes: 123.9 }), 1000).boostMobileBytes === 123 && deriveWithBytes('link', dsnap({ boostMobileBytes: -50 }), 1000).boostMobileBytes === 0 && deriveWithBytes('link', dsnap({ boostMobileBytes: Number.NaN }), 1000).boostMobileBytes === 0 && deriveWithBytes('link', dsnap({ boostMobileBytes: Number.POSITIVE_INFINITY }), 1000).boostMobileBytes === 0 && deriveWithBytes('torrent', { id: 'tt' }, 1000, true).boostMobileBytes === 0);
 
   // ---- blocker counter: view ids, private and off gates, blocked_since
   Blk.takeBlocked();
@@ -636,8 +647,28 @@ async function main() {
     check('slice month: tiles', cm.downloaded === 40 * 1048576 && cm.topPlace.via === 'debrid' && cm.blocker.blocked === 100 && cm.blocker.dataBytes === 100 * 24 * 1024 && Math.abs(cm.blocker.secs - 30) < 1e-9);
     const june = await st.slice({ kind: 'month', start: DN(2025, 6, 1), end: DN(2025, 6, 30) }, 0);
     check('slice of a folded month reads its parts and best', june.rows.length === 0 && june.monthly.length === 1 && june.best.biggest.value === 9 && june.parts.torrent[''].count === 1);
+    const cjZero = Sl.cardsOf(june, { today: T, tz: 0 });
+    check('folded month activeSecs: zero daily uses monthly', cjZero.activeSecs === 6 && cjZero.board.downloadingSecs === 6 && c.activeSecs === 19 && c.board.downloadingSecs === 19);
+    await st.addDaily('2025-06-10', { activeSecs: 3 });
+    await st.addDaily('2025-06-11', { activeSecs: 3 });
+    const juneEq = await st.slice({ kind: 'month', start: DN(2025, 6, 1), end: DN(2025, 6, 30) }, 0);
+    const cjEq = Sl.cardsOf(juneEq, { today: T, tz: 0 });
+    const allEq = await st.slice(Sl.allRange(T), 0);
+    const cEq = Sl.cardsOf(allEq, { today: T, tz: 0 });
+    check('folded month activeSecs: equal daily does not double-count', cjEq.activeSecs === 6 && cjEq.board.downloadingSecs === 6 && cEq.activeSecs === 19 && cEq.board.downloadingSecs === 19);
+    await st.addDaily('2025-06-12', { activeSecs: 4 });
+    const juneHi = await st.slice({ kind: 'month', start: DN(2025, 6, 1), end: DN(2025, 6, 30) }, 0);
+    const cjHi = Sl.cardsOf(juneHi, { today: T, tz: 0 });
+    const allHi = await st.slice(Sl.allRange(T), 0);
+    const cHi = Sl.cardsOf(allHi, { today: T, tz: 0 });
+    check('folded month activeSecs: higher daily wins', cjHi.activeSecs === 10 && cjHi.board.downloadingSecs === 10 && cHi.activeSecs === 23 && cHi.board.downloadingSecs === 23);
+    const tzRec = row('tz1', S(Date.UTC(2025, 6, 1, 0, 30)), { activeSecs: 5 });
+    const juneRange = { kind: 'month', start: DN(2025, 6, 1), end: DN(2025, 6, 30) };
+    check('folded month activeSecs: tz-shifted record adds to monthly before max', Ins.activeSecsOf([{ day: '2025-06-10', activeSecs: 8 }], [tzRec], juneRange, [{ month: '2025-06', activeSecs: 6 }], -120) === 11);
+    check('folded month activeSecs: non-finite/negative monthly clamps to 0', Ins.activeSecsOf([{ day: '2025-06-10', activeSecs: 4 }], [], juneRange, [{ month: '2025-06', activeSecs: Number.NaN }], 0) === 4 && Ins.activeSecsOf([], [], juneRange, [{ month: '2025-06', activeSecs: -5 }], 0) === 0);
     const week = await st.slice({ kind: 'week', start: DN(2025, 6, 9), end: DN(2025, 6, 15) }, 0);
-    check('a week inside a folded month has no parts', week.monthly.length === 0 && Object.keys(week.parts).length === 0);
+    const cw = Sl.cardsOf(week, { today: T, tz: 0 });
+    check('a week inside a folded month has no parts and keeps daily activeSecs', week.monthly.length === 0 && Object.keys(week.parts).length === 0 && cw.activeSecs === 10 && cw.board.downloadingSecs === 10);
     check('sites: debrid name tagged, torrents left out', Sl.topSites(all, 'count').every((x) => x.host !== '') && Sl.topSites(all, 'count').find((x) => x.host === 'Real-Debrid').debrid === true);
     check('saved: songs, albums, video time', c.saved.songs === 1 && c.saved.albums === 1 && c.saved.videoSecs === 1200);
     check('quality: 4K picked, mostly named', c.quality.picked4k === 1 && c.quality.mostlyVideo !== null && c.quality.audio[0].count === 1);
@@ -658,6 +689,56 @@ async function main() {
     const vy = Dl.vsPrevious([{ day: '2025-05-03', downloaded: 10 }, { day: '2026-02-01', downloaded: 30 }], { kind: 'year', start: DN(2026, 1, 1), end: DN(2026, 12, 31) }, DN(2026, 11, 10));
     check('vs year text', vy.dir === 'up' && /than 2025 so far$/.test(vy.text));
     check('vs hidden without a previous range', Dl.vsPrevious([{ day: '2026-11-03', downloaded: 5 }], { kind: 'month', start: DN(2026, 11, 1), end: DN(2026, 11, 30) }, T) === null);
+  }
+  {
+    // End-to-end recorder -> StatsStore -> slice/cards: boostMobileBytes flows from both snapshots, unhides Boost card + board row + boostFaster
+    const { s: st } = await mkS();
+    const DN = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / 86400000);
+    const T = DN(2026, 11, 28);
+    const origin = () => ({ category: null, source: null });
+    // Build 5 boosted link downloads (fast) + 5 non-boosted link downloads (slower) on the same host, plus 1 boosted torrent.
+    const dls = [];
+    const tors = [];
+    const startItems = [];
+    const finItems = [];
+    for (let k = 0; k < 5; k++) {
+      const idB = `boost_dl_${k}`;
+      const idN = `plain_dl_${k}`;
+      const tFin = at(2026, 11, 20 + k);
+      dls.push({ id: idB, urlDisplay: 'https://fast.example.org/file.bin', boostMobileBytes: 3 * 1048576, stats: { via: 'link' } });
+      dls.push({ id: idN, urlDisplay: 'https://fast.example.org/file.bin', boostMobileBytes: 0, stats: { via: 'link' } });
+      startItems.push({ id: idB, kind: 'link', name: `${idB}.bin`, fileName: `${idB}.bin`, urlDisplay: 'https://fast.example.org/file.bin', size: 10 * 1048576, activeSecs: 0, finishedAt: 0, sessionBytes: 0, uploaded: 0, bytesWifi: 0, bytesMobile: 0, addedAt: tFin - 10, downloading: true, errored: false });
+      startItems.push({ id: idN, kind: 'link', name: `${idN}.bin`, fileName: `${idN}.bin`, urlDisplay: 'https://fast.example.org/file.bin', size: 10 * 1048576, activeSecs: 0, finishedAt: 0, sessionBytes: 0, uploaded: 0, bytesWifi: 0, bytesMobile: 0, addedAt: tFin - 20, downloading: true, errored: false });
+      finItems.push({ id: idB, kind: 'link', name: `${idB}.bin`, fileName: `${idB}.bin`, urlDisplay: 'https://fast.example.org/file.bin', size: 10 * 1048576, activeSecs: 5, finishedAt: tFin, sessionBytes: 10 * 1048576, uploaded: 0, bytesWifi: 7 * 1048576, bytesMobile: 3 * 1048576, addedAt: tFin - 10, downloading: false, errored: false });
+      finItems.push({ id: idN, kind: 'link', name: `${idN}.bin`, fileName: `${idN}.bin`, urlDisplay: 'https://fast.example.org/file.bin', size: 10 * 1048576, activeSecs: 10, finishedAt: tFin, sessionBytes: 10 * 1048576, uploaded: 0, bytesWifi: 10 * 1048576, bytesMobile: 0, addedAt: tFin - 20, downloading: false, errored: false });
+    }
+    const torFin = at(2026, 11, 26);
+    tors.push({ id: 'boost_tor_0', boostMobileBytes: 2 * 1048576, stats: { via: 'torrent' } });
+    startItems.push({ id: 'boost_tor_0', kind: 'torrent', name: 'boosted.iso', fileName: 'boosted.iso', size: 8 * 1048576, activeSecs: 0, finishedAt: 0, sessionBytes: 0, uploaded: 0, bytesWifi: 0, bytesMobile: 0, addedAt: torFin - 10, downloading: true, errored: false });
+    finItems.push({ id: 'boost_tor_0', kind: 'torrent', name: 'boosted.iso', fileName: 'boosted.iso', size: 8 * 1048576, activeSecs: 4, finishedAt: torFin, sessionBytes: 8 * 1048576, uploaded: 0, bytesWifi: 6 * 1048576, bytesMobile: 2 * 1048576, addedAt: torFin - 10, downloading: false, errored: false });
+
+    Der.rememberSnapshots(tors, dls);
+    const p0 = Rec.planWrites(null, startItems, { origin });
+    const p1 = Rec.planWrites(p0.baseline, finItems, { origin });
+    check('recorder: finished rows carry boostMobileBytes from both torrent and download snapshots', p1.finished.length === 11 && p1.finished.find((r) => r.id === 'boost_dl_0')?.boostMobileBytes === 3 * 1048576 && p1.finished.find((r) => r.id === 'plain_dl_0')?.boostMobileBytes === 0 && p1.finished.find((r) => r.id === 'boost_tor_0')?.boostMobileBytes === 2 * 1048576);
+    await st.commitPlan({ gen: st.gen(), tz: 0, finished: p1.finished, days: [], baseline: p1.baseline });
+
+    const month = await st.slice({ kind: 'month', start: DN(2026, 11, 1), end: DN(2026, 11, 30) }, 0);
+    const cards = Sl.cardsOf(month, { today: T, tz: 0 });
+    check('boost card: unhides with accurate downloads, wifi, mobile totals and speedup ratio', cards.boost !== null && cards.boost.downloads === 6 && cards.boost.mobileBytes === 17 * 1048576 && cards.boost.wifiBytes === 41 * 1048576 && cards.boostFaster === 2);
+    check('departure board: boostMobile reflects persisted Boost mobile bytes', cards.board.boostMobile === 17 * 1048576);
+
+    // Folding into monthly parts preserves boost rollup
+    const foldedParts = Pt.partsOfRows(p1.finished, 0);
+    const boostPart = foldedParts.find((p) => p.dim === 'boost' && p.key === '');
+    check('partsOf: boost monthly part sums count, mobile bytes, and session bytes', boostPart && boostPart.count === 6 && boostPart.bytes === 17 * 1048576 && boostPart.secs === 58 * 1048576);
+
+    // Non-boosted store keeps boost card hidden and board.boostMobile at 0
+    const { s: plainStore } = await mkS();
+    await plainStore.recordFinished(row('nb1', at(2026, 11, 20), { bytesWifi: 0, bytesMobile: 5 * 1048576, sessionBytes: 5 * 1048576, boostMobileBytes: 0 }), 0);
+    const plainSlice = await plainStore.slice({ kind: 'month', start: DN(2026, 11, 1), end: DN(2026, 11, 30) }, 0);
+    const plainCards = Sl.cardsOf(plainSlice, { today: T, tz: 0 });
+    check('non-boosted cellular download keeps Boost card hidden and board.boostMobile 0', plainCards.boost === null && plainCards.boostFaster === null && plainCards.board.boostMobile === 0);
   }
 
   if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }

@@ -57,7 +57,7 @@ export default function AssistantTab() {
     return (
       <Screen title="ASSISTANT" edges={EDGES_NO_BOTTOM}>
         <ScrollView contentContainerStyle={styles.notice}>
-          <Text style={styles.lead}>Before you start</Text>
+          <Text style={styles.lead} accessibilityRole="header">Before you start</Text>
           {NOTICE.map((n) => (
             <View key={n.title} style={styles.point}>
               <PixelIcon name={n.icon} size={20} color={colors.accentText} />

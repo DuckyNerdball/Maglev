@@ -41,8 +41,11 @@ internal object M4aRoute {
 
     private const val NAME_TAKEN = "A file with that name appeared in the folder. Try again."
 
-    /** What goes into the tags: [cover] is a JPEG already sized for a tag (see [Mp3Converter.prepareCover]), empty for none. */
-    class Spec(val title: String, val artist: String, val album: String, val track: Int, val cover: ByteArray, val lyrics: String = "") {
+    /**
+     * What goes into the tags: [cover] is a JPEG already sized for a tag (see [Mp3Converter.prepareCover]), empty for none.
+     * [trackTotal] is the album's or playlist's size, 0 when unknown; it is written only with a [track].
+     */
+    class Spec(val title: String, val artist: String, val album: String, val track: Int, val cover: ByteArray, val lyrics: String = "", val trackTotal: Int = 0) {
         val isEmpty: Boolean get() = title.isBlank() && artist.isBlank() && album.isBlank() && track <= 0 && cover.isEmpty() && lyrics.isBlank()
     }
 
@@ -162,7 +165,7 @@ internal object M4aRoute {
     }
 
     private fun tag(src: File, dest: File, spec: Spec): Int =
-        NativeCore.nativeMp4Tag(src.path, dest.path, spec.title, spec.artist, spec.album, spec.track, spec.lyrics, spec.cover, true)
+        NativeCore.nativeMp4Tag(src.path, dest.path, spec.title, spec.artist, spec.album, spec.track, spec.trackTotal, spec.lyrics, spec.cover, true)
 
     /**
      * The downloaded file as it came, under its real name: a copy through `<name>.mux.tmp` and a rename, so the part stays

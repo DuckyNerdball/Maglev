@@ -47,7 +47,7 @@ function check(name, cond) {
   check('checkClipboard returns before reading when off', /checkClipboard = useCallback\(async \(\) => \{\s*\/\/ Off.*\n\s*if \(!getCatchCopiedLinks\(\)\) \{\s*setClipboardMagnet\(null\);\s*return;\s*\}\s*try \{\s*const content = await Clipboard/.test(ctx));
 
   const idx = read('app/(tabs)/index.tsx');
-  check('index routes through clipboardRoute', /router\.push\(clipboardRoute\(clipboardMagnet\)\)/.test(idx));
+  check('index routes through clipboardRoute', /openCopied\(clipboardMagnet\)/.test(idx) && /router\.push\(clipboardRoute\(link\)\)/.test(idx));
   check('Not now saves the text', /dismissClip\(clipboardMagnet\)/.test(idx));
   check('dismissed clip is not new', /isDismissedClip\(clipboardMagnet\)/.test(idx));
 

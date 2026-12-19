@@ -23,7 +23,7 @@ export function ProviderPicker({
       <Text style={s.label}>Provider</Text>
       <View style={s.chips}>
         {presets.map((p) => (
-          <Chip key={p.id} label={p.label} selected={p.id === value} onPress={() => onChange(p.id)} />
+          <Chip key={p.id} role="radio" label={p.label} selected={p.id === value} onPress={() => onChange(p.id)} />
         ))}
       </View>
       {current ? <Text style={s.caption}>{current.notes}</Text> : null}

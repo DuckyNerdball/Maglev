@@ -169,11 +169,15 @@ object PageFileName {
         "video/mp4" to "mp4", "video/webm" to "webm",
     )
 
-    /** A safe file name: no folders, no control characters, at most 120 characters. Blank when nothing is left. */
+    /** Characters that don't show: controls, zero-width ones and text direction marks. They can hide a file's real ending. */
+    private fun invisible(c: Char): Boolean = c.isISOControl() || c.code in 0x200B..0x200F || c.code in 0x202A..0x202E ||
+        c.code in 0x2060..0x2064 || c.code in 0x2066..0x2069 || c.code == 0xFEFF
+
+    /** A safe file name: no folders, nothing invisible, at most 120 characters. Blank when nothing is left. */
     fun clean(raw: String?): String {
         if (raw == null) return ""
         val base = raw.substringAfterLast('/').substringAfterLast('\\')
-        val kept = base.filter { it.code >= 32 && it.code != 127 && it !in "<>:\"|?*" }.trim().trim('.')
+        val kept = base.filter { !invisible(it) && it !in "<>:\"|?*" }.trim().trim('.')
         return if (kept.length > 120) kept.take(120).trim() else kept
     }
 
@@ -185,7 +189,7 @@ object PageFileName {
             if (v.isNotEmpty()) return v
         }
         Regex("filename\\s*=\\s*(\"([^\"]*)\"|[^;]+)", RegexOption.IGNORE_CASE).find(d)?.let {
-            val v = clean((it.groups[2]?.value ?: it.groupValues[1]).trim())
+            val v = clean(decodePlain((it.groups[2]?.value ?: it.groupValues[1]).trim()))
             if (v.isNotEmpty()) return v
         }
         return null
@@ -208,6 +212,16 @@ object PageFileName {
         return if (ext != null) "download.$ext" else "download"
     }
 
+    /** A plain filename with its %XX escapes decoded once. Kept as it is when it has no valid escape or is not UTF-8 after decoding. */
+    private fun decodePlain(s: String): String {
+        if ('%' !in s) return s
+        val decoded = pctDecode(s)
+        if (decoded == s) return s
+        // pctDecode is lenient: a bad byte sequence becomes the replacement character, which a real name never holds.
+        val bad = 0xFFFD.toChar()
+        return if (bad in decoded && bad !in s) s else decoded
+    }
+
     private fun pctDecode(s: String): String {
         val out = ByteArrayOutputStream()
         var i = 0
@@ -217,8 +231,10 @@ object PageFileName {
                 out.write(Character.digit(s[i + 1], 16) * 16 + Character.digit(s[i + 2], 16))
                 i += 3
             } else {
-                out.write(c.toString().toByteArray(Charsets.UTF_8))
-                i++
+                // A whole character at a time: half of an emoji's pair would be written as "?".
+                val ch = String(Character.toChars(s.codePointAt(i)))
+                out.write(ch.toByteArray(Charsets.UTF_8))
+                i += ch.length
             }
         }
         return String(out.toByteArray(), Charsets.UTF_8)

@@ -7,7 +7,7 @@ import { BrandMark } from '../components/onboarding/BrandMark';
 import { ProgressSquares } from '../components/onboarding/ProgressSquares';
 import { StepLayout } from '../components/onboarding/StepLayout';
 import { StepSlide } from '../components/onboarding/StepSlide';
-import { useMaglevEngine } from '../context/EngineContext';
+import { useEngineActions, useEngineState } from '../context/EngineContext';
 import { useSettings } from '../context/SettingsContext';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../constants/theme';
@@ -20,7 +20,7 @@ type StepId = 'welcome' | 'notifications' | 'folder' | 'background' | 'mobileDat
 
 const API_LEVEL = typeof Platform.Version === 'number' ? Platform.Version : parseInt(String(Platform.Version), 10) || 0;
 const NEEDS_NOTIFICATION_STEP = Platform.OS !== 'android' || API_LEVEL >= 33;
-const NEEDS_LEGACY_STORAGE = Platform.OS === 'android' && API_LEVEL <= 28;
+const NEEDS_LEGACY_STORAGE = Platform.OS === 'android' && API_LEVEL <= 29;
 const DEFAULT_FOLDER_LABEL = 'Download/Maglev';
 
 const STEPS: StepId[] = NEEDS_NOTIFICATION_STEP
@@ -41,14 +41,15 @@ export default function OnboardingScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { settings, updateSettings } = useSettings();
-  const { storageStatus, permissionStatus, refreshPermissions } = useMaglevEngine();
+  const { storageStatus, permissionStatus } = useEngineState();
+  const { refreshPermissions } = useEngineActions();
   const [index, setIndex] = useState(0);
   // Which way the last move went, so the next step slides in from the right side.
   const [direction, setDirection] = useState<1 | -1>(1);
   const [busy, setBusy] = useState(false);
   const [folderNote, setFolderNote] = useState<string | null>(null);
-  // Wi-Fi only is pre-selected. The setting changes only when the user taps Continue.
-  const [wifiOnly, setWifiOnly] = useState(true);
+  // Wi-Fi only starts off, like the setting. It changes only when the user taps Continue.
+  const [wifiOnly, setWifiOnly] = useState(false);
   const step = STEPS[index];
 
   // A first install never sees the new-feature sheet: remember the installed version.
@@ -145,7 +146,14 @@ export default function OnboardingScreen() {
   }, [next, refreshPermissions]);
 
   const folder = settings.downloadFolder;
-  const folderLabel = folder ? folder.displayName : storageStatus?.fallback ? 'App storage' : DEFAULT_FOLDER_LABEL;
+  // On Android 10 and older the public folder only works once storage access is allowed, which "Use this folder" asks
+  // for next. Until then the status reads app storage, but the folder this step is about to use is Download/Maglev.
+  const legacyAccessPending = NEEDS_LEGACY_STORAGE && permissionStatus?.legacyStorage !== 'granted';
+  const folderLabel = folder
+    ? folder.displayName
+    : storageStatus?.fallback && !legacyAccessPending
+      ? 'App storage'
+      : DEFAULT_FOLDER_LABEL;
 
   let content: React.ReactNode;
   if (step === 'welcome') {
@@ -229,7 +237,7 @@ export default function OnboardingScreen() {
         extra={
           <View style={styles.optionWrap}>
             <ListRow
-              title="Wi-Fi only (recommended)"
+              title="Wi-Fi only"
               subtitle="Downloads wait until you are on Wi-Fi"
               selected={wifiOnly}
               onPress={() => {

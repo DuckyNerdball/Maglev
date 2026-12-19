@@ -124,6 +124,8 @@ export interface TorrentTelemetry {
   bytesWifi?: number;
   /** The same on a metered link. */
   bytesMobile?: number;
+  /** Of `bytesMobile`: downloaded bytes fetched over mobile data by Boost. */
+  boostMobileBytes?: number;
   /** Seconds a torrent with metadata has waited with no peer and no byte, null otherwise. */
   stalledSecs?: number | null;
   /** Type folder segment chosen for this torrent, or null when unsorted. */
@@ -240,6 +242,7 @@ export type DebridCode =
 export type EngineErrorCode =
   | DebridCode
   | 'INVALID_SOURCE'
+  | 'FILE_UNREADABLE'
   | 'DUPLICATE'
   | 'METADATA_TIMEOUT'
   | 'CANCELLED'
@@ -317,6 +320,10 @@ export type EngineErrorCode =
   | 'COOKIES_FILE_JSON'
   | 'COOKIES_FILE_NOT_NETSCAPE'
   | 'COOKIES_FILE_EMPTY'
+  /** Reading a bookmarks ZIP (`readZipEntryText`). */
+  | 'ZIP_UNREADABLE'
+  | 'ZIP_ENTRY_NOT_FOUND'
+  | 'ZIP_ENTRY_TOO_BIG'
   /** The page has video, but none Maglev can save (TS decides this one). */
   | 'SITE_NO_FORMAT'
   /** The read failed while the yt-dlp that came with the app still runs: Update now. */
@@ -563,6 +570,8 @@ export interface Snapshot {
   bytesWifi?: number;
   /** The same on a metered link. */
   bytesMobile?: number;
+  /** Of `bytesMobile`: downloaded bytes fetched over mobile data by Boost. */
+  boostMobileBytes?: number;
   /** Type folder segment chosen for this torrent, or null when unsorted. */
   sortedInto?: string | null;
   /** True when Maglev fell back to the root download folder because the type folder wasn't writable. */
@@ -714,7 +723,7 @@ export interface NetworkState {
 }
 
 export type BoostState =
-  | 'off' | 'idle' | 'waiting' | 'unavailable' | 'boosting' | 'limit' | 'vpn' | 'roaming' | 'batterySaver'
+  | 'off' | 'idle' | 'waiting' | 'unavailable' | 'boosting' | 'mobileFailing' | 'limit' | 'vpn' | 'roaming' | 'batterySaver'
   | 'hot' | 'dataSaver' | 'proxy' | 'wifiOnly' | 'vpnOnly' | 'charging' | 'stopped';
 
 /** What Boost is doing now. `downloading`: something Boost may help is running on Wi-Fi or Ethernet. */
@@ -878,6 +887,12 @@ export interface DownloadSnapshot {
   segmentsActive: number;
   /** Of `segmentsActive`, the parts running on mobile data now (Boost). Absent means 0. */
   segmentsMobile?: number;
+  /**
+   * A `needs_link` download whose own link sent the file whole with nothing to prove the bytes held, saved whole (no
+   * stream, sign-in, cookie, secret query, debrid or video-site link): Start over (`retry`) drops them and downloads
+   * from 0 on that link. Only then does the engine take it. Absent means false.
+   */
+  unprovenWhole?: boolean;
   /** Boost did not use mobile data for this download (the site refused it, or it is skipped: debrid, signed-in, YouTube). Absent means false. */
   boostOff?: boolean;
   /** This download's own speed limit in bytes per second. 0 = no limit. Saved, so it survives a restart. */
@@ -890,7 +905,7 @@ export interface DownloadSnapshot {
   notice?: string | null;
   /** True while downloading but no bytes arrived for 30 s. Absent means false. */
   stalled?: boolean;
-  /** Set for a saved HLS or DASH stream. `size` is an estimate until it finishes. */
+  /** Set for a saved HLS or DASH stream, or a joined video+audio (`parts`) download. `size` is an estimate until it finishes. */
   stream?: DownloadStream | null;
   /** True while the video and audio parts of a stream are being joined, or audio is being extracted (state `verifying`). */
   muxNeeded?: boolean;
@@ -899,7 +914,7 @@ export interface DownloadSnapshot {
   /** A stream of one MPEG-TS track that the engine rewraps into the MP4 `<name>` once it is in. If that can't be done it finishes as a `.ts` instead, with no error. */
   remuxToMp4?: boolean;
   /** Set when the download's sound is converted after downloading: `mp3` (made again, `kbps` 0 is variable bit rate) or `opus` (the Opus sound rewrapped as it is, `kbps` 0). */
-  audioConvert?: { format: 'mp3' | 'opus' | 'm4a'; kbps: number; title: string; artist: string; coverPath: string; album?: string; track?: number; asIs?: boolean } | null;
+  audioConvert?: { format: 'mp3' | 'opus' | 'm4a'; kbps: number; title: string; artist: string; coverPath: string; album?: string; track?: number; trackTotal?: number; asIs?: boolean } | null;
   /** While `muxNeeded` and a sound conversion runs: how far it is, 0 to 1000 thousandths. `null` is unknown (show "Making MP3…" with no number); 1000 means the file is in place and the engine is taking it (show "Finishing"). */
   muxProgress?: number | null;
   /**
@@ -922,6 +937,8 @@ export interface DownloadSnapshot {
   bytesWifi?: number;
   /** The same on a metered link. */
   bytesMobile?: number;
+  /** Of `bytesMobile`: downloaded bytes fetched over mobile data by Boost. */
+  boostMobileBytes?: number;
   /** Type folder segment chosen for this download, or null when unsorted. */
   sortedInto?: string | null;
   /** True when Maglev fell back to the root download folder because the type folder wasn't writable. */
@@ -1057,7 +1074,7 @@ export interface AddDebridOptions {
 export type StreamKind = 'hls' | 'dash';
 
 export interface DownloadStream {
-  kind: StreamKind;
+  kind: StreamKind | 'parts';
   segmentsDone: number;
   segmentsTotal: number;
 }
@@ -1165,7 +1182,7 @@ export interface DownloadOptions {
   /** 1 to 12 chunks of a stream (or of a joined pair) fetched at once. Left out, the engine uses the Video stream chunks setting Kotlin was last given (6 before the first push). */
   streamChunks?: number;
   /**
-   * `refreshDownloadUrl` only: "Start over with this link" on a paused download. The old bytes are deleted and it
+   * `refreshDownloadUrl` only: "Start over with this link" on a paused download (a `needs_link` one refuses it). The old bytes are deleted and it
    * downloads from 0 on the new link, whatever file it points at.
    */
   restart?: boolean;
@@ -1188,9 +1205,11 @@ export interface DownloadOptions {
   /** Written into the MP3, Opus or M4A file as its title and artist (the song's artists, else the uploader), when not empty. */
   audioTitle?: string;
   audioArtist?: string;
-  /** Written into an M4A as its album and track number (1 to 65535), when given. */
+  /** Written into the MP3, Opus or M4A file as its album and track number (1 to 65535), when given. */
   audioAlbum?: string;
   audioTrack?: number;
+  /** How many songs the album or playlist holds, written with `audioTrack` ("3/12"). Dropped without a track or when smaller than it. */
+  audioTrackTotal?: number;
   /**
    * The site's own subtitle track (its language code) to try first as the song's lyrics, when the Lyrics setting is
    * on: one in the video's own language (`lyricsCaptionsOf`). Kotlin only; never sent to Rust.
@@ -1437,6 +1456,12 @@ export interface MaglevEngineApi {
   exportDebugLog(): Promise<EngineResult<{ uri: string }>>;
   /** Opens the system share sheet for a uri `exportDebugLog` returned. */
   shareDebugLog(uri: string): Promise<EngineResult>;
+  /**
+   * Reads one .html or .htm entry of a ZIP whose path contains `nameContains` (ignoring case), as UTF-8 text, for Safari's
+   * bookmarks export. `uri` is a file:// or content:// address. Errors: `ZIP_UNREADABLE`, `ZIP_ENTRY_NOT_FOUND`, `ZIP_ENTRY_TOO_BIG`.
+   * The mock engine answers `UNSUPPORTED`.
+   */
+  readZipEntryText(uri: string, nameContains: string, maxBytes: number): Promise<EngineResult<{ name: string; text: string }>>;
   /**
    * Applies the restart-required settings now: stops the session (resume data saved, link
    * downloads checkpointed), starts it again from the saved config, and puts transfers back as they were (a paused one
@@ -1914,6 +1939,9 @@ export interface VideoQueueRequest {
     kind?: 'photo' | 'video';
     /** The entry's place in the playlist as digits ("01"): its file is named "01 - Title". */
     number?: string;
+    /** The entry's place in the whole album or playlist (1-based) and the list's size: a song's track number in its tags. */
+    trackNumber?: number;
+    totalTracks?: number;
   }[];
 }
 
@@ -1962,6 +1990,9 @@ export interface VideoQueueEntry {
   kind?: 'photo' | 'video' | null | LinkEntryKind;
   /** The playlist position ("01") the file name starts with, when the queue numbers its files. */
   number?: string | null;
+  /** The entry's place in the album or playlist and the list's size, sent back on a Try again so a song keeps its track number. */
+  trackNumber?: number | null;
+  totalTracks?: number | null;
   result: VideoQueueEntryResult;
   /** The read's error code, set with `failed`. */
   code?: string | null;

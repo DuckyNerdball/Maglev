@@ -43,38 +43,47 @@ export function IconActionRow({ actions }: { actions: IconAction[] }) {
     itemWidth = Math.floor(inner / perRow);
   }
   const wrapped = wrapMode && perRow < actions.length;
+  const item = (a: IconAction) => {
+    const tint = a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accentText : colors.text;
+    return (
+      <PressableScale
+        key={a.key}
+        onPress={a.onPress}
+        onLongPress={a.onLongPress}
+        disabled={a.disabled}
+        accessibilityRole="button"
+        accessibilityLabel={a.label}
+        accessibilityState={{ disabled: !!a.disabled, selected: !!a.active }}
+        style={wrapped ? [styles.item, { width: itemWidth }] : [styles.item, styles.itemShare]}
+      >
+        <PixelIcon name={a.icon} size={24} color={tint} />
+        <Text style={[styles.label, { color: a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accentText : colors.textMuted }]} numberOfLines={2}>
+          {a.label}
+        </Text>
+      </PressableScale>
+    );
+  };
+  // Each line is its own row: with flexWrap the height of the second line was left out, and it drew over the rows below.
+  const lines = wrapped ? Array.from({ length: Math.ceil(actions.length / perRow) }, (_, i) => actions.slice(i * perRow, (i + 1) * perRow)) : [actions];
   return (
-    <View style={[styles.row, wrapped && styles.rowWrapped]} onLayout={fontScale > 1 ? (e) => setRowWidth(e.nativeEvent.layout.width) : undefined}>
-      {actions.map((a) => {
-        const tint = a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accent : colors.text;
-        return (
-          <PressableScale
-            key={a.key}
-            onPress={a.onPress}
-            onLongPress={a.onLongPress}
-            disabled={a.disabled}
-            accessibilityRole="button"
-            accessibilityLabel={a.label}
-            accessibilityState={{ disabled: !!a.disabled, selected: !!a.active }}
-            style={wrapped ? [styles.item, styles.itemWrapped, { width: itemWidth }] : styles.item}
-          >
-            <PixelIcon name={a.icon} size={24} color={tint} />
-            <Text style={[styles.label, { color: a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accent : colors.textMuted }]} numberOfLines={2}>
-              {a.label}
-            </Text>
-          </PressableScale>
-        );
-      })}
+    <View style={styles.block} onLayout={fontScale > 1 ? (e) => setRowWidth(e.nativeEvent.layout.width) : undefined}>
+      {lines.map((line) => (
+        <View key={line[0]?.key ?? 'empty'} style={[styles.row, wrapped && styles.rowWrapped]}>
+          {line.map(item)}
+        </View>
+      ))}
     </View>
   );
 }
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    row: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-start', paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
+    block: { gap: spacing.xs, paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
+    row: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-start' },
     // Items start at the top of the row so icons share one line even when one label wraps and its neighbour's does not.
-    rowWrapped: { flexWrap: 'wrap', justifyContent: 'center', rowGap: spacing.xs },
-    itemWrapped: { flexGrow: 0, flexShrink: 0 },
-    item: { flex: 1, minHeight: 48, minWidth: touch.min, alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+    rowWrapped: { justifyContent: 'center' },
+    // Only the one-line row shares its width. A wrapped item keeps its own width, and flex: 1 would set that width aside.
+    itemShare: { flex: 1 },
+    item: { minHeight: 48, minWidth: touch.min, alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
     label: { ...type.body, fontSize: type.size.xs, textAlign: 'center' },
   });

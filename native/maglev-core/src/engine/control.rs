@@ -364,7 +364,7 @@ impl MaglevEngine {
         let (id, hash) = Self::parse_id(id)?;
         self.reject_if_moving(&id)?;
         let h = self.find(hash).ok_or_else(EngineError::not_found)?;
-        self.run(DELETE_TIMEOUT, self.recheck_async(&id, hash, &h, None, user))??;
+        self.run(DELETE_TIMEOUT, self.recheck_async(&id, hash, &h, None, None, user))??;
         let _ = self.run(OP_TIMEOUT, self.tick_soon());
         Ok(())
     }
@@ -381,12 +381,13 @@ impl MaglevEngine {
         hash: Id20,
         h: &Handle20,
         folder: Option<String>,
+        only_files_override: Option<Vec<usize>>,
         asked: bool,
     ) -> Result<(), EngineError> {
         let bytes = h
             .with_metadata(|m| m.torrent_bytes.clone())
             .map_err(|_| EngineError::internal("This torrent has no info to check yet"))?;
-        let only_files = h.only_files();
+        let only_files = only_files_override.or_else(|| h.only_files());
         let picked = folder.is_some();
         let folder = folder.unwrap_or_else(|| h.output_folder().to_string_lossy().into_owned());
         // The add below sets every included file to the torrent's length before checking a piece, so a longer

@@ -12,8 +12,9 @@ export function useTabBarStyle(): ViewStyle {
   return useMemo(
     () => ({
       backgroundColor: colors.bg,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
+      // No top line: the navigator's default hairline is switched off. The design rules forbid shadow and elevation
+      // keys, so none is set and none can come back.
+      borderTopWidth: 0,
       height: TAB_BAR_HEIGHT + insets.bottom,
       paddingBottom: insets.bottom,
       paddingTop: 0,

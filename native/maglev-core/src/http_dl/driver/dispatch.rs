@@ -191,6 +191,24 @@ impl Downloads {
         inner.records.values().filter(|r| r.state == State::Downloading).count()
     }
 
+    /// Starts the probe or the transfer of one download in place of the task it has now. The caller holds the list's
+    /// lock, so the handle is stored before the new task can change anything. Neither waits here for the old task: the
+    /// new one does (`Live::turn`).
+    pub(super) fn start_task(self: &Arc<Self>, live: &mut Live, id: &str, probe: bool) {
+        let (me, id, turn) = (self.clone(), id.to_string(), live.turn.clone());
+        let jh = self.handle.spawn(async move {
+            let _turn = turn.lock().await;
+            if probe {
+                me.run_probe(id).await
+            } else {
+                me.transfer(id).await
+            }
+        });
+        if let Some(old) = live.task.replace(jh) {
+            old.abort();
+        }
+    }
+
     /// Runs the machine for one download and executes the effects that need the whole list.
     pub(super) fn dispatch(self: &Arc<Self>, id: &str, ev: Event) -> (State, Vec<Effect>) {
         self.dispatch_inner(id, ev, None, None)
@@ -266,12 +284,19 @@ impl Downloads {
                 });
             }
             State::NeedsLink => {
-                rec.error = Some(needs_link_info(rec.status, rec.needs_login, rec.link_login, rec.from_read));
+                rec.error = Some(needs_link_info(rec.status, rec.needs_login, rec.link_login, rec.from_read, rec.page_on_resume));
             }
             State::Downloading | State::Queued | State::Resolving | State::Verifying | State::Finished => {
                 rec.error = None;
+                rec.page_on_resume = false;
+                rec.unproven_whole = false;
             }
             _ => {}
+        }
+        // Whatever leaves the wait for a link (a pause, an error, a removal path) ends what the wait was about.
+        if before == State::NeedsLink && next != State::NeedsLink {
+            rec.page_on_resume = false;
+            rec.unproven_whole = false;
         }
         if next == State::Downloading && before != State::Downloading {
             live.bps = 0;
@@ -286,12 +311,9 @@ impl Downloads {
                 Effect::Probe => {
                     rec.status = None;
                     rec.error = None;
-                    let me = self.clone();
-                    let id2 = id.to_string();
-                    let jh = self.handle.spawn(async move { me.run_probe(id2).await });
-                    if let Some(old) = live.task.replace(jh) {
-                        old.abort();
-                    }
+                    rec.page_on_resume = false;
+                    rec.unproven_whole = false;
+                    self.start_task(live, id, true);
                 }
                 Effect::StartSegments => {
                     live.attempts = 0;
@@ -299,12 +321,7 @@ impl Downloads {
                     live.stalls = 0;
                     live.stalled = false;
                     rec.notice = None;
-                    let me = self.clone();
-                    let id2 = id.to_string();
-                    let jh = self.handle.spawn(async move { me.transfer(id2).await });
-                    if let Some(old) = live.task.replace(jh) {
-                        old.abort();
-                    }
+                    self.start_task(live, id, false);
                 }
                 Effect::CancelTasks => {
                     if let Some(t) = live.task.take() {

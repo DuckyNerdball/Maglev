@@ -2,12 +2,14 @@ import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { FreeSpace } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, radius, spacing, type } from '../../constants/theme';
-import { addTorrentFilterCopy, addTorrentSpaceCopy, spaceCheckCopy } from '../../constants/copy';
+import { ThemeColors, spacing, type } from '../../constants/theme';
+import { addTorrentSpaceCopy, folderViewCopy, spaceCheckCopy } from '../../constants/copy';
 import { formatBytes } from '../../constants/format';
 import type { AdmissionOutcome } from '../../utils/admission';
 import { overBytes, roomBytes, showLimitBar } from '../../utils/addSpace';
-import { PixelIcon } from '../PixelIcon';
+import type { TickState } from '../../utils/fileTree';
+import type { FileBrowser } from '../files/useFileBrowser';
+import { FilesBar } from '../files/FilesBar';
 import { Button } from '../ui';
 
 interface Props {
@@ -21,21 +23,23 @@ interface Props {
   pendingNeed: number;
   stagingFactor: number;
   free: FreeSpace | null;
-  /** Filter state: the match count shows only while the filter box has text. */
-  hasFileQuery: boolean;
-  matchCount: number;
-  allDisabled: boolean;
-  noneDisabled: boolean;
-  onAll: () => void;
-  onNone: () => void;
+  browser: FileBrowser<any>;
+  /** The box's state over what is visible, and what it does. */
+  boxState: TickState;
+  onBox: () => void;
   onBiggestFirst: () => void;
   /** Reads free space again now; offered while the pick doesn't fit. */
   onCheckAgain?: () => Promise<void>;
+  /** The file sizes are not known (a debrid list without them): the bar counts files instead of bytes. */
+  sizesKnown?: boolean;
+  /** Passed to the bar: scroll the list so the search field stays in view. */
+  onReveal?: (barY: number) => void;
 }
 
 /**
- * One card for the file selection: how many are ticked, All and None, and whether the pick fits on the phone.
- * A torrent that fits whole gets one quiet line. Only when the whole torrent would not fit does a bar appear.
+ * The summary card over the file list (the folder-view bar): how much is ticked, search and sort, and whether the pick
+ * fits on the phone. A torrent that fits whole gets one quiet line. Only when the whole torrent would not fit does a bar
+ * appear under it, with Biggest first and Check again.
  */
 export function SelectionCard({
   selectedCount,
@@ -46,18 +50,16 @@ export function SelectionCard({
   pendingNeed,
   stagingFactor,
   free,
-  hasFileQuery,
-  matchCount,
-  allDisabled,
-  noneDisabled,
-  onAll,
-  onNone,
+  browser,
+  boxState,
+  onBox,
   onBiggestFirst,
   onCheckAgain,
+  sizesKnown = true,
+  onReveal,
 }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const c = addTorrentFilterCopy;
   const t = addTorrentSpaceCopy;
   const staging = free?.mode === 'staging';
   const doesntFit = admission?.result === 'DoesntFit';
@@ -71,80 +73,60 @@ export function SelectionCard({
     else if (admission.result === 'Tight') verdict = { text: t.tight(formatBytes(admission.leftAfter), afterOthers), tone: 'warn' };
     else verdict = { text: t.fits(formatBytes(admission.leftAfter), afterOthers), tone: 'ok' };
   }
-  const toneColor = verdict?.tone === 'bad' ? colors.danger : verdict?.tone === 'warn' ? colors.warning : colors.textMuted;
+
+  const title = sizesKnown ? folderViewCopy.selectedOf(formatBytes(selectedBytes), formatBytes(totalBytes)) : t.selected(selectedCount, fileCount);
+  const subtitle = verdict ? verdict.text : sizesKnown ? folderViewCopy.filesOf(selectedCount, fileCount) : undefined;
 
   return (
-    <View style={styles.card}>
-      <View style={styles.selectRow}>
-        <View style={styles.summary}>
-          <Text style={styles.count}>{t.selected(selectedCount, fileCount)}</Text>
-          {hasFileQuery ? (
-            <Text style={styles.count}>
-              {matchCount} {matchCount === 1 ? c.match : c.matches}
-            </Text>
-          ) : null}
-        </View>
-        <View style={styles.actions}>
-          <Button
-            label="All"
-            variant="ghost"
-            disabled={allDisabled}
-            accessibilityLabel={hasFileQuery ? c.selectAllMatching : c.selectAll}
-            onPress={onAll}
+    <FilesBar
+      browser={browser}
+      boxState={boxState}
+      onBox={onBox}
+      title={title}
+      subtitle={subtitle}
+      subtitleTone={verdict?.tone === 'ok' ? 'muted' : verdict?.tone}
+      canSearch={fileCount > 1}
+      searchTestID="add-torrent-file-filter"
+      style={styles.bar}
+      onReveal={onReveal}
+    >
+      <View style={styles.tools}>
+        {admission && bar ? (
+          <LimitBar
+            colors={colors}
+            totalBytes={totalBytes}
+            selectedBytes={selectedBytes}
+            room={room}
+            label={t.barLabel(formatBytes(selectedBytes), formatBytes(room), doesntFit)}
+            left={t.picked(formatBytes(selectedBytes))}
+            right={t.roomFor(formatBytes(room))}
           />
-          <Button
-            label="None"
-            variant="ghost"
-            disabled={noneDisabled}
-            accessibilityLabel={hasFileQuery ? c.deselectAllMatching : c.deselectAll}
-            onPress={onNone}
-          />
-        </View>
-      </View>
+        ) : null}
 
-      {admission && bar ? (
-        <LimitBar
-          colors={colors}
-          totalBytes={totalBytes}
-          selectedBytes={selectedBytes}
-          room={room}
-          label={t.barLabel(formatBytes(selectedBytes), formatBytes(room), doesntFit)}
-          left={t.picked(formatBytes(selectedBytes))}
-          right={t.roomFor(formatBytes(room))}
-        />
-      ) : null}
-
-      {verdict ? (
-        <View style={styles.verdictRow}>
-          <View style={styles.verdict}>
-            <PixelIcon name={verdict.tone === 'ok' ? 'check' : 'warning'} size={20} color={verdict.tone === 'ok' ? colors.accentText : toneColor} />
-            <Text style={[styles.verdictText, { color: verdict.tone === 'ok' ? colors.textMuted : toneColor }]}>{verdict.text}</Text>
+        {doesntFit ? (
+          <View style={styles.verdictActions}>
+            {onCheckAgain ? <Button label={spaceCheckCopy.checkAgain} variant="ghost" onPress={() => void onCheckAgain()} /> : null}
+            <Button label={t.biggestFirst} variant="ghost" accessibilityLabel={t.biggestFirstHint} onPress={onBiggestFirst} />
           </View>
-          {doesntFit ? (
-            <View style={styles.verdictActions}>
-              {onCheckAgain ? <Button label={spaceCheckCopy.checkAgain} variant="ghost" onPress={() => void onCheckAgain()} /> : null}
-              <Button label={t.biggestFirst} variant="ghost" accessibilityLabel={t.biggestFirstHint} onPress={onBiggestFirst} />
-            </View>
-          ) : null}
-        </View>
-      ) : null}
+        ) : null}
 
-      {staging && free ? (
-        <View style={styles.staging}>
-          <View style={styles.stagingRow}>
-            <Text style={styles.stagingLabel}>{t.stagingMaglev}</Text>
-            <Text style={styles.stagingValue}>{t.stagingFree(formatBytes(free.freeBytes))}</Text>
-          </View>
-          {free.targetFreeBytes != null ? (
+        {staging && free ? (
+          <View style={styles.staging}>
             <View style={styles.stagingRow}>
-              <Text style={styles.stagingLabel}>{t.stagingTarget}</Text>
-              <Text style={styles.stagingValue}>{t.stagingFree(formatBytes(free.targetFreeBytes))}</Text>
+              <Text style={styles.stagingLabel}>{t.stagingMaglev}</Text>
+              <Text style={styles.stagingValue}>{t.stagingFree(formatBytes(free.freeBytes))}</Text>
             </View>
-          ) : null}
-          <Text style={styles.note}>{t.stagingNote}</Text>
-        </View>
-      ) : null}
-    </View>
+            {free.targetFreeBytes != null ? (
+              <View style={styles.stagingRow}>
+                <Text style={styles.stagingLabel}>{t.stagingTarget}</Text>
+                <Text style={styles.stagingValue}>{t.stagingFree(formatBytes(free.targetFreeBytes))}</Text>
+              </View>
+            ) : null}
+            <Text style={styles.note}>{t.stagingNote}</Text>
+          </View>
+        ) : null}
+      </View>
+    </FilesBar>
   );
 }
 
@@ -210,7 +192,7 @@ const makeBarStyles = (c: ThemeColors) =>
     fill: { position: 'absolute', left: 0, top: 0, bottom: 0 },
     pole: { position: 'absolute', top: -6, bottom: -4, width: 2, marginLeft: -1, backgroundColor: c.text },
     pennant: { position: 'absolute', left: 2, top: 0, width: 6, height: 6, backgroundColor: c.text },
-    labels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+    labels: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
     label: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     roomLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     glyphPole: { width: 8, height: 10, borderLeftWidth: 2, borderLeftColor: c.text },
@@ -219,25 +201,10 @@ const makeBarStyles = (c: ThemeColors) =>
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    card: {
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: radius.lg,
-      paddingLeft: spacing.lg,
-      paddingRight: spacing.sm,
-      paddingBottom: spacing.md,
-      gap: spacing.sm,
-    },
-    selectRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.sm },
-    summary: { flexShrink: 1, gap: spacing.xs, paddingTop: spacing.sm },
-    count: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    actions: { flexDirection: 'row' },
-    verdictRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.xs, paddingRight: spacing.sm },
-    verdict: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, minWidth: 160 },
+    bar: { marginBottom: spacing.sm },
+    tools: { gap: spacing.sm },
     verdictActions: { flexDirection: 'row', flexWrap: 'wrap' },
-    verdictText: { ...type.body, flex: 1, fontSize: type.size.md },
-    staging: { gap: spacing.xs, paddingRight: spacing.sm },
+    staging: { gap: spacing.xs },
     stagingRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
     stagingLabel: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     stagingValue: { ...type.mono, fontSize: type.size.sm, color: c.text },

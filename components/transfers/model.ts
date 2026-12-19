@@ -2,7 +2,7 @@ import type { DebridJob, DownloadSnapshot, TorrentTelemetry } from 'maglev-engin
 import type { SortKey, TransferSort } from '../../utils/prefs/transfers';
 import { formatBytes, formatCompactAmount, formatSpeed } from '../../constants/format.ts';
 import { resolvingLine } from '../detail/fileHealthMachine.ts';
-import { reasonFor, wifiOverrideAllowed, type BlockContext } from '../../utils/blocks/reasons.ts';
+import { displayHold, reasonFor, wifiOverrideAllowed, type BlockContext } from '../../utils/blocks/reasons.ts';
 import { COPY_FAILED_LEAD, downloadProgress } from '../../utils/downloadCopy.ts';
 import { doneLead } from '../../utils/stats/format.ts';
 import { existingFilesCopy, filesMissingCopy, sortByTypeCopy } from '../../constants/copy.ts';
@@ -408,7 +408,9 @@ export function torrentStatus(t: StatusRow, etaLabel: string, ctx: BlockContext 
       }
       // Storage full: the card's button ("Free up space") is the way out.
       if (t.pausedBy === 'storage_full') return held(pausedReason(t.pausedBy, ctx), 'danger');
-      return held(pausedReason(t.pausedBy, ctx), 'muted');
+      // A Wi-Fi hold with no network at all is an offline wait: the engine keeps the hold closed, only the row says why.
+      // Mobile data without working internet still shows the Wi-Fi block, and Wi-Fi only is then the real reason.
+      return held(pausedReason(displayHold(t.pausedBy, ctx.blocks), ctx), 'muted');
     case 'COMPLETED':
       return line(
         t.sortFallback ? sortByTypeCopy.transferRow.savedToRoot(opts.rootName || 'Maglev') : doneLead(t.activeSecs, t.finishedAt),
@@ -496,12 +498,19 @@ export function needsChoice(t: { pausedBy?: string | null; health?: string | nul
   return (!!t.health && tags.includes(t.health)) || (!!t.pausedBy && tags.includes(t.pausedBy));
 }
 
-/** The card's one button, or null when nothing can be done from the list. */
-export function torrentCardAction(
-  t: Pick<TorrentTelemetry, 'state' | 'pausedBy'> &
-    Partial<Pick<TorrentTelemetry, 'health' | 'takingOver' | 'allSkipped' | 'missingFiles' | 'finished' | 'downloadedBytes' | 'includedBytes' | 'totalSizeBytes'>>,
-  ctx: BlockContext = {},
-): TorrentCardAction | null {
+/**
+ * The card's one button, or null when nothing can be done from the list. `hasPlay` is true when the card already
+ * shows its Play button: Play opens the same file, so Open is not offered twice.
+ */
+export function torrentCardAction(t: CardActionInput, ctx: BlockContext = {}, hasPlay = false): TorrentCardAction | null {
+  const action = stateCardAction(t, ctx);
+  return hasPlay && action?.kind === 'open' ? null : action;
+}
+
+type CardActionInput = Pick<TorrentTelemetry, 'state' | 'pausedBy'> &
+  Partial<Pick<TorrentTelemetry, 'health' | 'takingOver' | 'allSkipped' | 'missingFiles' | 'finished' | 'downloadedBytes' | 'includedBytes' | 'totalSizeBytes' | 'copyFailed'>>;
+
+function stateCardAction(t: CardActionInput, ctx: BlockContext): TorrentCardAction | null {
   // Deleted files win over every state that reads as finished: the button opens the page, whose dialog offers to
   // download them again. A torrent stopped part way gets its usual button below.
   if (missingAfterFinish(t)) {
@@ -541,6 +550,13 @@ export function torrentCardAction(
       }
       return { icon: 'play', label: 'Resume', kind: 'resume' };
     }
+    // Finished and stopped seeding: the files are here, so the button opens them. Every case that holds the torrent
+    // (files to choose or fix, storage gone, a failed copy, nothing ticked) keeps no button, as before.
+    case 'COMPLETED':
+      if (t.allSkipped || t.copyFailed || needsChoice(t) || isHeldByFiles(t)) return null;
+      if (!isFinished({ ...t, downloadedBytes: t.downloadedBytes ?? 0, includedBytes: t.includedBytes ?? 0, totalSizeBytes: t.totalSizeBytes ?? 0 })) return null;
+      if (t.health === 'storage_unavailable' || t.pausedBy === 'storage_unavailable') return null;
+      return { icon: 'external', label: 'Open', kind: 'open' };
     case 'ERROR':
       return { icon: 'retry', label: 'Retry', kind: 'resume' };
     default:
@@ -819,7 +835,7 @@ export function debridStatus(
       const pct = t.size > 0 ? Math.min(99, Math.round(debridProgress(r) * 100)) : null;
       if (allPaused(r)) {
         const by = children.find((d) => d.state === 'paused')?.pausedBy;
-        return mk(by === 'offline' ? debridRowCopy.offline : reasonFor(by, ctx)?.short ?? debridRowCopy.paused, 'muted', t.downloaded > 0 ? pct : null, size, size ? 'size' : undefined);
+        return mk(by === 'offline' ? debridRowCopy.offline : reasonFor(displayHold(by, ctx.blocks), ctx)?.short ?? debridRowCopy.paused, 'muted', t.downloaded > 0 ? pct : null, size, size ? 'size' : undefined);
       }
       const hasEta = t.eta >= 0 && etaLabel !== '—';
       const lead = hasEta ? `${etaLabel} left` : 'Downloading';

@@ -360,7 +360,7 @@ fn opus_with_lyrics<R: Read, W: Write>(r: &mut R, w: &mut W, lyrics: &str) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ogg_opus::OggOpusWriter;
+    use crate::ogg_opus::{OggOpusWriter, SongTags};
 
     fn frame(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let mut f = id.to_vec();
@@ -454,7 +454,7 @@ mod tests {
         let mut jpeg = vec![0xFF, 0xD8, 0xFF];
         jpeg.resize(cover, 9);
         let pic: &[u8] = if cover == 0 { &[] } else { &jpeg };
-        let mut w = OggOpusWriter::new(Vec::new(), 0x5eed, &opus_head(), "Song", "Band", lyrics, pic, "image/jpeg").unwrap();
+        let mut w = OggOpusWriter::new(Vec::new(), 0x5eed, &opus_head(), &SongTags { title: "Song", artist: "Band", lyrics, ..Default::default() }, pic, "image/jpeg").unwrap();
         // TOC config 31 (CELT 20 ms), one frame.
         let packets: Vec<Vec<u8>> = (0..300).map(|i| [&[0xF8u8][..], &vec![i as u8; 40 + i % 200]].concat()).collect();
         for p in &packets {

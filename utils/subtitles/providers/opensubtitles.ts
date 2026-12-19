@@ -586,7 +586,7 @@ export function createOpenSubtitlesProvider(deps: CreateProviderDeps): SubtitleP
           headers: requestHeaders({ apiKey, token, userAgent: deps.userAgent }),
         });
       } catch (e) {
-        if (ctx.signal.aborted) throw new ProviderError('cancelled', 'Cancelled');
+        if (ctx.signal.aborted) throw new ProviderError('cancelled', 'Canceled');
         throw new ProviderError('network', e instanceof Error ? e.message : 'Network error');
       }
 
@@ -660,7 +660,7 @@ export function createOpenSubtitlesProvider(deps: CreateProviderDeps): SubtitleP
           body: JSON.stringify({ file_id: parsed.fileId }),
         });
       } catch (e) {
-        if (ctx.signal.aborted) throw new ProviderError('cancelled', 'Cancelled');
+        if (ctx.signal.aborted) throw new ProviderError('cancelled', 'Canceled');
         throw new ProviderError('network', e instanceof Error ? e.message : 'Network error');
       }
 

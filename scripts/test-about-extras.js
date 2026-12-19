@@ -27,7 +27,7 @@ const exists = (p) => fs.existsSync(path.join(root, p));
 
   const about = read('app/settings/about.tsx');
   const layout = read('app/_layout.tsx');
-  check('About has an Open-source licence row valued GPL-3.0', /Open-source licence/.test(about + read('constants/aboutCopy.ts')) && /GPL-3\.0/.test(about + read('constants/aboutCopy.ts')));
+  check('About has an Open-source license row valued GPL-3.0', /Open-source license/.test(about + read('constants/aboutCopy.ts')) && /GPL-3\.0/.test(about + read('constants/aboutCopy.ts')));
   check('licence row opens /settings/licenses', about.includes("/settings/licenses"));
   check('licences page exists and is registered', exists('app/settings/licenses.tsx') && layout.includes('name="settings/licenses"'));
   const page = exists('app/settings/licenses.tsx') ? read('app/settings/licenses.tsx') : '';

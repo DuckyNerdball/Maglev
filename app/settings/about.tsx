@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, type Href } from 'expo-router';
 import Constants from 'expo-constants';
@@ -6,7 +6,7 @@ import { maglevEngine } from 'maglev-engine';
 import { ThemeColors, spacing, touch, type } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
 import { Button, Dialog, ListRow, PressableScale } from '../../components/ui';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
 import { Wordmark } from '../../components/settings/Wordmark';
 import { MaglevMark } from '../../components/brand/MaglevMark';
@@ -49,7 +49,7 @@ export default function AboutSettings() {
 
   const openUpdates = () => router.push('/settings/updates');
 
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const [logWarning, setLogWarning] = useState(false);
   const [sharing, setSharing] = useState(false);
   const shareLog = async () => {
@@ -69,20 +69,19 @@ export default function AboutSettings() {
   };
 
   const [supportOpen, setSupportOpen] = useState(false);
-  const releaseCarousel = useRef<(() => void) | null>(null);
   const failedOpen = () => showNotice({ message: aboutExtrasCopy.openFailed });
   const openLink = (url: string) => void Linking.openURL(url).catch(failedOpen);
   const external = <PixelIcon name="external" size={16} color={colors.textFaint} />;
 
   return (
-    <SettingsPage title="About" onScrollBeginDrag={() => releaseCarousel.current?.()}>
+    <SettingsPage title="About">
       <Stack.Screen options={{ headerShown: false }} />
       <View style={s.brand}>
         <MaglevMark height={64} cruising tappable />
         <Wordmark />
         <Text style={s.tagline}>{aboutExtrasCopy.tagline}</Text>
       </View>
-      <AboutCarousel onSupport={() => setSupportOpen(true)} releaseRef={releaseCarousel} />
+      <AboutCarousel onSupport={() => setSupportOpen(true)} />
       <Card>
         <ListRow
           title={aboutExtrasCopy.support.row.title}
@@ -98,13 +97,13 @@ export default function AboutSettings() {
       </Card>
       <Section title={aboutExtrasCopy.sections.help}>
         <Card>
-          <ListRow title={updateCopy.report.title} subtitle={updateCopy.report.subtitle} icon="external" onPress={() => void openBugReport().catch(failedOpen)} />
           <ListRow
             title={aboutExtrasCopy.releaseNotes}
             value={appVersion}
             icon="clock"
             onPress={() => router.push('/settings/whats-new' as Href)}
           />
+          <ListRow title={updateCopy.report.title} subtitle={updateCopy.report.subtitle} icon="github" onPress={() => void openBugReport().catch(failedOpen)} />
           <ListRow
             title={aboutExtrasCopy.debugLog.title}
             subtitle={aboutExtrasCopy.debugLog.subtitle}
@@ -133,6 +132,15 @@ export default function AboutSettings() {
       </Section>
       <Section title={aboutExtrasCopy.sections.community}>
         <Card>
+          {extra.homepage ? (
+            <ListRow
+              title={aboutExtrasCopy.website.title}
+              icon="network"
+              accessory={external}
+              onPress={() => openLink(extra.homepage!)}
+              accessibilityHint={aboutExtrasCopy.website.hint}
+            />
+          ) : null}
           <ListRow
             title={aboutExtrasCopy.reddit.title}
             subtitle={aboutExtrasCopy.reddit.subtitle}
@@ -148,15 +156,6 @@ export default function AboutSettings() {
             onPress={() => openLink(REPO_URL)}
             accessibilityHint="Opens the Maglev source code on GitHub"
           />
-          {extra.homepage ? (
-            <ListRow
-              title={aboutExtrasCopy.website.title}
-              icon="network"
-              accessory={external}
-              onPress={() => openLink(extra.homepage!)}
-              accessibilityHint={aboutExtrasCopy.website.hint}
-            />
-          ) : null}
         </Card>
       </Section>
       <Section title={aboutExtrasCopy.sections.legal}>

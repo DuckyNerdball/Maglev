@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { maglevEngine } from 'maglev-engine';
 import { useSettings } from '../../context/SettingsContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { Banner } from '../ui';
 import { networkAdvancedCopy as copy } from '../../constants/copy';
 import { UNKNOWN_NETWORK_STATUS, readNetworkStatus, type NetworkStatus } from '../../utils/networkStatus';
@@ -10,7 +10,8 @@ import { UNKNOWN_NETWORK_STATUS, readNetworkStatus, type NetworkStatus } from '.
 /** The downloader's own word on the saved network settings, refreshed on focus and after each change. */
 export function useNetworkStatus() {
   const { settings } = useSettings();
-  const { restartRequired, restartEngine: restartWithSettings, showNotice } = useMaglevEngine();
+  const { restartRequired } = useEngineState();
+  const { restartEngine: restartWithSettings, showNotice } = useEngineActions();
   const [status, setStatus] = useState<NetworkStatus>(UNKNOWN_NETWORK_STATUS);
   const [busy, setBusy] = useState(false);
 
@@ -28,7 +29,7 @@ export function useNetworkStatus() {
     }, [refresh]),
   );
   // A change is applied a moment after it is saved, so ask again once it has settled.
-  const changeKey = JSON.stringify(settings.network);
+  const changeKey = JSON.stringify([settings.network, settings.bandwidth.maxConnectionsPerTorrent]);
   useEffect(() => {
     const t = setTimeout(() => void refresh(), 700);
     return () => clearTimeout(t);

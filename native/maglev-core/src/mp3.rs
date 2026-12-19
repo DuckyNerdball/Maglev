@@ -77,6 +77,12 @@ pub struct Mp3Spec {
     pub kbps: u32,
     pub title: String,
     pub artist: String,
+    /// The album, empty for none. Written as a `TALB` frame.
+    pub album: String,
+    /// The song's place on its album or in its playlist, 0 for none. Written as a `TRCK` frame, "3" or "3/12".
+    pub track: u32,
+    /// How many songs the album or playlist holds, 0 for unknown. Only written with a track.
+    pub track_total: u32,
     /// The song's words as plain text, empty for none. Written as a `USLT` frame.
     pub lyrics: String,
     /// A JPEG (or PNG) picture, empty for none.
@@ -178,13 +184,22 @@ fn cover_mime(cover: &[u8]) -> Option<&'static str> {
 }
 
 /// The whole ID3v2.3 tag, or nothing when there is nothing to say.
-fn id3v23(title: &str, artist: &str, lyrics: &str, cover: &[u8]) -> Vec<u8> {
+fn id3v23(spec: &Mp3Spec) -> Vec<u8> {
+    let (title, artist, album, lyrics, cover) = (&spec.title, &spec.artist, &spec.album, &spec.lyrics, &spec.cover);
     let mut frames = Vec::new();
     if !title.is_empty() {
         push_text_frame(&mut frames, b"TIT2", title);
     }
     if !artist.is_empty() {
         push_text_frame(&mut frames, b"TPE1", artist);
+    }
+    if !album.is_empty() {
+        push_text_frame(&mut frames, b"TALB", album);
+    }
+    if spec.track > 0 {
+        // ID3v2.3 TRCK is the place, optionally followed by "/" and the size of the set.
+        let trck = if spec.track_total > 0 { format!("{}/{}", spec.track, spec.track_total) } else { spec.track.to_string() };
+        push_text_frame(&mut frames, b"TRCK", &trck);
     }
     if !lyrics.is_empty() && lyrics.len() <= MAX_LYRICS_BYTES {
         push_lyrics_frame(&mut frames, lyrics);
@@ -216,7 +231,7 @@ impl Mp3Encoder {
         // `enc` from the moment it exists.
         let file = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| io_error(&e))?;
         let mut out = BufWriter::with_capacity(64 * 1024, file);
-        let tag = id3v23(&spec.title, &spec.artist, &spec.lyrics, &spec.cover);
+        let tag = id3v23(spec);
         out.write_all(&tag).map_err(|e| io_error(&e))?;
         // SAFETY: `lame_init` takes no input. The handle is closed exactly once, in `Drop`.
         let gfp = unsafe { lame::lame_init() };
@@ -369,6 +384,11 @@ mod tests {
         Mp3Spec { sample_rate: rate, channels, kbps, ..Default::default() }
     }
 
+    /// The tag for a title, an artist, lyrics and a cover alone.
+    fn tag_of(title: &str, artist: &str, lyrics: &str, cover: &[u8]) -> Vec<u8> {
+        id3v23(&Mp3Spec { title: title.into(), artist: artist.into(), lyrics: lyrics.into(), cover: cover.to_vec(), ..Default::default() })
+    }
+
     fn jpeg(len: usize) -> Vec<u8> {
         let mut v = vec![0xFF, 0xD8, 0xFF, 0xE0];
         v.resize(len, 0xAB);
@@ -456,7 +476,7 @@ mod tests {
     #[test]
     fn lyrics_go_into_a_uslt_frame_before_the_cover_and_too_long_lyrics_are_left_out() {
         let words = "Ünï line one\n二行目";
-        let tag = id3v23("T", "", words, &jpeg(10));
+        let tag = tag_of("T", "", words, &jpeg(10));
         let (frames, _) = read_tag(&[tag.as_slice(), &[0xFF, 0xFB]].concat());
         let ids: Vec<&str> = frames.iter().map(|f| f.0.as_str()).collect();
         assert_eq!(ids, ["TIT2", "USLT", "APIC"]);
@@ -468,7 +488,7 @@ mod tests {
         let units: Vec<u16> = uslt[10..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(String::from_utf16(&units).unwrap(), words);
         let long = "a".repeat(MAX_LYRICS_BYTES + 1);
-        let (frames, _) = read_tag(&[id3v23("T", "", &long, &[]).as_slice(), &[0xFF, 0xFB]].concat());
+        let (frames, _) = read_tag(&[tag_of("T", "", &long, &[]).as_slice(), &[0xFF, 0xFB]].concat());
         assert_eq!(frames.len(), 1, "only the title");
     }
 
@@ -563,15 +583,30 @@ mod tests {
     }
 
     #[test]
+    fn album_and_track_go_after_the_artist_and_the_total_needs_a_track() {
+        let sp = Mp3Spec { title: "Song".into(), artist: "Band".into(), album: "Récord".into(), track: 3, track_total: 12, ..Default::default() };
+        let (frames, _) = read_tag(&[id3v23(&sp).as_slice(), &[0xFF, 0xFB]].concat());
+        let ids: Vec<&str> = frames.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(ids, ["TIT2", "TPE1", "TALB", "TRCK"]);
+        assert_eq!(utf16(&frames[2].1), "Récord");
+        assert_eq!(utf16(&frames[3].1), "3/12");
+        let alone = Mp3Spec { track: 2, ..Default::default() };
+        let (frames, _) = read_tag(&[id3v23(&alone).as_slice(), &[0xFF, 0xFB]].concat());
+        assert_eq!(utf16(&frames[0].1), "2");
+        // A total without a track says nothing.
+        assert!(id3v23(&Mp3Spec { track_total: 9, ..Default::default() }).is_empty());
+    }
+
+    #[test]
     fn a_picture_that_is_not_jpeg_or_png_or_is_too_big_is_left_out() {
-        let tag = id3v23("t", "", "", &[1, 2, 3]);
+        let tag = tag_of("t", "", "", &[1, 2, 3]);
         assert_eq!(read_tag(&tag).0.len(), 1);
-        let tag = id3v23("t", "", "", &jpeg(MAX_COVER_BYTES + 1));
+        let tag = tag_of("t", "", "", &jpeg(MAX_COVER_BYTES + 1));
         assert_eq!(read_tag(&tag).0.len(), 1);
-        assert!(id3v23("", "", "", &[]).is_empty());
+        assert!(tag_of("", "", "", &[]).is_empty());
         let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
         png.resize(64, 0);
-        let tag = id3v23("", "", "", &png);
+        let tag = tag_of("", "", "", &png);
         let (frames, _) = read_tag(&tag);
         assert!(frames[0].1.starts_with(b"\0image/png\0"));
     }

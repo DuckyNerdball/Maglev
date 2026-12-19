@@ -7,7 +7,7 @@ End-to-end flows for the Android app (package `com.maglev`). Docs: https://docs.
 | `onboarding.yaml` | First launch (state cleared), every onboarding step, empty Transfers |
 | `add-and-resume.yaml` | Open a magnet (quick share card, Download), wait for progress, Home, kill, relaunch, still listed and downloading |
 | `pause-resume.yaml` | Pause and resume from the card |
-| `search-add.yaml` | Search "Sintel", one-tap add, shows in Transfers |
+| `search-add.yaml` | Search "Sintel", Add opens Add torrent, Start download, shows in Transfers |
 | `transfers-link-download.yaml` | Add a direct https link (Blender's Sintel trailer, CC BY), card exists, pause and resume if still running (it can finish in 1 s), remove and delete files |
 | `subtitles-name-field.yaml` | Download the Sintel trailer, open its Subtitles sheet, wait for a result row, one tap on the pencil opens the "Searching for" field, Back twice leaves the field and keeps the sheet (leaves the file in Transfers; the next flow clears it) |
 | `transfers-detail.yaml` | Open a torrent's detail screen: Files, Peers, Trackers, Pieces; open a file's sheet; back |
@@ -36,7 +36,7 @@ Conventions since 0.28:
 - In-app `Dialog` modals (such as the watch delete confirmation) use an explicit `testID` (e.g. `watch-delete-confirm`) when a button behind the modal shares the same label, rather than `android:id/button1`.
 - The `browser-*` flows depend on live third-party sites (`test-videos.co.uk`), so a failure or timeout there may be the external site rather than Maglev.
 
-Each flow removes its transfer with "Remove and delete files". Transfer cards are matched by `id: "transfer-card"` (never by a "percent" regex: the status bar battery also says percent). `subflows/` holds shared steps and is not run by `maestro test .maestro/`.
+Each flow removes its transfer with "Delete files". Transfer cards are matched by `id: "transfer-card"` (never by a "percent" regex: the status bar battery also says percent). `subflows/` holds shared steps and is not run by `maestro test .maestro/`.
 The content is the public Sintel torrent (Blender Foundation, CC BY). Flows wait for progress above 0, never for completion.
 
 ## Run locally
