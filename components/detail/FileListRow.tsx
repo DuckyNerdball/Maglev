@@ -107,7 +107,7 @@ function FileListRowBase({ file, label = file.path, selecting, selected, hasActi
       </View>
       {!skipped && !done && !missing ? (
         <View style={styles.bar}>
-          <ProgressBar progress={frac} tone={paused ? 'paused' : 'download'} accessibilityLabel={`${pct} percent`} />
+          <ProgressBar progress={frac} tone={paused ? 'paused' : 'download'} resetKey={`${file.index}:${file.path}`} accessibilityLabel={`${pct} percent`} />
         </View>
       ) : null}
     </PressableScale>
