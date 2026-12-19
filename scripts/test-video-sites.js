@@ -323,6 +323,9 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('the words come from the code, never from a message; an unknown code falls back', V.videoSiteErrorMessage('SITE_FAILED', { message: 'Custom' }) === M.SITE_FAILED && V.videoSiteErrorMessage('SITE_NEEDS_LOGIN', {}) === M.SITE_NEEDS_LOGIN && V.videoSiteErrorMessage('???') === M.SITE_FAILED && V.videoSiteErrorMessage(undefined) === M.SITE_FAILED && V.videoSiteErrorMessage('SIGN_IN_MISSING', { site: 'x.com', source: 'file' }) === 'The cookies file you imported has nothing for x.com.');
   check('the site is named where the code needs one', V.videoSiteErrorMessage('SITE_NEEDS_LOGIN', { site: 'youtube.com' }) === 'youtube.com only shows this video to people who are signed in.' && V.videoSiteErrorMessage('SITE_SIGN_IN_REFUSED', { site: 'vimeo.com' }) === "Your vimeo.com account can't watch this video. It may be for members only or private.");
   check('every sign-in code has copy and a Close or Open step', V.SIGN_IN_ERROR_CODES.every((c) => typeof M[c] === 'string' && ['open', 'close'].includes(V.videoSiteErrorAction(c).primary)));
+  // A site that keeps programs out with a check page (Bandcamp's "Client Challenge") answers a second read the same way:
+  // the card ends on Close with the browser second, never a Try again that can only fail again, and it's never blamed on an old reader.
+  check('a site blocking the reader ends on Close with the browser second, never Try again', V.videoSiteErrorAction('SITE_BLOCKS_READER').primary === 'close' && V.videoSiteErrorAction('SITE_BLOCKS_READER').secondary === 'browser' && /blocking Maglev's video reader/.test(M.SITE_BLOCKS_READER));
   check('no jargon in any message', Object.values(M).every((m) => !/yt-dlp|python|codec|format|extractor|ffmpeg/i.test(m)));
 
   // ---- wiring (source checks)
@@ -332,7 +335,15 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   // SITE_NO_FORMAT comes from TS; READ_TIMEOUT from the card and its job, which kill a read at the hard limit.
   // The sign-in codes live in videosites/signin/ (SignInCodes) and VideoSites.classify, so the whole folder is searched.
   for (const code of Object.keys(M).filter((c) => c !== 'SITE_NO_FORMAT' && c !== 'READ_TIMEOUT')) check(`kotlin has ${code}`, ktAll.includes(`"${code}"`) || ktAll.includes(`= "${code}"`));
-  for (const code of ['SITE_NOT_SUPPORTED', 'SITE_NO_VIDEO', 'SITE_FAILED', 'VIDEO_SITES_UNAVAILABLE', 'SITE_STREAM_ONLY', 'SITE_PROTECTED', 'SITE_UNAVAILABLE', 'SITE_UPCOMING', 'STREAM_LIVE', 'PLAYLIST_EMPTY', 'SITE_SNAPCHAT_DOWN', 'SITE_SNAPCHAT_STORY']) {
+  {
+    // yt-dlp's words when a check page keeps it out: posing as a browser it can't do, Bandcamp's challenge page, Cloudflare's.
+    const cls = kt.slice(kt.indexOf('fun classify('), kt.indexOf('private val ACCOUNT_HINTS'));
+    const hints = (kt.match(/BLOCKS_READER_HINTS = listOf\(([^)]*)\)/) || [])[1] || '';
+    check('kotlin reads a check page that keeps the reader out as SITE_BLOCKS_READER, before the login and unavailable words',
+      ['"impersonat"', '"client challenge"', '"anti-bot challenge"'].every((h) => hints.includes(h)) &&
+      cls.includes('BLOCKS_READER_HINTS.any') && cls.indexOf('BLOCKS_READER_HINTS.any') < cls.indexOf('UNAVAILABLE_HINTS.any') && cls.indexOf('BLOCKS_READER_HINTS.any') < cls.indexOf('LOGIN_HINTS.any'), hints);
+  }
+  for (const code of ['SITE_NOT_SUPPORTED', 'SITE_NO_VIDEO', 'SITE_FAILED', 'VIDEO_SITES_UNAVAILABLE', 'SITE_STREAM_ONLY', 'SITE_PROTECTED', 'SITE_UNAVAILABLE', 'SITE_UPCOMING', 'STREAM_LIVE', 'PLAYLIST_EMPTY', 'SITE_SNAPCHAT_DOWN', 'SITE_SNAPCHAT_STORY', 'SITE_BLOCKS_READER']) {
     check(`kotlin message for ${code} matches the app copy`, kt.includes(JSON.stringify(M[code]).slice(1, -1)));
   }
   // The card's and the notification's body is QuickShareText.errorBody. Every code's TS body is in it (a code that names the

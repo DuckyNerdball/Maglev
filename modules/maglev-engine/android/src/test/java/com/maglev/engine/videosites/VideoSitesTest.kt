@@ -97,6 +97,15 @@ class VideoSitesTest {
         assertEquals(VideoSites.NEEDS_LOGIN, VideoSites.classify("rate-limit reached or login required").code)
     }
 
+    @Test fun siteBlockingTheReader() {
+        val bandcamp = "ERROR: [Bandcamp] explore-be-curious: The extractor is attempting impersonation, but no impersonate target is available. See  https://github.com/yt-dlp/yt-dlp#impersonation  for information on installing the required dependencies"
+        assertEquals(VideoSites.BLOCKS_READER, VideoSites.classify(bandcamp).code)
+        assertEquals(VideoSites.BLOCKS_READER, VideoSites.classify("ERROR: [Bandcamp] x: Got client challenge webpage response with chrome").code)
+        assertEquals(VideoSites.BLOCKS_READER, VideoSites.classify("ERROR: [generic] x: Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with --extractor-args generic:impersonate").code)
+        // A warning about impersonation says nothing about this read's error.
+        assertEquals(VideoSites.FAILED, VideoSites.classify("WARNING: The extractor is attempting impersonation\nERROR: HTTP Error 500").code)
+    }
+
     @Test fun anythingElseFails() {
         assertEquals(VideoSites.FAILED, VideoSites.classify("HTTP Error 500").code)
         assertEquals(VideoSites.FAILED, VideoSites.classify(null).code)

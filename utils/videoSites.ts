@@ -295,7 +295,7 @@ export type VideoSiteErrorCode =
   | 'PLAYLIST_EMPTY' | 'READ_TIMEOUT' | 'LAN_ADDRESS' | 'SITE_SNAPCHAT_DOWN' | 'SITE_SNAPCHAT_STORY'
   | 'SITE_SIGN_IN_REFUSED' | 'SITE_BLOCKED_WITH_SIGN_IN' | 'SITE_RATE_LIMITED' | 'SIGN_IN_PRIVATE'
   | 'SIGN_IN_BROWSER_UNSUPPORTED' | 'SIGN_IN_MISSING' | 'SIGN_IN_FILE_UNREADABLE' | 'SIGN_IN_UNAVAILABLE' | 'NETWORK'
-  | 'SITE_JS_ENGINE_FAILED';
+  | 'SITE_JS_ENGINE_FAILED' | 'SITE_BLOCKS_READER';
 
 /** The codes that mean "your account": the error block, the card and the notification take their rules from this list. */
 export const SIGN_IN_ERROR_CODES: readonly VideoSiteErrorCode[] = [
@@ -354,6 +354,8 @@ export const VIDEO_SITE_MESSAGES: Record<VideoSiteErrorCode, string> = {
   NETWORK: 'Connect to the internet, then try again.',
   /** YouTube needs the JavaScript engine the app ships, and it doesn't run on this phone: a newer reader can't help. */
   SITE_JS_ENGINE_FAILED: "YouTube needs a part of Maglev that doesn't run on this phone. Reinstalling Maglev may fix it.",
+  /** The site sent a check page that keeps programs out. Reading again gets the same page, so there is no Try again. */
+  SITE_BLOCKS_READER: "This site is blocking Maglev's video reader right now. Try again later, or open it in Maglev's browser.",
 };
 
 /** The read failed because video support still runs the copy that came with the app: offer Update now. */
@@ -400,6 +402,7 @@ export function videoSiteErrorAction(code: string | undefined): { primary: Video
       return { primary: 'close', secondary: null };
     case 'STREAM_LIVE':
     case 'SITE_JS_ENGINE_FAILED':
+    case 'SITE_BLOCKS_READER':
       return { primary: 'close', secondary: 'browser' };
     case 'VIDEO_SITES_OUTDATED':
       return { primary: 'update', secondary: 'close' };
