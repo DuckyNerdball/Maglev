@@ -2502,6 +2502,8 @@ export const queueCopy = {
   addToQueue: 'Add to queue',
   added: 'Added to queue',
   view: 'View',
+  /** The row's own status line, the same words as the group header above it. */
+  rowStatus: 'Not started',
   groupTitle: (n: number) => `Not started · ${n}`,
   startAll: 'Start all',
   startAllLabel: (n: number) => (n === 1 ? 'Start the 1 download that has not started' : `Start all ${n} downloads that have not started`),

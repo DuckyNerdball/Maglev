@@ -11,7 +11,7 @@ import { useBrowserPrefs } from '../../utils/prefs/browser';
 import { PixelIcon, PixelIconName } from '../PixelIcon';
 import { Button, Chip, EmptyBlock, PressableScale, Sheet } from '../ui';
 import { useFoundSize } from './useFoundSize';
-import { stripSiteSuffix } from './defaultName';
+import { preferredFoundFileName, stripSiteSuffix } from './defaultName';
 import { BATCH_CAP, allSelected, canSelect, selectAllIds, toggleSelected } from './foundBatch';
 import { FILTER_LABEL, chosenFilter, countByKind, defaultFilter, effectiveFilter, foundDetail, foundSizeLabel, isInstaller, pageKeyOf, sortFound, sourceLabel, splitSmall, streamHostLabel, visibleFilters, type FoundFilter } from './foundFilter';
 import { matchTransfers } from './foundTransfers';
@@ -68,7 +68,13 @@ function Row({
   const detail = foundDetail({ ...item, height: item.height ?? probed.height });
   const sizeText = foundSizeLabel(probed);
   // A page's title ends with its site ("Me at the zoo - YouTube"); the row's line already names the site, so the name drops it once.
-  const shownName = item.stream ? stripSiteSuffix(item.name, item.pageUrl) : item.name;
+  // A file with no real name of its own (`videoplayback`) shows the page-title name the download sheet and Transfers give it.
+  const [{ nameFilesAfterPage }] = useBrowserPrefs();
+  const shownName = item.stream
+    ? stripSiteSuffix(item.name, item.pageUrl)
+    : nameFilesAfterPage
+      ? preferredFoundFileName({ pageTitle: item.pageTitle, itemName: item.name, pageUrl: item.pageUrl, mime: item.mime, video: item.kind === 'video', titleFirst: true }) || item.name
+      : item.name;
   const meta = [sizeText, detail, streamHostLabel({ ...item, height: item.height ?? probed.height }), sourceLabel(item, shownName)].filter(Boolean).join(' · ');
   return (
     <View style={styles.rowWrap}>
@@ -77,7 +83,7 @@ function Row({
         onLongPress={onLongPress}
         disabled={unavailable}
         accessibilityRole="button"
-        accessibilityLabel={`${item.name}, ${meta}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
+        accessibilityLabel={`${shownName}, ${meta}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
         accessibilityHint={selecting ? undefined : 'Long-press to select several files'}
         accessibilityState={selecting ? (unavailable ? { disabled: true } : { checked }) : undefined}
         style={[styles.row, unavailable && styles.rowUnavailable]}

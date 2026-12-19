@@ -5,7 +5,7 @@ import { resolvingLine } from '../detail/fileHealthMachine.ts';
 import { displayHold, reasonFor, wifiOverrideAllowed, type BlockContext } from '../../utils/blocks/reasons.ts';
 import { COPY_FAILED_LEAD, downloadProgress } from '../../utils/downloadCopy.ts';
 import { doneLead } from '../../utils/stats/format.ts';
-import { existingFilesCopy, filesMissingCopy, sortByTypeCopy } from '../../constants/copy.ts';
+import { existingFilesCopy, filesMissingCopy, queueCopy, sortByTypeCopy } from '../../constants/copy.ts';
 import { QUIET_MS } from './flowClock.ts';
 import { actionsFor } from '../detail/errorActions.ts';
 import { ERROR_ACTION_KIND, debridActionLabel, debridDetailCopy, debridErrorCopy, debridRowCopy, type DebridRowActionKind } from '../../utils/debridCopy.ts';
@@ -228,7 +228,7 @@ type StatusRow = Pick<
   TorrentTelemetry,
   | 'state' | 'pausedBy' | 'error' | 'downloadSpeedBytes' | 'uploadSpeedBytes' | 'downloadedBytes' | 'totalSizeBytes'
   | 'includedBytes' | 'progressPercent' | 'etaSeconds' | 'moveProgress' | 'resolvingSecs' | 'peersTotal'
-> & Partial<Pick<TorrentTelemetry, 'activeSecs' | 'finishedAt' | 'finished' | 'health' | 'sortFallback' | 'copyFailed' | 'peersConnected' | 'readyFiles' | 'allSkipped' | 'missingFiles'>> & { lastKnown?: boolean };
+> & Partial<Pick<TorrentTelemetry, 'activeSecs' | 'finishedAt' | 'finished' | 'health' | 'sortFallback' | 'copyFailed' | 'peersConnected' | 'readyFiles' | 'allSkipped' | 'missingFiles' | 'notStarted'>> & { lastKnown?: boolean };
 
 /** What the torrent is working toward: the files the user kept, or everything when none were deselected. */
 function targetBytes(t: Pick<TorrentTelemetry, 'includedBytes' | 'totalSizeBytes'>): number {
@@ -406,6 +406,8 @@ export function torrentStatus(t: StatusRow, etaLabel: string, ctx: BlockContext 
         const fileTag = t.health === 'files_changed' || t.health === 'files_foreign' || t.health === 'files_mismatch' ? t.health : null;
         return line(`Done · ${pausedReason(fileTag ?? t.pausedBy, ctx)}`, 'muted', null, total, 'size');
       }
+      // Added with Add to queue and never started: the row says what the header above it says. A real pause is untouched.
+      if (t.notStarted && (!t.pausedBy || t.pausedBy === 'user')) return held(queueCopy.rowStatus, 'muted');
       // Storage full: the card's button ("Free up space") is the way out.
       if (t.pausedBy === 'storage_full') return held(pausedReason(t.pausedBy, ctx), 'danger');
       // A Wi-Fi hold with no network at all is an offline wait: the engine keeps the hold closed, only the row says why.

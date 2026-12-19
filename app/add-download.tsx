@@ -87,6 +87,8 @@ export default function AddDownloadScreen() {
   const shareHere = () => isShareOpen({ url: params.url, from: params.from }) && [(params.url ?? '').trim(), normalizeIncoming((params.url ?? '').trim())].includes(urlRef.current);
 
   const [text, setText] = useState('');
+  // After a failed read the old link is selected, so typing replaces it. One tap in the field still places the cursor to fix a typo.
+  const [selectAllOnFocus, setSelectAllOnFocus] = useState(false);
   const [phase, setPhase] = useState<Phase>('input');
   const [message, setMessage] = useState<string | null>(null);
   const [errorView, setErrorView] = useState<ReturnType<typeof probeErrorView> | null>(null);
@@ -510,6 +512,11 @@ export default function AddDownloadScreen() {
     setPhase('input');
   };
 
+  const backToInput = () => {
+    setSelectAllOnFocus(true);
+    setPhase('input');
+  };
+
   const handlePaste = async () => {
     haptic('tap');
     let clip = '';
@@ -759,7 +766,7 @@ export default function AddDownloadScreen() {
           title={empty.addDownload.deviceOnNetwork.title}
           body={errorView.body}
           primary={{ label: 'Allow this device', onPress: () => void submit(urlRef.current, true) }}
-          secondary={{ label: 'Back', onPress: () => setPhase('input') }}
+          secondary={{ label: 'Back', onPress: backToInput }}
         />
       </Screen>
     );
@@ -788,7 +795,7 @@ export default function AddDownloadScreen() {
           title={empty.addDownload.badLink.title}
           body={errorView?.body}
           primary={{ label: videoSitesCopy.add.updateNow, onPress: () => void updateReaderAndRetry() }}
-          secondary={{ label: 'Back', onPress: () => setPhase('input') }}
+          secondary={{ label: 'Back', onPress: backToInput }}
         />
       </Screen>
     );
@@ -801,7 +808,7 @@ export default function AddDownloadScreen() {
           error
           title={empty.addDownload.badLink.title}
           body={errorView?.body}
-          primary={{ label: 'Back', onPress: () => setPhase('input') }}
+          primary={{ label: 'Back', onPress: backToInput }}
           secondary={
             videoSiteErrorAction(siteCode ?? undefined).secondary === 'browser'
               ? { label: "Open in Maglev's browser", onPress: () => openBrowser(router, { url: urlRef.current }, 'replace') }
@@ -831,7 +838,7 @@ export default function AddDownloadScreen() {
               ? { label: 'Paste another link', onPress: () => { setText(''); void handlePaste(); } }
               : siteCode && videoSiteErrorAction(siteCode).secondary === 'browser'
                 ? { label: "Open in Maglev's browser", onPress: () => openBrowser(router, { url: urlRef.current }, 'replace') }
-                : { label: 'Back', onPress: () => setPhase('input') }
+                : { label: 'Back', onPress: backToInput }
           }
         />
       </Screen>
@@ -1012,6 +1019,9 @@ export default function AddDownloadScreen() {
         mono
         multiline
         minLines={3}
+        autoFocus={selectAllOnFocus}
+        selectTextOnFocus={selectAllOnFocus}
+        onFocus={() => setSelectAllOnFocus(false)}
         returnKeyType="go"
         onSubmitEditing={() => canSubmit && void submit(text)}
         error={message ?? undefined}
