@@ -38,6 +38,19 @@ android {
         }
     }
 
+    // Same settings as plugins/withNewApiLint.js gives the app: a call newer than minSdk 24 with no SDK_INT guard
+    // fails CI (:maglev-engine:lintRelease), and nothing else is checked.
+    lint {
+        checkOnly "NewApi", "InlinedApi"
+        fatal "NewApi", "InlinedApi"
+        abortOnError true
+        checkDependencies false
+        textReport true
+        textOutput file("stdout")
+        htmlReport true
+        xmlReport false
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
