@@ -956,6 +956,12 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
       /synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return@synchronized null/.test(fnBody(queueSrc, 'internal fun commitWithStore(')) &&
       /claimWithStore\(VideoWork\.store, VideoWork\.dirOf\(c\), addLock/.test(fnBody(queueSrc, 'private fun claim(')) &&
       /synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return false/.test(fnBody(queueSrc, 'internal fun claimWithStore(')));
+    // Adding the same playlist again once made "(1)" copies: the look-up in Transfers before `adding` ran for a batch only.
+    const runVideoSrc = fnBody(queueSrc, 'private fun runVideo(');
+    check('queue: a playlist video already in Transfers (same page, same kind) is "Already in Maglev", never added again',
+      /val marked = claim\(\s*c,\s*qid,\s*eid,\s*there = \{ snap -> [^\n]*pageLinkMatches\(d\["page_url"\] as\? String, url\) && VideoJobs\.isSound\(d\) == wantsSound/.test(runVideoSrc) &&
+      !/if \(batch\) snapshot\(\)/.test(runVideoSrc) && !/updateAdding\(/.test(runVideoSrc) &&
+      /duplicate: 'Already in Maglev'/.test(copySrc));
   }
   const mp3Src = read(`${ktDir}storage/Mp3Route.kt`);
   check('mp3: the final name is claimed with an exclusive create just before the rename, so another file is never overwritten', mp3Src.includes('output.createNewFile()') && mp3Src.indexOf('output.createNewFile()') < mp3Src.indexOf('tmp.renameTo(output)'));
