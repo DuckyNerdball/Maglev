@@ -21,7 +21,7 @@ CONSTANTS
   DESIGN  \* "fixed", "holdClearsPaused", "skipRulePaused", "skipParked", "noMountRecheck",
           \* "noEpochGuard", "noIntentFlags", "resumeHandPaused", "drainIgnoresStopping",
           \* "liftHoldOnFailedPause", "resumeKeepsShutdown", "videoIgnoresStop", "handOffUnheld",
-          \* "heldOutlivesItem", "pendingPauseCounts" or "startAllIgnoresStop"
+          \* "heldOutlivesItem" or "pendingPauseCounts"
 
 VARIABLES
   process,         \* "alive" or "dead"
@@ -188,8 +188,9 @@ PendingPauseFails ==
   /\ startHeld' = (DESIGN /= "liftHoldOnFailedPause")
 
 \* Pause all counts (EngineHost.pauseAlls), and a Start all tapped before it ends at its next row with stopped: true. That
-\* row's check does nothing else, so here it ends at once. Stop Maglev counts too, also when it finds no engine and
-\* leaves its pause for the next start.
+\* row's check does nothing else, so here it ends at once. Stop Maglev ends it too: in the code the Start all sees
+\* `stopping` (set at the tap) at its next row and ends, and the stop's run follows it on maglev-control; here the Start
+\* all ends at the stop's step, which reaches the same states.
 PauseAllCounted == startAll' = IF startAll = "fresh" THEN "none" ELSE startAll
 
 \* The pause a stop left for the next start [ran]: startEngine or retryHeldStart (runPendingStop). It is no Pause all of
@@ -658,13 +659,17 @@ ScheduleWindowOpens ==
 \* them to VideoWork.resume at the next start). A tap once Maglev is already stopped changes nothing. The shutdown is
 \* StopShutdown: the code holds lifecycleLock from here to there, but a feed drain, a poll or an add in the app does
 \* not take that lock and can land in between.
+\* The tap only sets `stopping` (shutdownFromNotification); the decision, the pause and the shutdown are one task on
+\* maglev-control (shutdownAndExit), the thread a Start all runs on. That thread is what makes this one step: nothing
+\* else on it runs between the tap's task and its pause. What reads `stopping` on other threads between the tap and
+\* the run (a feed drain, a video add, holdNewVideo) holds, as it does after this step, and the model lets it land
+\* before the tap or after this step, which reaches the same states.
 YouStopTap ==
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ UNCHANGED <<videoAdding, videoHandOff, startAllCut>>
-  \* A Start all row that passed its check under lifecycleLock starts before the stop takes that lock: the stop's
-  \* pause then covers it. The rejected "startAllIgnoresStop" design let the stop's pause run between the check and the
-  \* start, which then landed on a stopping Maglev.
-  /\ (startAll /= "resuming" \/ DESIGN = "startAllIgnoresStop")
+  \* A Start all row between its check and its start is the same maglev-control task, so the stop's run waits for it,
+  \* and the stop's pause then covers that row.
+  /\ startAll /= "resuming"
   /\ UNCHANGED <<card, polledStale, startHeld, resumeTap, hasVideo, stoppedByYou>>
   /\ UNCHANGED <<scheduleHeld, pausedAllIntent, queuedHeadless>>
   /\ ~stopping
@@ -1028,16 +1033,15 @@ YouTapStartAll ==
                  polledStale, hasParked, hasHandPaused, handRunByAll, stopPending, stoppedByYou, stopping, startHeld,
                  resumeTap, hasVideo, videoHeld, videoAdding, videoHandOff, startAllCut>>
 
-\* startQueued judges the row: under lifecycleLock, which a stop holds from its decision to its shutdown, it looks for a
-\* stop that runs and for a Pause all counted since the tap (PauseAllCounted ended the Start all already). An engine
-\* found stopped ends it too (NOT_INITIALIZED). Otherwise it starts the row (StartAllRowLands), still under that lock, so
-\* the stop waits for the start (YouStopTap). Other lifecycleLock sections are not kept out here, which only allows more.
-\* The rejected "startAllIgnoresStop" design judged the row with no lock and no look at the stop.
+\* startQueued judges the row on maglev-control. A Pause all or a Stop Maglev since the tap ended the Start all already
+\* (PauseAllCounted); a stop that is still running (`stopping`) or an engine found stopped (NOT_INITIALIZED) ends it here.
+\* Otherwise it starts the row (StartAllRowLands) in the same maglev-control task, so the stop's run, queued on that
+\* thread, can't come between them (YouStopTap). Other steps can, also ones the code runs on maglev-control (a headless
+\* start, a Resume all from the notification), which only allows more.
 StartAllRowChecks ==
   /\ process = "alive"
   /\ startAll = "fresh"
-  /\ (DESIGN = "startAllIgnoresStop" \/ ~stopping)
-  /\ startAll' = IF engine = "running" THEN "resuming" ELSE "none"
+  /\ startAll' = IF engine = "running" /\ ~stopping THEN "resuming" ELSE "none"
   /\ UNCHANGED <<process, app, engine, service, hasActive, hasRulePaused, hasUserPaused, hasSchedPaused, wanted,
                  userShutdown, userPausedAll, scheduleHeld, holdForPaused, queuedHeadless, pausedAllIntent, card, sd,
                  polledStale, hasParked, hasHandPaused, handRunByAll, stopPending, stopIntent, stoppedByYou, stopping,

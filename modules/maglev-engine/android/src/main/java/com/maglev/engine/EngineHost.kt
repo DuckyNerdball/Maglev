@@ -267,7 +267,7 @@ object EngineHost {
     private var net: NetworkGovernanceManager? = null
     /** True while a [restartEngine] runs. A second call fails with INVALID_STATE. */
     private val restarting = AtomicBoolean(false)
-    /** A Stop Maglev is running: a second tap, a feed drain or an app open must not act on half-stopped state. */
+    /** A Stop Maglev is running (set at its tap): a second tap, a feed drain, a Start all or an app open must not act on half-stopped state. */
     private val stopping = AtomicBoolean(false)
     /**
      * Each feed add judges the hold and adds under this, and Stop Maglev passes it before it pauses: an add that was
@@ -479,6 +479,7 @@ object EngineHost {
         emit("onStorageStatus", st)
         // A playlist queue or a background video job left on disk carries on now that the engine runs, unless Stop
         // Maglev holds them (VideoWork.resume asks).
+        dropStaleVideoHolds(c)
         com.maglev.engine.videosites.VideoWork.resume(c)
         resumeTakeOvers(c)
         return LinkedHashMap(res).apply { put("storage", st) }
@@ -673,6 +674,23 @@ object EngineHost {
         val e = prefs(c).edit()
         if (ids.isEmpty()) e.remove(KEY_VIDEO_HELD) else e.putStringSet(KEY_VIDEO_HELD, HashSet(ids))
         e.commit()
+    }
+
+    /**
+     * Engine start: drops held ids that name no saved queue or job. PlaylistQueue.start writes a new queue's hold before
+     * its file, so a kill or a failed save between the two leaves an id with no file, and VideoWork.busy can't use its
+     * cache while the held set isn't empty.
+     */
+    private fun dropStaleVideoHolds(c: Context) {
+        try {
+            synchronized(com.maglev.engine.videosites.VideoWork.lock) {
+                val held = videoHeldIds(c)
+                val kept = held.filterTo(HashSet()) { com.maglev.engine.videosites.VideoWork.exists(c, it) }
+                if (kept.size != held.size) saveVideoHeld(c, kept)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "held video ids not checked: ${t.javaClass.simpleName}")
+        }
     }
 
     /** Stop Maglev: every queue and job with work left is held. Queues and jobs are no transfers pauseAll can pause. */
@@ -2073,7 +2091,11 @@ object EngineHost {
         var heldForOthers = 0
         var stopped = false
         for (row in rows) {
-            if (pauseAlls.get() != pauseAllsBefore) {
+            // Stop Maglev sets `stopping` at its tap, on the tapper's thread, but runs its pause and shutdown on
+            // maglev-control, queued behind this call, and counts in pauseAlls only then. Looking at `stopping` ends the
+            // loop at the tap instead of starting rows the stop pauses right after. A row already starting can't race
+            // the stop: the stop's run waits for this call, and its pause covers that row.
+            if (stopping.get() || pauseAlls.get() != pauseAllsBefore) {
                 stopped = true
                 break
             }
@@ -2084,18 +2106,7 @@ object EngineHost {
                 skipped.add(id)
                 continue
             }
-            // Stop Maglev runs on its own thread, not on maglev-control, and holds lifecycleLock from its decision to its
-            // shutdown. The row is judged again and started under that lock, so it starts before the stop's pause (which
-            // then pauses it) or sees the stop and ends the loop. Without the lock a start could land after the stop had
-            // read the list and be saved running.
-            val res = synchronized(lifecycleLock) {
-                if (stopping.get() || pauseAlls.get() != pauseAllsBefore) null
-                else if (torrent) resumeTorrent(id) else resumeDownload(id)
-            }
-            if (res == null) {
-                stopped = true
-                break
-            }
+            val res = if (torrent) resumeTorrent(id) else resumeDownload(id)
             // The engine stopped under the call: this row kept its mark (a failed start puts it back), the rows before
             // it started, and a second call after the restart starts the rest.
             if (res["code"] == "NOT_INITIALIZED" || res["code"] == "ENGINE_UNAVAILABLE") return unavailable(res)

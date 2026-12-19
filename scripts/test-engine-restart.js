@@ -289,16 +289,21 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     /PlaylistQueue\.kick\(c\.applicationContext\)/.test(fnBody(videoWorkSrc, 'fun resume(c: Context)')) &&
     /releaseVideoHold\(it\)/.test(fnBody(host, 'fun resumeAll(')) &&
     /AsyncFunction\("videoWorkResume"\) \{ id: String\?, promise: Promise ->\s*videoWork\(promise\) \{ com\.maglev\.engine\.videosites\.VideoWork\.resumeHeld\(it, id\) \}/.test(moduleSrc));
-  ok('a playlist queue written while Stop Maglev runs, or for a job it held (a post\'s photos), is held in the lock that writes it, and an item that ends leaves the held set',
-    /synchronized\(VideoWork\.lock\) \{\s*VideoWork\.save\(c, q\)\s*EngineHost\.holdNewVideo\(c, id, parentJob\)\s*\}/.test(fnBody(queueSrc, 'fun start(c: Context, spec')) &&
+  ok('a playlist queue written while Stop Maglev runs, or for a job it held (a post\'s photos), is held in the lock that writes it (hold first, so a kill leaves an id the next engine start drops), and an item that ends leaves the held set',
+    /synchronized\(VideoWork\.lock\) \{\s*val held = EngineHost\.holdNewVideo\(c, id, parentJob\)\s*VideoWork\.save\(c, q\)\s*held\s*\}/.test(fnBody(queueSrc, 'fun start(c: Context, spec')) &&
+    /catch \(t: Throwable\) \{\s*EngineHost\.unholdVideo\(c, id\)/.test(fnBody(queueSrc, 'fun start(c: Context, spec')) &&
+    /dropStaleVideoHolds\(c\)\s*com\.maglev\.engine\.videosites\.VideoWork\.resume\(c\)/.test(fnBody(host, 'private fun startEngine(')) &&
+    /held\.filterTo\(HashSet\(\)\) \{ com\.maglev\.engine\.videosites\.VideoWork\.exists\(c, it\) \}/.test(fnBody(host, 'private fun dropStaleVideoHolds(')) &&
     /if \(held\) return mapOf\("ok" to true, "id" to id\)\s*\/\/[^\n]*\n\s*BackgroundStart\.start/.test(fnBody(queueSrc, 'fun start(c: Context, spec')) &&
     /if \(!stopping\.get\(\) && \(parent == null \|\| parent !in held\)\) return false/.test(fnBody(host, 'fun holdNewVideo(')) &&
     /PlaylistQueue\.start\(c, spec, parentJob = id\)/.test(fnBody(jobsSrc, 'private fun addPhotos(')) &&
     /EngineHost\.unholdVideo\(c, id\)/.test(fnBody(videoWorkSrc, 'fun delete(c: Context, id: String)')) &&
     /q\.put\("state", "stopped"\)\s*VideoWork\.save\(c, q\)[\s\S]{0,200}EngineHost\.unholdVideo\(c, id\)/.test(fnBody(queueSrc, 'fun stop(c: Context, id: String)')));
   const startQueuedSrc = fnBody(host, 'fun startQueued(');
-  ok('Start all starts each row under the lock Stop Maglev holds from its decision to its shutdown, judged again for a stop or a Pause all; the pause a stop left for the next start is not counted as a Pause all, the stop is',
-    /val res = synchronized\(lifecycleLock\) \{\s*if \(stopping\.get\(\) \|\| pauseAlls\.get\(\) != pauseAllsBefore\) null\s*else if \(torrent\) resumeTorrent\(id\) else resumeDownload\(id\)/.test(startQueuedSrc) &&
+  ok('Start all ends at its next row once Stop Maglev is tapped (stopping) or a Pause all counted, with no lock (the stop runs behind it on maglev-control); the pause a stop left for the next start is not counted as a Pause all, the stop is',
+    /if \(stopping\.get\(\) \|\| pauseAlls\.get\(\) != pauseAllsBefore\) \{\s*stopped = true\s*break/.test(startQueuedSrc) &&
+    /val res = if \(torrent\) resumeTorrent\(id\) else resumeDownload\(id\)/.test(startQueuedSrc) && !startQueuedSrc.includes('lifecycleLock') &&
+    /private fun shutdownAndExit\(userStop: Boolean = false\) \{\s*scope\.launch/.test(host) &&
     /if \(byYou\) pauseAlls\.incrementAndGet\(\)/.test(pauseAllSrc) &&
     /val res = pauseAll\(byYou = false\)/.test(pending) &&
     /pauseAllRequested\(\)\s*c\?\.let \{\s*prefs\(it\)\.edit\(\)\.putBoolean\(KEY_STOP_PENDING, true\)\.putBoolean\(KEY_USER_PAUSED_ALL, true\)/.test(exit));

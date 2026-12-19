@@ -178,12 +178,16 @@ object PlaylistQueue {
         }
         // [parentJob]: the video job that hands a post's photos to this queue. A Stop Maglev since that job's last check
         // holds the queue, in the same lock as its first write, so its runner never starts it (EngineHost.holdNewVideo).
+        // The hold is written before the file: a kill between the two leaves a held id with no file, which the next
+        // engine start drops, never a queue on disk that runs after the stop.
         val held = try {
             synchronized(VideoWork.lock) {
+                val held = EngineHost.holdNewVideo(c, id, parentJob)
                 VideoWork.save(c, q)
-                EngineHost.holdNewVideo(c, id, parentJob)
+                held
             }
         } catch (t: Throwable) {
+            EngineHost.unholdVideo(c, id)
             if (useAccount) SignInGrants.revokeQueue(c, id)
             return saveFailure(t, "videos")
         }

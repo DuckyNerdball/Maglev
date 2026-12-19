@@ -60,6 +60,9 @@ object VideoWork {
         null
     }
 
+    /** True when item [id] has a saved file. */
+    fun exists(c: Context, id: String): Boolean = safeId(id) && File(dir(c), "$id.json").isFile
+
     /** Every saved item, oldest first. */
     fun all(c: Context): List<JSONObject> = (dir(c).listFiles() ?: emptyArray())
         .filter { it.isFile && it.name.endsWith(".json") }
