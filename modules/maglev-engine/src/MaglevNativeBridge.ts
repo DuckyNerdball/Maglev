@@ -912,11 +912,11 @@ export class MaglevEngineBridge implements MaglevEngineApi {
     if (!sim) return Promise.resolve(unavailable("Video sites aren't available in this build.", 'VIDEO_SITES_UNAVAILABLE') as EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>);
     return sim.videoWorkList();
   }
-  public videoWorkResume(): Promise<EngineResult<{}>> {
-    if (NativeModule) return this.callNative('videoWorkResume');
+  public videoWorkResume(id?: string): Promise<EngineResult<{}>> {
+    if (NativeModule) return this.callNative('videoWorkResume', id ?? null);
     const sim = simulatorIfAllowed();
     if (!sim) return Promise.resolve(unavailable("Video sites aren't available in this build.", 'VIDEO_SITES_UNAVAILABLE') as EngineResult<{}>);
-    return sim.videoWorkResume();
+    return sim.videoWorkResume(id);
   }
   public videoWorkDismiss(id: string): Promise<EngineResult<{}>> {
     if (NativeModule) return this.callNative('videoWorkDismiss', id);

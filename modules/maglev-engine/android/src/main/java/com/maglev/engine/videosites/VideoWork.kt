@@ -73,17 +73,37 @@ object VideoWork {
         readingCache = null
     }
 
-    /** True while a queue runs or a job waits: the foreground service keeps running and a restart picks them up. */
-    fun busy(c: Context): Boolean = busyCache ?: synchronized(lock) {
-        // Under the lock every write takes, so a write can't land between reading the files and caching the answer.
-        val now = try {
-            // `undoing` is live: the runner finishes an Undo's removes after a restart.
-            all(c).any { (it.optString("kind") == "queue" && it.optString("state") in setOf("running", "undoing")) || (it.optString("kind") == "job" && it.optString("state") in setOf("waiting", "reading", "adding")) }
-        } catch (t: Throwable) {
-            false
+    /** A queue that runs or a job that waits: the foreground service keeps running and a restart picks it up. */
+    private fun isBusy(it: JSONObject): Boolean =
+        // `undoing` is live: the runner finishes an Undo's removes after a restart.
+        (it.optString("kind") == "queue" && it.optString("state") in setOf("running", "undoing")) ||
+            (it.optString("kind") == "job" && it.optString("state") in setOf("waiting", "reading", "adding"))
+
+    /**
+     * True while a queue runs or a job waits, leaving out the ids in [held] (what Stop Maglev holds): the foreground
+     * service keeps running and a restart picks them up.
+     */
+    fun busy(c: Context, held: Set<String> = emptySet()): Boolean {
+        if (held.isNotEmpty()) return synchronized(lock) {
+            try { all(c).any { isBusy(it) && it.optString("id") !in held } } catch (t: Throwable) { false }
         }
-        busyCache = now
-        now
+        return busyCache ?: synchronized(lock) {
+            // Under the lock every write takes, so a write can't land between reading the files and caching the answer.
+            val now = try { all(c).any { isBusy(it) } } catch (t: Throwable) { false }
+            busyCache = now
+            now
+        }
+    }
+
+    /**
+     * The ids Stop Maglev holds: every queue and job with work left, also a queue waiting for Wi-Fi (Wi-Fi coming back
+     * must not start it). Call under [lock].
+     */
+    fun liveIds(c: Context): Set<String> = try {
+        all(c).filter { isBusy(it) || (it.optString("kind") == "queue" && it.optString("state") == "waitingNetwork") }
+            .map { it.optString("id") }.toSet()
+    } catch (t: Throwable) {
+        emptySet()
     }
 
     /**
@@ -109,18 +129,20 @@ object VideoWork {
     }
 
     /**
-     * Starts the runners for whatever is on disk, unless Stop Maglev holds them (EngineHost.videoHeld): then they wait
-     * until you start Maglev again. Safe to call any number of times.
+     * Starts the runners for whatever is on disk. What Stop Maglev holds (EngineHost.videoHeld) is skipped by them and
+     * waits until you resume it. Safe to call any number of times.
      */
     fun resume(c: Context) {
-        if (com.maglev.engine.EngineHost.videoHeld(c)) return
-        PlaylistQueue.kick(c.applicationContext, byUser = false)
+        PlaylistQueue.kick(c.applicationContext)
         VideoJobs.resume(c.applicationContext)
     }
 
-    /** `videoWorkResume()`: Resume on a paused queue or job. Releases the hold Stop Maglev put on video work. */
-    fun resumeHeld(c: Context): Map<String, Any?> {
-        com.maglev.engine.EngineHost.releaseVideoHold(c)
+    /**
+     * `videoWorkResume(id)`: Resume on a queue or job Stop Maglev left paused carries on that one only; the others stay
+     * held. With no id, every held item carries on, as Resume all does.
+     */
+    fun resumeHeld(c: Context, id: String?): Map<String, Any?> {
+        com.maglev.engine.EngineHost.releaseVideoHold(c, id?.takeIf { it.isNotEmpty() })
         return mapOf("ok" to true)
     }
 
@@ -128,14 +150,15 @@ object VideoWork {
     fun list(c: Context): Map<String, Any?> {
         val items = synchronized(lock) { all(c) }
         val showing = VideoNotices.showingIds(c)
-        // Stop Maglev holds the work: nothing runs, so Transfers must not say it does. Held items are reported as
-        // `paused` (the saved state stays as it is on disk, for the restart that carries them on).
-        val held = com.maglev.engine.EngineHost.videoHeld(c)
+        // What Stop Maglev holds doesn't run, so Transfers must not say it does. Held items are reported as `paused` (the
+        // saved state stays as it is on disk, for the Resume that carries them on).
+        val heldIds = com.maglev.engine.EngineHost.videoHeldIds(c)
         val heldQueue = setOf("running", "waitingNetwork", "undoing")
         val heldJob = setOf("waiting", "reading", "adding")
         // `usesAccount`: the queue has a grant to use your account, so its card on Transfers offers Stop using my account.
         val queues = items.filter { it.optString("kind") == "queue" }.map {
             val row = LinkedHashMap(PlaylistQueue.toMap(it))
+            val held = it.optString("id") in heldIds
             if (held && it.optString("state") in heldQueue) row["state"] = "paused"
             // Its result notice is still in the shade (unknown counts as showing): Transfers keeps its row, so the
             // notice's Show details still finds the queue.
@@ -149,10 +172,10 @@ object VideoWork {
         }
         val jobs = items.filter { it.optString("kind") == "job" }.map {
             val row = LinkedHashMap(VideoJobs.toMap(it))
-            if (held && it.optString("state") in heldJob) row["state"] = "paused"
+            if (it.optString("id") in heldIds && it.optString("state") in heldJob) row["state"] = "paused"
             row
         }
-        return mapOf("ok" to true, "queues" to queues, "jobs" to jobs, "held" to held)
+        return mapOf("ok" to true, "queues" to queues, "jobs" to jobs, "held" to heldIds.isNotEmpty())
     }
 
     /**

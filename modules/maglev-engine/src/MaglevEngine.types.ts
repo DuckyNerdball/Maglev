@@ -1725,8 +1725,11 @@ export interface MaglevEngineApi {
   videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>>;
   /** Forgets a finished queue or a failed job. A running queue or a waiting job answers `INVALID_STATE`. */
   videoWorkDismiss(id: string): Promise<EngineResult<{}>>;
-  /** Resume on a queue or job Stop Maglev left `paused`: releases the hold on video work, as Resume all does. */
-  videoWorkResume(): Promise<EngineResult<{}>>;
+  /**
+   * Resume on a queue or job Stop Maglev left `paused`: carries on that one only, and the others stay held. With no id,
+   * every held item carries on, as Resume all does.
+   */
+  videoWorkResume(id?: string): Promise<EngineResult<{}>>;
   /**
    * Whether Transfers is what the person sees (Maglev in front, Transfers focused, the All filter, no name filter, the
    * list at its top). While it is, Kotlin skips the adding progress, "Added …" and "N saved" notices (never a Needs you

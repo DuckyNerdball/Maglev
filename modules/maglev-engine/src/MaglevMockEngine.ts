@@ -1266,7 +1266,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
   public videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>> {
     return Promise.resolve({ ok: true, queues: [...this.batches.values()].map((b) => ({ ...b.queue })), jobs: [] });
   }
-  public videoWorkResume(): Promise<EngineResult<{}>> {
+  public videoWorkResume(_id?: string): Promise<EngineResult<{}>> {
     return Promise.resolve({ ok: true });
   }
   public videoWorkDismiss(id: string): Promise<EngineResult<{}>> {

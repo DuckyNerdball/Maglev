@@ -353,7 +353,7 @@ object PlaylistQueue {
         }
         VideoNotices.cancel(c, id)
         BackgroundStart.start(c, MaglevTorrentService.ACTION_START)
-        kick(c)
+        kick(c, resumeId = id)
         return mapOf("ok" to true)
     }
 
@@ -431,11 +431,11 @@ object PlaylistQueue {
     }
 
     /**
-     * Starts the runner thread when it isn't running. [byUser]: you started or changed a queue, which is you starting
-     * Maglev again, so the video work a Stop Maglev held carries on too.
+     * Starts the runner thread when it isn't running. [resumeId]: you retried or undid that queue, so a hold Stop Maglev
+     * put on it ends; other held queues stay held.
      */
-    fun kick(c: Context, byUser: Boolean = true) {
-        if (byUser) EngineHost.releaseVideoHold(c)
+    fun kick(c: Context, resumeId: String? = null) {
+        if (resumeId != null) EngineHost.unholdVideo(c, resumeId)
         if (!running.compareAndSet(false, true)) return
         Thread({
             // True only when the loop left because no queue was running. A runner that quit for another reason must not
@@ -451,14 +451,16 @@ object PlaylistQueue {
             }
             // A queue saved just as the loop saw none had its `kick` refused, because this thread still counted as running.
             // Looking again after the flag is cleared closes that gap: either this sees the queue or its kick sees the flag clear.
-            if (drained && nextRunning(c) != null) kick(c, byUser = false)
+            if (drained && nextRunning(c) != null) kick(c)
         }, "maglev-queue").start()
     }
 
     private fun nextRunning(c: Context): JSONObject? = synchronized(VideoWork.lock) {
         val now = System.currentTimeMillis()
         VideoWork.all(c).firstOrNull {
-            it.optString("kind") == "queue" && it.optString("state") in LIVE && (undoRetryAt[it.optString("id")] ?: 0L) <= now
+            it.optString("kind") == "queue" && it.optString("state") in LIVE && (undoRetryAt[it.optString("id")] ?: 0L) <= now &&
+                // What Stop Maglev holds waits for its Resume.
+                !EngineHost.videoHeld(c, it.optString("id"))
         }
     }
 
@@ -594,7 +596,7 @@ object PlaylistQueue {
         }
         VideoNotices.cancel(c, id)
         BackgroundStart.start(c, MaglevTorrentService.ACTION_START)
-        kick(c)
+        kick(c, resumeId = id)
         return mapOf("ok" to true)
     }
 
@@ -728,12 +730,18 @@ object PlaylistQueue {
     }
 
     /**
-     * Runs queues until none is running. True when it left for that reason; false when the engine didn't start, or Stop
-     * Maglev holds video work (the queues stay as they are on disk and carry on once you start Maglev again).
+     * Runs queues until none is running. True when it left for that reason (a queue Stop Maglev holds doesn't count as
+     * running: it stays as it is on disk until you resume it); false when the engine didn't start.
      */
     private fun loop(c: Context): Boolean {
-        // Never start the engine again after Stop Maglev.
-        if (EngineHost.videoHeld(c)) return false
+        // Nothing to run, nor a batch waiting for Wi-Fi (or only queues Stop Maglev holds): never start the engine for it.
+        val idle = synchronized(VideoWork.lock) {
+            val held = EngineHost.videoHeldIds(c)
+            VideoWork.all(c).none {
+                it.optString("kind") == "queue" && it.optString("state") in LIVE + "waitingNetwork" && it.optString("id") !in held
+            }
+        }
+        if (idle) return true
         if (!QuickShareAdd.startEngine(c)) {
             Log.w(TAG, "engine didn't start; the queue waits for the next start")
             return false
@@ -741,7 +749,7 @@ object PlaylistQueue {
         // A batch that waited for Wi-Fi before Android closed Maglev carries on when Wi-Fi is there now.
         if (!EngineHost.wifiOnlyBlocked()) wakeWaiting(c)
         while (true) {
-            if (EngineHost.videoHeld(c)) return false
+            // A queue Stop Maglev held meanwhile is skipped here; one whose add was on its way is held at that add.
             val q = nextRunning(c) ?: return true
             val qid = q.getString("id")
             if (q.optString("state") == "undoing") {
@@ -751,7 +759,7 @@ object PlaylistQueue {
                     undoRetryAt.remove(qid)
                 } else {
                     undoRetryAt[qid] = System.currentTimeMillis() + UNDO_RETRY_MS
-                    timer.schedule({ kick(c, byUser = false) }, UNDO_RETRY_MS, TimeUnit.MILLISECONDS)
+                    timer.schedule({ kick(c) }, UNDO_RETRY_MS, TimeUnit.MILLISECONDS)
                 }
                 continue
             }
@@ -814,8 +822,10 @@ object PlaylistQueue {
     /** Puts every batch that waited for Wi-Fi back to running. True when there was one. */
     private fun wakeWaiting(c: Context): Boolean = synchronized(VideoWork.lock) {
         var any = false
+        // A batch Stop Maglev holds stays as it is: its Resume wakes it, through the runner.
+        val held = EngineHost.videoHeldIds(c)
         for (q in VideoWork.all(c)) {
-            if (q.optString("kind") == "queue" && q.optString("state") == "waitingNetwork") {
+            if (q.optString("kind") == "queue" && q.optString("state") == "waitingNetwork" && q.optString("id") !in held) {
                 q.put("state", "running")
                 VideoWork.save(c, q)
                 any = true
@@ -826,11 +836,9 @@ object PlaylistQueue {
 
     /** Wi-Fi is back: the batches that waited for it carry on. Called by the transfer rules' network watch. */
     fun networkBack(c: Context) {
-        // Stop Maglev holds them: the runner wakes them itself once you start Maglev again.
-        if (EngineHost.videoHeld(c)) return
         if (!wakeWaiting(c)) return
         BackgroundStart.start(c, MaglevTorrentService.ACTION_START)
-        kick(c, byUser = false)
+        kick(c)
     }
 
     /** The Audio settings a queue was started with, or the current ones for a queue saved without them. */
@@ -915,13 +923,16 @@ object PlaylistQueue {
     }
 
     /**
-     * Runs [add] under [VideoWork.lock], after checking the queue still runs (Stop and Undo take the same lock, so nothing is
-     * added after the tap), and writes its answer on the entry. Null when it did not run; otherwise true when the disk is full.
+     * Runs [add] under [VideoWork.lock], after checking the queue still runs and Stop Maglev doesn't hold it (Stop, Undo and
+     * Stop Maglev take the same lock, so nothing is added after the tap), and writes its answer on the entry. Null when it did not run; otherwise true when the disk is full.
      */
     private fun commit(c: Context, qid: String, eid: String, recovering: Boolean = false, knownId: String? = null, add: (JSONObject) -> Map<String, Any?>): Boolean? =
         synchronized(VideoWork.lock) {
             val fresh = VideoWork.load(c, qid) ?: return@synchronized null
             if (fresh.optString("state") != "running") return@synchronized null
+            // Stop Maglev, tapped while this entry was read: the entry stays at `adding` and is looked up, then added,
+            // when you resume the queue.
+            if (EngineHost.videoAddHeld(c, qid)) return@synchronized null
             val res = add(fresh)
             val x = entries(fresh).firstOrNull { it.optString("id") == eid } ?: return@synchronized null
             val full = settle(x, res, fresh.optBoolean("batch"), BatchRules.mark(qid, eid), recovering, knownId)
@@ -1237,7 +1248,7 @@ object PlaylistQueue {
         SignInGrants.revokeQueue(c, id)
         VideoNotices.cancel(c, id)
         BackgroundStart.start(c, MaglevTorrentService.ACTION_START)
-        kick(c)
+        kick(c, resumeId = id)
         EngineHost.pollNow()
         return mapOf("ok" to true)
     }
@@ -1317,6 +1328,8 @@ object PlaylistQueue {
         synchronized(VideoWork.lock) {
             val fresh = VideoWork.load(c, qid) ?: return
             if (fresh.optString("state") != "running") return
+            // Held by Stop Maglev, as in `commit`.
+            if (EngineHost.videoAddHeld(c, qid)) return
             val folder = q.optString("folder").ifEmpty { null }
             val res = EngineHost.addDownload(photo.url, VideoSiteInfo.photoAddOptions(photo, url, name, folder, fresh.optBoolean("noSite", false)) + playlistExtra(q, e) + holdOf(fresh))
             val x = entries(fresh).first { it.optString("id") == eid }

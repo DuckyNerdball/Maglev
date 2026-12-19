@@ -116,7 +116,7 @@ export interface VideoWork {
   tryWithAccount: (id: string) => Promise<void>;
   /** A finished playlist runs its failed videos again in the same list; what went in stays. */
   retryFailed: (id: string) => Promise<void>;
-  /** Resume on a paused queue or job: Stop Maglev's hold on video work is released. */
+  /** Resume on a paused queue or job: that one carries on, and anything else Stop Maglev held stays paused. */
   resume: (id: string) => Promise<void>;
   stopAccount: (id: string) => Promise<void>;
 }
@@ -295,7 +295,7 @@ export function useVideoWork(onAllAdded: (q: VideoQueue, sawItAdding: boolean, e
         await load();
       }), [load, withBusy]);
   const resume = useCallback((id: string) => withBusy(id, async () => {
-        await maglevEngine.videoWorkResume();
+        await maglevEngine.videoWorkResume(id);
         await load();
       }), [load, withBusy]);
   const stop = useCallback((id: string) => withBusy(id, async () => {
