@@ -44,11 +44,11 @@ function toCached(t: TorrentTelemetry): CachedTorrent {
   };
 }
 
-function parseCache(raw: string | null): CachedTorrent[] {
-  if (!raw) return [];
+/** The rows that are usable, or null when the text is not a list at all. */
+function parseCache(raw: string): CachedTorrent[] | null {
   try {
     const arr = JSON.parse(raw);
-    if (!Array.isArray(arr)) return [];
+    if (!Array.isArray(arr)) return null;
     const out: CachedTorrent[] = [];
     const seen = new Set<string>();
     for (const e of arr) {
@@ -71,7 +71,7 @@ function parseCache(raw: string | null): CachedTorrent[] {
     }
     return out;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -105,13 +105,7 @@ export function fromCached(c: CachedTorrent): TorrentTelemetry {
  */
 export function readTransferCache(): CachedTorrent[] | null {
   const raw = kvGet(KEY);
-  if (raw === null) return null;
-  try {
-    if (!Array.isArray(JSON.parse(raw))) return null;
-  } catch {
-    return null;
-  }
-  return parseCache(raw);
+  return raw === null ? null : parseCache(raw);
 }
 
 export function saveTransferCache(list: readonly TorrentTelemetry[]): void {

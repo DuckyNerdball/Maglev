@@ -217,7 +217,11 @@ object QuickShareText {
             if (post) "Your ${if (site != null) "$site " else ""}account can't see this post. It may be for members only or private."
             else "Your ${if (site != null) "$site " else ""}account can't watch this video. It may be for members only or private."
         "SITE_BLOCKED_WITH_SIGN_IN" -> "YouTube blocked this video even with your account. Signing in again won't help. Try again later."
-        "SITE_RATE_LIMITED" -> "YouTube is limiting your account or connection for up to an hour. Try again later."
+        "SITE_RATE_LIMITED" -> {
+            val s = site?.trim()?.ifEmpty { null }
+            if (s != null && s != "youtube.com") "$s is limiting your account or connection for now. Try again later."
+            else "YouTube is limiting your account or connection for up to an hour. Try again later."
+        }
         "SIGN_IN_PRIVATE" -> "Turn off private browsing to use your account. On this phone, turning it off also signs you out of every site in Maglev's browser."
         "SIGN_IN_BROWSER_UNSUPPORTED" -> "Maglev's browser can't share its sign-in on this phone."
         "SIGN_IN_MISSING" ->

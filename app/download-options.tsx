@@ -3,7 +3,7 @@ import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { consumeTrustedShare, maglevEngine, sanitizeFileName, type SignInMode, type SignInUse } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
-import { useMaglevEngine } from '../context/EngineContext';
+import { useEngineActions, useEngineState } from '../context/EngineContext';
 import { useSettings } from '../context/SettingsContext';
 import { ThemeColors, radius, spacing, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
@@ -11,6 +11,7 @@ import { audioCopy, empty, mobileDataLine, notices, photoCopy, queueCopy, videoR
 import { hostOf } from '../utils/browserUrl';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Banner, Button, EmptyBlock, ExperimentalTag, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
+import { useKeyboardInset } from '../components/assistant/useKeyboardInset';
 import { Checkbox } from '../components/detail/Checkbox';
 import { ChipGroup } from '../components/settings/SettingsParts';
 import { saveOptions } from '../utils/saveChoice';
@@ -119,9 +120,12 @@ export default function DownloadOptionsScreen() {
 
 function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fresh, privateOpen }: { url: string; holder: string | null; since: number | null; handoff: boolean; ticketSite: { current: string | null }; account: SignInMode | null; fresh: boolean; privateOpen: boolean }) {
   const { colors } = useTheme();
+  // Edge-to-edge Android does not resize for the keyboard, so lift the list and the Download button by what it covers.
+  const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
-  const { probeStream, startDownload, showNotice, onMeteredNetwork, restartEngine } = useMaglevEngine();
+  const { onMeteredNetwork } = useEngineState();
+  const { probeStream, startDownload, showNotice, restartEngine } = useEngineActions();
   const { settings } = useSettings();
   // The Video sites defaults are where this screen starts; every change below is for this download only.
   const [videoPrefs] = useBrowserPrefs();
@@ -811,6 +815,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
     const meta = [siteName, single ? null : counted.filter(Boolean).join(', ')].filter(Boolean).join(' · ');
     return (
       <Screen title={C.title} onBack={close} edges={['top', 'left', 'right', 'bottom']}>
+        <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
         <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.head}>
             {headImage}
@@ -909,6 +914,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
             onPress={() => void download()}
           />
         </View>
+        </View>
       </Screen>
     );
   }
@@ -944,6 +950,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const blocked = adding || doesntFit || nameProblem !== null || needsLanguage || save.blocked;
   return (
     <Screen title={C.title} onBack={close} edges={['top', 'left', 'right', 'bottom']}>
+      <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
       <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.head}>
           {headImage}
@@ -1077,6 +1084,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
           <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={(adding || startAfterRead) && queuedAdd} disabled={((adding || startAfterRead) && !queuedAdd) || nameProblem !== null || needsLanguage || save.blocked} onPress={() => void download(true)} />
         )}
       </View>
+      </View>
 
       <Sheet visible={langOpen} onClose={() => setLangOpen(false)} title={C.soundLanguage}>
         {info.audioTracks.map((t) => (
@@ -1132,7 +1140,7 @@ const makeStyles = (c: ThemeColors) =>
     loadingBar: { width: '70%' },
     head: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
     thumb: { width: 96, height: 54, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
-    headText: { flex: 1, gap: 2 },
+    headText: { flex: 1, gap: spacing.xs },
     title: { ...type.bodyStrong, fontSize: type.size.md, color: c.text },
     meta: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

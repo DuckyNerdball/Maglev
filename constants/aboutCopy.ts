@@ -36,6 +36,7 @@ export const aboutExtrasCopy = {
   },
   notes: {
     title: "What's new",
+    noneTitle: 'No release notes',
     none: 'There are no notes for this version.',
   },
   support: {

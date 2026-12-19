@@ -43,6 +43,17 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
     'https://www.tiktok.com/@a/video/1', 'HTTPS://YouTube.com/watch?v=1',
   ]) check(`video site: ${u}`, V.isVideoSiteUrl(u));
   for (const u of [
+    'https://www.instagram.com/reel/abc/', 'https://www.instagram.com/stories/nasa/',
+    'https://www.instagram.com/stories/nasa/123456/', 'https://www.instagram.com/stories/highlights/1789/',
+    'https://www.instagram.com/share/reel/abc/', 'https://www.instagram.com/share/abc/',
+  ]) check(`instagram post link: ${u}`, V.isVideoLink(u));
+  for (const u of [
+    'https://www.instagram.com/', 'https://www.instagram.com/nasa/', 'https://www.instagram.com/stories/highlights/',
+    'https://www.instagram.com/share/reel/', 'https://www.instagram.com/share/p/',
+  ]) {
+    check(`instagram non-post stays off video-link fast path: ${u}`, V.isVideoSiteUrl(u) && !V.isVideoLink(u));
+  }
+  for (const u of [
     'https://example.com/file.zip', 'https://notyoutube.com/x', 'https://youtube.com.evil.test/x', 'https://evil.test/?u=https://youtube.com/x',
     'https://user@evil.test/youtube.com', 'ftp://youtube.com/x', 'not a link', '',
   ]) check(`not a video site: ${u}`, !V.isVideoSiteUrl(u));
@@ -1081,6 +1092,13 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('rust: an event that leaves a download in Verifying keeps its conversion percent', /if before != State::Verifying \{\s*rec\.mux_progress = None;/.test(readRustModule('native/maglev-core/src/http_dl/driver.rs')));
   check('download options: a tap during the re-check waits and then starts, and the old two-tap banner is gone', /refreshingRef\.current\) \{[^}]*startAfterReadRef\.current = true/.test(optsScreen) && optsScreen.includes('startAfterReadRef') && !optsScreen.includes("'updated'") && !/refresh === 'checking';\s*return/.test(optsScreen));
   check('download options: the stale timer and a quiet re-check never start under a running add', /!refreshingRef\.current && !addingRef\.current\) void startRead/.test(optsScreen) && /quiet && addingRef\.current\) return/.test(optsScreen));
+  check('add a link: Try again with my account skips probeUrl and forwards fresh + signIn on pageGuess',
+    /isVideoLink\(input\)\s*\|\|\s*signIn === 'on'/.test(addScreen) && /pageGuess && \(await readSite\(input, mine, true, fresh, signIn\)\)/.test(addScreen));
+  check('site rate-limit copy names Instagram instead of YouTube when site is instagram.com',
+    V.videoSiteErrorMessage('SITE_RATE_LIMITED', { site: 'instagram.com' }) === 'instagram.com is limiting your account or connection for now. Try again later.'
+      && V.videoSiteErrorMessage('SITE_RATE_LIMITED', { site: 'youtube.com' }).startsWith('YouTube is limiting')
+      && CP.signInCopy.listStoppedRateLimited('instagram.com') === 'instagram.com is limiting your account or connection for now.'
+      && CP.signInCopy.listStoppedRateLimited('youtube.com').startsWith('YouTube is limiting'));
 
   if (failed) {
     console.error(`\n${failed} check(s) failed`);

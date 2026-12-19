@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
@@ -45,7 +45,8 @@ export function TeachingEmptyState({ onAdd, onOpenFile, onSearch, onBrowse, sear
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const hint = empty.transfers.shareHint;
   return (
-    <View style={styles.root} testID="transfers-empty">
+    // Centred while it fits; at large text on a small screen it starts at the top and scrolls.
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.root} testID="transfers-empty">
       <View style={styles.tile}>
         <PixelIcon name="transfers" size={24} color={colors.textMuted} />
       </View>
@@ -75,13 +76,14 @@ export function TeachingEmptyState({ onAdd, onOpenFile, onSearch, onBrowse, sear
           )}
         </Text>
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    root: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xxl, paddingTop: spacing.xxxl, paddingBottom: FAB_CLEARANCE },
+    scroll: { flex: 1 },
+    root: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xxl, paddingTop: spacing.xxxl, paddingBottom: FAB_CLEARANCE },
     tile: {
       width: 56,
       height: 56,

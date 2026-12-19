@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Image, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { maglevEngine, type SignInMode, type VideoQueue } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
@@ -7,7 +7,7 @@ import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { PLAYLIST_COPY as C, playlistCopy, linkBatchCopy as BC, signInCopy } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
-import { Button, EmptyBlock, ListRow, MorphButton, ProgressBar, Screen, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
+import { Button, EmptyBlock, ListRow, MorphButton, PressableScale, ProgressBar, Screen, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
 import { SignInErrorBlock } from '../components/videoSites/SignInBlock';
 import { isSignInCode } from '../utils/signIn';
 import { ChipGroup } from '../components/settings/SettingsParts';
@@ -347,7 +347,7 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
 
   const header = (
     <View style={styles.header}>
-      <Text style={styles.listTitle} numberOfLines={2}>{title}</Text>
+      <Text style={styles.listTitle} numberOfLines={2} accessibilityRole="header">{title}</Text>
       {more && total ? <Text style={styles.meta}>{C.showingFirst(entries.length, total)}</Text> : null}
       <Text style={styles.count} accessibilityLiveRegion="polite">{C.picked(count, entries.length)}</Text>
       <View style={styles.actions}>
@@ -381,7 +381,7 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
             <ArrivalSlide index={arriving ? index : undefined}>
             <View style={styles.row}>
               <Checkbox checked={on} disabled={item.unavailable} onChange={(next) => toggle(item, next)} accessibilityLabel={`${index + 1}. ${item.title}`} />
-              <Pressable
+              <PressableScale
                 style={styles.rowPress}
                 onPress={() => toggle(item, !on)}
                 disabled={item.unavailable}
@@ -393,7 +393,7 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
                   <Text style={[styles.rowTitle, item.unavailable && styles.rowMuted]} numberOfLines={2}>{`${index + 1}. ${item.title}`}</Text>
                   {item.unavailable ? <Text style={styles.rowMeta}>{C.unavailable}</Text> : dur ? <Text style={styles.rowMeta}>{dur}</Text> : null}
                 </View>
-              </Pressable>
+              </PressableScale>
             </View>
             </ArrivalSlide>
           );
@@ -689,7 +689,7 @@ const makeStyles = (c: ThemeColors) =>
     thumb: { width: 96, height: 54, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
     rowTitle: { ...type.mono, fontSize: type.size.md, color: c.text },
     rowMuted: { color: c.textMuted },
-    rowMeta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, marginTop: 2 },
+    rowMeta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.xs },
     failed: { color: c.danger },
     resultRow: {
       marginHorizontal: spacing.lg,

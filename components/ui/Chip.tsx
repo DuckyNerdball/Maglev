@@ -11,8 +11,8 @@ export interface ChipProps {
   count?: number;
   disabled?: boolean;
   testID?: string;
-  /** `radio` for a single-choice group: reports a checked state. Default `button`. */
-  role?: 'button' | 'radio';
+  /** `radio` for a single-choice group: reports a checked state. `tab` for a bar that switches sections. Default `button`. */
+  role?: 'button' | 'radio' | 'tab';
   /** Ref to the chip's pressable, so a sheet it opens can return screen reader focus to it. */
   pressableRef?: React.Ref<any>;
 }
