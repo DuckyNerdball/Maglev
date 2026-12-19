@@ -88,15 +88,18 @@ class SplashWatchdog : ReactActivityLifecycleListener {
         pending = null
         if (activity.isFinishing || activity.isDestroyed) return
         var note: String? = null
+        // A splash that could not be hidden is a stuck app, which About counts as a crash. The other notes are slow starts.
+        var stuck = false
         if (!drawn) {
             val hidden = hideSplash()
             activity.window?.decorView?.invalidate()
+            stuck = !hidden
             note = if (hidden) "Splash still up after ${STALL_MS / 1000} s" else "Splash still up after ${STALL_MS / 1000} s, and it couldn't be hidden"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && removeLeftSplash(activity)) {
             note = note ?: "Splash left over the app after ${STALL_MS / 1000} s"
         }
-        note?.let { SplashNotes.add(activity.applicationContext, it) }
+        note?.let { SplashNotes.add(activity.applicationContext, it, stuck) }
     }
 
     /** expo.modules.splashscreen.SplashScreenManager.hide(): clears the flag that holds the splash. False when it can't be reached. */
@@ -168,13 +171,13 @@ object SplashNotes {
     private const val MAX = 5
 
     @Synchronized
-    fun add(c: Context, message: String) {
+    fun add(c: Context, message: String, stuck: Boolean = false) {
         try {
             val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val old = JSONArray(prefs.getString(KEY, null) ?: "[]")
             val next = JSONArray()
             for (i in maxOf(0, old.length() - (MAX - 1)) until old.length()) next.put(old.get(i))
-            next.put(JSONObject().put("time", System.currentTimeMillis()).put("version", versionName(c)).put("message", message))
+            next.put(JSONObject().put("time", System.currentTimeMillis()).put("version", versionName(c)).put("message", message).put("stuck", stuck))
             // commit, not apply: the app may be killed soon after, when the user gives up on it.
             prefs.edit().putString(KEY, next.toString()).commit()
         } catch (e: Exception) {

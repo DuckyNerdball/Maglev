@@ -129,7 +129,7 @@ export default function AboutSettings() {
                 />
               )}
               <ListRow
-                title={errorScreenCopy.about.clear}
+                title={crashCount > 0 ? errorScreenCopy.about.clear : errorScreenCopy.about.clearSlowStart}
                 icon="trash"
                 onPress={() => {
                   clearCrashLog();

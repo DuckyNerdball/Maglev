@@ -49,6 +49,10 @@ const check = (name, ok) => {
   const slowEntry = { time: '2026-01-01T00:00:00.000Z', appVersion: '0.18', route: 'start', name: 'Start', message: 'Splash still up after 30 s', stack: '', isFatal: false, source: 'startup' };
   const mixed = log.formatReport([...log.getCrashLog(), slowEntry]);
   check('a start-up note is a slow start, not a crash', /Crashes: 1\n/.test(mixed) && /Slow starts: 1/.test(mixed) && /Slow start 2026/.test(mixed) && log.isCrash(slowEntry) === false);
+  const slowOnly = log.formatReport([slowEntry]);
+  check('a log with only slow starts is a slow start report, not "Crashes: 0"', /^Maglev slow start report/.test(slowOnly) && !/Crashes:/.test(slowOnly) && /Slow starts: 1/.test(slowOnly));
+  const stuckEntry = { ...slowEntry, message: "Splash still up after 30 s, and it couldn't be hidden", source: 'stuck' };
+  check('a splash that could not be hidden counts as a crash', log.isCrash(stuckEntry) === true && /Crashes: 1\n/.test(log.formatReport([stuckEntry])));
   log.clearCrashLog();
 
   // global handler

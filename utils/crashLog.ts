@@ -8,8 +8,11 @@ const CRASH_LOG_KEY = 'maglev.crashLog.v1';
 const MAX_CRASHES = 20;
 const MAX_STACK_CHARS = 4096;
 
-/** global: an uncaught JS error. boundary: a screen's error boundary. startup: the native splash check (SplashWatchdog.kt). */
-export type CrashSource = 'global' | 'boundary' | 'startup';
+/**
+ * global: an uncaught JS error. boundary: a screen's error boundary. startup: a slow start the native splash check saw
+ * and cleared (SplashWatchdog.kt). stuck: that check could not hide the splash at all, which is a crash.
+ */
+export type CrashSource = 'global' | 'boundary' | 'startup' | 'stuck';
 
 export interface CrashEntry {
   time: string;
@@ -22,7 +25,7 @@ export interface CrashEntry {
   source: CrashSource;
 }
 
-/** A start-up note is a slow start the splash check saw, not a crash: About and the report count it apart. */
+/** A start-up note is a slow start the splash check cleared, not a crash: About and the report count it apart. A stuck splash is a crash. */
 export function isCrash(entry: CrashEntry): boolean {
   return entry.source !== 'startup';
 }
@@ -123,7 +126,7 @@ function takeStartupEntries(): CrashEntry[] {
         message: redact(n.message),
         stack: '',
         isFatal: false,
-        source: 'startup',
+        source: n.stuck === true ? 'stuck' : 'startup',
       });
     }
     return out;
@@ -176,14 +179,15 @@ export function recordCrash(
 
 /** Plain-text report the user can paste into an issue. Already redacted when recorded; redacted again to be safe. */
 export function formatReport(entries: CrashEntry[], env: CrashEnv = envProvider()): string {
+  const crashes = entries.filter(isCrash).length;
+  const slow = entries.length - crashes;
   const head = [
-    'Maglev crash report',
+    crashes === 0 && slow > 0 ? 'Maglev slow start report' : 'Maglev crash report',
     `App version: ${env.appVersion}`,
     `Android: ${env.androidVersion}`,
     `Device: ${env.deviceModel}`,
-    `Crashes: ${entries.filter(isCrash).length}`,
   ];
-  const slow = entries.filter((c) => !isCrash(c)).length;
+  if (crashes > 0 || slow === 0) head.push(`Crashes: ${crashes}`);
   if (slow > 0) head.push(`Slow starts: ${slow}`);
   const body = entries.map((c, i) =>
     [
