@@ -66,8 +66,8 @@ export const browserSettingsCopy = {
     gpcSubtitle: 'Tells every site you visit. Some only see it on pages you open yourself.',
   },
   advanced: {
-    httpsFirst: 'Try https first',
-    httpsFirstSubtitle: 'Opens the secure version of a site when there is one.',
+    httpsFirst: 'Use https when possible',
+    httpsFirstSubtitle: 'Opens the secure version of a site first, and falls back to http if it fails.',
   },
   general: {
     desktopSite: 'Desktop site by default',
@@ -204,6 +204,6 @@ export function hubSummaries(p: BrowserPrefs): Record<HubSection, string> {
     startPage: start.length ? start.join(' · ') : 'Nothing shown',
     privacy: `${p.privateBrowsing ? 'Private browsing on' : 'Private browsing off'} · ${p.saveHistory ? 'History saved' : 'History not saved'}`,
     blocking: `${p.adBlock ? 'Ads blocked' : 'Ads allowed'} · Pop-ups: ${popupShort[p.popupPolicy]}`,
-    more: `${p.hideSmallFiles ? 'Hide small files' : 'Show small files'} · ${p.httpsFirst ? 'HTTPS first' : 'HTTPS first off'}`,
+    more: `${p.hideSmallFiles ? 'Hide small files' : 'Show small files'} · ${p.httpsFirst ? 'Https when possible' : 'Addresses as typed'}`,
   };
 }
