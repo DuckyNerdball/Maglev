@@ -63,7 +63,7 @@ function hiRank(c: SubtitleCandidate, hearingImpaired: RankOptions['hearingImpai
 }
 
 function dedupeKey(c: SubtitleCandidate): string {
-  return [c.providerId, squash(c.releaseName), c.language, c.hearingImpaired ? 'hi' : ''].join('|');
+  return JSON.stringify([c.providerId, squash(c.releaseName), c.language, Boolean(c.hearingImpaired)]);
 }
 
 /** Of two copies of the same release: a hash match wins, then more downloads, then the one seen first. */
@@ -74,6 +74,9 @@ function better(a: SubtitleCandidate, b: SubtitleCandidate): boolean {
   return (b.downloads ?? -1) > (a.downloads ?? -1);
 }
 
+const isEarlier = (p1: number, l1: number, p2: number, l2: number): boolean =>
+  p1 < p2 || (p1 === p2 && l1 < l2);
+
 interface ScoredRow {
   candidate: SubtitleCandidate;
   group: SubtitleGroup;
@@ -81,8 +84,12 @@ interface ScoredRow {
   lang: number;
   hi: number;
   downloads: number;
+  /** Minimum (providerIndex, localIndex) seen across all duplicates — controls sort position. */
   providerIndex: number;
   localIndex: number;
+  /** The winning candidate's own (providerIndex, localIndex) — controls tie-breaking. */
+  candProviderIndex: number;
+  candLocalIndex: number;
 }
 
 function compareScoredRows(a: ScoredRow, b: ScoredRow): number {
@@ -97,18 +104,27 @@ function compareScoredRows(a: ScoredRow, b: ScoredRow): number {
 }
 
 export interface CandidateRanker {
+  /**
+   * Adds candidates for `providerIndex`. Calling `add` more than once with the same `providerIndex`
+   * appends after the previous batch's local indices, preserving order and tie-breaking.
+   */
   add(providerIndex: number, candidates: readonly SubtitleCandidate[]): void;
+  /** Returns the current ranked rows as fresh shallow-copied wrappers so callers can't corrupt the cache. */
   ranked(): RankedSubtitle[];
 }
 
 /**
  * Stateful ranker that hoists video release parsing, deduplicates and scores each kept candidate once, and caches
- * the sorted output until a subsequent `add` inserts or replaces a row.
+ * the sorted output until a subsequent `add` inserts or updates a row. Calling `add` multiple times with the same
+ * `providerIndex` continues that provider's `localIndex` sequence.
  */
 export function createCandidateRanker(o: RankOptions): CandidateRanker {
   const videoRelease = o.episodeConfidence === 'sure' ? parseRelease(o.fileName) : null;
   const matchableVideo = videoRelease && videoRelease.group && videoRelease.source ? videoRelease : null;
+  const languages = o.languages.slice();
+  const hearingImpaired = o.hearingImpaired;
   const kept = new Map<string, ScoredRow>();
+  const nextLocalOffset = new Map<number, number>();
   let cached: RankedSubtitle[] = [];
   let dirty = false;
 
@@ -118,11 +134,13 @@ export function createCandidateRanker(o: RankOptions): CandidateRanker {
       candidate: c,
       group,
       groupRank: GROUP_RANK[group],
-      lang: languageRank(c.language, o.languages),
-      hi: hiRank(c, o.hearingImpaired),
+      lang: languageRank(c.language, languages),
+      hi: hiRank(c, hearingImpaired),
       downloads: c.downloads ?? -1,
       providerIndex,
       localIndex,
+      candProviderIndex: providerIndex,
+      candLocalIndex: localIndex,
     };
   };
 
@@ -131,33 +149,36 @@ export function createCandidateRanker(o: RankOptions): CandidateRanker {
     row.candidate = c;
     row.group = group;
     row.groupRank = GROUP_RANK[group];
+    row.lang = languageRank(c.language, languages);
+    row.hi = hiRank(c, hearingImpaired);
     row.downloads = c.downloads ?? -1;
-    row.providerIndex = providerIndex;
-    row.localIndex = localIndex;
+    row.candProviderIndex = providerIndex;
+    row.candLocalIndex = localIndex;
   };
 
   return {
     add(providerIndex, candidates) {
-      for (let localIndex = 0; localIndex < candidates.length; localIndex++) {
-        const c = candidates[localIndex];
+      const offset = nextLocalOffset.get(providerIndex) ?? 0;
+      if (candidates.length > 0) nextLocalOffset.set(providerIndex, offset + candidates.length);
+      for (let i = 0; i < candidates.length; i++) {
+        const localIndex = offset + i;
+        const c = candidates[i];
         const k = dedupeKey(c);
         const prev = kept.get(k);
         if (!prev) {
           kept.set(k, score(c, providerIndex, localIndex));
           dirty = true;
         } else {
-          const posDiff = providerIndex - prev.providerIndex || localIndex - prev.localIndex;
-          if (posDiff < 0) {
-            // Incoming row appeared earlier in flat provider order than the previously seen row.
-            if (better(c, prev.candidate)) {
-              prev.providerIndex = providerIndex;
-              prev.localIndex = localIndex;
-            } else {
-              replaceCandidate(prev, c, providerIndex, localIndex);
-            }
+          if (isEarlier(providerIndex, localIndex, prev.providerIndex, prev.localIndex)) {
+            prev.providerIndex = providerIndex;
+            prev.localIndex = localIndex;
             dirty = true;
-          } else if (better(prev.candidate, c)) {
-            replaceCandidate(prev, c, prev.providerIndex, prev.localIndex);
+          }
+          if (
+            better(prev.candidate, c) ||
+            (!better(c, prev.candidate) && isEarlier(providerIndex, localIndex, prev.candProviderIndex, prev.candLocalIndex))
+          ) {
+            replaceCandidate(prev, c, providerIndex, localIndex);
             dirty = true;
           }
         }
@@ -170,7 +191,7 @@ export function createCandidateRanker(o: RankOptions): CandidateRanker {
         cached = rows.map((r) => ({ candidate: r.candidate, group: r.group }));
         dirty = false;
       }
-      return cached.slice();
+      return cached.map((r) => ({ candidate: r.candidate, group: r.group }));
     },
   };
 }

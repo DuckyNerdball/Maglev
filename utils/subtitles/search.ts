@@ -196,7 +196,7 @@ export async function searchSubtitles(file: SubtitleFile, opts: SearchSubtitlesO
     }),
   );
   const final = snapshot(true);
-  if (opts.onUpdate) emit({ ...final, ranked: final.ranked.slice() });
+  if (opts.onUpdate) emit(snapshot(true));
   return { ...final, query };
 }
 
