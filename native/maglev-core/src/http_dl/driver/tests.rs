@@ -1352,16 +1352,44 @@ fn a_paused_secret_download_asks_for_a_fresh_link_and_stays_paused_after_a_resta
         r.secret_link = true;
         r.debrid_job_id = Some("dj_1".into());
     });
+    // A video-site read's link (signed, with the read's cookies) that Stop Maglev paused: the app reads its page again as
+    // soon as it opens, and the fresh link must not start it.
+    let video = |r: &mut DlRecord| {
+        r.needs_login = true;
+        r.from_read = true;
+        r.page_url = Some("https://www.youtube.com/watch?v=a".into());
+    };
+    put(&d, "dl_v", State::Paused(PauseReason::User), |r| {
+        video(r);
+        r.paused_tag = Some("user".into());
+    });
+    put(&d, "dl_w", State::Downloading, video);
+    put(&d, "dl_x", State::Paused(PauseReason::User), |r| {
+        video(r);
+        r.paused_tag = Some("user".into());
+    });
     d.save();
     drop(d);
+    let d1 = manager(&rt, &dir, &[]);
+    let mark = |d: &Arc<Downloads>, id: &str| d.inner.lock().records.get(id).unwrap().resume_paused;
+    assert!(mark(&d1, "dl_v") && !mark(&d1, "dl_w"));
+    // The pause survives a second restart before the link comes.
+    drop(d1);
     let d2 = manager(&rt, &dir, &[]);
-    assert_eq!(d2.state_of("dl_p"), Some(State::NeedsLink));
-    assert_eq!(d2.state_of("dl_q"), Some(State::NeedsLink));
-    d2.apply_new_link("dl_p", true);
-    d2.apply_new_link("dl_q", true);
-    assert_eq!(d2.state_of("dl_p"), Some(State::Paused(PauseReason::User)));
-    assert_eq!(d2.state_of("dl_q"), Some(State::Queued));
-    // The pause survives a second restart as well.
+    for id in ["dl_p", "dl_q", "dl_v", "dl_w", "dl_x"] {
+        assert_eq!(d2.state_of(id), Some(State::NeedsLink), "{id}");
+    }
+    let code = |id: &str| d2.snapshots().into_iter().find(|s| s["id"] == id).unwrap()["error"]["code"].clone();
+    assert_eq!(code("dl_v"), "LINK_EXPIRED");
+    assert!(mark(&d2, "dl_v"), "the mark is saved");
+    assert!(mark(&d2, "dl_p") && mark(&d2, "dl_x") && !mark(&d2, "dl_q"));
+    // A pause while it waits (Stop Maglev's pause owed from a stop that couldn't pause) is that same saved mark.
+    d2.pause("dl_w").unwrap();
+    assert_eq!(d2.state_of("dl_w"), Some(State::NeedsLink));
+    drop(d2);
+    let d3 = manager(&rt, &dir, &[]);
+    assert!(mark(&d3, "dl_w"), "a pause while it waits is saved");
+    // Taking the link through `refresh_url`: relink_tests.rs, `a_download_paused_before_the_restart_*`.
     let _ = std::fs::remove_dir_all(&dir);
 }
 

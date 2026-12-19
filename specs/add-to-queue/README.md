@@ -56,11 +56,11 @@ stateDiagram-v2
 
 ## Designs tried
 
-`FIXES` switches ten code changes on and off, so one `.tla` holds the shipped code and the design it should become. `AddToQueue.cfg`, `OneLink.cfg` and `OneTorrent.cfg` have all ten. The `Open*.cfg` files each leave one out. They are the code before the change, kept so the failure stays checked: each file shows what goes wrong without that change.
+`FIXES` switches eleven code changes on and off, so one `.tla` holds the shipped code and the design it should become. `AddToQueue.cfg`, `OneLink.cfg` and `OneTorrent.cfg` have all eleven. The `Open*.cfg` files each leave one out. They are the code before the change, kept so the failure stays checked: each file shows what goes wrong without that change.
 
 | Design | What it did | Result |
 |---|---|---|
-| `AddToQueue.cfg` | All ten fixes, one link download and one torrent, rules and free space fixed. | Every rule holds in all 1,262,753 reachable states. |
+| `AddToQueue.cfg` | All eleven fixes, one link download and one torrent, rules and free space fixed. | Every rule holds in all 1,014,401 reachable states. |
 | `OneLink.cfg` | The same on one link download, with rules and free space coming and going. | Every rule holds (26,648 states). |
 | `OneTorrent.cfg` | The same on one torrent. | Every rule holds (15,824 states). |
 | `TorrentsToday.cfg` | The code as it is (no fixes), on one torrent. | `NeverStartsByItself` and `LostMarkStaysPaused` hold (1,558,208 states): a torrent has no link check to go wrong. |
@@ -81,8 +81,9 @@ stateDiagram-v2
 | `OpenRelinkDropsMark.cfg` | Fixed (`relinkKeepsMark`): giving a waiting download its link always cleared the Not started mark. | `QueuedWaitsForYou` breaks in 8 steps: a Not started link waits for its link (after a restart, or after a first check that met a link needing a login); you add the link again with Add to queue, it stays paused but leaves Not started, and Resume all starts it. |
 
 | `OpenRelinkHeldPaused.cfg` | Fixed (`relinkPlainStarts`): a download added with Add to queue whose first check met a link that needs a login kept its hold while it waited, and the same link added the normal way was paused by that leftover hold. | `PlainRelinkRuns` breaks in 5 steps: you add a link with Add to queue, its check needs a login, you add the same link again the normal way, and it ends paused with no Not started mark. |
+| `OpenRelinkMarkPaused.cfg` | Fixed (`relinkMarkStarts`): a download you paused, whose signed link a restart lost, waits with a mark that keeps your pause, and the same link added the normal way was paused again by it, as the app's page read is. | `PlainRelinkRuns` breaks in 5 steps: you pause a download, Android closes Maglev, it waits for its link marked, you add the same link again the normal way, and it ends paused with no Not started mark. |
 
-## The ten fixes
+## The eleven fixes
 
 | Fix | What the code does after it |
 |---|---|
@@ -95,6 +96,7 @@ stateDiagram-v2
 | `relinkHeld` | `refresh_url` (`actions.rs`) and `refresh_stream_url` (`stream_run.rs`), under `start_lock`: the new link and `start_paused` (set from `paused`, which Add to queue's `queued` becomes) in one `dispatch_if`, then `hold_after_link` clears `start_paused` and steps `UserPause` in one `dispatch_if`. The queue takes `start_lock` to start a download, and a list saved in between restores it paused. |
 | `relinkKeepsMark` | `EngineHost.giveWaitingLink`: a paused add (Add to queue) leaves the Not started mark alone; a plain one clears it with `NotStarted.clearNow` (`commit()`) before Rust takes the link, and puts it back when that fails. |
 | `relinkPlainStarts` | `hold_after_link` (`actions.rs`) acts only when the add that gave the link was paused (`opts.paused`); a plain add takes `start_paused` away with the link, in the same `start_lock` section, so it starts. Both `refresh_url` and `refresh_stream_url` pass the flag. |
+| `relinkMarkStarts` | `EngineHost.addDownload` sends `start: true` with a plain add's link (`giveWaitingLink`); `refresh_url` and `refresh_stream_url` turn the restart's pause mark (`resume_paused`, the `needsLinkMarked` state) into the hold only without `start`, so the app's own page read keeps your pause and a plain Download starts it. The mark goes in the same step either way. |
 | `pauseAllTold` | Every Pause all path counts `EngineHost.pauseAlls` on its caller's thread; Start all is one call, `EngineHost.startQueued`, that looks at the count before each row. |
 
 ## Actions and the code they stand for
@@ -119,7 +121,7 @@ One step in the model is one lock or one write in the code. "Matches" means the 
 | `HideRow` | `EngineContext.tsx` `removeTransfers` / `deleteTorrent` → `maglevEngine.setLeaving` → `EngineHost.setLeaving`; cleared by `undoRemove`, or when the engine delete ends. | Matches. |
 | `YouRetry`, `RetryGoesOn` | `EngineHost.retryDownload` → `clearedFirst`: `NotStarted.clearNow`, then `nativeRetryDownload`, then `nativeResumeDownload` when it was marked and not `held`, all under `NotStarted.held`. Rust: `actions.rs` `retry` (`UserRetryBlocked` for a rule or no room, else `UserRetry` → `run_probe`); a held item gets `UserRetryBlocked(User)` through `dispatch_blocked`, except a tap on Try again without room: that one is held as Storage full (`retry`, `auto` false), so it starts when room is back, as `RetryNative` has it; Maglev's own retry (`retry_auto`) leaves it paused by you. | Matches. |
 | `CheckWantsLink` | `run_probe` (`transfer.rs`): a first check that meets a link needing a login moves the download to waiting for its link and keeps its `start_paused` hold. | Matches: one `dispatch_if`. |
-| `YouRelink`, `RelinkGoesOn` | `EngineHost.addDownload` → `nativeAddDownload` answers `refresh_link` for the link a `needs_link` download waits for → `giveWaitingLink`, after the add let go of `NotStarted.held` (the refresh reads the network): a plain add clears the mark first (`clearNow`), then `nativeRefreshDownloadUrl` (`refresh_url` / `refresh_stream_url`). | Matches: Rust's part is one `start_lock` section. |
+| `YouRelink`, `RelinkGoesOn` | `EngineHost.addDownload` → `nativeAddDownload` answers `refresh_link` for the link a `needs_link` download waits for → `giveWaitingLink`, after the add let go of `NotStarted.held` (the refresh reads the network): a plain add clears the mark first (`clearNow`), then `nativeRefreshDownloadUrl` (`refresh_url` / `refresh_stream_url`) with `start: true`. | Matches: Rust's part is one `start_lock` section. |
 | `AutoRetry` | `AutoRetryWorker.kt` → `EngineHost.autoRetryDownload` (on `maglev-control`, skips while a rule blocks; starts the engine in a fresh process if needed) → `nativeRetryDownload`. | Matches. |
 | `YouPause`, `PauseGoesOn` | `EngineHost.pauseDownload` → `actions.rs` `pause`: one `dispatch_if` that clears `start_paused` and steps `UserPause`. Torrents: `engine/control.rs` `pause`, one step. | Matches. |
 | `YouPauseAll` | In the app: `EngineContext.tsx` `pauseAll` → `MaglevEngineModule.kt` `pauseAll`, which counts `EngineHost.pauseAlls` (`pauseAllRequested`) on its own thread, then `EngineHost.pauseAll`. Notification and tile: `MaglevTorrentService` / `MaglevTileService` → `EngineHost.pauseAllFromNotification`, which counts before it queues, → `pauseAll`. A stop counts too (its `pauseAll`, or `pauseAllRequested` when it found no engine); the pause it leaves for the next start (`runPendingStop`) does not (`pauseAll(byYou = false)`). | Matches. |
