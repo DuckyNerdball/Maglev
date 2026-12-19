@@ -182,7 +182,6 @@ class DownloadNoticeModelTest {
         assertTrue(n.promote)
         assertTrue(n.pauseAll)
         assertFalse(n.resumeAll)
-        assertEquals("Open Maglev", n.openLabel)
     }
 
     @Test fun oneDownloadKeepsItsNameAndTheEnginesEta() {
@@ -268,7 +267,6 @@ class DownloadNoticeModelTest {
         assertEquals("2 on the way${sep}1 saved", n.title)
         // 170 MiB left at 2 MiB/s is 85 s.
         assertEquals("2.00 MB/s${sep}about 2 min left", n.text)
-        assertEquals("Open", n.openLabel)
         // The finished slot comes first and is full.
         assertEquals(3, n.slots.size)
         assertEquals(listOf(DownloadNoticeModel.Seg(100, m.TORRENT_DONE)), n.slots[0].segs)

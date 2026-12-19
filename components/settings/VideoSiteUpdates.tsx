@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { maglevEngine } from 'maglev-engine';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { Button, ExperimentalTag, ListRow, SectionHeader, Toggle } from '../ui';
 import { Caption, Card } from './SettingsParts';
 import { listsCopy } from '../../constants/copy';
@@ -49,7 +49,7 @@ const VIDEO_SITES_CAPTION = "The part that reads video links from YouTube, X, In
 
 /** "Keeping video sites working": the reader behind video page links changes often, so the app keeps it current. */
 export function VideoSiteUpdates() {
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const [prefs, setPrefs] = useUpdatePrefs();
   const [status, setStatus] = useState<VideoSitesReport | null>(null);
   const [checking, setChecking] = useState(false);

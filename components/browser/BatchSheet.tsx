@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { FoundItem } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineState } from '../../context/EngineContext';
 import { useSettings } from '../../context/SettingsContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
@@ -23,7 +23,7 @@ import { knownSizeOf } from './useFoundSize';
 export function BatchSheet({ items, onClose, onStart }: { items: FoundItem[] | null; onClose: () => void; onStart: (items: FoundItem[]) => void }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { onMeteredNetwork, defaultStoragePath, storageStatus } = useMaglevEngine();
+  const { onMeteredNetwork, defaultStoragePath, storageStatus } = useEngineState();
   const { settings } = useSettings();
   const rootLeaf = rootFolderLeaf(friendlySavePath(settings.downloadFolder?.displayName ?? storageStatus?.path ?? defaultStoragePath));
   const last = useRef<FoundItem[]>([]);

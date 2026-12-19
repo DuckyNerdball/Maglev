@@ -1,13 +1,13 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { browserSettingsCopy } from '../../constants/browserSettingsCopy';
-import { Button, EmptyBlock } from '../../components/ui';
+import { Button, EmptyBlock, PressableScale } from '../../components/ui';
 import { Card, SettingsPage } from '../../components/settings/SettingsParts';
 import { relativeTime } from '../../utils/feeds';
 import { addSiteHost, normalizeSiteHost, removeSiteHost } from '../../utils/browser/popups';
@@ -24,7 +24,7 @@ export default function BrowserBlockedPopupsSite() {
   const router = useRouter();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const params = useLocalSearchParams<{ host?: string }>();
   const host = normalizeSiteHost(typeof params.host === 'string' ? params.host : '');
   const [prefs, setPrefs] = useBrowserPrefs();
@@ -80,7 +80,7 @@ export default function BrowserBlockedPopupsSite() {
           <Text style={s.hint}>{copy.copyHint}</Text>
           <Card>
             {items.map((item, i) => (
-              <Pressable
+              <PressableScale
                 key={`${item.at}-${i}`}
                 style={s.item}
                 accessibilityRole="button"
@@ -96,7 +96,7 @@ export default function BrowserBlockedPopupsSite() {
                 <Text style={s.meta}>
                   {copy.kinds[item.kind] ?? copy.kinds.window} · {relativeTime(item.at, now)}
                 </Text>
-              </Pressable>
+              </PressableScale>
             ))}
           </Card>
         </>
@@ -129,7 +129,7 @@ export default function BrowserBlockedPopupsSite() {
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     hint: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginBottom: spacing.sm },
-    item: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 56, gap: 2 },
+    item: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 56, gap: spacing.xs },
     url: { ...type.mono, fontSize: type.size.sm, color: c.text },
     meta: { ...type.body, fontSize: type.size.xs, color: c.textMuted },
     actions: { gap: spacing.sm, marginTop: spacing.lg },

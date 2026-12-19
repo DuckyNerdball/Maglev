@@ -10,7 +10,7 @@ import { Keyboard, Platform, type HostInstance, type KeyboardEvent } from 'react
  * Android no longer resizes the window for the keyboard. This hook measures the view in window coordinates
  * and compares its bottom with the keyboard's top.
  */
-export function useKeyboardInset() {
+export function useKeyboardInset(enabled = true) {
   const ref = useRef<HostInstance>(null);
   const [inset, setInset] = useState(0);
   const keyboardTop = useRef<number | null>(null);
@@ -28,6 +28,11 @@ export function useKeyboardInset() {
   }, []);
 
   useEffect(() => {
+    if (!enabled) {
+      keyboardTop.current = null;
+      setInset(0);
+      return;
+    }
     const onShow = (e: KeyboardEvent) => {
       keyboardTop.current = e.endCoordinates.screenY;
       update();
@@ -40,7 +45,7 @@ export function useKeyboardInset() {
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const subs = [Keyboard.addListener(showEvt, onShow), Keyboard.addListener(hideEvt, onHide)];
     return () => subs.forEach((s) => s.remove());
-  }, [update]);
+  }, [enabled, update]);
 
   return { ref, inset };
 }

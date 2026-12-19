@@ -25,7 +25,7 @@ export function CargoSection({ slice, kind }: SectionProps) {
   const cargo = cargoByVia(slice, measure);
   const sites = topSites(slice, by);
   const topSite = Math.max(1, ...sites.map((x) => (by === 'count' ? x.count : x.bytes)));
-  const valueOf = (v: { bytes: number; count: number }) => (measure === 'size' ? fmtSize(v.bytes) : C.cargo.items(fmtCount(v.count)));
+  const valueOf = (v: { bytes: number; count: number }) => (measure === 'size' ? fmtSize(v.bytes) : C.cargo.items(v.count, fmtCount(v.count)));
   const chosen = pick >= 0 && pick < cargo.rows.length ? cargo.rows[pick] : cargo.rows[0];
   const sel = pick >= 0 && pick < cargo.rows.length;
   void kind;
@@ -99,7 +99,7 @@ export function CargoSection({ slice, kind }: SectionProps) {
             stops={sites.map((x, i) => ({
               name: x.host,
               note: x.debrid ? C.sites.debridTag : i === 0 ? C.sites.mainTag : undefined,
-              valueText: by === 'count' ? C.cargo.items(fmtCount(x.count)) : fmtSize(x.bytes),
+              valueText: by === 'count' ? C.cargo.items(x.count, fmtCount(x.count)) : fmtSize(x.bytes),
               fraction: (by === 'count' ? x.count : x.bytes) / topSite,
             }))}
             label={sites.map((x) => x.host).join(', ')}
