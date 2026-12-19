@@ -1069,7 +1069,7 @@ object EngineHost {
             val code = if (isOk(res)) null else (res["code"] as? String ?: "INTERNAL")
             if (code != null) Log.w(TAG, "a kept link did not go back to its download: $code")
             // A failure that may pass (no network yet, Wi-Fi only on mobile data) is given again after the backoff.
-            KeptLinkStore.afterGiveBack(id, code)
+            com.maglev.engine.links.KeptLinkStore.afterGiveBack(id, code)
             pollNow()
         }
     }
