@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
-import { StepSlider } from '../ui';
+import { PressableScale, StepSlider } from '../ui';
 import { FocusAnchor, rowKey } from './settingsFocus';
 import { Caption, InputSheet } from './SettingsParts';
 import { nearestStop, stopPosition } from '../../utils/sliderStops';
@@ -71,16 +71,15 @@ export function SliderSetting({
           <Text style={s.label}>{label}</Text>
           <View style={s.valueRow}>
             {typing && !customLabel ? (
-              <Pressable
+              <PressableScale
                 onPress={() => setOpen(true)}
                 accessibilityRole="button"
                 accessibilityLabel={`${label}: ${text}`}
                 accessibilityHint="Opens a field to type a value"
                 hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.md, right: spacing.lg }}
-                style={({ pressed }) => pressed && s.valuePressed}
               >
                 <Text style={[s.valueText, s.valueTap]}>{text}</Text>
-              </Pressable>
+              </PressableScale>
             ) : (
               <Text style={s.valueText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                 {text}
@@ -91,15 +90,14 @@ export function SliderSetting({
                 <Text style={s.dot} importantForAccessibility="no">
                   ·
                 </Text>
-                <Pressable
+                <PressableScale
                   onPress={() => setOpen(true)}
                   accessibilityRole="button"
                   accessibilityLabel={`${customLabel} ${label.toLowerCase()}`}
                   hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.sm, right: spacing.lg }}
-                  style={({ pressed }) => pressed && s.valuePressed}
                 >
                   <Text style={s.customText}>{customLabel}</Text>
-                </Pressable>
+                </PressableScale>
               </>
             ) : null}
           </View>
@@ -143,7 +141,6 @@ const makeStyles = (c: ThemeColors) =>
     group: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: spacing.xs },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
     label: { ...type.bodyStrong, fontSize: type.size.base, color: c.text, flexShrink: 1 },
-    valuePressed: { opacity: 0.7 },
     valueRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     dot: { ...type.mono, fontSize: type.size.base, color: c.textMuted },
     customText: { ...type.bodyStrong, fontSize: type.size.base, color: c.accentText },

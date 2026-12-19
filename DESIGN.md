@@ -383,6 +383,7 @@ Words to avoid on screen: pipeline jargon, "Save configuration" buttons (setting
 - an animation `duration:` is a bare number in `app/` or `components/` (no `// design-exception:`), or a file animates without reading reduce motion,
 - a module-level `StyleSheet.create` or object in `app/` or `components/` reads `type.*` (it would freeze the font style from app start),
 - a raw `<TextInput` appears in `app/` or `components/` outside `components/ui/` (use `TextField`),
+- a raw `<Pressable` appears in `components/` outside `components/ui/`, `components/brand/` or `components/ErrorScreen.tsx` without a `// design-exception:` comment on the line (use `PressableScale`),
 - a numeric `fontSize: <number>` appears in `app/` or `components/` without a `// design-exception:` comment on the same line (use `type.size.*`),
 - another icon library is imported,
 - a `minHeight`, `minWidth`, `height` or `width` of 44 is written as a number in `app/` or `components/` instead of `touch.min` (a drawing that is 44 wide says `// design-exception:`),
