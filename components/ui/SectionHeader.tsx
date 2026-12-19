@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, spacing, type, touch } from '../../constants/theme';
+import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
 import { FocusAnchor, sectionKey } from '../settings/settingsFocus';
+import { useFocusRing } from './useFocusRing';
 
 export interface SectionHeaderProps {
   title: string;
@@ -15,6 +16,7 @@ export interface SectionHeaderProps {
 export function SectionHeader({ title, actionLabel, onAction, trailing }: SectionHeaderProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { focusStyle, onFocus, onBlur } = useFocusRing({ borderRadius: radius.sm });
   return (
     <FocusAnchor anchorKey={sectionKey(title)}>
       <View style={styles.row}>
@@ -25,10 +27,13 @@ export function SectionHeader({ title, actionLabel, onAction, trailing }: Sectio
         {actionLabel && onAction ? (
           <Pressable
             onPress={onAction}
+            focusable={true}
+            onFocus={onFocus}
+            onBlur={onBlur}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             accessibilityRole="button"
             accessibilityLabel={actionLabel}
-            style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.action, pressed && styles.pressed, focusStyle]}
           >
             <Text style={styles.actionText}>{actionLabel}</Text>
           </Pressable>
