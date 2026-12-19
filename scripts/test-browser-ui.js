@@ -101,20 +101,23 @@ async function main() {
   console.log('prefs');
   const d = prefs.defaultBrowserPrefs();
   const SB = 'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts';
-  const SEVEN = 'easylist,ubo-filters,easyprivacy,ubo-privacy,ubo-badware,ubo-unbreak,ubo-quick-fixes,hagezi-pro,maglev-fixes';
+  const SEVEN = 'easylist,ubo-filters,easyprivacy,ubo-privacy,ubo-badware,ubo-unbreak,ubo-quick-fixes,anti-adblock,hagezi-pro,maglev-fixes';
   check('defaults', d.adBlock === true && d.desktopMode === false && d.searchEngine === 'duckduckgo' && d.allowAdsHosts.length === 0 && d.filterLists.join() === SEVEN && d.customLists.length === 0);
   const n = prefs.normalizeBrowserPrefs({ adBlock: false, allowAdsHosts: ['A.com', 'a.com', 3], filterLists: ['easylist'], customLists: ['http://x/y', 'https://x/y'], searchEngine: 'nope', desktopMode: true });
-  check('normalize', n.adBlock === false && n.allowAdsHosts.join() === 'a.com' && n.filterLists.join() === 'easylist,hagezi-pro,maglev-fixes' && n.customLists.join() === 'https://x/y' && n.searchEngine === 'duckduckgo' && n.desktopMode === true);
+  check('normalize', n.adBlock === false && n.allowAdsHosts.join() === 'a.com' && n.filterLists.join() === 'easylist,anti-adblock,hagezi-pro,maglev-fixes' && n.customLists.join() === 'https://x/y' && n.searchEngine === 'duckduckgo' && n.desktopMode === true);
   // 1.3 and older saved list addresses: moved once, as the design's table says.
   const untouched = prefs.normalizeBrowserPrefs({ blocklistUrls: [SB], allowAdsHosts: ['shop.test'] });
   // Saved by an earlier 1.4 build: the list added since comes on once; a later "off" is kept.
   const up = prefs.normalizeBrowserPrefs({ filterLists: ['easylist'] });
-  check('upgrade: a new built-in list is switched on once, other defaults stay as the user left them', up.filterLists.join() === 'easylist,hagezi-pro,maglev-fixes' && up.builtInApplied.includes('hagezi-pro') && up.builtInApplied.includes('maglev-fixes:apk'));
+  check('upgrade: a new built-in list is switched on once, other defaults stay as the user left them', up.filterLists.join() === 'easylist,anti-adblock,hagezi-pro,maglev-fixes' && up.builtInApplied.includes('hagezi-pro') && up.builtInApplied.includes('anti-adblock') && up.builtInApplied.includes('maglev-fixes:apk'));
   check('upgrade: Maglev fixes is a bundled built-in, on by default, and the user can turn it off for good', (await import('../utils/filters/catalog.ts')).FILTER_LISTS.some((l) => l.id === 'maglev-fixes' && l.bundled) && !prefs.normalizeBrowserPrefs({ ...up, filterLists: ['easylist', 'hagezi-pro'] }).filterLists.includes('maglev-fixes'));
   // Builds that tried to download Maglev fixes switched it off when the download failed: it comes on once more.
   const lost = prefs.normalizeBrowserPrefs({ filterLists: ['easylist', 'hagezi-pro'], builtInApplied: ['easylist', 'hagezi-pro', 'maglev-fixes'] });
   check('upgrade: Maglev fixes switched off by a failed download in an earlier build comes on once, then a later off is kept', lost.filterLists.includes('maglev-fixes') && !prefs.normalizeBrowserPrefs({ ...lost, filterLists: ['easylist'] }).filterLists.includes('maglev-fixes'));
   check('fresh install: every default is marked applied, so none is switched on again', prefs.normalizeBrowserPrefs(d).filterLists.join() === SEVEN && prefs.normalizeBrowserPrefs({ ...d, filterLists: ['easylist'] }).filterLists.join() === 'easylist');
+  // The anti-adblock list: an install that has seen every older default gets it once; one who turned it off keeps it off.
+  const seen = prefs.normalizeBrowserPrefs({ filterLists: ['easylist', 'hagezi-pro', 'maglev-fixes'], builtInApplied: ['easylist', 'hagezi-pro', 'maglev-fixes:apk'] });
+  check('upgrade: the anti-adblock list comes on once for an existing install, and a later off is kept', seen.filterLists.includes('anti-adblock') && !prefs.normalizeBrowserPrefs({ ...seen, filterLists: ['easylist'] }).filterLists.includes('anti-adblock'));
   const off = prefs.normalizeBrowserPrefs({ ...up, filterLists: ['easylist'] });
   check('upgrade: turned off afterwards, it stays off', off.filterLists.join() === 'easylist');
   check('migration: the old default becomes the eight lists, StevenBlack off', untouched.filterLists.join() === SEVEN && untouched.customLists.length === 0);

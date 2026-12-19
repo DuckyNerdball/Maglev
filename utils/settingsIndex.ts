@@ -830,6 +830,14 @@ const ALL_SETTINGS: SettingEntry[] = [
     "Built in",
   ),
   e(
+    "browser-list-anti-adblock",
+    "Adblock Warning Removal List",
+    "browser-blocklists",
+    "Browser · Filter lists",
+    ["anti adblock", "adblock warning", "turn off ad blocker", "disable adblock", "ad blocker detected", "whitelist us", "filter list"],
+    "Built in",
+  ),
+  e(
     "browser-list-maglev-fixes",
     "Maglev fixes",
     "browser-blocklists",
