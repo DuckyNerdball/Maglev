@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Dimensions, ScrollView, StyleSheet, Text, View, findNodeHandle, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { AccessibilityInfo, AppState, Dimensions, ScrollView, StyleSheet, Text, View, findNodeHandle, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMaglevEngine } from '../../context/EngineContext';
@@ -72,6 +72,7 @@ const FIX_AFTER = 3;
 
 export default function SearchScreen() {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const { telemetry, downloads } = useMaglevEngine();
@@ -711,7 +712,8 @@ export default function SearchScreen() {
             </>
           ) : (
             <View style={styles.summaryRow}>
-              <View style={styles.summaryText}>
+              {/* At large text the counts ask for a real width, so Watch and Sort move to their own row and the counts stay whole. */}
+              <View style={[styles.summaryText, fontScale > 1.15 && { flexBasis: 110 * fontScale }]}>
                 <Text style={styles.count} numberOfLines={1}>{`${stopped ? 'Stopped · ' : ''}${shown.length} ${shown.length === 1 ? 'result' : 'results'}`}</Text>
                 {srcLine ? (
                   <View style={styles.noteRow}>
@@ -731,7 +733,7 @@ export default function SearchScreen() {
                   </View>
                 ) : null}
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={styles.resultTools}>
                 <Button
                   label={watchCopy.watchButton}
                   icon="alarm"
@@ -984,6 +986,7 @@ const makeStyles = (c: ThemeColors) =>
     fixBody: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     sources: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.sm },
     summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+    resultTools: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' },
     summaryText: { flex: 1, minWidth: 0, justifyContent: 'center', minHeight: touch.min },
     count: { ...type.bodyStrong, fontVariant: ['tabular-nums'], fontSize: type.size.md, lineHeight: 18, color: c.text },
     noteRow: { flexDirection: 'row' },
