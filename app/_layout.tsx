@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { Stack, SplashScreen, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ import { syncScheduleToNative } from '../utils/prefs/schedule';
 import { syncFeedAutomationToNative } from '../utils/prefs/feedAutomation';
 import { endPrivateSiteChoices, privateSession } from '../utils/browser/privateSession';
 import { afterFirstFrame } from '../utils/afterFirstFrame';
+import { dropPendingShare } from '../utils/shareHandoff';
 import { installGlobalHandler, setCurrentRoute } from '../utils/crashLog';
 import { watchRollup } from '../utils/stats';
 import { useVideoSiteRefresh } from '../components/transfers/useVideoSiteRefresh';
@@ -121,6 +122,13 @@ function AppNavigation() {
     void privateSession.wipe();
     // Site choices from that session go back as they were too.
     endPrivateSiteChoices();
+  }, []);
+
+  // A link that reaches the app while it runs is newer than one waiting in the share store: drop that one. Kept here,
+  // not in the lazily loaded ShareHandoff, so it listens from the first frame.
+  useEffect(() => {
+    const sub = Linking.addEventListener('url', dropPendingShare);
+    return () => sub.remove();
   }, []);
 
   // Stats rollup: once when the app comes back and the local month has changed since the last one.
