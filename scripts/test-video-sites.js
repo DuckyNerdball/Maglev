@@ -516,7 +516,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
     check('kotlin: a video with a length is never a photo, even when its formats did not come', /fun imagesOf[\s\S]{0,900}optDouble\("duration", 0\.0\) > 0\) return/.test(vs));
     check('kotlin: a mixed post says where its videos are, and an img_index read gives the video at that place, and fails when that video is gone instead of giving the first one', /out\.put\("video_items", videos\)/.test(vs) && /val position = if \(VideoHosts\.isInstagram\(read\.url\)\) VideoHosts\.photoPosition\(read\.url\) else null[\s\S]{0,400}requestedVideoMissing\(raw, position\)\) throw[\s\S]{0,300}trim\(raw, position[,)]/.test(vs) && /fun requestedVideoMissing/.test(vs) && /fun trim\(raw: JSONObject, position: Int\? = null[,)]/.test(vs));
     const pq = read(`${KT}videosites/PlaylistQueue.kt`);
-    check('kotlin queue: photo entries read the post without the place, then add the photo at the entry\'s place as a plain file', pq.includes('"photo")') && /isPhoto\(q, e\)\) VideoHosts\.postLink\(url\)/.test(pq) && /fun isPhoto\(q: JSONObject, e: JSONObject\): Boolean = q\.optString\("quality"\) == "photo" \|\| e\.optString\("kind"\) == "photo"/.test(pq) && /\(e\["kind"\] as\? String\)\?\.takeIf \{ it == "photo" \|\| it == "video" \}\?\.let \{ entry\.put\("kind", it\) \}/.test(pq) && /fun addPhoto[\s\S]{0,600}photoPosition\(url\) \?: 1[\s\S]{0,300}it\.position == position/.test(pq) && /synchronized\(VideoWork\.lock\)[\s\S]{0,200}"running"\) return[\s\S]{0,200}EngineHost\.addDownload\(photo\.url/.test(pq));
+    check('kotlin queue: photo entries read the post without the place, then add the photo at the entry\'s place as a plain file', pq.includes('"photo")') && /isPhoto\(q, e\)\) VideoHosts\.postLink\(url\)/.test(pq) && /fun isPhoto\(q: JSONObject, e: JSONObject\): Boolean = q\.optString\("quality"\) == "photo" \|\| e\.optString\("kind"\) == "photo"/.test(pq) && /\(e\["kind"\] as\? String\)\?\.takeIf \{ it == "photo" \|\| it == "video" \}\?\.let \{ entry\.put\("kind", it\) \}/.test(pq) && /fun addPhoto[\s\S]{0,600}photoPosition\(url\) \?: 1[\s\S]{0,300}it\.position == position/.test(pq) && /internal val addLock: Any get\(\) = VideoWork\.lock/.test(pq) && /synchronized\(addLock\)[\s\S]{0,200}"running"\) return[\s\S]{0,200}EngineHost\.addDownload\(photo\.url/.test(pq));
     check('kotlin queue: a restored queue is saved paused, its adds read the flag under the lock, and Start all clears it then resumes the added downloads', /spec\["paused"\] == true\) q\.put\("paused", true\)/.test(pq) && /private fun holdOf\(q: JSONObject\)[^\n]*optBoolean\("paused", false\)/.test(pq) && /holdOf\(fresh\)/.test(pq) && /fun startAll[\s\S]{0,500}q\.remove\("paused"\)[\s\S]{0,400}EngineHost\.resumeDownload\(d\)/.test(pq) && /videoQueueStartAll[\s\S]{0,200}PlaylistQueue\.startAll/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/MaglevEngineModule.kt')));
     const flow = read(`${KT}share/QuickVideoFlow.kt`);
     check('kotlin card: the switch is only what the post has (All with photos and videos, Photo only with photos)', /Kind\.ALL\.takeIf \{ isMixed\(\) \}, Kind\.VIDEO\.takeIf \{ hasVideo\(\) \}, Kind\.AUDIO\.takeIf \{ hasAudio\(\) \}, Kind\.PHOTO\.takeIf \{ hasPhoto\(\) \}/.test(flow) && /private fun hasPhoto\(\): Boolean = video\?\.info\?\.photos\?\.isNotEmpty\(\) == true/.test(flow));
@@ -938,7 +938,25 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('queue: one add takes at most 500 videos, in Kotlin and on the Choose videos screen, and the screen says so', queueSrc.includes('MAX_ENTRIES = 500') && queueSrc.includes('.take(MAX_ENTRIES)') && copySrc.includes('addLimit: 500') && chooseSrc.includes('.slice(0, C.addLimit)') && chooseSrc.includes('C.capNote('));
   check('queue: the runner looks again after it lets go, so a queue saved as it left is not left waiting', /drained = loop\(c\)/.test(queueSrc) && /if \(drained && nextRunning\(c\) != null\) kick\(c(, byUser = false)?\)/.test(queueSrc) && /return true/.test(queueSrc));
   check('job: the runner looks again after it lets go, so a Try again as it left is not left waiting', /if \(clean && [^\n]*in BUSY[\s\S]{0,60}kick\(c, id(, byUser = false)?\)/.test(jobsSrc));
-  check('queue: every result after a Stop is written only while the queue runs (Stop wins over a read that finishes late)', /private fun update\([\s\S]*?\): Boolean = synchronized\(VideoWork\.lock\) \{[^}]*optString\("state"\) !in states\) return false/s.test(queueSrc) && /val RUNNING = setOf\("running"\)/.test(queueSrc) && /private fun commit\([\s\S]*?synchronized\(VideoWork\.lock\) \{[\s\S]*?optString\("state"\) != "running"\) return@synchronized null/.test(queueSrc) && /private fun claim\([\s\S]*?optString\("state"\) != "running"\) return false/.test(queueSrc));
+  {
+    const fnBody = (src, sig) => {
+      const i = src.indexOf(sig);
+      if (i < 0) return '';
+      const rest = src.slice(i + sig.length);
+      const next = rest.search(/\n    (?:\/\*\*|private |internal |fun |override |@)/);
+      return src.slice(i, next < 0 ? src.length : i + sig.length + next);
+    };
+    check('queue: every result after a Stop is written only while the queue runs (Stop wins over a read that finishes late)',
+      /internal val addLock: Any get\(\) = VideoWork\.lock/.test(queueSrc) &&
+      /\): Boolean = synchronized\(addLock\) \{[^}]*optString\("state"\) !in states\) return false/s.test(fnBody(queueSrc, 'private fun update(')) &&
+      /\): Boolean = synchronized\(addLock\) \{[^}]*optString\("state"\) !in states\) return false/s.test(fnBody(queueSrc, 'private fun updateMemory(')) &&
+      /\): Boolean = synchronized\(addLock\) \{[^}]*optString\("state"\) != "running"\) return false/s.test(fnBody(queueSrc, 'private fun updateAdding(')) &&
+      /val RUNNING = setOf\("running"\)/.test(queueSrc) &&
+      /commitWithStore\([\s\S]*?lock = addLock/.test(fnBody(queueSrc, 'private fun commit(')) &&
+      /synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return@synchronized null/.test(fnBody(queueSrc, 'internal fun commitWithStore(')) &&
+      /claimWithStore\(VideoWork\.store, VideoWork\.dirOf\(c\), addLock/.test(fnBody(queueSrc, 'private fun claim(')) &&
+      /synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return false/.test(fnBody(queueSrc, 'internal fun claimWithStore(')));
+  }
   const mp3Src = read(`${ktDir}storage/Mp3Route.kt`);
   check('mp3: the final name is claimed with an exclusive create just before the rename, so another file is never overwritten', mp3Src.includes('output.createNewFile()') && mp3Src.indexOf('output.createNewFile()') < mp3Src.indexOf('tmp.renameTo(output)'));
   const storeSrc = read(`${ktDir}videosites/signin/SignInStore.kt`);

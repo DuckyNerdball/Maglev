@@ -3832,7 +3832,7 @@ object EngineHost {
         }
         val forAll = !paused && pauseAlls.get() != pausesBefore
         if (forAll && isOk(call { NativeCore.nativePauseDownload(id) })) savePausedByAll(pausedByAll() + key)
-        return linkedMapOf("ok" to true, "id" to id)
+        return linkedMapOf("ok" to true, "id" to id, "refreshed" to true)
     }
 
     fun pauseDownload(id: String) = call { NativeCore.nativePauseDownload(id) }.also { pollNow() }
