@@ -18,6 +18,7 @@ How Maglev works and how to change it. Start with the page that matches what you
 | Know what a label on an issue means | [labels.md](labels.md) |
 | Build sort by type (#225), from its approved design | [designs/download-subfolders.md](designs/download-subfolders.md) |
 | Build browser tab groups, from their design | [designs/tab-groups.md](designs/tab-groups.md) |
+| Build the network relay for hosts that refuse Maglev but not the browser (#733), from its design | [designs/network-relay.md](designs/network-relay.md) |
 
 ## The short version
 
