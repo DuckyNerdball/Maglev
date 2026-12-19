@@ -479,11 +479,11 @@ async function main() {
   );
   for (const t of [
     "Hide from gallery",
-    "Offer to download copied links",
+    "Ask about copied links",
     "Parts per download",
-    "Video stream chunks at once",
+    "Video pieces at once",
     "Retry failed downloads",
-    "Keep trying",
+    "Never give up",
     "Read the license",
     "Built with",
     "Open-source license",
@@ -569,7 +569,7 @@ async function main() {
     ["video-sites-helper", "video-sites", "Video reader"],
     ["video-sites-type", "video-sites", "Save as"],
     ["browser-hide-small", "browser-more", "Hide small files in Find videos"],
-    ["browser-https-first", "browser-more", "Try https first"],
+    ["browser-https-first", "browser-more", "Try secure sites first"],
     ["browser-keep-private-site-choices", "browser-privacy", "Keep pop-up and ad choices from private tabs"],
   ]) {
     const entry = SETTINGS_INDEX.find((x) => x.id === id);

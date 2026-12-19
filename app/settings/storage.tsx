@@ -19,7 +19,7 @@ import { haptic } from '../../constants/haptics';
 const hideCopy = {
   title: 'Hide from gallery',
   subtitle: "Gallery apps won't list Maglev's downloads.",
-  caption: 'Turning it off shows new files first. Older ones show up later.',
+  caption: 'Turn it off and new files show in gallery apps at once. Older ones can take a while to appear.',
 } as const;
 
 export default function StorageSettings() {
