@@ -355,6 +355,13 @@ check(
     test: (line) => (/<TextInput\b/.test(line) ? 'raw <TextInput' : null),
   }),
 );
+check(
+  'no raw <Pressable in components/ outside components/ui/, components/brand/ or ErrorScreen (use PressableScale, or // design-exception:)',
+  scan(['components'], {
+    skip: (r) => r.startsWith('components/ui/') || r.startsWith('components/brand/') || r === 'components/ErrorScreen.tsx',
+    test: (line) => (/<Pressable\b/.test(line) && !/\/\/\s*design-exception:/.test(line) ? 'raw <Pressable (use PressableScale)' : null),
+  }),
+);
 // Sizes come from `type.size.*` (or a constant built from it). A bare number is allowed only for fixed geometry,
 // with `// design-exception: <why>` on the same line.
 check(

@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import { BOOST_LIMIT_MAX_MB, BOOST_LIMIT_MIN_MB } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { networkCopy } from '../../constants/copy';
-import { ListRow, TextField, Toggle } from '../ui';
+import { ListRow, PressableScale, TextField, Toggle } from '../ui';
 
 const c = networkCopy.boost;
 type Unit = 'MB' | 'GB' | 'TB';
@@ -148,14 +148,14 @@ export function BoostLimitPicker({ valueMb, onChange }: { valueMb: number; onCha
               maxLength={12}
             />
           </View>
-          <Pressable
+          <PressableScale
             onPress={cycle}
             accessibilityRole="button"
             accessibilityLabel={c.limitUnitLabel(unit)}
-            style={({ pressed }) => [styles.unit, pressed && styles.unitPressed]}
+            style={styles.unit}
           >
             <Text style={styles.unitText}>{unit}</Text>
-          </Pressable>
+          </PressableScale>
         </View>
       ) : null}
     </>
@@ -175,6 +175,5 @@ const makeStyles = (col: ThemeColors) =>
       borderRadius: radius.md,
       backgroundColor: col.surfaceRaised,
     },
-    unitPressed: { opacity: 0.7 },
     unitText: { ...type.mono, fontSize: type.size.base, color: col.text },
   });
