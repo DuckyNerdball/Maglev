@@ -75,7 +75,7 @@ function Row({
     : '';
   // Until the sheet's probe tells the file's type there may be no extension to add, so the row shows the page title alone.
   const titleOnly =
-    !item.stream && nameFilesAfterPage && !titled && isMeaninglessFileName(item.name)
+    !item.stream && nameFilesAfterPage && (!titled || titled === item.name) && isMeaninglessFileName(item.name)
       ? stripSiteSuffix(usablePageTitle(item.pageTitle, item.pageUrl), item.pageUrl)
       : '';
   // Cleaned the way the download is saved, so the row shows the name the file will get.
