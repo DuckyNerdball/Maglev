@@ -66,7 +66,7 @@ check('copy has both notices', /historyCleared: 'History cleared\.'/.test(copy) 
 
 console.log('history screen');
 check('screen is registered', /<Stack\.Screen name="browser-history" \/>/.test(layout));
-check('initHistory is called in _layout', /import \{ initHistory \} from '\.\.\/utils\/history'/.test(layout) && /initHistory\(\)\.catch/.test(layout));
+check('initHistory is called in _layout', /require\('\.\.\/utils\/history'\)/.test(layout) && /initHistory\(\)\.catch/.test(layout));
 check('rows page 100 at a time', /const PAGE = 100/.test(screen) && /before: last\.lastVisited/.test(screen));
 check('every day is a section with a full-date sticky header, Today and Yesterday named', /<SectionList/.test(screen) && /stickySectionHeadersEnabled/.test(screen) && /historyCopy\.todayDate/.test(screen) && /historyCopy\.yesterdayDate/.test(screen) && /weekday: 'short'/.test(screen) && /year: 'numeric'/.test(screen));
 check('day headers are buttons that report expanded and collapse their rows', /accessibilityState=\{\{ expanded: !isCollapsed \}\}/.test(screen) && /collapsed\.has\(day\)/.test(screen) && /historyCopy\.pageCount/.test(screen));

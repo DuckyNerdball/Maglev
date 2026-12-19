@@ -10,9 +10,10 @@ const MAX_STACK_CHARS = 4096;
 
 /**
  * global: an uncaught JS error. boundary: a screen's error boundary. startup: a slow start the native splash check saw
- * and cleared (SplashWatchdog.kt). stuck: that check could not hide the splash at all, which is a crash.
+ * and cleared (SplashWatchdog.kt). stuck: that check could not hide the splash at all, which is a crash. lazy-host-import: a
+ * host loaded after the first frame failed to import (components/AfterFirstPaint.tsx).
  */
-export type CrashSource = 'global' | 'boundary' | 'startup' | 'stuck';
+export type CrashSource = 'global' | 'boundary' | 'startup' | 'stuck' | 'lazy-host-import';
 
 export interface CrashEntry {
   time: string;
