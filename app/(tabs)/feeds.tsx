@@ -201,7 +201,9 @@ export default function FeedsScreen() {
   );
 
   const feedById = useMemo(() => new Map(feeds.map((f) => [f.id, f])), [feeds]);
-  const inList = useMemo(() => new Set(telemetry.torrents.map((t) => t.id.toLowerCase())), [telemetry.torrents]);
+  // Keyed by the ids, not the array: telemetry ticks every second, and a new Set would re-render every row.
+  const inListKey = useMemo(() => telemetry.torrents.map((t) => t.id.toLowerCase()).join(','), [telemetry.torrents]);
+  const inList = useMemo(() => new Set(inListKey ? inListKey.split(',') : []), [inListKey]);
 
   const newCount = useMemo(() => {
     let n = 0;
