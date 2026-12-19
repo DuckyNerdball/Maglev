@@ -780,7 +780,7 @@ export default function AddDownloadScreen() {
           pageUrl={urlRef.current}
           onTryWithAccount={() => void submit(urlRef.current, false, true, 'on')}
           onRetry={() => void submit(urlRef.current, false, true, 'auto')}
-          onClose={() => setPhase('input')}
+          onClose={backToInput}
           below={<Button label="Paste another link" variant="ghost" fullWidth onPress={() => { setText(''); void handlePaste(); }} />}
         />
       </Screen>

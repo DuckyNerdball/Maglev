@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import type { FoundItem } from 'maglev-engine';
+import { sanitizeFileName, type FoundItem } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { useEngineActions, useEngineTelemetry } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
@@ -70,11 +70,11 @@ function Row({
   // A page's title ends with its site ("Me at the zoo - YouTube"); the row's line already names the site, so the name drops it once.
   // A file with no real name of its own (`videoplayback`) shows the page-title name the download sheet and Transfers give it.
   const [{ nameFilesAfterPage }] = useBrowserPrefs();
-  const shownName = item.stream
-    ? stripSiteSuffix(item.name, item.pageUrl)
-    : nameFilesAfterPage
-      ? preferredFoundFileName({ pageTitle: item.pageTitle, itemName: item.name, pageUrl: item.pageUrl, mime: item.mime, video: item.kind === 'video', titleFirst: true }) || item.name
-      : item.name;
+  const titled = !item.stream && nameFilesAfterPage
+    ? preferredFoundFileName({ pageTitle: item.pageTitle, itemName: item.name, pageUrl: item.pageUrl, mime: item.mime, video: item.kind === 'video', titleFirst: true })
+    : '';
+  // Cleaned the way the download is saved, so the row shows the name the file will get.
+  const shownName = item.stream ? stripSiteSuffix(item.name, item.pageUrl) : titled && titled !== item.name ? sanitizeFileName(titled) : item.name;
   const meta = [sizeText, detail, streamHostLabel({ ...item, height: item.height ?? probed.height }), sourceLabel(item, shownName)].filter(Boolean).join(' · ');
   return (
     <View style={styles.rowWrap}>
