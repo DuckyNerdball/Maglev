@@ -10,7 +10,8 @@ import androidx.annotation.RequiresApi
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** What a DNS answer says about one name: the CNAME names it points through, in order, and how long that holds. */
 class CnameAnswer(val chain: List<String>, val ttlSeconds: Long)
@@ -18,9 +19,10 @@ class CnameAnswer(val chain: List<String>, val ttlSeconds: Long)
 /**
  * A tracker can hide behind a site's own subdomain (`metrics.example.com` is a CNAME for `example.com.tracker.net`);
  * the lists block the target but the page only names the subdomain. This finds the targets so the lists can be asked
- * about them too. The lookup goes through the phone's own resolver (so Private DNS applies) and never blocks a request
- * for more than [WAIT_MS]: on a slow answer the request loads and the answer is there next time. Any failure means
- * "no targets" (the request loads as before).
+ * about them too. The lookup goes through the phone's own resolver (so Private DNS applies) and never blocks a request:
+ * [targetsFor] reads the cache immediately and starts a deduplicated background lookup on a miss or expired entry, so
+ * the first cold request loads and later requests see the cached answer. Any failure means "no targets" (the request
+ * loads as before).
  */
 object CnameUncloak {
     const val WAIT_MS = 150L
@@ -28,24 +30,28 @@ object CnameUncloak {
     const val MAX_HOSTS = 2000
     const val MIN_TTL_S = 5 * 60L
     const val MAX_TTL_S = 60 * 60L
-    // A failed or timed-out lookup is remembered briefly, so a broken resolver doesn't add a wait to every request.
-    private const val FAILURE_TTL_S = 60L
+    // A failed lookup is remembered briefly, so a broken resolver doesn't re-query on every request.
+    internal const val FAILURE_TTL_S = 60L
     const val MAX_SITES = 200
     const val MAX_HOSTS_PER_SITE = 20
 
-    private class Entry(val chain: List<String>, val expiresAt: Long)
-
-    private val cache = object : LinkedHashMap<String, Entry>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?) = size > MAX_HOSTS
-    }
-    // Names seen per site, for prefetch. Never written to disk.
-    private val seen = object : LinkedHashMap<String, LinkedHashSet<String>>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LinkedHashSet<String>>?) = size > MAX_SITES
-    }
-    private val inFlight = ConcurrentHashMap<String, CompletableFuture<List<String>?>>()
     private val direct = Executor { it.run() }
 
     @Volatile private var connectivity: ConnectivityManager? = null
+
+    private val cache = CnameCache(
+        maxHosts = MAX_HOSTS,
+        maxSites = MAX_SITES,
+        maxHostsPerSite = MAX_HOSTS_PER_SITE,
+    ) { key, pending ->
+        val cm = connectivity
+        val network = try { cm?.activeNetwork } catch (_: Throwable) { null }
+        if (network == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            pending.fail()
+        } else {
+            query(network, key, pending)
+        }
+    }
 
     /** Gives the lookup a way to reach the phone's resolver. Safe to call again. */
     fun init(context: Context) {
@@ -53,6 +59,8 @@ object CnameUncloak {
             connectivity = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         }
     }
+
+    internal fun normalizeHost(host: String): String = host.lowercase().trimEnd('.')
 
     /** True when [host] is worth a lookup: a name (not an address, not localhost) on the page's own site. */
     fun eligible(host: String?, page: String?): Boolean {
@@ -63,36 +71,13 @@ object CnameUncloak {
     }
 
     /**
-     * The CNAME targets of [host] that are on another site than [host] itself (an internal CDN name is not a disguise),
-     * in chain order. Empty when there are none, when the answer is late, or on Android before 10. Any thread; waits at
-     * most [WAIT_MS] on a miss and holds no lock while it does.
+     * The cached CNAME targets of [host] that are on another site than [host] itself (an internal CDN name is not a
+     * disguise), in chain order. Never blocks: on a cache miss or expired entry it starts a deduplicated background
+     * lookup and returns empty immediately. Always empty on Android before 10. Safe from any thread.
      */
     fun targetsFor(host: String): List<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
-        val key = host.lowercase().trimEnd('.')
-        val now = System.currentTimeMillis()
-        val hit = synchronized(cache) { cache[key] }
-        var chain: List<String>? = null
-        if (hit != null && hit.expiresAt > now) {
-            chain = hit.chain
-        } else {
-            val future = lookup(key)
-            chain = try {
-                future.get(WAIT_MS, TimeUnit.MILLISECONDS)
-            } catch (_: Throwable) {
-                null
-            }
-        }
-        return foreignTargets(key, chain ?: return emptyList())
-    }
-
-    /** The running lookup for [key], or a new one. */
-    private fun lookup(key: String): CompletableFuture<List<String>?> {
-        // putIfAbsent, then start: a lookup that finishes at once must not remove its entry before it is added.
-        val fresh = CompletableFuture<List<String>?>()
-        val running = inFlight.putIfAbsent(key, fresh)
-        if (running == null) startLookup(key, fresh)
-        return running ?: fresh
+        return cache.targetsFor(host)
     }
 
     /**
@@ -101,30 +86,17 @@ object CnameUncloak {
      * used first out.
      */
     fun noteHost(host: String, page: String?) {
-        if (!eligible(host, page)) return
-        val h = host.lowercase().trimEnd('.')
-        synchronized(seen) {
-            val names = seen.getOrPut(RegistrableHost.of(page)) { LinkedHashSet() }
-            names.remove(h)
-            names.add(h)
-            if (names.size > MAX_HOSTS_PER_SITE) names.remove(names.first())
-        }
+        cache.noteHost(host, page)
     }
 
     /**
-     * Starts the lookups for the names remembered for [page]'s site whose answer is missing or stale, without waiting.
-     * A cold lookup often takes longer than [WAIT_MS], so this is what lets a repeat visit's first request see its
-     * answer. Never throws.
+     * Starts background lookups for the normalized [page] host (when eligible and uncached or stale) and for the names
+     * remembered for [page]'s site whose answer is missing or stale, without waiting. Never throws.
      */
     fun prefetch(page: String?) {
         try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || page.isNullOrEmpty()) return
-            val names = synchronized(seen) { seen[RegistrableHost.of(page)]?.toList() } ?: return
-            val now = System.currentTimeMillis()
-            for (name in names) {
-                val hit = synchronized(cache) { cache[name] }
-                if (hit == null || hit.expiresAt <= now) lookup(name)
-            }
+            cache.prefetch(page)
         } catch (_: Throwable) {
         }
     }
@@ -133,66 +105,16 @@ object CnameUncloak {
     fun foreignTargets(host: String, chain: List<String>): List<String> =
         chain.filter { !RegistrableHost.same(it, host) }
 
-    private fun startLookup(key: String, future: CompletableFuture<List<String>?>) {
-        future.whenComplete { _, _ -> inFlight.remove(key, future) }
-        val cm = connectivity
-        val network = try { cm?.activeNetwork } catch (_: Throwable) { null }
-        if (network == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            remember(key, null, 0)
-            future.complete(null)
-            return
-        }
-        try {
-            query(network, key, future)
-        } catch (_: Throwable) {
-            remember(key, null, 0)
-            future.complete(null)
-        }
-    }
-
-    /**
-     * Collects the answers to one name's A and AAAA queries. A resolver answers a CNAME-type query with only the record
-     * at the queried name, but an A (or AAAA) query returns the whole chain, so those are what is asked. Both go out at
-     * once so an IPv6-only network is not slower; the result completes on the A answer when it has a chain, else when
-     * both are in.
-     */
-    private class Pending(val key: String, val future: CompletableFuture<List<String>?>) {
-        private var remaining = 2
-        private var ok = false
-        private var done = false
-        private val chain = LinkedHashSet<String>()
-        private var ttl = Long.MAX_VALUE
-
-        fun answer(viaA: Boolean, parsed: CnameAnswer?) {
-            var finish = false
-            synchronized(this) {
-                if (done) return
-                remaining--
-                if (parsed != null) {
-                    ok = true
-                    chain.addAll(parsed.chain)
-                    if (parsed.chain.isNotEmpty() && parsed.ttlSeconds > 0) ttl = minOf(ttl, parsed.ttlSeconds)
-                }
-                if (remaining == 0 || (viaA && chain.isNotEmpty())) {
-                    done = true
-                    finish = true
-                }
-            }
-            if (!finish) return
-            val result = if (ok) chain.toList() else null
-            remember(key, result, if (ttl == Long.MAX_VALUE) 0 else ttl)
-            future.complete(result)
-        }
-    }
-
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun query(network: Network, key: String, future: CompletableFuture<List<String>?>) {
-        val pending = Pending(key, future)
+    private fun query(network: Network, key: String, pending: Pending) {
         for (type in intArrayOf(DnsResolver.TYPE_A, DnsResolver.TYPE_AAAA)) {
+            if (pending.isDone()) return
             val viaA = type == DnsResolver.TYPE_A
+            val signal = CancellationSignal()
+            pending.setCancel(viaA) { signal.cancel() }
             try {
                 DnsResolver.getInstance().rawQuery(
-                    network, key, DnsResolver.CLASS_IN, type, DnsResolver.FLAG_EMPTY, direct, CancellationSignal(),
+                    network, key, DnsResolver.CLASS_IN, type, DnsResolver.FLAG_EMPTY, direct, signal,
                     object : DnsResolver.Callback<ByteArray> {
                         override fun onAnswer(answer: ByteArray, rcode: Int) {
                             pending.answer(viaA, if (rcode == 0) DnsAnswer.cnameChain(answer, key) else null)
@@ -209,13 +131,6 @@ object CnameUncloak {
         }
     }
 
-    /** Stores a result. A null [chain] is a failure and is kept for a short time only. */
-    private fun remember(key: String, chain: List<String>?, ttlSeconds: Long) {
-        val ttl = if (chain == null) FAILURE_TTL_S else ttlSeconds.coerceIn(MIN_TTL_S, MAX_TTL_S)
-        val entry = Entry(chain ?: emptyList(), System.currentTimeMillis() + ttl * 1000)
-        synchronized(cache) { cache[key] = entry }
-    }
-
     /** [url] with its host swapped for [to], keeping scheme, port and path. Null when [url] has no authority. Pure. */
     fun swapHost(url: String, to: String): String? {
         val start = url.indexOf("://").takeIf { it > 0 }?.plus(3) ?: return null
@@ -226,6 +141,296 @@ object CnameUncloak {
         val hostPort = authority.substring(at + 1)
         val port = hostPort.lastIndexOf(':').takeIf { it >= 0 && !hostPort.endsWith("]") }?.let { hostPort.substring(it) } ?: ""
         return url.substring(0, start) + authority.substring(0, at + 1) + to + port + url.substring(end)
+    }
+}
+
+/**
+ * Collects the answers to one name's A and AAAA queries. A resolver answers a CNAME-type query with only the record
+ * at the queried name, but an A (or AAAA) query returns the whole chain, so those are what is asked. Both go out at
+ * once so an IPv6-only network is not slower; the result completes on the first valid `rcode == 0` answer from either
+ * query and cancels the remaining one. If one query fails (`parsed == null`), it waits for the other before caching a
+ * failure.
+ */
+internal class Pending(
+    val key: String,
+    val future: CompletableFuture<List<String>?>,
+    private val onFinish: (chain: List<String>?, ttlSeconds: Long) -> Unit,
+) {
+    private var remaining = 2
+    private var ok = false
+    private var done = false
+    private val chain = LinkedHashSet<String>()
+    private var ttl = Long.MAX_VALUE
+    private var aDone = false
+    private var aaaaDone = false
+    private var aCancel: (() -> Unit)? = null
+    private var aaaaCancel: (() -> Unit)? = null
+
+    fun isDone(): Boolean = synchronized(this) { done }
+
+    fun setCancel(viaA: Boolean, cancel: () -> Unit) {
+        val invokeNow: Boolean
+        synchronized(this) {
+            if (viaA) {
+                aCancel = cancel
+                invokeNow = done && !aDone
+            } else {
+                aaaaCancel = cancel
+                invokeNow = done && !aaaaDone
+            }
+        }
+        if (invokeNow) cancelSafely(cancel)
+    }
+
+    fun answer(viaA: Boolean, parsed: CnameAnswer?) {
+        var finish = false
+        var cancelOther: (() -> Unit)? = null
+        synchronized(this) {
+            if (viaA) aDone = true else aaaaDone = true
+            if (done) return
+            remaining--
+            if (parsed != null) {
+                ok = true
+                chain.addAll(parsed.chain)
+                if (parsed.chain.isNotEmpty() && parsed.ttlSeconds > 0) ttl = minOf(ttl, parsed.ttlSeconds)
+            }
+            if (remaining == 0 || parsed != null) {
+                done = true
+                finish = true
+                cancelOther = when {
+                    viaA && !aaaaDone -> aaaaCancel
+                    !viaA && !aDone -> aCancel
+                    else -> null
+                }
+            }
+        }
+        if (!finish) return
+        cancelOther?.let { cancelSafely(it) }
+        val result = if (ok) chain.toList() else null
+        onFinish(result, if (ttl == Long.MAX_VALUE) 0 else ttl)
+        future.complete(result)
+    }
+
+    fun fail() {
+        var cancelA: (() -> Unit)? = null
+        var cancelAAAA: (() -> Unit)? = null
+        synchronized(this) {
+            if (done) return
+            done = true
+            if (!aDone) cancelA = aCancel
+            if (!aaaaDone) cancelAAAA = aaaaCancel
+        }
+        cancelA?.let { cancelSafely(it) }
+        cancelAAAA?.let { cancelSafely(it) }
+        onFinish(null, 0)
+        future.complete(null)
+    }
+
+    private fun cancelSafely(cancel: () -> Unit) {
+        try {
+            cancel()
+        } catch (_: Throwable) {
+        }
+    }
+}
+
+/**
+ * Lock-free cache reads and deduplicated background lookups for [CnameUncloak], backed by [ConcurrentHashMap] with
+ * bounded eviction at [maxHosts] and [maxSites]. Separated from `DnsResolver` so JVM unit tests can exercise it
+ * directly.
+ */
+internal class CnameCache(
+    private val maxHosts: Int = CnameUncloak.MAX_HOSTS,
+    private val maxSites: Int = CnameUncloak.MAX_SITES,
+    private val maxHostsPerSite: Int = CnameUncloak.MAX_HOSTS_PER_SITE,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val startQuery: (key: String, pending: Pending) -> Unit,
+) {
+    private class Entry(val chain: List<String>, val expiresAt: Long, @Volatile var lastUsed: Long)
+    private class SiteEntry(val hosts: LinkedHashSet<String> = LinkedHashSet(), @Volatile var lastUsed: Long = 0L)
+
+    private val clock = AtomicLong(0L)
+    private val cache = ConcurrentHashMap<String, Entry>()
+    // Names seen per site, for prefetch. Never written to disk.
+    private val seen = ConcurrentHashMap<String, SiteEntry>()
+    private val inFlight = ConcurrentHashMap<String, CompletableFuture<List<String>?>>()
+    private val evictingCache = AtomicBoolean(false)
+    private val evictingSeen = AtomicBoolean(false)
+
+    fun targetsFor(host: String): List<String> {
+        val key = CnameUncloak.normalizeHost(host)
+        val now = nowMs()
+        val hit = cache[key]
+        if (hit != null && hit.expiresAt > now) {
+            hit.lastUsed = clock.incrementAndGet()
+            return CnameUncloak.foreignTargets(key, hit.chain)
+        }
+        lookup(key)
+        return emptyList()
+    }
+
+    fun noteHost(host: String, page: String?) {
+        if (!CnameUncloak.eligible(host, page)) return
+        val h = CnameUncloak.normalizeHost(host)
+        val site = RegistrableHost.of(page)
+        val seq = clock.incrementAndGet()
+        var stored = false
+        while (!stored) {
+            val entry = seen[site] ?: run {
+                val fresh = SiteEntry(lastUsed = seq)
+                seen.putIfAbsent(site, fresh) ?: fresh
+            }
+            synchronized(entry) {
+                // Re-check after locking so a concurrent eviction never strands a write in a removed entry.
+                if (seen[site] === entry) {
+                    entry.lastUsed = seq
+                    entry.hosts.remove(h)
+                    entry.hosts.add(h)
+                    if (entry.hosts.size > maxHostsPerSite) {
+                        val it = entry.hosts.iterator()
+                        if (it.hasNext()) {
+                            it.next()
+                            it.remove()
+                        }
+                    }
+                    stored = true
+                }
+            }
+        }
+        if (seen.size > maxSites) evictSeen()
+    }
+
+    fun prefetch(page: String?) {
+        if (page.isNullOrEmpty()) return
+        val now = nowMs()
+        val pageKey = CnameUncloak.normalizeHost(page)
+        if (CnameUncloak.eligible(pageKey, pageKey)) {
+            val pageHit = cache[pageKey]
+            if (pageHit == null || pageHit.expiresAt <= now) lookup(pageKey)
+        }
+        val entry = seen[RegistrableHost.of(pageKey)] ?: return
+        val names = synchronized(entry) {
+            entry.lastUsed = clock.incrementAndGet()
+            entry.hosts.toList()
+        }
+        for (name in names) {
+            if (name == pageKey) continue
+            val hit = cache[name]
+            if (hit == null || hit.expiresAt <= now) lookup(name)
+        }
+    }
+
+    internal fun remember(key: String, chain: List<String>?, ttlSeconds: Long) {
+        val now = nowMs()
+        val ttl = if (chain == null) CnameUncloak.FAILURE_TTL_S else ttlSeconds.coerceIn(CnameUncloak.MIN_TTL_S, CnameUncloak.MAX_TTL_S)
+        cache[key] = Entry(chain ?: emptyList(), now + ttl * 1000, clock.incrementAndGet())
+        if (cache.size > maxHosts) evictCache(now)
+    }
+
+    internal fun cacheSize(): Int = cache.size
+    internal fun seenSize(): Int = seen.size
+    internal fun inFlightSize(): Int = inFlight.size
+    internal fun hasCached(host: String): Boolean = cache.containsKey(CnameUncloak.normalizeHost(host))
+    internal fun hasSite(site: String): Boolean = seen.containsKey(site)
+    internal fun hostsForSite(site: String): List<String> {
+        val entry = seen[site] ?: return emptyList()
+        return synchronized(entry) { entry.hosts.toList() }
+    }
+
+    private fun lookup(key: String): CompletableFuture<List<String>?> {
+        // putIfAbsent, then start: a lookup that finishes at once must not remove its entry before it is added.
+        val fresh = CompletableFuture<List<String>?>()
+        val running = inFlight.putIfAbsent(key, fresh)
+        if (running == null) startLookup(key, fresh)
+        return running ?: fresh
+    }
+
+    private fun startLookup(key: String, future: CompletableFuture<List<String>?>) {
+        future.whenComplete { _, _ -> inFlight.remove(key, future) }
+        val pending = Pending(key, future) { chain, ttl -> remember(key, chain, ttl) }
+        try {
+            startQuery(key, pending)
+        } catch (_: Throwable) {
+            pending.fail()
+        }
+    }
+
+    private fun evictCache(now: Long) {
+        if (!evictingCache.compareAndSet(false, true)) return
+        try {
+            pruneCache(now)
+        } finally {
+            evictingCache.set(false)
+        }
+        if (cache.size > maxHosts && evictingCache.compareAndSet(false, true)) {
+            try {
+                pruneCache(now)
+            } finally {
+                evictingCache.set(false)
+            }
+        }
+    }
+
+    private fun pruneCache(now: Long) {
+        while (cache.size > maxHosts) {
+            var removed = false
+            val it = cache.entries.iterator()
+            while (it.hasNext() && cache.size > maxHosts) {
+                val e = it.next()
+                if (e.value.expiresAt <= now && cache.remove(e.key, e.value)) {
+                    removed = true
+                }
+            }
+            if (cache.size <= maxHosts) break
+            var oldestKey: String? = null
+            var oldestEntry: Entry? = null
+            var oldestSeq = Long.MAX_VALUE
+            for (e in cache.entries) {
+                val seq = e.value.lastUsed
+                if (seq < oldestSeq) {
+                    oldestSeq = seq
+                    oldestKey = e.key
+                    oldestEntry = e.value
+                }
+            }
+            if (oldestKey != null && oldestEntry != null && cache.remove(oldestKey, oldestEntry)) {
+                removed = true
+            }
+            if (!removed) break
+        }
+    }
+
+    private fun evictSeen() {
+        if (!evictingSeen.compareAndSet(false, true)) return
+        try {
+            pruneSeen()
+        } finally {
+            evictingSeen.set(false)
+        }
+        if (seen.size > maxSites && evictingSeen.compareAndSet(false, true)) {
+            try {
+                pruneSeen()
+            } finally {
+                evictingSeen.set(false)
+            }
+        }
+    }
+
+    private fun pruneSeen() {
+        while (seen.size > maxSites) {
+            var oldestKey: String? = null
+            var oldestEntry: SiteEntry? = null
+            var oldestSeq = Long.MAX_VALUE
+            for (e in seen.entries) {
+                val seq = e.value.lastUsed
+                if (seq < oldestSeq) {
+                    oldestSeq = seq
+                    oldestKey = e.key
+                    oldestEntry = e.value
+                }
+            }
+            if (oldestKey == null || oldestEntry == null || !seen.remove(oldestKey, oldestEntry)) break
+        }
     }
 }
 
