@@ -706,15 +706,19 @@ export default function TorrentDetailScreen() {
     [id, showNotice],
   );
 
+  // Counts limit calls, so an older call that fails while a newer one is on its way leaves the newer value showing.
+  const limitSeq = useRef(0);
   const handleLimits = useCallback(
     async (next: TorrentLimits) => {
-      if (!id) return;
+      if (!id) return false;
+      const mine = ++limitSeq.current;
       setLimitPending(next);
       const res = await maglevEngine.setTorrentLimits(id, next);
       if (!res.ok) {
-        setLimitPending(null);
+        if (mine === limitSeq.current) setLimitPending(null);
         showNotice({ tone: 'danger', text: res.debugMessage || notices.detail.limitFailed });
       }
+      return res.ok;
     },
     [id, showNotice],
   );

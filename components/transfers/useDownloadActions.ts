@@ -34,8 +34,8 @@ export interface DownloadActions {
   resume: (id: string) => void;
   /** Keeping the files goes through the Undo window; deleting them happens now (the caller confirms first). */
   remove: (id: string, deleteFiles: boolean) => Promise<boolean>;
-  /** Speed limit for this download in bytes per second, 0 = no limit. */
-  setLimit: (id: string, downLimitBps: number) => void;
+  /** Speed limit for this download in bytes per second, 0 = no limit. Resolves false when the engine refused it. */
+  setLimit: (id: string, downLimitBps: number) => Promise<boolean>;
   /**
    * Points a `needs_link` or paused download at a new link to the same file; `{ restart: true }` is Start over with
    * this link. The caller shows the result (`relinkOutcome`).
@@ -98,7 +98,7 @@ export function useDownloadActions(): DownloadActions {
   const pause = useCallback((id: string) => void pauseDownload(id), [pauseDownload]);
   const resume = useCallback((id: string) => void resumeDownload(id), [resumeDownload]);
   const remove = useCallback((id: string, deleteFiles: boolean) => removeDownload(id, deleteFiles), [removeDownload]);
-  const setLimit = useCallback((id: string, bps: number) => void setDownloadLimits(id, bps), [setDownloadLimits]);
+  const setLimit = useCallback((id: string, bps: number) => setDownloadLimits(id, bps), [setDownloadLimits]);
   const newLink = refreshDownloadUrl;
   const findSubtitles = useCallback((d: DownloadSnapshot) => downloadTarget(d), []);
   const openPage = useCallback((id: string) => router.push({ pathname: '/download/[id]', params: { id } }), [router]);

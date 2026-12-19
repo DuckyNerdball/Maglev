@@ -29,7 +29,9 @@ export interface SliderTyping {
  * A setting picked with a stepped slider. The current value shows beside the label. With `typing`, tapping it opens a
  * field to type any value the typing rules allow, which may sit between two stops (the thumb then rests on the nearest
  * stop and the text keeps the exact value); `customLabel` adds a plain "Custom" button for the same field. A slider
- * with few stops names each stop under the track; without `typing` the stops are the only values.
+ * with few stops names each stop under the track; without `typing` the stops are the only values. Inside a sheet, pass
+ * `onCustom` with `customLabel` instead of `typing`: the owner closes its sheet and opens its own field, because a
+ * field opened over a sheet that stays up does not raise the keyboard reliably.
  */
 export function SliderSetting({
   label,
@@ -42,6 +44,7 @@ export function SliderSetting({
   customLabel,
   stopLabels,
   exactPosition,
+  onCustom,
 }: {
   label: string;
   caption?: string;
@@ -57,6 +60,8 @@ export function SliderSetting({
   stopLabels?: readonly string[];
   /** A saved value between two stops rests the thumb between them, not on the nearer stop. */
   exactPosition?: boolean;
+  /** With `customLabel`: the Custom button calls this instead of opening the built-in typing field. */
+  onCustom?: () => void;
 }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -85,13 +90,13 @@ export function SliderSetting({
                 {text}
               </Text>
             )}
-            {typing && customLabel ? (
+            {(typing || onCustom) && customLabel ? (
               <>
                 <Text style={s.dot} importantForAccessibility="no">
                   ·
                 </Text>
                 <PressableScale
-                  onPress={() => setOpen(true)}
+                  onPress={() => (onCustom ? onCustom() : setOpen(true))}
                   accessibilityRole="button"
                   accessibilityLabel={`${customLabel} ${label.toLowerCase()}`}
                   hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.sm, right: spacing.lg }}
