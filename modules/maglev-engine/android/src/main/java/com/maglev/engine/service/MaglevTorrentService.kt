@@ -39,6 +39,8 @@ class MaglevTorrentService : Service() {
         const val ACTION_SCHEDULE_RESUME = "com.maglev.engine.action.SCHEDULE_RESUME"
         /** Worker or notification tap: add queued feed matches. */
         const val ACTION_DRAIN_FEED_ADDS = "com.maglev.engine.action.DRAIN_FEED_ADDS"
+        /** On a drain: the user tapped the matches' "Tap to download" notice, which starts Maglev again after Stop Maglev. */
+        const val EXTRA_BY_USER = "com.maglev.engine.extra.BY_USER"
         /** Boot, package update or app-open check: start the engine headless. */
         const val ACTION_RESTART = "com.maglev.engine.action.RESTART"
         /** Hourly worker or network change: clear no_peers tags. */
@@ -137,13 +139,20 @@ class MaglevTorrentService : Service() {
      * would keep an ongoing notification for nothing: nobody polls, so nobody would stop it.
      */
     private val idleWatchdog = Runnable {
-        val idle = !EngineHost.isRunning() && !com.maglev.engine.videosites.VideoWork.busy(applicationContext)
+        val idle = !EngineHost.isRunning() && !EngineHost.videoBusy(applicationContext)
         com.maglev.engine.debug.PrDebugHooks.stopLog(this, "watchdog: engine running=${EngineHost.isRunning()}, idle=$idle")
         if (idle) stopNow()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // startForegroundService() obliges us to call startForeground() for every start, whatever the action.
+        // Stop Maglev arrives through a plain getService intent, so it owes no startForeground(). Entering the
+        // foreground just to stop would post the notification again: a second tap brought it back after the first stop.
+        if (intent?.action == ACTION_SHUTDOWN) {
+            com.maglev.engine.debug.PrDebugHooks.stopLog(this, "service: start action=$ACTION_SHUTDOWN")
+            EngineHost.shutdownFromNotification()
+            return START_NOT_STICKY
+        }
+        // startForegroundService() obliges us to call startForeground() for every other start, whatever the action.
         if (!enterForeground()) {
             stopSelf()
             return START_NOT_STICKY
@@ -165,11 +174,10 @@ class MaglevTorrentService : Service() {
             ACTION_RESUME_ALL -> EngineHost.resumeAllFromNotification()
             ACTION_NOTICE_PAUSE, ACTION_NOTICE_RESUME, ACTION_NOTICE_CANCEL ->
                 parseNotice(intent.data)?.let { (verb, key) -> EngineHost.noticeAction(verb, key) }
-            ACTION_SHUTDOWN -> EngineHost.shutdownFromNotification()
             // Native calls: never on the main thread.
             ACTION_STOP_BOOST -> Thread({ EngineHost.boostStop() }, "maglev-boost-stop").start()
             ACTION_SCHEDULE_RESUME -> EngineHost.scheduleResume()
-            ACTION_DRAIN_FEED_ADDS -> EngineHost.drainFeedAdds()
+            ACTION_DRAIN_FEED_ADDS -> EngineHost.drainFeedAdds(byUser = intent.getBooleanExtra(EXTRA_BY_USER, false))
             ACTION_STOP_QUEUE -> intent.getStringExtra(EXTRA_QUEUE_ID)?.let { id ->
                 val c = applicationContext
                 Thread({ com.maglev.engine.videosites.PlaylistQueue.stop(c, id) }, "maglev-queue-stop").start()

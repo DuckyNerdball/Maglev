@@ -1352,16 +1352,44 @@ fn a_paused_secret_download_asks_for_a_fresh_link_and_stays_paused_after_a_resta
         r.secret_link = true;
         r.debrid_job_id = Some("dj_1".into());
     });
+    // A video-site read's link (signed, with the read's cookies) that Stop Maglev paused: the app reads its page again as
+    // soon as it opens, and the fresh link must not start it.
+    let video = |r: &mut DlRecord| {
+        r.needs_login = true;
+        r.from_read = true;
+        r.page_url = Some("https://www.youtube.com/watch?v=a".into());
+    };
+    put(&d, "dl_v", State::Paused(PauseReason::User), |r| {
+        video(r);
+        r.paused_tag = Some("user".into());
+    });
+    put(&d, "dl_w", State::Downloading, video);
+    put(&d, "dl_x", State::Paused(PauseReason::User), |r| {
+        video(r);
+        r.paused_tag = Some("user".into());
+    });
     d.save();
     drop(d);
+    let d1 = manager(&rt, &dir, &[]);
+    let mark = |d: &Arc<Downloads>, id: &str| d.inner.lock().records.get(id).unwrap().resume_paused;
+    assert!(mark(&d1, "dl_v") && !mark(&d1, "dl_w"));
+    // The pause survives a second restart before the link comes.
+    drop(d1);
     let d2 = manager(&rt, &dir, &[]);
-    assert_eq!(d2.state_of("dl_p"), Some(State::NeedsLink));
-    assert_eq!(d2.state_of("dl_q"), Some(State::NeedsLink));
-    d2.apply_new_link("dl_p", true);
-    d2.apply_new_link("dl_q", true);
-    assert_eq!(d2.state_of("dl_p"), Some(State::Paused(PauseReason::User)));
-    assert_eq!(d2.state_of("dl_q"), Some(State::Queued));
-    // The pause survives a second restart as well.
+    for id in ["dl_p", "dl_q", "dl_v", "dl_w", "dl_x"] {
+        assert_eq!(d2.state_of(id), Some(State::NeedsLink), "{id}");
+    }
+    let code = |id: &str| d2.snapshots().into_iter().find(|s| s["id"] == id).unwrap()["error"]["code"].clone();
+    assert_eq!(code("dl_v"), "LINK_EXPIRED");
+    assert!(mark(&d2, "dl_v"), "the mark is saved");
+    assert!(mark(&d2, "dl_p") && mark(&d2, "dl_x") && !mark(&d2, "dl_q"));
+    // A pause while it waits (Stop Maglev's pause owed from a stop that couldn't pause) is that same saved mark.
+    d2.pause("dl_w").unwrap();
+    assert_eq!(d2.state_of("dl_w"), Some(State::NeedsLink));
+    drop(d2);
+    let d3 = manager(&rt, &dir, &[]);
+    assert!(mark(&d3, "dl_w"), "a pause while it waits is saved");
+    // Taking the link through `refresh_url`: relink_tests.rs, `a_download_paused_before_the_restart_*`.
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1440,6 +1468,102 @@ fn restore_brings_back_a_start_paused_download_paused() {
     // The flag is spent: the next save no longer carries it.
     let saved = std::fs::read_to_string(dir.join(STORE_FILE)).unwrap();
     assert!(saved.contains("\"start_paused\":false"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn restore_keeps_the_hold_of_an_item_whose_first_check_failed() {
+    let (rt, dir) = (rt(), tmp("restore_failed_check"));
+    let mk = |id: &str, state: State| DlRecord {
+        id: id.into(),
+        url: format!("https://x.test/{id}.bin"),
+        state,
+        start_paused: true,
+        folder: dir.to_string_lossy().into_owned(),
+        ..DlRecord::default()
+    };
+    let file = StoreFile {
+        version: 1,
+        downloads: vec![mk("dl_err", State::Error(DlError::Network)), mk("dl_chk", State::Resolving)],
+    };
+    std::fs::write(dir.join(STORE_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
+    let d = manager(&rt, &dir, &[]);
+    // The check that failed must still end paused when it runs again.
+    assert_eq!(d.state_of("dl_err"), Some(State::Error(DlError::Network)));
+    assert_eq!(d.update("dl_err", |r, _| r.start_paused), Some(true));
+    // One that was still being checked is paused by you, and its hold is spent.
+    assert_eq!(d.state_of("dl_chk"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_chk", |r, _| r.start_paused), Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_rule_during_the_first_check_pauses_by_you_and_drops_the_hold() {
+    let (rt, dir) = (rt(), tmp("rule_first_check"));
+    let d = manager(&rt, &dir, &["wifi_only"]);
+    put(&d, "dl_probe", State::Resolving, |r| r.start_paused = true);
+    put(&d, "dl_plain", State::Resolving, |_| {});
+    d.govern();
+    assert_eq!(d.state_of("dl_probe"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(tag_of(&d, "dl_probe").as_deref(), Some("user"));
+    assert_eq!(d.update("dl_probe", |r, _| r.start_paused), Some(false));
+    // An item nobody asked to wait is paused for the rule as before.
+    assert_eq!(d.state_of("dl_plain"), Some(State::Paused(PauseReason::Network)));
+    // The rule clears: only the plain one goes on.
+    d.set_blocked(&[]);
+    assert_eq!(d.state_of("dl_probe"), Some(State::Paused(PauseReason::User)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_retry_held_by_a_rule_or_by_room_pauses_by_you_and_drops_the_hold() {
+    let (rt, dir) = (rt(), tmp("retry_held"));
+    let d = manager(&rt, &dir, &["wifi_only"]);
+    put(&d, "dl_rule", State::Error(DlError::Network), |r| r.start_paused = true);
+    put(&d, "dl_plain", State::Error(DlError::Network), |_| {});
+    d.retry("dl_rule").unwrap();
+    d.retry("dl_plain").unwrap();
+    assert_eq!(d.state_of("dl_rule"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(tag_of(&d, "dl_rule").as_deref(), Some("user"));
+    assert_eq!(d.update("dl_rule", |r, _| r.start_paused), Some(false));
+    assert_eq!(d.state_of("dl_plain"), Some(State::Paused(PauseReason::Network)));
+    d.set_blocked(&[]);
+    assert_eq!(d.state_of("dl_rule"), Some(State::Paused(PauseReason::User)));
+
+    // No room: the same, for the storage hold.
+    drop(d);
+    let dir = tmp("retry_room_hold");
+    let d = manager(&rt, &dir, &[]);
+    *d.space_test.lock() = Some(Space { free: 3 * GIB, total: 64 * GIB });
+    put(&d, "dl_room", State::Error(DlError::Network), |r| {
+        r.start_paused = true;
+        r.size = Some(3 * GIB);
+    });
+    put(&d, "dl_room_auto", State::Error(DlError::Network), |r| {
+        r.start_paused = true;
+        r.size = Some(3 * GIB);
+    });
+    // Maglev's own retry: nobody asked this one to start, so it stays paused by you.
+    d.retry_auto("dl_room_auto").unwrap();
+    assert_eq!(d.state_of("dl_room_auto"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_room_auto", |r, _| r.start_paused), Some(false));
+    // A tap on Try again is the person's own start: held as Storage full, so it starts once the room is back, and the
+    // answer says held because Kotlin won't resume it a second time.
+    assert!(d.retry("dl_room").unwrap().held);
+    assert_eq!(d.state_of("dl_room"), Some(State::Paused(PauseReason::Storage)));
+    assert_eq!(tag_of(&d, "dl_room").as_deref(), Some("storage_full"));
+    assert_eq!(d.update("dl_room", |r, _| r.start_paused), Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_pause_drops_the_hold_in_the_same_step() {
+    let (rt, dir) = (rt(), tmp("pause_hold"));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_probe", State::Resolving, |r| r.start_paused = true);
+    d.pause("dl_probe").unwrap();
+    assert_eq!(d.state_of("dl_probe"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_probe", |r, _| r.start_paused), Some(false));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

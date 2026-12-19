@@ -120,6 +120,22 @@ export function parseJson(body: string): any {
   }
 }
 
+/**
+ * True when `url` sits on the same scheme, host and port as the address the user set for this source. A detail page read from
+ * a result may then reach the own network; any other host a source's answer names stays outside it.
+ */
+export function onUserHost(url: string, userBase: string | undefined): boolean {
+  if (!userBase) return false;
+  try {
+    const a = new URL(url);
+    const b = new URL(userBase);
+    // The scheme counts: an http mirror must not clear an https page on the same host, or the reverse.
+    return a.protocol === b.protocol && a.host.toLowerCase() === b.host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 export function joinUrl(base: string, path: string): string {
   return base.replace(/\/+$/, '') + path;
 }

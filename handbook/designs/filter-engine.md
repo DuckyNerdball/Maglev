@@ -183,6 +183,7 @@ Maglev is GPL-3.0 (`LICENSE`).
 | brave/adblock-resources | MPL-2.0 | Same as above. |
 | uBO lists ([uAssets LICENSE](https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE)) and uBO scriptlets | GPL-3.0 | Same license as Maglev. Bundling and shipping them is fine with attribution and the source offer we already make. |
 | EasyList, EasyPrivacy | GPL-3.0 or later, or CC BY-SA 3.0 or later ([EasyList licence](https://easylist.to/pages/licence.html)) | Take it under GPL-3.0. Credit "The EasyList authors (https://easylist.to/)". |
+| Adblock Warning Removal List ([header](https://easylist-downloads.adblockplus.org/antiadblockfilters.txt), repo [easylist/antiadblockfilters](https://github.com/easylist/antiadblockfilters)) | GPL-3.0 or later, or CC BY-SA 3.0 or later: its header names the same EasyList licence page, which covers every file in the easylist repositories unless a file says otherwise, and this one doesn't | Take it under GPL-3.0, bundled and on by default (about 3,000 rules, 25 KB gzip). Hides "turn off your ad blocker" walls. Fanboy's lists are CC BY 3.0 and AakList is CC BY-SA 4.0 and unmaintained, so neither is used. |
 | StevenBlack hosts (today) | MIT | Kept as an optional list. |
 | Any other list (AdGuard, Peter Lowe, regional) | varies | Check each before it goes into the default catalog. |
 

@@ -33,10 +33,11 @@ check('input label is "Link" and the help names videos, pages, files and torrent
 check('placeholder is not a magnet URI', !/placeholder="magnet:/.test(addTorrent) && /placeholder="Paste a link"/.test(addTorrent));
 check('Open .torrent file is kept', addTorrent.includes('Open .torrent file'));
 
-const saveToRow = read('components', 'add', 'SaveToRow.tsx');
-check('add-download has a Save to row', /<SaveToRow/.test(addDownload) && /title: 'Save to'/.test(read('constants', 'copy.ts')));
-check('add-download can change the folder', /maglevEngine\.pickFolder\(\)/.test(addDownload) && /Change/.test(addDownload));
-check('the Save to row keeps its 44px row', /touch\.min/.test(saveToRow));
+const saveToCard = read('components', 'add', 'SaveToCard.tsx');
+const useSaveTo = read('components', 'add', 'useSaveTo.ts');
+check('add-download has a Save to card', /<SaveToCard/.test(addDownload) && /title: 'Save to'/.test(read('constants', 'copy.ts')));
+check('add-download can pick a folder from the phone', /maglevEngine\.pickFolder\(\)/.test(useSaveTo) && /Choose from phone/.test(read('constants', 'copy.ts')));
+check('the Save to card keeps 44px chips and rows', /<Chip/.test(saveToCard) && /<ListRow/.test(saveToCard) && !/numberOfLines/.test(saveToCard));
 
 check('empty state copy mentions links and torrents', /Nothing downloading/.test(copy) && /link/i.test(copy.match(/none:\s*\{[^}]*\}/)[0]) && /torrent/i.test(copy.match(/none:\s*\{[^}]*\}/)[0]));  // 0.15: new title
 // 0.15: Search and Browser are now always-shown tiles (required props), not optional quiet buttons.
@@ -52,7 +53,7 @@ const links = read('app', 'add-links.tsx');
 check('+ menu has Add multiple links and opens the paste box', /multipleTitle: 'Add multiple links'/.test(copy) && /onAddMultiple=\{\(\) => router\.push\(\{ pathname: '\/add-torrent', params: \{ multiple: '1' \} \}\)\}/.test(indexTabs));
 check('paste box counts links, offers Review and Import a .txt file', /Import a \.txt file/.test(copy) && /linkBatchCopy\.review\(found\.length\)/.test(addTorrent) && /type: \['text\/plain'\]/.test(addTorrent) && /MAX_TEXT_BYTES/.test(addTorrent));
 check('review list is a screen and routes engine-first', /name="add-links"/.test(read('app', '_layout.tsx')) && /AddLinksScreen/.test(links));
-check('every addable kind can be ticked and the options sheet is there', !/ADDABLE/.test(links) && /linkQueueStart/.test(links) && /router\.dismissTo\('\/'\)/.test(links) && !/linkQueueUndo/.test(links) && /pickFolderForThisDownload/.test(links) && /mobileDataCountLine/.test(links));
+check('every addable kind can be ticked and the options sheet is there', !/ADDABLE/.test(links) && /linkQueueStart/.test(links) && /router\.dismissTo\('\/'\)/.test(links) && !/linkQueueUndo/.test(links) && /useSaveTo\(\{ batch: true/.test(links) && /mobileDataCountLine/.test(links));
 check('the review list reads a shared list by id', /linkShareTake/.test(links) && /MAX_TEXT_BYTES/.test(links));
 check('a second share while the review list is open replaces the list, not ignored', /if \(taken\.current === token\) return/.test(links) && !/if \(taken\.current\) return/.test(links) && /if \(taken\.current !== token\) return;/.test(links) && /\[params\.batch, params\.file\]\)/.test(links));
 const queueKt = read('modules', 'maglev-engine', 'android', 'src', 'main', 'java', 'com', 'maglev', 'engine', 'videosites', 'PlaylistQueue.kt');

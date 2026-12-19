@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { SplashScreen } from 'expo-router';
 import { DEFAULT_ACCENT, ThemeColors, buildColors, radius, spacing, touch, type } from '../constants/theme';
 import { errorScreenCopy } from '../constants/copy';
 import { ICON_PATHS, ICON_VIEWBOX } from './icons.generated';
@@ -20,6 +21,16 @@ export function ErrorScreen({ error, retry }: { error: Error; retry: () => void 
   const s = useMemo(() => makeStyles(colors), [colors]);
   const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle');
   const logged = useRef<Error | null>(null);
+
+  // This screen can stand in for the root layout, which is what hides the launch splash: hide it here too, or the
+  // splash would stay over this screen for good.
+  useEffect(() => {
+    try {
+      SplashScreen.hideAsync().catch(() => {});
+    } catch {
+      // No splash module (web, tests): nothing to hide.
+    }
+  }, []);
 
   useEffect(() => {
     if (logged.current === error) return;

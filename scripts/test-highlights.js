@@ -169,7 +169,8 @@ function check(name, cond, extra) {
   check('HighlightPreview is exported for review', /export function HighlightPreview/.test(sheet));
 
   const layout = read('app/_layout.tsx');
-  check('mounted at the app root next to the star prompt, inside the signed-in guard only', /\{main \? <HighlightSheet \/> : null\}/.test(layout) && layout.indexOf('<HighlightSheet') > layout.indexOf('</Stack>'));
+  check('mounted at the app root next to the star prompt, inside the signed-in guard only', /<HighlightSheet \/>/.test(layout) && /\{main \? \(\s*<AfterFirstPaint>/.test(layout) && layout.indexOf('<HighlightSheet') > layout.indexOf('</Stack>'));
+  check('ShareHandoff is mounted after HighlightSheet, so the sheet listens before a waiting link is taken', layout.indexOf('<ShareHandoff />') > layout.indexOf('<HighlightSheet />') && layout.indexOf('<HighlightSheet />') > -1);
   const onb = read('app/onboarding.tsx');
   check('onboarding sets lastSeenVersion on both ways of finishing', (onb.match(/markHighlightsSeen\(\);/g) || []).length === 2 && /setLastSeenVersion\(v\)/.test(onb));
   check('not shown during onboarding: the sheet is not mounted until the user is onboarded', !/<HighlightSheet/.test(onb));

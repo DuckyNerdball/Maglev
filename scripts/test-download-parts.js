@@ -62,8 +62,8 @@ async function main() {
   check('imports the parts pref', /from '\.\.\/utils\/prefs\/linkDownloads'/.test(add));
   check('passes segments to startDownload', /startDownload\([\s\S]*?segments:/.test(add));
   check('segments comes from the effective parts value', /segments:\s*parts\b/.test(add) || /segments:\s*effectiveParts\b/.test(add));
-  check('has a Parts label near the destination', /label="Parts"/.test(add));
-  check('override chips come from PART_CHOICES', /\[1, 2, 4, 8\]|value: 1[\s\S]*value: 8/.test(add) || add.includes('PART_CHOICES'));
+  check('has a Parts row near the destination', /<PartsRow /.test(add) && read('constants/copy.ts').includes("title: 'Parts'"));
+  check('override chips come from PART_CHOICES', read('components/add/PartsRow.tsx').includes('PART_CHOICES'));
   check('stream path does not get a parts control', (() => {
     const streamStart = add.indexOf('<StreamSheet');
     const streamPart = streamStart >= 0 ? add.slice(streamStart, add.indexOf('/>', streamStart) + 2) : '';
@@ -76,7 +76,12 @@ async function main() {
   check('no PARTS_ENABLED flag left', !('PARTS_ENABLED' in P) && !/PARTS_ENABLED/.test(add));
   check('default is 8 parts', P.DEFAULT_DOWNLOAD_PARTS === 8);
   check('add-download sends the override or the pref', /const parts: DownloadParts = partsOverride \?\? linkPrefs\.downloadParts;/.test(add) && /segments: parts/.test(add));
-  check('add-download shows the Parts chips', /<ChipGroup label="Parts"/.test(add));
+  check('add-download shows the Parts row', /<PartsRow defaultParts=\{linkPrefs\.downloadParts\} picked=\{partsOverride\}/.test(add));
+  check('the file decides: no size, no resume, under 8 MiB', P.partsDecidedByFile({ size: null, resumable: true }) === 'sizeUnknown' && P.partsDecidedByFile({ size: 50e6, resumable: false }) === 'oneServer' && P.partsDecidedByFile({ size: 1e6, resumable: true }) === 'small' && P.partsDecidedByFile({ size: 8 * 1024 * 1024, resumable: true }) === null);
+  check('the file decides: a server that resumes but allows no split reads as one part', P.partsDecidedByFile({ size: 50e6, resumable: true, splittable: false }) === 'oneServer' && P.partsDecidedByFile({ size: 50e6, resumable: true, splittable: true }) === null && /splittable: r\.ranges_ok && r\.info\.resumable && r\.info\.validator/.test(read('native/maglev-core/src/http_dl/driver/actions.rs')));  check('MIN_SPLIT_BYTES matches the engine', /MIN_SPLIT_BYTES: u64 = 8 \* 1024 \* 1024/.test(read('native/maglev-core/src/http_dl/driver/segments.rs')));
+  const row = read('components/add/PartsRow.tsx');
+  check('Parts row: no Change when the file decides, pick closes the chips', /decided \? null/.test(row) && /onPick\(n\);\s*setOpen\(false\)/.test(row));
+  check('Parts row: TalkBack reads the title once (the value says Parts)', (row.match(/importantForAccessibility="no"/g) || []).length === 2);
   check('Settings > Downloads shows PartsSection', /<PartsSection \/>/.test(read('app/settings/downloads.tsx')));
   check('main list row shows the parts count', /downloadParts === 1 \? '1 part'/.test(read('app/(tabs)/settings.tsx')));
   // Video-site and browser downloads take the same setting as link downloads.

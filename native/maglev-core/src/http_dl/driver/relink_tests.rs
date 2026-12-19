@@ -187,6 +187,125 @@ async fn a_server_that_cannot_continue_is_refused_like_another_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A download you paused (by hand, or with Stop Maglev) that a restart sent to wait for its link: the fresh link (the
+/// app reads a video-site page again as soon as it opens) is taken with the bytes, and the download stays paused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_download_paused_before_the_restart_takes_its_new_link_and_stays_paused() {
+    let (dir, port) = (tmp("paused-before"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.resume_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"from_read":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert_eq!(r.state, State::Paused(PauseReason::User));
+    assert_eq!(r.paused_tag.as_deref(), Some("user"));
+    assert!(r.url.ends_with("/same.bin"), "{}", r.url);
+    assert_eq!(r.held, 1000);
+    assert!(!r.resume_paused, "the mark is spent with the link");
+    assert!(!r.start_paused, "the hold it took with the link is spent by the pause");
+    // Another file is refused as before, and the mark goes with the wait.
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.resume_paused = true);
+    assert_eq!(d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), "").await.unwrap_err().code, ErrorCode::FileChanged);
+    assert!(!rec(&d).resume_paused);
+    // The same link added again as a plain Download (Kotlin's `giveWaitingLink` sends `start`) is you starting it: it
+    // runs, and the mark goes with the link, so nothing leaves it paused with no Not started mark.
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.resume_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"start":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert!(!matches!(r.state, State::Paused(_) | State::NeedsLink), "{:?}", r.state);
+    assert!(!r.resume_paused && !r.start_paused);
+    d.pause("dl_a").unwrap();
+    // Added again with Add to queue, it stays paused, and the mark goes too.
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.resume_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"paused":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert_eq!(r.state, State::Paused(PauseReason::User));
+    assert!(!r.resume_paused && !r.start_paused);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The whole way through a restart: a download you paused, whose link lived in memory only, waits for its link with
+/// the mark after Android closes Maglev. The page read's link leaves it paused; a plain Download of the link starts it.
+/// A pause while it waits (Stop Maglev's pause owed from a stop that couldn't pause) sets the same mark.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_download_paused_across_a_restart_stays_paused_for_the_page_read_and_runs_for_a_plain_add() {
+    let (dir, port) = (tmp("paused-restart"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::Paused(PauseReason::User));
+    d.update("dl_a", |r, _| {
+        r.needs_login = true;
+        r.from_read = true;
+    });
+    d.save();
+    drop(d);
+    let d = build(&dir, &[]);
+    let r = rec(&d);
+    assert_eq!(r.state, State::NeedsLink);
+    assert!(r.resume_paused);
+    // The row says Paused while the app reads the page again, not Link expired.
+    assert_eq!(d.snapshots()[0]["keeps_pause"], true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"from_read":true}"#).await.unwrap();
+    assert_eq!(rec(&d).state, State::Paused(PauseReason::User));
+    assert_eq!(d.snapshots()[0]["keeps_pause"], false);
+
+    // Running when Android closed Maglev (a stop whose pause was refused): it waits with no mark, until the pause
+    // owed from the stop marks it. Then the page read leaves it paused too.
+    d.update("dl_a", |r, _| {
+        r.state = State::Downloading;
+        r.needs_login = true;
+    });
+    d.save();
+    drop(d);
+    let d = build(&dir, &[]);
+    assert!(!rec(&d).resume_paused);
+    d.pause("dl_a").unwrap();
+    let r = rec(&d);
+    assert_eq!(r.state, State::NeedsLink);
+    assert!(r.resume_paused);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"from_read":true}"#).await.unwrap();
+    assert_eq!(rec(&d).state, State::Paused(PauseReason::User));
+
+    // Paused again across a restart, then added again as a plain Download: it runs.
+    d.update("dl_a", |r, _| r.needs_login = true);
+    d.save();
+    drop(d);
+    let d = build(&dir, &[]);
+    assert!(rec(&d).resume_paused);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"start":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert!(!matches!(r.state, State::Paused(_) | State::NeedsLink), "{:?}", r.state);
+    assert!(!r.resume_paused && !r.start_paused);
+    d.pause("dl_a").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A download that waited for its link while it held `start_paused`, given its link again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_plain_re_add_clears_the_hold_and_does_not_pause_while_add_to_queue_keeps_it() {
+    let (dir, port) = (tmp("hold"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.start_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), "").await.unwrap();
+    let r = rec(&d);
+    assert!(!r.start_paused, "the hold is spent with the link");
+    assert_ne!(r.state, State::Paused(PauseReason::User));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let (dir, port) = (tmp("hold_queue"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.start_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"paused":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert!(!r.start_paused);
+    assert_eq!(r.state, State::Paused(PauseReason::User));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 async fn wait_for(d: &Arc<Downloads>, want: State) -> DlRecord {
     let t0 = Instant::now();
     loop {
@@ -1096,5 +1215,35 @@ async fn a_record_with_no_id_takes_the_short_link_of_its_own_video() {
     let r = rec(&d);
     assert!(r.url.ends_with("/lm-other.bin"));
     assert_eq!(r.video.as_ref().map(|v| v.origin.as_str()), Some("TikTok:1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_relink_keeps_the_audio_link_of_the_one_that_won() {
+    // The download left `needs_link` while the second relink was being read: it is refused, and its audio link must
+    // not replace the winner's, or the video would be joined with the wrong sound.
+    let (dir, port) = (tmp("refused-parts"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::Queued);
+    let won = PartsSpec {
+        video: crate::http_dl::stream::PartLink { url: format!("http://127.0.0.1:{port}/won-video.mp4"), size: Some(10) },
+        audio: crate::http_dl::stream::PartLink { url: format!("http://127.0.0.1:{port}/won-audio.m4a"), size: Some(5) },
+    };
+    {
+        let mut inner = d.inner.lock();
+        inner.records.get_mut("dl_a").unwrap().stream =
+            Some(StreamRec { kind: StreamKind::Parts, variant_id: "parts".into(), audio_id: None, segments_done: 0, segments_total: 0, chunks: 0 });
+        inner.live.get_mut("dl_a").unwrap().two_files = Some(won.clone());
+    }
+    let before = rec(&d);
+    let late = format!(r#"{{"parts":{{"video":{{"url":"http://127.0.0.1:{port}/late-video.mp4"}},"audio":{{"url":"http://127.0.0.1:{port}/late-audio.m4a"}}}}}}"#);
+    let opts = parse_options(&late).unwrap();
+    let (clean, auth) = parse_http_url(&format!("http://127.0.0.1:{port}/late-video.mp4")).unwrap();
+    let e = d.refresh_stream_url("dl_a", clean, auth, opts).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidState);
+    let after = rec(&d);
+    assert_eq!(after.url, before.url);
+    assert_eq!(after.state, before.state);
+    assert_eq!(d.inner.lock().live.get("dl_a").unwrap().two_files.as_ref(), Some(&won));
     let _ = std::fs::remove_dir_all(&dir);
 }

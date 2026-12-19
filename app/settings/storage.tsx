@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import {
   DEFAULT_SORT_FOLDERS,
   maglevEngine,
@@ -13,7 +13,7 @@ import { Banner, Button, ListRow, Toggle } from '../../components/ui';
 import { FocusAnchor, rowKey } from '../../components/settings/settingsFocus';
 import { Caption, Card, Section, SettingsPage, friendlyPath } from '../../components/settings/SettingsParts';
 import { RenameTypeFolderSheet } from '../../components/settings/RenameTypeFolderSheet';
-import { banners, notices, sortByTypeCopy } from '../../constants/copy';
+import { banners, notices, savedFoldersCopy, sortByTypeCopy } from '../../constants/copy';
 
 const hideCopy = {
   title: 'Hide from gallery',
@@ -23,6 +23,7 @@ const hideCopy = {
 
 export default function StorageSettings() {
   const { settings, updateSettings } = useSettings();
+  const router = useRouter();
   const { storageStatus: contextStorageStatus, defaultStoragePath } = useEngineState();
   const [liveStorageStatus, setLiveStorageStatus] = useState<StorageStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,6 +165,15 @@ export default function StorageSettings() {
           </Card>
         </Section>
       </FocusAnchor>
+      <Card>
+        <ListRow
+          icon="folder"
+          title={savedFoldersCopy.title}
+          subtitle={savedFoldersCopy.subtitle}
+          value={String(settings.storage.savedFolders.length)}
+          onPress={() => router.push('/settings/saved-folders' as never)}
+        />
+      </Card>
       <Card>
         <ListRow
           title={hideCopy.title}

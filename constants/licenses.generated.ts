@@ -11,6 +11,7 @@ export const LICENSES: readonly LicenseRow[] = [
   { name: "@expo-google-fonts/silkscreen", version: "0.4.2", license: "MIT AND OFL-1.1", url: "https://github.com/expo/google-fonts/tree/HEAD/font-packages/silkscreen" },
   { name: "@expo-google-fonts/space-mono", version: "0.4.2", license: "MIT AND OFL-1.1", url: "https://github.com/expo/google-fonts/tree/HEAD/font-packages/space-mono" },
   { name: "@shopify/flash-list", version: "2.3.3", license: "MIT", url: "https://github.com/Shopify/flash-list" },
+  { name: "Adblock Warning Removal List", version: "daily", license: "GPL-3.0-or-later", url: "https://github.com/easylist/antiadblockfilters" },
   { name: "adblock-resources (Brave)", version: "8e4c556", license: "MPL-2.0", url: "https://github.com/brave/adblock-resources" },
   { name: "adblock-rust", version: "0.13.6", license: "MPL-2.0", url: "https://github.com/brave/adblock-rust" },
   { name: "aes", version: "0.8.4", license: "MIT OR Apache-2.0", url: "https://crates.io/crates/aes" },
