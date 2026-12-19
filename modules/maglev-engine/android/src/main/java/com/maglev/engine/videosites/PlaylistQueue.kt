@@ -1375,12 +1375,15 @@ object PlaylistQueue {
         currentQueue = qid
         val timedOut = AtomicBoolean(false)
         val limit = timer.schedule({ timedOut.set(true); VideoSites.cancel(holder) }, if (quiet) PAGE_GUESS_MS else ENTRY_LIMIT_MS, TimeUnit.MILLISECONDS)
+        // A failed download of this page was added from an earlier read, whose file links the engine refuses to take twice:
+        // the page is read afresh (not from the read cache), so adding the list again gets that video back.
+        val failedCopy = !isPhoto(q, e) && Json.list(iterSnap["downloads"]).any { d -> d["state"] == "error" && VideoWork.pageLinkMatches(d["page_url"] as? String, url) }
         val json: String? = try {
             // The queue's `signIn` and its id: a read that needs your account may use it only for a listed site or a site the
             // queue has a grant for, checked again where the cookies file is written.
             // A photo reads its post without the place, so the read cache answers every photo of one post after the first.
             val readUrl = if (isPhoto(q, e)) VideoHosts.postLink(url) else url
-            VideoSites.read(c, readUrl, holder, false, null, q.optString("signIn", VideoSites.SIGN_IN_AUTO), qid).json
+            VideoSites.read(c, readUrl, holder, failedCopy, null, q.optString("signIn", VideoSites.SIGN_IN_AUTO), qid).json
         } catch (x: VideoSites.VideoSitesException) {
             when {
                 timedOut.get() -> update(c, qid, eid, settled = true) { _, y -> y.put("result", "timeout") }
@@ -1443,6 +1446,7 @@ object PlaylistQueue {
         val extra = linkedMapOf<String, Any?>("origin" to BatchRules.mark(qid, eid)) + playlistExtra(q, e)
         val folder = folderOf(q)
         var full: Boolean? = null
+        var answer: Map<String, Any?>? = null
         try {
             val tag = batchOf(qid)
             val hidden = q.optBoolean("noSite", false)
@@ -1452,17 +1456,32 @@ object PlaylistQueue {
             full = commit(c, qid, eid, snap = claimSnap) { fresh ->
                 // The hold is read from the copy loaded under the lock, so a Start all that landed meanwhile is seen.
                 val add = extra + holdOf(fresh)
-                if (audio != null) {
+                val res: Map<String, Any?> = if (audio != null) {
                     AudioAdd.add(info, audio, url, folder, cover, tag, add + trackExtra(q, info, e), hidden)
                 } else {
                     val row = option!!
                     if (row.stream != null) VideoStreams.add(info, row, url, folder, add, batch = tag, noSite = hidden) else EngineHost.addDownload(row.video.url, VideoSiteInfo.addOptions(info, row, url, folder, tag, named = named, noSite = hidden) + add)
                 }
+                answer = res
+                res
             }
         } finally {
             CoverFetch.delete(c, cover)
         }
-        if (full == true) storageFull(c, qid)
+        if (full == true) storageFull(c, qid) else retakeFailed(c, qid, eid, answer, claimSnap)
+    }
+
+    /**
+     * The engine refused the add as the same link as a download of this page that failed (a fresh read can still give the
+     * same links): that download is tried again instead, outside the lock, and the entry says it went in. It was there
+     * first, so it is marked `preexisting` and a batch's Undo leaves it.
+     */
+    private fun retakeFailed(c: Context, qid: String, eid: String, res: Map<String, Any?>?, snap: Map<String, Any?>) {
+        if (res == null || res["ok"] == true || res["code"] != "DUPLICATE") return
+        val id = res["id"] as? String ?: return
+        if (Json.list(snap["downloads"]).none { it["id"] == id && it["state"] == "error" }) return
+        if (EngineHost.retryDownload(id)["ok"] != true) return
+        update(c, qid, eid, settled = true) { _, y -> y.put("result", "added").put("downloadId", id).put("preexisting", true) }
     }
 
     /**

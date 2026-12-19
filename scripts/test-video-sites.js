@@ -965,6 +965,9 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
       // A restart at `adding` finds the playlist's own add by its mark, and an older entry only by the same kind.
       /"origin" to BatchRules\.mark\(qid, eid\)\) \+ playlistExtra\(q, e\)/.test(runVideoSrc) && /x\.put\("sound", wantsSound\)/.test(runVideoSrc) &&
       /VideoJobs\.isSound\(d\) == sound\) && copyInMaglev\(listOf\(d\), link/.test(runVideoSrc) &&
+      // A failed copy's page is read afresh, and a refusal as that failed download's link tries it again instead.
+      /VideoSites\.read\(c, readUrl, holder, failedCopy,/.test(runVideoSrc) && /else retakeFailed\(c, qid, eid, answer, claimSnap\)/.test(runVideoSrc) &&
+      /it\["state"\] == "error" \}\) return\s*if \(EngineHost\.retryDownload\(id\)\["ok"\] != true\) return/.test(fnBody(queueSrc, 'private fun retakeFailed(')) &&
       !/if \(batch\) snapshot\(\)/.test(runVideoSrc) && !/updateAdding\(/.test(runVideoSrc) &&
       /duplicate: 'Already in Maglev'/.test(copySrc));
     // ...and its results header counts only what the queue added, with what was already in Maglev said apart.
