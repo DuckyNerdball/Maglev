@@ -306,7 +306,7 @@ export default function AddDownloadScreen() {
         router.replace({ pathname: '/choose-videos', params: { url: input } });
         return;
       }
-      // A song on a music site (YouTube Music, SoundCloud, JioSaavn) is chosen on Download options, which opens on Audio like
+      // A song on a music site (YouTube Music, SoundCloud, Bandcamp, Audiomack, JioSaavn) is chosen on Download options, which opens on Audio like
       // the share card. This screen's quality list is for video: it would open on 1080p with no audio row. An album or
       // set went to Choose videos above. The read is cached by the engine, and `from=add-link` vouches for the link.
       // Only a page of one song goes: an artist page or a file on a music host keeps the paths below. Every choice the

@@ -543,10 +543,22 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
         ['https://music.youtube.com/playlist?list=OLAK5uy_kAbC123', true, true, false, true],
         ['https://music.youtube.com/playlist?list=RDCLAK5uy_kAbC123', true, true, false, true],
         ['https://music.youtube.com/playlist?list=RDabc123', true, true, false, false],
+        ['https://artist.bandcamp.com/track/some-song', true, true, false, false],
+        ['https://artist.bandcamp.com/album/some-album', true, true, true, true],
+        ['https://artist.bandcamp.com', false, true, false, false],
+        ['https://artist.bandcamp.com/music', false, true, false, false],
+        ['https://artist.bandcamp.com/merch', false, true, false, false],
+        ['https://audiomack.com/song/roosh-williams/extraordinary', true, true, false, false],
+        ['https://audiomack.com/roosh-williams/song/extraordinary', true, true, false, false],
+        ['https://audiomack.com/album/flytunezcom/tha-tour-part-2-mixtape', true, true, true, true],
+        ['https://audiomack.com/flytunezcom/album/tha-tour-part-2-mixtape', true, true, true, true],
+        ['https://audiomack.com/song/roosh-williams', false, true, false, false],
+        ['https://audiomack.com/flytunezcom/playlist/summer', false, true, false, false],
+        ['https://audiomack.com/roosh-williams', false, true, false, false],
       ];
       const wrong = table.filter(([u, video, music, songs, playlist]) =>
         V.isVideoLink(u) !== video || V.isMusicLink(u) !== music || V.isSongListUrl(u) !== songs || PLs.isPlaylistUrl(u) !== playlist);
-      check('music links: SoundCloud tracks, sets and private links, YouTube Music songs, albums and curated lists read as they should; a profile tab is not a track', wrong.length === 0, wrong.map((r) => r[0]));
+      check('music links: SoundCloud tracks, sets and private links, YouTube Music songs, albums and curated lists, Bandcamp tracks and albums (an artist home page is no link) and Audiomack songs and albums read as they should; a profile tab is not a track', wrong.length === 0, wrong.map((r) => r[0]));
       check('a curated YouTube Music list is a playlist, an automatic mix is not', PLs.extractYouTubePlaylistUrl('https://music.youtube.com/watch?v=x&list=RDCLAK5uy_kAbC123') === 'https://www.youtube.com/playlist?list=RDCLAK5uy_kAbC123' && PLs.extractYouTubePlaylistUrl('https://www.youtube.com/watch?v=x&list=RDabc') === null);
     }
     check('jiosaavn: a song, another host and a YouTube watch link are not', !PLs.isPlaylistUrl('https://www.jiosaavn.com/song/leja-re/OQsEfQFVUXk') && !PLs.isPlaylistUrl('https://evil.test/album/a/b') && !PLs.isPlaylistUrl('https://www.youtube.com/watch?v=abc&list=PL1') && PLs.isPlaylistUrl('https://www.youtube.com/playlist?list=PL1'));
