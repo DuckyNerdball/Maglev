@@ -300,23 +300,14 @@ impl Downloads {
         self.cached_client(Some(relay), scope, false).ok()
     }
 
-    /// A client with a connection pool of its own, for one part of a split file or one lane of a stream. Every client
-    /// offers HTTP/2 and HTTP/1.1, and over HTTP/2 a client sends all requests to one host down a single connection, so
-    /// parts that shared a client would share one connection and a split download would be no faster than one
-    /// connection. A client of its own opens its own connection, as each part did over HTTP/1.1. Same proxy and
-    /// local-network rules as `client_for_id`; `mobile` goes through the Boost relay, as `boost_client` does. `None`
-    /// when it can't be built, and the caller then keeps the shared client.
+    /// A client with connections of its own, for one part of a split file or one lane of a stream: `client_for_id`'s
+    /// (`mobile`: `boost_client`'s) rules and protocol memory, made fresh. Over HTTP/2 one client sends every request
+    /// to a host down a single connection, so parts that shared a client would share one connection and a split
+    /// download would be no faster than one connection. `None` when it can't be built; the caller keeps the shared
+    /// client.
     pub(super) fn own_client(&self, id: &str, mobile: bool) -> Option<Client> {
-        let (url, allow, pinned) = self.update(id, |r, _| (r.url.clone(), r.allow_lan, r.lan_pinned.clone()))?;
-        let scope = LanScope::for_host(&host_of(&url), allow, &pinned);
-        let (proxy, loopback_direct) = if mobile {
-            (Some(boost::relay_url(&self.handle, boost::RelayUse::Downloads)?), false)
-        } else {
-            (self.proxy.lock().clone(), true)
-        };
-        build_client_with(proxy.as_deref(), scope, loopback_direct)
-            .inspect_err(|e| warn!("part client failed: {e}"))
-            .ok()
+        let base = if mobile { self.boost_client(id)? } else { self.client_for_id(id).ok()? };
+        base.fresh().inspect_err(|e| warn!("part client failed: {e}")).ok()
     }
 
     /// Whether Boost may fetch parts of this download over mobile data. Decided once per run.

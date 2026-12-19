@@ -804,7 +804,7 @@ fn put(d: &Arc<Downloads>, id: &str, state: State, f: impl FnOnce(&mut DlRecord)
 }
 
 /// The protocols a client offers in its TLS hello (ALPN). The listener never answers: the hello is all it reads.
-async fn alpn_offered(client: Client) -> Vec<String> {
+async fn alpn_offered(client: reqwest::Client) -> Vec<String> {
     use tokio::io::AsyncReadExt;
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
@@ -850,18 +850,21 @@ async fn alpn_offered(client: Client) -> Vec<String> {
 }
 
 #[test]
-fn every_download_client_offers_http2_and_http11_and_lets_the_server_pick() {
-    // Some CDNs answer 403 to any HTTP/1.1 request and serve a stream only over HTTP/2, while many servers still speak
-    // only HTTP/1.1. The client a stream's segments and a single-connection file use, and a part's own client, must
-    // offer both and let the server choose.
+fn download_clients_start_on_http11_and_keep_an_http2_client_that_lets_the_server_pick() {
+    // Requests start over HTTP/1.1 as before. The client asked after a refusal offers h2 and http/1.1 and lets the
+    // server pick (some CDNs serve a stream only over HTTP/2). The same holds for a part's own client.
     let (rt, dir) = (rt(), tmp("alpn"));
     let d = manager(&rt, &dir, &[]);
     put(&d, "dl_s", State::Downloading, |r| r.url = "https://cdn.test/hls/uwu.m3u8".into());
+    let h1 = vec!["http/1.1".to_string()];
     let both = vec!["h2".to_string(), "http/1.1".to_string()];
-    let shared = d.client_for_id("dl_s").unwrap();
-    assert_eq!(rt.block_on(alpn_offered(shared)), both, "the download's own client");
-    let own = d.own_client("dl_s", false).expect("a part's own client");
-    assert_eq!(rt.block_on(alpn_offered(own)), both, "a part's own client");
+    for (what, c) in [
+        ("the download's client", d.client_for_id("dl_s").unwrap()),
+        ("a part's own client", d.own_client("dl_s", false).expect("a part's own client")),
+    ] {
+        assert_eq!(rt.block_on(alpn_offered(c.of(Proto::H1).unwrap().clone())), h1, "{what}, first try");
+        assert_eq!(rt.block_on(alpn_offered(c.of(Proto::H2).unwrap().clone())), both, "{what}, after a refusal");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -19,8 +19,9 @@
 use std::fmt;
 
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, COOKIE, LOCATION, ORIGIN, PROXY_AUTHORIZATION};
-use reqwest::{Client, Method, Request, StatusCode, Url};
+use reqwest::{Method, Request, StatusCode, Url};
 
+use super::client::Client;
 use super::stream::fetch::{host_lower, pick_cookie};
 use tracing::info;
 
@@ -700,5 +701,133 @@ mod wire {
         let client = build_client(None, LanScope::LanOrigin).unwrap();
         let resp = send_following(&client, client.get(format!("http://127.0.0.1:{pa}/f")), &picker(&[])).await.unwrap();
         assert_eq!(resp.status().as_u16(), 200);
+    }
+
+    /// A server on 127.0.0.1 answering each request with `handler(user_agent)`; the log keeps each request's agent.
+    async fn serve_by_agent(handler: impl Fn(&str) -> String + Send + Sync + 'static) -> (u16, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let log: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (log2, handler) = (log.clone(), Arc::new(handler));
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let (log, handler) = (log2.clone(), handler.clone());
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 2048];
+                    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match sock.read(&mut tmp).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                        }
+                    }
+                    let text = String::from_utf8_lossy(&buf).into_owned();
+                    let agent = text
+                        .lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            k.trim().eq_ignore_ascii_case("user-agent").then(|| v.trim().to_string())
+                        })
+                        .unwrap_or_default();
+                    log.lock().push(agent.clone());
+                    let _ = sock.write_all(handler(&agent).as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        (port, log)
+    }
+
+    /// Two plain-http clients that stand for the two protocols: the server tells them apart by their agent, `h1` or
+    /// `h2`. The real ones differ only in ALPN, which a plain-http test server can't see.
+    fn two_protocols() -> Client {
+        Client::build_any_scheme(|p| {
+            let agent = if p == crate::http_dl::client::Proto::H1 { "h1" } else { "h2" };
+            reqwest::Client::builder().user_agent(agent).build().map_err(|e| e.to_string())
+        })
+        .unwrap()
+    }
+
+    const CF_BLOCK: &str = "HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\nCF-Ray: 8f00-AMS\r\nContent-Type: text/html\r\nContent-Length: 9\r\nConnection: close\r\n\r\n<p>no</p>";
+
+    async fn get_once(client: &Client, port: u16) -> (u16, String) {
+        let resp = send_following(client, client.get(format!("http://127.0.0.1:{port}/seg.ts")), &picker(&[])).await.unwrap();
+        (resp.status().as_u16(), resp.text().await.unwrap())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_host_that_refuses_http11_is_asked_again_over_http2_and_remembered() {
+        // A CDN that answers 403 to every HTTP/1.1 request and serves HTTP/2.
+        let (port, log) = serve_by_agent(|a| if a == "h2" { ok("video") } else { CF_BLOCK.to_string() }).await;
+        let client = two_protocols();
+        assert_eq!(get_once(&client, port).await, (200, "video".to_string()));
+        assert_eq!(*log.lock(), ["h1", "h2"]);
+        // The host is remembered: the next request, and a part's own client, start over HTTP/2.
+        assert_eq!(get_once(&client, port).await, (200, "video".to_string()));
+        assert_eq!(get_once(&client.fresh().unwrap(), port).await, (200, "video".to_string()));
+        assert_eq!(*log.lock(), ["h1", "h2", "h2", "h2"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_host_that_refuses_http2_goes_back_to_http11() {
+        // First the host serves only HTTP/2, then (another CDN node, say) only HTTP/1.1, like a Cloudflare site that
+        // blocks an HTTP/2 client that isn't a browser.
+        let h2_only = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let flag = h2_only.clone();
+        let (port, log) = serve_by_agent(move |a| {
+            let wanted = if flag.load(Ordering::SeqCst) { "h2" } else { "h1" };
+            if a == wanted { ok("video") } else { CF_BLOCK.to_string() }
+        })
+        .await;
+        let client = two_protocols();
+        assert_eq!(get_once(&client, port).await.0, 200);
+        h2_only.store(false, Ordering::SeqCst);
+        assert_eq!(get_once(&client, port).await.0, 200);
+        assert_eq!(get_once(&client, port).await.0, 200);
+        assert_eq!(*log.lock(), ["h1", "h2", "h2", "h1", "h1"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refusal_over_both_protocols_stands_and_nothing_is_remembered() {
+        let (port, log) = serve_by_agent(|_| redirect_to("403 Forbidden", "/")).await;
+        let client = two_protocols();
+        assert_eq!(get_once(&client, port).await.0, 403);
+        assert_eq!(get_once(&client, port).await.0, 403);
+        assert_eq!(*log.lock(), ["h1", "h2", "h1", "h2"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_missing_file_or_a_busy_server_is_not_asked_again_over_the_other_protocol() {
+        let (port, log) = serve_by_agent(|_| redirect_to("404 Not Found", "/")).await;
+        let client = two_protocols();
+        assert_eq!(get_once(&client, port).await.0, 404);
+        assert_eq!(*log.lock(), ["h1"]);
+        let busy = "HTTP/1.1 429 Too Many Requests\r\nServer: cloudflare\r\nContent-Type: text/html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (port, log) = serve_by_agent(move |_| busy.to_string()).await;
+        assert_eq!(get_once(&client, port).await.0, 429);
+        assert_eq!(*log.lock(), ["h1"]);
+    }
+
+    #[test]
+    fn a_cloudflare_error_page_counts_as_a_refusal_and_a_plain_503_does_not() {
+        use crate::http_dl::client::refused_by;
+        use reqwest::header::{HeaderMap, HeaderValue};
+        let hm = |pairs: &[(&'static str, &'static str)]| {
+            let mut m = HeaderMap::new();
+            for (k, v) in pairs {
+                m.insert(*k, HeaderValue::from_static(v));
+            }
+            m
+        };
+        let cf_html = hm(&[("server", "cloudflare"), ("content-type", "text/html; charset=UTF-8")]);
+        let ray_html = hm(&[("cf-ray", "8f00-AMS"), ("content-type", "text/html")]);
+        assert!(refused_by(403, &HeaderMap::new()));
+        assert!(refused_by(503, &cf_html) && refused_by(400, &ray_html));
+        assert!(!refused_by(503, &hm(&[("content-type", "text/html")])), "not Cloudflare");
+        assert!(!refused_by(503, &hm(&[("server", "cloudflare"), ("content-type", "video/mp2t")])), "not a page");
+        for s in [200, 206, 404, 410, 416, 429] {
+            assert!(!refused_by(s, &cf_html), "{s}");
+        }
     }
 }
