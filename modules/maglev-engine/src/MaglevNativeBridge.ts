@@ -504,8 +504,8 @@ export class MaglevEngineBridge implements MaglevEngineApi {
     if (!restarted.ok) return { ...restarted, engineStopped: true } as unknown as T;
     // A Start all is judged against the Pause all count of its own tap: the retry carries that count, so a Pause all made
     // during the restart still stops it.
-    const retryArgs = method === 'startQueued' && typeof (first as { pauses_before?: unknown }).pauses_before === 'number'
-      ? [args[0], (first as unknown as { pauses_before: number }).pauses_before]
+    const retryArgs = method === 'startQueued' && typeof (first as { pausesBefore?: unknown }).pausesBefore === 'number'
+      ? [args[0], (first as unknown as { pausesBefore: number }).pausesBefore]
       : args;
     return this.callNative<T>(method, ...retryArgs);
   }

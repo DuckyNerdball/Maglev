@@ -559,7 +559,9 @@ impl Downloads {
                 }
                 if same {
                     bind.apply(rec, live);
-                    rec.start_paused |= opts.paused;
+                    // The hold is set to this add's own choice in the same locked step that gives the link and saves it:
+                    // Add to queue keeps it, a plain Download takes a leftover one away.
+                    rec.start_paused = opts.paused;
                 }
                 waited = true;
                 Some(Event::NewLink { matches: same })
@@ -714,11 +716,11 @@ impl Downloads {
     /// A download that took its new link while it holds `start_paused` (the link added again with Add to queue, or a
     /// held add that waited for a link before its first check ended): the hold ends and the pause by you begins in one
     /// lock, as at the end of a first check. The caller holds `start_lock` from the step that gave the link.
-    /// Only a link added with Add to queue (`paused`) keeps it: a plain Download of the same link takes the hold away
-    /// and starts, so a row that waited for its link never ends up paused with no Not started mark.
+    /// Only a link added with Add to queue (`paused`) keeps it: a plain Download of the same link already took the
+    /// hold away with the link, in the same step, and starts, so a row that waited for its link never ends up paused
+    /// with no Not started mark.
     pub(super) fn hold_after_link(self: &Arc<Self>, id: &str, paused: bool) {
         if !paused {
-            self.update(id, |r, _| r.start_paused = false);
             return;
         }
         self.dispatch_if(id, None, None, |r, _| {

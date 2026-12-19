@@ -465,6 +465,10 @@ impl Downloads {
             if opts.paused && rec.state == State::NeedsLink {
                 rec.start_paused = true;
             }
+            // A plain Download of the link takes a leftover hold away in the same locked step as the link.
+            if !opts.paused {
+                rec.start_paused = false;
+            }
             if !same {
                 delete_partial(rec);
                 rec.held = 0;
