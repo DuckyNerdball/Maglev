@@ -212,6 +212,7 @@ function same(a: DownloadCardProps, b: DownloadCardProps): boolean {
     // Start over), the answer a file already in the folder waits for, and where a sorted file went.
     x.keepsPause === y.keepsPause &&
     x.unprovenWhole === y.unprovenWhole &&
+    x.linkNotKept === y.linkNotKept &&
     x.pageUrl === y.pageUrl &&
     x.fromRead === y.fromRead &&
     x.debridJobId === y.debridJobId &&
