@@ -1650,7 +1650,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         </AddressSwipe>
       )}
       </View>
-      <View style={styles.progress} {...behindSwitcher}>{loading ? <ProgressBar progress={(page?.progress ?? 0) / 100} indeterminate={!page || page.progress <= 0} /> : null}</View>
+      <View style={styles.progress} {...behindSwitcher}>{loading ? <ProgressBar progress={(page?.progress ?? 0) / 100} indeterminate={!page || page.progress <= 0} resetKey={activeId} /> : null}</View>
 
       {relink.handOff ? <RelinkDownloadsWatcher key={relink.handOff.open} id={relink.handOff.id} downloadRef={relink.downloadRef} onDownload={relink.onDownload} /> : null}
       {/* "Get a new link from the page": says what to tap, and Cancel puts the download back as it was. It sits above the
