@@ -13,7 +13,7 @@ import { isVideoSiteUrl } from './videoSites.ts';
 import { scrubUrl } from './backup/format.ts';
 import { isApk } from './fileKind.ts';
 import { canInstallApks } from './installFlag.ts';
-import { audioCopy, existingFile, sortByTypeCopy } from '../constants/copy.ts';
+import { BROWSER_LINK_REFUSED, audioCopy, existingFile, sortByTypeCopy } from '../constants/copy.ts';
 import { debridRowCopy } from './debridCopy.ts';
 import type { DebridService } from 'maglev-engine';
 
@@ -616,7 +616,7 @@ export function probeErrorView(
   if (where === 'sheet') {
     if (k === 'NOT_A_FILE') return { body: 'This is a web page, not a file. Open the page and use its own download button.', primary: 'pasteAnother' };
     if (k === 'AUTH_REQUIRED') return { body: 'This site wants you to sign in. Sign in on the site, then use its download button again.', primary: 'pasteAnother' };
-    if (k === 'LINK_REFUSED') return { body: "The site refused this link. Open the page in Maglev's browser and start the download from there.", primary: 'pasteAnother' };
+    if (k === 'LINK_REFUSED') return { body: BROWSER_LINK_REFUSED, primary: 'pasteAnother' };
   }
   // Trying again fails the same way; the user can change the setting or add it now and let it wait.
   if (k === 'LAN_ADDRESS') return { body: `${LAN_ADDRESS_TEXT} ${LAN_ADDRESS_BODY}`, primary: 'allowDevice' };

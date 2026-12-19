@@ -142,7 +142,9 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
         setMessage(res.debugMessage || known);
         setCanRetry(false);
       } else {
-        setMessage(res.debugMessage || probeErrorView(res.code, res.debugMessage, res.httpStatus, 'sheet').body);
+        // The engine's refusal words send people to "Maglev's browser", which is where they already are.
+        const refused = (res.code ?? '').toUpperCase() === 'LINK_REFUSED';
+        setMessage((!refused && res.debugMessage) || probeErrorView(res.code, res.debugMessage, res.httpStatus, 'sheet').body);
         setCanRetry(true);
       }
       setPhase('error');

@@ -45,6 +45,8 @@ async function main() {
   check('sign-in caption is unchanged', /sign in/.test(copy.downloadCaption(auth) || ''));
   check('why-it-stopped block', copy.linkProblem(refused).title === 'Site refused' && copy.linkProblem(refused).body === REFUSED);
   check('probe body is exact', copy.probeErrorView('LINK_REFUSED', 'x', 403).body === PROBE);
+  check('in the browser sheet the refusal does not send people to the browser', copy.probeErrorView('LINK_REFUSED', 'x', 403, 'sheet').body === "The site refused this download. Play the video for a moment, then try again, or paste a fresh link.");
+  check('header-like keys (RetryOrigin) are not split on the way to Rust', /isUpperCase\(\)\) k else camelToSnake/.test(read(KT + 'util/Json.kt')));
   check('probe offers a fresh link', copy.probeErrorView('LINK_REFUSED', 'x', 403).primary === 'pasteAnother');
   check('probe sign-in copy is unchanged', /wants you to sign in/.test(copy.probeErrorView('AUTH_REQUIRED', 'x', 401).body));
 

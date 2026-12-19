@@ -2891,7 +2891,12 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
          */
         fun foundForDump(): Pair<String, List<FoundItem>>? {
             val views = liveViews.filter { !it.destroyed }
-            val v = views.firstOrNull { it.isShown } ?: views.lastOrNull() ?: return null
+            // A tab that is shown but scrolled or paged off screen has an empty visible rect: prefer the one on screen.
+            val onScreen = views.firstOrNull {
+                val r = android.graphics.Rect()
+                it.isShown && it.getGlobalVisibleRect(r) && r.width() > 0 && r.height() > 0
+            }
+            val v = onScreen ?: views.firstOrNull { it.isShown } ?: views.lastOrNull() ?: return null
             return v.curUrl to v.tracker.snapshot()
         }
 

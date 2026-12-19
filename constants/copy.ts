@@ -654,6 +654,25 @@ export const foundTray = {
   cleared: (n: string | number) => `Cleared ${n} files.`,
 } as const;
 
+/** The Parts row on Add a link: your Settings value, Change for this file, or the reason the file decides. */
+export const partsRow = {
+  title: 'Parts',
+  change: 'Change',
+  close: 'Close',
+  defaultTag: 'default',
+  thisFile: 'this file',
+  chipDefault: (n: number) => `${n} default`,
+  decided: {
+    sizeUnknown: 'size unknown',
+    oneServer: 'this server allows only one',
+    small: 'small file',
+  },
+  /** Screen reader text: the row reads as one sentence, and Change stays its own button. */
+  readDefault: (n: number) => `Parts, ${n}, your default`,
+  readPicked: (n: number) => `Parts, ${n}, this download only`,
+  readDecided: (n: number, why: string) => `Parts, ${n}, ${why}`,
+} as const;
+
 /**
  * The "Save to" card on every add screen and the browser's download card (components/add/SaveToCard.tsx): the chips,
  * the More sheet and the New folder sheet. A pick is for one download and never changes the default folder.
@@ -753,6 +772,9 @@ export const addMenu = {
   multipleTitle: 'Add multiple links',
   multipleHint: 'Paste a list or import a .txt file',
 } as const;
+
+/** The refusal shown inside the in-app browser, where "open the page in Maglev's browser" would send people in a circle. */
+export const BROWSER_LINK_REFUSED = 'The site refused this download. Play the video for a moment, then try again, or paste a fresh link.';
 
 /** Add multiple links: the Add a link field's count, the review screen, and what Add says. */
 export const linkBatchCopy = {
