@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useWebViewAvailable, type FilterListState, type FilterUpdateResult } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { browserSettingsCopy } from '../../constants/browserSettingsCopy';
@@ -45,7 +45,7 @@ function metaOf(id: string, on: boolean, st: FilterListState | undefined): Filte
 export default function FilterListsSettings() {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const [prefs, setPrefs] = useBrowserPrefs();
   const [listPrefs] = useListPrefs();
   const status = useFilterStatus();

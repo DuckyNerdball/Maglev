@@ -33,7 +33,28 @@ const MIN_CARD = 160;
  *
  * A Modal is its own native window on Android, so the card is rendered inside it.
  */
-export function FloatingSheet({ visible, onClose, title, subtitle, children, testID }: FloatingSheetProps) {
+export function FloatingSheet(props: FloatingSheetProps) {
+  const { visible } = props;
+  // The Modal stays mounted while the card fades out.
+  const [mounted, setMounted] = useState(visible);
+  if (visible && !mounted) setMounted(true);
+
+  const handleUnmounted = useCallback(() => setMounted(false), []);
+
+  if (!mounted) return null;
+
+  return <FloatingSheetContent {...props} onUnmounted={handleUnmounted} />;
+}
+
+function FloatingSheetContent({
+  visible,
+  onClose,
+  title,
+  subtitle,
+  children,
+  testID,
+  onUnmounted,
+}: FloatingSheetProps & { onUnmounted: () => void }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
@@ -41,7 +62,7 @@ export function FloatingSheet({ visible, onClose, title, subtitle, children, tes
   const m = useMotion();
   // Android with edge-to-edge does not resize the window for the keyboard, and KeyboardAvoidingView is unreliable in a
   // Modal: lift the card by how much the keyboard covers its window, as Sheet does. iOS keeps KeyboardAvoidingView.
-  const { ref: kbRef, inset } = useKeyboardInset();
+  const { ref: kbRef, inset } = useKeyboardInset(Platform.OS === 'android');
   const kb = Platform.OS === 'android' ? inset : 0;
   const kbPad = useSharedValue(0);
   useEffect(() => {
@@ -54,16 +75,12 @@ export function FloatingSheet({ visible, onClose, title, subtitle, children, tes
   const maxH = Math.max(MIN_CARD, Math.min(height * 0.8, height - kb - insets.top - spacing.lg * 2));
   useOverlayTracking(visible, 'card', testID);
 
-  // The Modal stays mounted while the card fades out.
-  const [mounted, setMounted] = useState(visible);
   // 0 = hidden, 1 = shown.
   const progress = useSharedValue(0);
   const titleRef = useRef<any>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current); }, []);
-
-  const unmount = useCallback(() => setMounted(false), []);
 
   const show = useCallback(() => {
     cancelAnimation(progress);
@@ -78,36 +95,31 @@ export function FloatingSheet({ visible, onClose, title, subtitle, children, tes
 
   useEffect(() => {
     if (visible) {
-      if (!mounted) setMounted(true);
+      show();
       return;
     }
-    if (!mounted) return;
+    if (focusTimer.current) {
+      clearTimeout(focusTimer.current);
+      focusTimer.current = null;
+    }
     cancelAnimation(progress);
     if (m.disabled) {
       progress.value = 0;
-      unmount();
+      onUnmounted();
       return;
     }
     progress.value = withTiming(0, { duration: m.base, easing: m.easing }, (finished) => {
-      if (finished) scheduleOnRN(unmount);
+      if (finished) scheduleOnRN(onUnmounted);
     });
     // Only the visible edge drives this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
-
-  // Opening: once the Modal has mounted, run the fade in.
-  useEffect(() => {
-    if (visible && mounted) show();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, mounted]);
 
   const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
   const cardStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
     transform: [{ translateY: (1 - progress.value) * RISE }],
   }));
-
-  if (!mounted) return null;
 
   return (
     <OverlayScope.Provider value>

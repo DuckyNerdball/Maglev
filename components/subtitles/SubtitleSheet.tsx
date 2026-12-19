@@ -4,7 +4,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { maglevEngine } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { useSettings } from '../../context/SettingsContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, alpha, radius, spacing, type, touch } from '../../constants/theme';
 import { Banner, Button, ButtonPair, Chip, IconButton, ListRow, PressableScale, Sheet, TextField } from '../ui';
 import { useListsVersion } from '../../utils/lists/hooks';
@@ -98,7 +98,7 @@ export function SubtitleSheet({ target, onClose, initial = 'results' }: Props) {
   const router = useRouter();
   const { height } = useWindowDimensions();
   const { settings, updateSettings } = useSettings();
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const listsVersion = useListsVersion();
   const [state, dispatch] = useReducer(sheetReducer, CLOSED);
   const [picker, setPicker] = useState(false);

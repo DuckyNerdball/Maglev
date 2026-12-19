@@ -56,7 +56,38 @@ const MAX_WIDTH = DIALOG_MAX_WIDTH;
  * scales from 0.94 to 1 (180 ms ease-out) while the backdrop fades; closing plays it in reverse. Back
  * and a tap on the backdrop close it. With reduce motion it appears and disappears at once, no scale.
  */
-export function Dialog({ visible, onClose, title, icon, children, actions, testID, hero, titleStyle, intro, exitMs = motion.duration.exit, onExited }: DialogProps) {
+export function Dialog(props: DialogProps) {
+  const { visible, onExited } = props;
+  // The Modal stays mounted while the dialog fades out.
+  const [mounted, setMounted] = useState(visible);
+  if (visible && !mounted) setMounted(true);
+
+  const exited = useRef(onExited);
+  exited.current = onExited;
+  const handleUnmounted = useCallback(() => {
+    setMounted(false);
+    exited.current?.();
+  }, []);
+
+  if (!mounted) return null;
+
+  return <DialogContent {...props} onUnmounted={handleUnmounted} />;
+}
+
+function DialogContent({
+  visible,
+  onClose,
+  title,
+  icon,
+  children,
+  actions,
+  testID,
+  hero,
+  titleStyle,
+  intro,
+  exitMs = motion.duration.exit,
+  onUnmounted,
+}: DialogProps & { onUnmounted: () => void }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const m = useMotion();
@@ -66,8 +97,6 @@ export function Dialog({ visible, onClose, title, icon, children, actions, testI
   const insets = useSafeAreaInsets();
   const maxHeight = dialogMaxHeight(windowHeight, insets.top, insets.bottom, spacing.lg);
 
-  // The Modal stays mounted while the dialog fades out.
-  const [mounted, setMounted] = useState(visible);
   const progress = useSharedValue(0);
   const titleRef = useRef<any>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -82,27 +111,17 @@ export function Dialog({ visible, onClose, title, icon, children, actions, testI
     }, delay);
   }, []);
 
-  const exited = useRef(onExited);
-  exited.current = onExited;
-  const unmount = useCallback(() => {
-    setMounted(false);
-    exited.current?.();
-  }, []);
+  const unmount = onUnmounted;
 
   useEffect(() => {
     cancelAnimation(progress);
     if (visible) {
-      if (!mounted) {
-        setMounted(true);
-        return;
-      }
       if (m.disabled || intro) progress.value = 1;
       else progress.value = withTiming(1, { duration: motion.duration.focus, easing: m.easing });
       focusTitle(m.disabled ? 100 : motion.duration.focus + 100);
       return;
     }
     if (focusTimer.current) clearTimeout(focusTimer.current); // closing: no accessibility focus after it
-    if (!mounted) return;
     if (m.disabled) {
       progress.value = 0;
       unmount();
@@ -111,9 +130,9 @@ export function Dialog({ visible, onClose, title, icon, children, actions, testI
     progress.value = withTiming(0, { duration: exitMs, easing: m.easing }, (finished) => {
       if (finished) scheduleOnRN(unmount);
     });
-    // Only the visible edge and the mount drive this.
+    // Only the visible edge drives this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, mounted]);
+  }, [visible]);
 
   const reduce = m.disabled;
   const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value * (intro ? intro.scrim(intro.clock.value) : 1) }));
@@ -125,8 +144,6 @@ export function Dialog({ visible, onClose, title, icon, children, actions, testI
       transform: reduce ? [] : [{ translateY: k ? k.rise * intro!.unit : 0 }, { scale }],
     };
   });
-
-  if (!mounted) return null;
 
   return (
     <OverlayScope.Provider value>

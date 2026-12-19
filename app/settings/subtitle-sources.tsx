@@ -89,7 +89,7 @@ export default function SubtitleSourcesSettings() {
           <View style={styles.section}>
             <SectionHeader title={copy.on(onList.length)} />
             <Card>
-              {onList.length === 0 ? <Text style={styles.empty}>{copy.nothingOn}</Text> : null}
+              {onList.length === 0 ? <EmptyBlock icon="subtitles" title={copy.nothingOnTitle} body={copy.nothingOn} /> : null}
               {onList.map(renderRow)}
             </Card>
           </View>
@@ -111,5 +111,4 @@ export default function SubtitleSourcesSettings() {
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     section: { gap: spacing.sm },
-    empty: { ...type.body, fontSize: type.size.md, color: c.textMuted, padding: spacing.lg },
   });

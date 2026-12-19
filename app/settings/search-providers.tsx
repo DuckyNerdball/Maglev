@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
-import { Chip, ListRow, SectionHeader, Toggle } from '../../components/ui';
+import { Chip, EmptyBlock, ListRow, SectionHeader, Toggle } from '../../components/ui';
 import { Caption, Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
 import { ProviderRow } from '../../components/search-providers/ProviderRow';
 import { ProviderSheet, TestOutcome } from '../../components/search-providers/ProviderSheet';
@@ -12,7 +12,7 @@ import { CATEGORY_LABEL, ProviderInfo, TORZNAB_PREFIX, allProviderInfo, coverage
 import { loadExtraProviders } from '../../components/search/extra';
 import { clearCookies } from 'maglev-engine';
 import { SearchPrefs, clearSiteChecks, deleteTorznabApiKey, setTorznabApiKey, useSearchPrefs } from '../../utils/prefs/search';
-import { listsCopy } from '../../constants/copy';
+import { empty, listsCopy } from '../../constants/copy';
 import { useListsVersion } from '../../utils/lists/hooks';
 import { CloudflareSolverSheet } from '../../components/search/CloudflareSolverSheet';
 import { testProvider } from '../../utils/search/aggregate';
@@ -291,7 +291,11 @@ export default function SearchProvidersSettings() {
       <View style={styles.section}>
         <SectionHeader title={`On · ${onList.length + checkList.length}`} />
         <Card>
-          {onList.length === 0 ? <Text style={styles.empty}>Nothing is on. Turn on a source below.</Text> : shownOn.length === 0 ? <Text style={styles.empty}>No source that's on covers {CATEGORY_LABEL[category]}.</Text> : null}
+          {onList.length === 0 ? (
+            <EmptyBlock icon="search" title={empty.settingsSourcesNoneOn.title} body={empty.settingsSourcesNoneOn.body} />
+          ) : shownOn.length === 0 ? (
+            <EmptyBlock icon="search" title={empty.settingsSourcesNoneCover(CATEGORY_LABEL[category]).title} body={empty.settingsSourcesNoneCover(CATEGORY_LABEL[category]).body} />
+          ) : null}
           {shownOn.map((p, i) => {
             const n = note(p);
             return (
@@ -387,5 +391,4 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     filterRow: { gap: spacing.sm, paddingVertical: spacing.xs },
     section: { gap: spacing.sm },
-    empty: { ...type.body, fontSize: type.size.md, color: c.textMuted, padding: spacing.lg },
   });

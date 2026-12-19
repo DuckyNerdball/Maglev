@@ -32,7 +32,7 @@ check('the bookmark action sits in the icon row, before the page-only rows', /ke
 
 // ---- media long press ----
 check('TS: onMediaHit is a wrapper prop and a native event', /onMediaHit\?: \(e: BrowserMediaHitEvent\) => void;/.test(wrap) && /onMediaHit\?: \(e: NativeEvent<BrowserMediaHitEvent>\) => void;/.test(wrap) && /onMediaHit=\{onMediaHit \? \(e\) => onMediaHit\(e\.nativeEvent\)/.test(wrap));
-check('TS: the view gets mediaHitScript(\'\') (no nonce is needed)', /mediaHitScript\(''\)/.test(tab) && /mediaHitScript=\{MEDIA_HIT_SCRIPT\}/.test(tab) && /onMediaHit=\{\(e\) => h\.onMediaHit\(id, e\)\}/.test(tab));
+check('TS: the view gets mediaHitScript(\'\') (no nonce is needed)', /mediaHitScript\(''\)/.test(tab) && /mediaHitScript=\{MEDIA_HIT_SCRIPT\}/.test(tab) && /onMediaHit:\s*\(e[^)]*\)\s*=>\s*h\.onMediaHit\(id, e\)/.test(tab) && /\{\.\.\.boundHandlers\}/.test(tab));
 check('screen: only a video hit for the active tab opens the media menu', /onMediaHit: \(id, e\) => \{\s*if \(id !== activeIdRef\.current\) return;\s*const hit = parseMediaHit\(e\.json\);\s*if \(hit && hit\.kind === 'video' && hasMenu\(buildMediaMenu\(hit\)\)\) setMediaHit\(hit\);/.test(scr));
 check('screen: MediaMenu is wired to save, stream, tab, copy, share, files and link options', /<MediaMenu[\s\S]*?onSave=[\s\S]*?onStream=\{streamFromHit\}[\s\S]*?onOpenNewTab=[\s\S]*?onCopy=[\s\S]*?onShare=[\s\S]*?Share\.share[\s\S]*?onShowFound=\{\(\) => setTrayOpen\(true\)\}[\s\S]*?onLinkOptions=/.test(scr));
 check('screen: Back closes the media menu', /if \(mediaHit\) \{\s*setMediaHit\(null\);\s*return true;/.test(scr));

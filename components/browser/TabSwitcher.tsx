@@ -18,7 +18,7 @@ import {
   type TabGroup,
   type TabsState,
 } from '../../utils/browser/tabs';
-import { Button, IconButton, ListRow, PressableScale, Sheet } from '../ui';
+import { Button, IconButton, ListRow, PressableScale, Sheet, useNarrowText } from '../ui';
 import { afterSheetCloses } from './FloatingSheet';
 import { GroupDot, colourName, groupTitle } from './groupParts';
 import { GroupPage } from './GroupPage';
@@ -74,6 +74,8 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   const [sheet, setSheet] = useState<SheetState>(null);
   const dotRef = useRef<any>(null);
   const titleRef = useRef<any>(null);
+  // Large text: the words "New tab" would leave no room for the heading.
+  const narrow = useNarrowText();
 
   const pageGroup = getGroup(state, page);
   // The group page is drawn over this list, not in a modal, so while it is open the list and its header are hidden
@@ -212,7 +214,11 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
         <Text style={styles.heading} numberOfLines={1} accessibilityRole="header">
           {browserTabs.switcher.title}
         </Text>
-        <Button label={browserTabs.switcher.newTab} icon="plus" variant="secondary" onPress={() => onNewTab()} />
+        {narrow ? (
+          <IconButton icon="plus" accessibilityLabel={browserTabs.switcher.newTab} onPress={() => onNewTab()} />
+        ) : (
+          <Button label={browserTabs.switcher.newTab} icon="plus" variant="secondary" onPress={() => onNewTab()} />
+        )}
         <IconButton icon="more" accessibilityLabel={browserTabs.switcher.menuLabel} pressableRef={menuRef} onPress={() => setMenuOpen(true)} />
       </View>
       <FlatList

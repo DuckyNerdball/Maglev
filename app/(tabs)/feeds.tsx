@@ -201,7 +201,9 @@ export default function FeedsScreen() {
   );
 
   const feedById = useMemo(() => new Map(feeds.map((f) => [f.id, f])), [feeds]);
-  const inList = useMemo(() => new Set(telemetry.torrents.map((t) => t.id.toLowerCase())), [telemetry.torrents]);
+  // Keyed by the ids, not the array: telemetry ticks every second, and a new Set would re-render every row.
+  const inListKey = useMemo(() => telemetry.torrents.map((t) => t.id.toLowerCase()).join(','), [telemetry.torrents]);
+  const inList = useMemo(() => new Set(inListKey ? inListKey.split(',') : []), [inListKey]);
 
   const newCount = useMemo(() => {
     let n = 0;
@@ -370,10 +372,10 @@ export default function FeedsScreen() {
         ) : null}
         <Button label="Auto-download rules" icon="rule" variant="ghost" onPress={() => router.push('/settings/feeds' as never)} />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
-        <Chip label="All" selected={selected === ALL} onPress={() => setSelected(ALL)} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Feed">
+        <Chip label="All" role="radio" selected={selected === ALL} onPress={() => setSelected(ALL)} />
         {feeds.map((f) => (
-          <Chip key={f.id} label={f.name} selected={selected === f.id} onPress={() => setSelected(f.id)} />
+          <Chip key={f.id} label={f.name} role="radio" selected={selected === f.id} onPress={() => setSelected(f.id)} />
         ))}
       </ScrollView>
       {selectedFeed ? (

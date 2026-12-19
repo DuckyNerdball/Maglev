@@ -5,7 +5,7 @@
 import type { DownloadSnapshot, Snapshot } from '../../modules/maglev-engine/src/MaglevEngine.types.ts';
 import { openStatsDb } from './db.ts';
 import { getStatsPrefs } from './prefs.ts';
-import { createRecorder, type LiveCounts } from './recorder.ts';
+import { createRecorder, toItems, type LiveCounts } from './recorder.ts';
 import { originTags } from './sourceStore.ts';
 import { AppState } from 'react-native';
 import { attachBlockerStore } from './blocker.ts';
@@ -73,7 +73,7 @@ export async function recordSnapshot(torrents: readonly Snapshot[], downloads?: 
     if (!getStatsPrefs().keepStats && !recorder) {
       if (!offCleared) {
         const store = await getStatsStore();
-        if ((await store.getBaseline()) !== null) await store.setBaseline(null);
+        await store.setBaseline(null);
         offCleared = true;
       }
       return;
@@ -86,6 +86,7 @@ export async function recordSnapshot(torrents: readonly Snapshot[], downloads?: 
         origin: (kind, id, urlDisplay) => originTags.lookup(kind, id, urlDisplay),
         now: () => Date.now(),
         removed: removedIds,
+        startedOff: offCleared,
       });
       recorder.subscribeLive(() => liveListeners.forEach((l) => l()));
     }
@@ -120,6 +121,6 @@ export function watchRollup(): () => void {
 export async function forgetHistory(): Promise<void> {
   const store = await getStatsStore();
   if (recorder) await recorder.forget(lastDownloads ? lastTorrents : null, lastDownloads);
-  else await store.forget(null);
+  else await store.forget(lastDownloads ? toItems(lastTorrents, lastDownloads) : null);
   originTags.clear();
 }

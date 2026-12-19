@@ -117,7 +117,20 @@ object FilterFetch {
         return Fetched(expanded, v, mirror = false)
     }
 
-    private fun byteCount(s: String): Int = s.toByteArray(Charsets.UTF_8).size
+    /** The text's size in UTF-8, counted without making a second copy of a list that can be 10 MB. */
+    private fun byteCount(s: String): Int {
+        var n = 0
+        for (c in s) {
+            n += when {
+                c.code < 0x80 -> 1
+                c.code < 0x800 -> 2
+                // Half of a pair, which is 4 bytes together.
+                c.isSurrogate() -> 2
+                else -> 3
+            }
+        }
+        return n
+    }
 
     /**
      * Replaces each `!#include` line with the file it names. At most [MAX_INCLUDES] includes, and the list plus all of

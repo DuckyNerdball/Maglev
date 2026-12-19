@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -815,7 +816,7 @@ object FilterStore {
 
     private fun apkShaLocked(id: String): String? = apkShas.getOrPut(id) {
         try {
-            app?.assets?.open("$ASSETS/$id.txt")?.use { sha256(it.readBytes().toString(Charsets.UTF_8)) }
+            app?.assets?.open("$ASSETS/$id.txt")?.use { sha256(it) }
         } catch (_: Exception) {
             null
         }
@@ -1018,10 +1019,13 @@ object FilterStore {
                 val v = if (old != null && !hasIncludes) Validators(old.etag, old.lastModified) else null
                 val f = FilterFetch.fetch(list, v, haveCopy = old != null, user = user)
                 val text = f.text ?: continue // 304: nothing changes
-                val sha = sha256(text)
-                if (old != null && sha == old.sha) continue
                 val target = File(File(staging, "lists"), "$id.txt")
                 target.writeText(text)
+                val sha = target.inputStream().use { sha256(it) }
+                if (old != null && sha == old.sha) {
+                    target.delete()
+                    continue
+                }
                 val checked = checkList(c, list, target, oldFile, old, f.mirror)
                 if (checked !is Checked.Ok) {
                     if (checked is Checked.Refused) o.refused.add(id)
@@ -1333,7 +1337,7 @@ object FilterStore {
         val first = dest.bufferedReader().use { it.readLine() } ?: ""
         val at = first.removePrefix("! maglev-updated-at:").trim().toLongOrNull()?.takeIf { first.startsWith("! maglev-updated-at:") }
         val r = JSONObject(NativeCore.nativeFiltersInspect(dest.path, formatOf(id), ""))
-        Meta(at, null, null, r.optInt("rules"), r.optInt("bad_lines"), sha256(dest.readText()), apk = true)
+        Meta(at, null, null, r.optInt("rules"), r.optInt("bad_lines"), dest.inputStream().use { sha256(it) }, apk = true)
     } catch (_: Exception) {
         null
     }
@@ -1377,9 +1381,16 @@ object FilterStore {
         }
     }
 
-    private fun sha256(text: String): String {
-        val d = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        return d.joinToString("") { "%02x".format(it) }
+    /** Read in pieces: the largest list is over 5 MB, and as one string it doesn't fit the 48 MB heap of some Android 7 phones. */
+    private fun sha256(input: InputStream): String {
+        val d = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            d.update(buf, 0, n)
+        }
+        return d.digest().joinToString("") { "%02x".format(it) }
     }
 
     // endregion

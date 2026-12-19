@@ -53,13 +53,22 @@ export function deriveStats(item: StatsItem, _origin: Origin): DerivedStats {
     else if (via === 'link' || via === 'share') host = siteHost(dl?.urlDisplay || item.urlDisplay);
   }
   const d = tag?.durationSec;
+  const rawBoost = t?.boostMobileBytes ?? dl?.boostMobileBytes;
+  const maxBoost =
+    typeof item.sessionBytes === 'number' && Number.isFinite(item.sessionBytes) && item.sessionBytes > 0
+      ? Math.floor(item.sessionBytes)
+      : 0;
+  const boostMobileBytes =
+    typeof rawBoost === 'number' && Number.isFinite(rawBoost) && rawBoost > 0
+      ? Math.min(Math.floor(rawBoost), maxBoost)
+      : 0;
   return {
     via,
     host,
     format: tag?.format ?? null,
     durationSecs: typeof d === 'number' && d >= 1 && d <= 172_800 ? Math.round(d) : null,
     batch: tag?.batch ?? null,
-    boostMobileBytes: 0,
+    boostMobileBytes,
     noSite: noSite ? 1 : 0,
   };
 }

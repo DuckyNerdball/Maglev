@@ -3,7 +3,6 @@ package com.maglev.engine.videosites
 import android.content.Context
 import android.util.Log
 import java.io.File
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -96,11 +95,12 @@ object JsEngine {
         }
         reader.isDaemon = true
         reader.start()
-        if (!p.waitFor(PROBE_MS, TimeUnit.MILLISECONDS)) {
-            p.destroyForcibly()
+        // The output ends when the process does, so the reader is what is waited for: waitFor with a limit needs API 26.
+        reader.join(PROBE_MS)
+        if (reader.isAlive) {
+            p.destroy()
             false
         } else {
-            reader.join(500)
             looksLikeQuickJs(synchronized(out) { out.toString() })
         }
     } catch (t: Throwable) {

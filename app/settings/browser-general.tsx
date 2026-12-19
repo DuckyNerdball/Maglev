@@ -8,7 +8,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { Button, IconButton, ListRow, RadioCard, StepSlider, Toggle } from '../../components/ui';
 import { SearchEngineSheet } from '../../components/settings/SearchEngineSheet';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { Caption, Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
 import { FocusAnchor, rowKey } from '../../components/settings/settingsFocus';
 import { TEXT_ZOOM_DEFAULT, TEXT_ZOOM_MAX, TEXT_ZOOM_MIN, TEXT_ZOOM_STEP, useBrowserPrefs } from '../../utils/prefs/browser';
@@ -28,7 +28,7 @@ export default function BrowserGeneralSettings() {
   const [prefs, setPrefs] = useBrowserPrefs();
   const h = browserSettingsCopy.headers;
   const copy = browserSettingsCopy.general;
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const [sheet, setSheet] = useState<{ editing: CustomEngine | null } | null>(null);
   const customs = prefs.customEngines;
   // A selection that no longer exists reads as DuckDuckGo, so the radio list always shows one choice.
