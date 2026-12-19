@@ -1588,7 +1588,7 @@ object PlaylistQueue {
                 res["code"] == "DISK_FULL" -> { x.put("result", "no_space"); full = true }
                 else -> x.put("result", "failed").put("code", (res["code"] as? String) ?: "SITE_FAILED")
             }
-            persistCommitResult(VideoWork.store, VideoWork.dirOf(c), checkpoint, fresh, x, batch = false, full = full)
+            persistCommitResult(VideoWork.store, VideoWork.dirOf(c), checkpoint, fresh, x, full = full)
         }
         if (full) storageFull(c, qid)
     }
