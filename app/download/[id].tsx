@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { isDownloadLink, maglevEngine, normalizeIncoming, type DownloadOptions, type DownloadSnapshot } from 'maglev-engine';
@@ -61,7 +61,7 @@ import { RELINK, advanceSlow, canOpenPageForLink, canUpdateLink, changeHeldReaso
 import { ChangeLinkSheet } from '../../components/transfers/ChangeLinkSheet';
 import { ExistingDownloadSheet } from '../../components/detail/ExistingFilesSheet';
 import { LinkFields } from '../../components/transfers/LinkFields';
-import { refreshVideoSiteDownload, type RefreshAnswer } from '../../components/transfers/useVideoSiteRefresh';
+import { useRefreshMarks, refreshVideoSiteDownload, type RefreshAnswer } from '../../components/transfers/useVideoSiteRefresh';
 import { pageToRead, pastedLinkUse, pasteNeedsRead } from '../../utils/videoSiteRefresh';
 import { debridErrorCopy } from '../../utils/debridCopy';
 
@@ -88,6 +88,8 @@ function barTone(d: DownloadSnapshot): ProgressTone {
  */
 export default function DownloadScreen() {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const stackInfo = fontScale >= 1.29;
   const { settings } = useSettings();
   // Compact or Detailed, from Settings > Appearance > Download page look.
   const compact = settings.appearance.telemetryDensity === 'COMPACT';
@@ -362,6 +364,8 @@ export default function DownloadScreen() {
 
   // The shared flow clock, the same record the card reads.
   const flow = useFlowClock(id ?? '', d?.state === 'downloading', d?.downBps ?? 0);
+  // A failed read of the page changes no snapshot, yet the status, the caption and the buttons read it.
+  useRefreshMarks();
 
   if (!id || !d) {
     // The missing state: never a blank page or a crash.
@@ -592,7 +596,7 @@ export default function DownloadScreen() {
             <InfoRow
               label={RELINK.rowTitle}
               valueNode={
-                <Text style={styles.linkValue} numberOfLines={2}>
+                <Text style={[styles.linkValue, stackInfo && styles.valueLeft]} numberOfLines={stackInfo ? undefined : 2}>
                   {rowHost}
                   <Text style={{ color: colors.accentText }}>{`  ${canChange ? RELINK.change : RELINK.copy}`}</Text>
                 </Text>
@@ -623,7 +627,7 @@ export default function DownloadScreen() {
             <InfoRow
               label="Speed"
               valueNode={
-                <Text style={styles.speedValue} numberOfLines={1}>
+                <Text style={[styles.speedValue, stackInfo && styles.valueLeft]}>
                   <Text style={{ color: colors.download }}>{`↓ ${formatSpeed(d.downBps)}`}</Text>
                 </Text>
               }
@@ -716,6 +720,7 @@ export default function DownloadScreen() {
               icon="trash"
               fullWidth
               onPress={() => {
+                haptic('warn');
                 setRemoveStep('closed');
                 afterSheetCloses(() => setRemoveStep('confirmDelete'));
               }}
@@ -768,6 +773,7 @@ const makeStyles = (c: ThemeColors) =>
     heldReason: { ...type.body, fontSize: type.size.md, color: c.text },
     linkValue: { ...type.body, fontSize: type.size.md, color: c.textMuted, textAlign: 'right' },
     speedValue: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, textAlign: 'right' },
+    valueLeft: { textAlign: 'left' },
     speedChart: { marginBottom: spacing.xs },
     hidden: { display: 'none' },
   });

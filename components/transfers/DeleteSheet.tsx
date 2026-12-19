@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { spacing } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
+import { haptic } from '../../constants/haptics';
 import { Button, ButtonPair, Sheet } from '../ui';
 
 export interface DeleteSheetProps {
@@ -64,7 +65,16 @@ export function DeleteSheet({ visible, count, bytes, onClose, onConfirm, note = 
     <Sheet visible={visible} onClose={onClose} title={`Remove ${noun}?`} subtitle={note ? `Downloaded files can stay on your device or be deleted too. ${note}` : 'Downloaded files can stay on your device or be deleted too.'}>
       <View style={styles.stack}>
         <ButtonPair>
-          <Button label="Delete files" variant="danger" icon="trash" fullWidth onPress={() => setConfirming(true)} />
+          <Button
+            label="Delete files"
+            variant="danger"
+            icon="trash"
+            fullWidth
+            onPress={() => {
+              haptic('warn');
+              setConfirming(true);
+            }}
+          />
           <Button label="Keep files" variant="secondary" fullWidth onPress={() => onConfirm(false)} />
         </ButtonPair>
         <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />

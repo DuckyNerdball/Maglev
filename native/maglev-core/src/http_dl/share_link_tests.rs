@@ -431,7 +431,7 @@ mod wire {
     }
 
     fn client() -> Client {
-        Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap()
+        Client::plain(reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap())
     }
 
     fn answer(head: &str, body: &str) -> String {

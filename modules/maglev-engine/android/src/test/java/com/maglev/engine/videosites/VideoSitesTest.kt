@@ -316,6 +316,18 @@ class VideoSitesTest {
             listOf("https://music.youtube.com/playlist?list=OLAK5uy_kAbC123", true, true, false, true),
             listOf("https://music.youtube.com/playlist?list=RDCLAK5uy_kAbC123", true, true, false, true),
             listOf("https://music.youtube.com/playlist?list=RDabc123", true, true, false, false),
+            listOf("https://artist.bandcamp.com/track/some-song", true, true, false, false),
+            listOf("https://artist.bandcamp.com/album/some-album", true, true, true, true),
+            listOf("https://artist.bandcamp.com", false, true, false, false),
+            listOf("https://artist.bandcamp.com/music", false, true, false, false),
+            listOf("https://artist.bandcamp.com/merch", false, true, false, false),
+            listOf("https://audiomack.com/song/roosh-williams/extraordinary", true, true, false, false),
+            listOf("https://audiomack.com/roosh-williams/song/extraordinary", true, true, false, false),
+            listOf("https://audiomack.com/album/flytunezcom/tha-tour-part-2-mixtape", true, true, true, true),
+            listOf("https://audiomack.com/flytunezcom/album/tha-tour-part-2-mixtape", true, true, true, true),
+            listOf("https://audiomack.com/song/roosh-williams", false, true, false, false),
+            listOf("https://audiomack.com/flytunezcom/playlist/summer", false, true, false, false),
+            listOf("https://audiomack.com/roosh-williams", false, true, false, false),
         )
         for (row in table) {
             val u = row[0] as String

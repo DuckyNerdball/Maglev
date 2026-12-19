@@ -303,6 +303,16 @@ impl Downloads {
         self.cached_client(Some(relay), scope, false).ok()
     }
 
+    /// A client with connections of its own, for one part of a split file or one lane of a stream: `client_for_id`'s
+    /// (`mobile`: `boost_client`'s) rules and protocol memory, made fresh. Over HTTP/2 one client sends every request
+    /// to a host down a single connection, so parts that shared a client would share one connection and a split
+    /// download would be no faster than one connection. `None` when it can't be built; the caller keeps the shared
+    /// client.
+    pub(super) fn own_client(&self, id: &str, mobile: bool) -> Option<Client> {
+        let base = if mobile { self.boost_client(id)? } else { self.client_for_id(id).ok()? };
+        base.fresh().inspect_err(|e| warn!("part client failed: {e}")).ok()
+    }
+
     /// Whether Boost may fetch parts of this download over mobile data. Decided once per run.
     fn boost_eligible(&self, id: &str) -> bool {
         #[cfg(test)]

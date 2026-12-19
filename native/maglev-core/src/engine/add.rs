@@ -47,7 +47,10 @@ pub(super) fn public_https_client(proxy: Option<&str>, total: Option<Duration>) 
     // An IP literal in a URL never reaches the resolver, so plain http is refused outright here, and web seed URLs
     // are also checked before every worker starts (`SessionOptions::web_seed_url_ok`), which covers literals
     // restored from an earlier run.
+    // HTTP/1.1 only, as before reqwest's `http2` feature was on for link downloads: this client has no way back to
+    // HTTP/1.1 when a host refuses an HTTP/2 client that isn't a browser (see `http_dl::client`).
     let mut builder = reqwest::Client::builder()
+        .http1_only()
         .redirect(policy)
         .https_only(true)
         .dns_resolver(Arc::new(PublicOnlyResolver))

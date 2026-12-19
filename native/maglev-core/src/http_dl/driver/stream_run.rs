@@ -123,6 +123,18 @@ struct Flight {
     mobile: bool,
     /// A mobile fetch that ended before its turn to be written.
     result: Option<Result<Fetched, JoinError>>,
+    /// The request slot (`lanes` or `mobile_lanes` in `run_track`) whose client the request went out on.
+    lane: usize,
+}
+
+/// A lane of `n` that no open request of that network holds, so two requests never share one lane's connection (one
+/// client keeps one HTTP/2 connection per host). There is one lane more than the chunk setting, for the segment next to
+/// write, which always starts; should every lane still be busy, the request shares lane 0, as all did before lanes.
+fn free_lane(window: &Window, mobile: bool, n: usize) -> usize {
+    let busy = |l: usize| {
+        window.0.iter().any(|f| f.mobile == mobile && f.lane == l && f.handle.as_ref().is_some_and(|h| !h.is_finished()))
+    };
+    (0..n).find(|l| !busy(*l)).unwrap_or(0)
 }
 
 /// The segments being fetched. Dropping it cancels them.
@@ -1022,6 +1034,18 @@ impl Downloads {
         let mut biggest_seen: u64 = 0;
         // The estimates above only decide how many requests to open; this counts the real bytes of every body.
         let budget = std::sync::Arc::new(stream::ByteBudget::new(stream::in_flight_bytes_cap(chunks)));
+        // One client per request slot, so the segments in flight go over as many connections as the setting asks, also
+        // when the server speaks HTTP/2 (one client keeps one HTTP/2 connection per host; see `own_client`).
+        let lane = |base: &ReqCtx, mobile: bool| {
+            let mut cx = base.clone();
+            if let Some(client) = self.own_client(c.id, mobile) {
+                cx.client = client;
+            }
+            cx
+        };
+        let lanes: Vec<ReqCtx> = (0..=chunks.clamp(1, stream::MAX_IN_FLIGHT as u32)).map(|_| lane(c.ctx, false)).collect();
+        let mobile_lanes: Vec<ReqCtx> =
+            boost.as_ref().map(|m| (0..m.cap.max(1)).map(|_| lane(&m.ctx, true)).collect()).unwrap_or_default();
         let mut limit = self.update(c.id, |r, _| r.down_limit_bps).unwrap_or(0);
         let start_bytes = runs[ti].bytes;
         let mut pacer = Pacer::default();
@@ -1071,8 +1095,10 @@ impl Downloads {
                     break;
                 }
                 let seq = f.seq;
-                let handle = self.spawn_piece(&c.ctx, &items[seq].url, items[seq].range, seq, &budget);
+                let l = free_lane(&window, false, lanes.len());
+                let handle = self.spawn_piece(&lanes[l], &items[seq].url, items[seq].range, seq, &budget);
                 window.0[i].handle = Some(handle);
+                window.0[i].lane = l;
             }
             while next < total {
                 let weight = stream::segment_weight(items[next].range, biggest_seen);
@@ -1080,8 +1106,9 @@ impl Downloads {
                 if !stream::may_start(&flying, weight, chunks) {
                     break;
                 }
-                let handle = self.spawn_piece(&c.ctx, &items[next].url, items[next].range, next, &budget);
-                window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: false, result: None });
+                let l = free_lane(&window, false, lanes.len());
+                let handle = self.spawn_piece(&lanes[l], &items[next].url, items[next].range, next, &budget);
+                window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: false, result: None, lane: l });
                 next += 1;
             }
             // Mobile data takes the next new segments on top of the Wi-Fi slots.
@@ -1097,8 +1124,10 @@ impl Downloads {
                     && !boost::skip_host(&host_lower(&items[next].url))
                 {
                     let weight = stream::segment_weight(items[next].range, biggest_seen);
-                    let handle = self.spawn_piece(&m.ctx, &items[next].url, items[next].range, next, &budget);
-                    window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: true, result: None });
+                    let l = free_lane(&window, true, mobile_lanes.len());
+                    let cx = mobile_lanes.get(l).unwrap_or(&m.ctx);
+                    let handle = self.spawn_piece(cx, &items[next].url, items[next].range, next, &budget);
+                    window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: true, result: None, lane: l });
                     next += 1;
                 }
             }
@@ -1272,6 +1301,39 @@ impl Downloads {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_open_stream_requests_never_share_a_lane_and_an_ended_ones_lane_goes_to_the_next() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let open = || rt.spawn(std::future::pending::<Fetched>());
+        let ended = || {
+            let h = rt.spawn(async { Ok(Vec::new()) as Fetched });
+            while !h.is_finished() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            h
+        };
+        let flight = |seq, lane, mobile, handle| Flight { seq, handle, weight: 1, mobile, result: None, lane };
+        let mut w = Window(VecDeque::new());
+        assert_eq!(free_lane(&w, false, 3), 0);
+        w.0.push_back(flight(0, 0, false, Some(open())));
+        w.0.push_back(flight(1, 1, false, Some(open())));
+        assert_eq!(free_lane(&w, false, 3), 2, "lanes 0 and 1 are taken");
+        // A mobile request and a segment given back by mobile (no request) hold no Wi-Fi lane.
+        w.0.push_back(flight(2, 2, true, Some(open())));
+        w.0.push_back(flight(3, 2, false, None));
+        assert_eq!(free_lane(&w, false, 3), 2);
+        assert_eq!(free_lane(&w, true, 2), 0);
+        // The request on lane 0 ended: its lane is the next one handed out.
+        w.0[0].handle = Some(ended());
+        assert_eq!(free_lane(&w, false, 3), 0);
+        // Every lane busy: the request shares lane 0.
+        w.0[0].handle = Some(open());
+        w.0.push_back(flight(4, 2, false, Some(open())));
+        assert_eq!(free_lane(&w, false, 3), 0);
+        drop(w);
+        rt.shutdown_background();
+    }
 
     #[test]
     fn stream_errors_map_to_download_errors() {

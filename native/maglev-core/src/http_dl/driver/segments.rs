@@ -344,6 +344,8 @@ struct Running {
     mobile: bool,
     started: Instant,
     abort: AbortHandle,
+    /// The part's lane: its client goes back to the free lanes when the part ends (`spawn_part`).
+    lane: Client,
 }
 
 /// Boost's side of one run.
@@ -596,6 +598,8 @@ impl Downloads {
         let mut part_speed: Vec<f64> = Vec::new();
         let mut last_speed = Instant::now();
 
+        // Free lanes, Wi-Fi then mobile: clients that ended parts gave back, each with its own connection pool.
+        let mut lanes: [Vec<Client>; 2] = Default::default();
         loop {
             let mut set: JoinSet<(usize, SegEnd)> = JoinSet::new();
             let mut running: HashMap<Id, Running> = HashMap::new();
@@ -623,7 +627,7 @@ impl Downloads {
                         if s.pos > s.end {
                             continue;
                         }
-                        self.spawn_part(&mut set, &mut running, id, client, &shared, idx, typed_host, refused_once, false);
+                        self.spawn_part(&mut set, &mut running, id, client, &mut lanes, &shared, idx, typed_host, refused_once, false);
                         wifi_n += 1;
                     }
                 }
@@ -641,7 +645,7 @@ impl Downloads {
                         if s.pos > s.end {
                             continue;
                         }
-                        self.spawn_part(&mut set, &mut running, id, &m.client, &shared, idx, typed_host, false, true);
+                        self.spawn_part(&mut set, &mut running, id, &m.client, &mut lanes, &shared, idx, typed_host, false, true);
                         mobile_n += 1;
                     }
                 }
@@ -666,6 +670,7 @@ impl Downloads {
                         } else {
                             wifi_n -= 1;
                         }
+                        lanes[usize::from(info.mobile)].push(info.lane.clone());
                         let idx = info.idx;
                         let was_stopped = stopped.remove(&idx);
                         let cut_it = cutting.remove(&idx);
@@ -885,6 +890,9 @@ impl Downloads {
                 }
                 Outcome::Stopped => return PartsEnd::Stop,
                 Outcome::Stalled => {
+                    // A stall is often a network change (a Wi-Fi roam): the free lanes' idle connections may be half
+                    // open and would each wait out the read timeout, so the next parts start on new ones.
+                    lanes = Default::default();
                     self.flush_parts(id, &shared, &mut side, &side_path);
                     self.update(id, |rec, _| rec.held = held_of(&shared.snapshot()));
                     if !self.stall_retry(id, Some(&mut clock)).await {
@@ -905,16 +913,23 @@ impl Downloads {
         running: &mut HashMap<Id, Running>,
         id: &str,
         client: &Client,
+        lanes: &mut [Vec<Client>; 2],
         shared: &Arc<PartsShared>,
         idx: usize,
         typed_host: &str,
         patient: bool,
         mobile: bool,
     ) {
-        let (me, id2, client2, sh, host) =
-            (self.clone(), id.to_string(), client.clone(), shared.clone(), typed_host.to_string());
+        // Each running part on a lane of its own, so parts never share one HTTP/2 connection (see `own_client`): a
+        // client an ended part gave back (its idle connection and TLS session reused, which matters over Tor), else a
+        // new one. At most as many lanes as parts run at once on that network.
+        let lane = lanes[usize::from(mobile)]
+            .pop()
+            .or_else(|| self.own_client(id, mobile))
+            .unwrap_or_else(|| client.clone());
+        let (me, id2, client2, sh, host) = (self.clone(), id.to_string(), lane.clone(), shared.clone(), typed_host.to_string());
         let abort = set.spawn(async move { (idx, me.segment_loop(&id2, &client2, &sh, idx, &host, patient, mobile).await) });
-        running.insert(abort.id(), Running { idx, mobile, started: Instant::now(), abort });
+        running.insert(abort.id(), Running { idx, mobile, started: Instant::now(), abort, lane });
     }
 
     /// Splitting is over for this download, for good. The sidecar is cut down to the contiguous prefix, which the

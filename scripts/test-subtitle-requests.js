@@ -211,6 +211,27 @@ function check(name, cond) {
     check('new = not in the baseline; no baseline = nothing new; no clock or addedAt', R.isNewTransfer('t:new', R.getAutoBaseline()) && !R.isNewTransfer('t:aa', R.getAutoBaseline()) && !R.isNewTransfer('t:x', null) && !/addedAt/.test(runner));
     R.syncAutoBaseline(false, null);
     check('off clears it', R.getAutoBaseline() === null);
+    // Read once and kept: every engine tick asks for it twice. What is stored stays the same as the copy.
+    R.syncAutoBaseline(true, ['t:aa', 'd:1']);
+    const origParse = JSON.parse;
+    let parses = 0;
+    JSON.parse = (...a) => {
+      parses++;
+      return origParse(...a);
+    };
+    try {
+      for (let i = 0; i < 5; i++) {
+        R.syncAutoBaseline(true, ['t:aa', 'd:1', 't:new']);
+        R.getAutoBaseline();
+      }
+    } finally {
+      JSON.parse = origParse;
+    }
+    check('ticks read the kept baseline without parsing it again', parses === 0);
+    const BK = await import('../utils/prefs/kv.ts');
+    check('the stored baseline matches the kept one', origParse(BK.kvGet('subtitles.autoBaseline') || '[]').join() === 't:aa,d:1');
+    R.syncAutoBaseline(false, null);
+    check('off clears the stored baseline too', R.getAutoBaseline() === null && !BK.kvGet('subtitles.autoBaseline'));
 
     console.log('[same-looking rows]');
     check('ordinals in add order', copy.ordinalSuffix(2) === ' · 2nd' && copy.ordinalSuffix(3) === ' · 3rd' && copy.ordinalSuffix(4) === ' · 4th' && copy.ordinalSuffix(11) === ' · 11th' && copy.ordinalSuffix(21) === ' · 21st');

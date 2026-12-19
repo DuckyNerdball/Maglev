@@ -20,7 +20,11 @@ export function dayNumber(day: string): number {
 
 /** Local weekday (0 = Sunday) and hour (0 to 23) of a timestamp (ms). */
 export function localParts(ms: number, tz?: number): { weekday: number; hour: number } {
-  const d = new Date(ms + tzOf(ms, tz) * 60_000);
+  if (typeof tz !== 'number') {
+    const d = new Date(ms);
+    return { weekday: d.getDay(), hour: d.getHours() };
+  }
+  const d = new Date(ms + tz * 60_000);
   return { weekday: d.getUTCDay(), hour: d.getUTCHours() };
 }
 

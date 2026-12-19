@@ -1321,11 +1321,12 @@ object EngineHost {
             try {
                 var changed = false
                 val finished = HashSet<String>()
+                val treeCache = DownloadFileCheck.TreeCheckCache()
                 for (d in downloads) {
                     if (d["state"] != "finished") continue
                     val id = d["id"] as? String ?: continue
                     finished.add(id)
-                    when (lookAtDownload(c, id, d)) {
+                    when (lookAtDownload(c, id, d, treeCache)) {
                         DownloadFileCheck.Seen.PRESENT -> if (missingDownloads.remove(id)) changed = true
                         DownloadFileCheck.Seen.ABSENT -> if (missingDownloads.add(id)) {
                             changed = true
@@ -1349,10 +1350,15 @@ object EngineHost {
         }
     }
 
-    private fun lookAtDownload(c: Context, id: String, d: Map<String, Any?>): DownloadFileCheck.Seen {
+    private fun lookAtDownload(
+        c: Context,
+        id: String,
+        d: Map<String, Any?>,
+        treeCache: DownloadFileCheck.TreeCheckCache? = null,
+    ): DownloadFileCheck.Seen {
         val folder = d["folder"] as? String ?: return DownloadFileCheck.Seen.UNKNOWN
         val name = d["name"] as? String ?: return DownloadFileCheck.Seen.UNKNOWN
-        return DownloadFileCheck.look(c, folder, name, StorageManager.copiedUri(c, DL_PREFIX + id))
+        return DownloadFileCheck.look(c, folder, name, StorageManager.copiedUri(c, DL_PREFIX + id), treeCache)
     }
 
     private fun isFinished(t: Map<String, Any?>): Boolean {
@@ -1975,11 +1981,19 @@ object EngineHost {
             val st = d["state"] as? String
             // A download that governance paused (Wi-Fi, battery, offline, ...) is held too, so it can't restart by itself.
             val heldByRule = st == "paused" && d["paused_by"] != null && d["paused_by"] != "user"
-            if (st in setOf("downloading", "queued", "resolving") || heldByRule) {
+            // A download waiting for its link is paused too, by Pause all, Stop Maglev and the pause a stop left for the
+            // next start alike. Nothing runs while it waits, so Rust's pause is a saved mark (`resume_paused`): the link
+            // the app reads again from its page as soon as it opens leaves it paused instead of starting it.
+            val waiting = st == "needs_link"
+            if (st in setOf("downloading", "queued", "resolving") || heldByRule || waiting) {
                 val id = d["id"] as? String ?: continue
                 val key = DownloadNoticeModel.keyOfDownload(id)
                 if (!isOk(call { NativeCore.nativePauseDownload(id) })) {
                     failed++
+                } else if (waiting) {
+                    // Not counted: it wasn't running. A wait this tap marked is Resume all's to clear; one already marked
+                    // (you had paused it before the restart that lost its link) stays your own pause.
+                    if (d["keeps_pause"] != true && !NotStarted.waits(marks, key, d)) stopped.add(key)
                 } else if (!NotStarted.waits(marks, key, d)) {
                     // A Not started row was paused as it should be, but this tap didn't stop it: neither counted nor failed.
                     n++
@@ -1989,17 +2003,6 @@ object EngineHost {
         }
         // A second Pause all adds to the first: both sets wait for the same Resume all.
         if (stopped.isNotEmpty()) savePausedByAll(pausedByAll() + stopped)
-        // The pause a stop left for the next start also reaches a download waiting for its link: the stop couldn't pause
-        // it, so it was saved running and the restart sent it to wait with no pause kept. Rust's pause of such a download
-        // is a saved mark (`resume_paused`), so the link the app reads from its page leaves it paused. Nothing here for
-        // Resume all to start: it only resumes paused rows.
-        if (!byYou) {
-            for (d in Json.list(list["downloads"])) {
-                if (d["state"] != "needs_link") continue
-                val id = d["id"] as? String ?: continue
-                if (!isOk(call { NativeCore.nativePauseDownload(id) })) failed++
-            }
-        }
         pollNow()
         return linkedMapOf("ok" to true, "count" to n, "failed" to failed)
     }
@@ -2183,7 +2186,7 @@ object EngineHost {
         val held = pausedByAll()
         val pausedByYou = torrentRows.filter { it["state"] == "PAUSED" && (it["paused_by"] == null || it["paused_by"] == "user") }
             .mapNotNull { (it["id"] as? String)?.let(DownloadNoticeModel::keyOfTorrent) } +
-            downloadRows.filter { it["state"] == "paused" && (it["paused_by"] == null || it["paused_by"] == "user") }
+            downloadRows.filter { (it["state"] == "paused" && (it["paused_by"] == null || it["paused_by"] == "user")) || keepsPause(it) }
                 .mapNotNull { (it["id"] as? String)?.let(DownloadNoticeModel::keyOfDownload) }
         val only = if (onlyPausedByAll && pausedByYou.any { it in held }) held else null
         for (t in torrentRows) {
@@ -2223,6 +2226,12 @@ object EngineHost {
                 if (only != null && DownloadNoticeModel.keyOfDownload(id) !in only) continue
                 val res = call { NativeCore.nativeResumeDownload(id) }
                 if (isOk(res)) { if (res["held"] != true) n++ else { heldForRoom++; if (res["for_others"] == true) heldForOthers++ } }
+            } else if (keepsPause(d)) {
+                // A wait for its link that Pause all or Stop Maglev marked: Rust's resume takes the mark away, so the link
+                // the app reads from its page runs it. Not counted: nothing runs until that link comes.
+                val id = d["id"] as? String ?: continue
+                if (only != null && DownloadNoticeModel.keyOfDownload(id) !in only) continue
+                call { NativeCore.nativeResumeDownload(id) }
             }
         }
         // Pause all's set is used up either way: what it stopped has started, or was handed back to its rule.
@@ -2232,6 +2241,9 @@ object EngineHost {
         pollNow()
         return linkedMapOf("ok" to true, "count" to n, "held" to heldForRoom, "held_for_others" to heldForOthers)
     }
+
+    /** A download waiting for its link with a pause kept for it (`resume_paused`): Resume and Resume all clear it. */
+    private fun keepsPause(d: Map<String, Any?>): Boolean = d["state"] == "needs_link" && d["keeps_pause"] == true
 
     /** Turns an https .torrent URL into a local file path. Returns (source, failure). */
     /**
@@ -2398,11 +2410,12 @@ object EngineHost {
             val sortedInto = (snap?.get("sorted_into") as? String)?.takeIf { it.isNotBlank() }
             var read = 0
             if (isOk(detail) && folder != null && StorageManager.isStagingPath(c, folder)) {
+                val cache = SafStorageManager.SafDocumentCache()
                 for (f in Json.list(detail["files"])) {
                     val rel = f["path"] as? String ?: continue
                     if (f["included"] == false) continue
                     val treeRel = if (sortedInto != null) "$sortedInto/$rel" else rel
-                    if (SafStorageManager.readIntoStaging(c, tree, treeRel, File(folder, rel), Json.long(f["length"]))) read++
+                    if (SafStorageManager.readIntoStaging(c, tree, treeRel, File(folder, rel), Json.long(f["length"]), cache)) read++
                 }
             }
             // Maglev's own check, not the user's: it must not let a torrent held for missing files go.
@@ -2429,8 +2442,9 @@ object EngineHost {
             if (copies != null && c != null) {
                 val (tree, rels) = copies
                 ioScope.launch {
+                    val cache = SafStorageManager.SafDocumentCache()
                     for (rel in rels) {
-                        try { SafStorageManager.deleteFromTree(c, tree, rel) } catch (t: Throwable) { Log.w(TAG, "could not delete the copy", t) }
+                        try { SafStorageManager.deleteFromTree(c, tree, rel, cache) } catch (t: Throwable) { Log.w(TAG, "could not delete the copy", t) }
                     }
                 }
             }
@@ -2561,11 +2575,12 @@ object EngineHost {
                 val recorded = StorageManager.copiedFilesIn(c, id, treeStr)
                 // Never copied into this folder: nothing of Maglev's is in it, and a file there with the same name is the user's.
                 val copied = recorded != null || StorageManager.wasCopiedIn(c, id, treeStr)
+                val cache = SafStorageManager.SafDocumentCache()
                 for (rel in if (copied) rels else emptyList()) {
                     val candidates = if (recorded != null) listOfNotNull(recorded[rel]) else safRelCandidates(c, id, rel, sortedInto)
-                    val target = candidates.firstOrNull { SafStorageManager.findInTree(c, tree, it) != null }
+                    val target = candidates.firstOrNull { SafStorageManager.findInTree(c, tree, it, cache) != null }
                         ?: if (recorded != null) continue else rel
-                    if (!SafStorageManager.deleteFromTree(c, tree, target)) {
+                    if (!SafStorageManager.deleteFromTree(c, tree, target, cache)) {
                         Log.w(TAG, "could not delete the copy of $target from the chosen folder")
                         lastCopyError = "Couldn't delete a file from your chosen folder"
                     }
@@ -4143,9 +4158,10 @@ object EngineHost {
         val treeUri = StorageManager.customUri(c)?.let { android.net.Uri.parse(it) }
         val rootDir = File(rootPath)
         // If the root folder itself is broken or read-only, don't blame any individual type folder.
-        if (treeUri != null) {
-            if (!SafStorageManager.isRootWritable(c, treeUri)) return emptyList()
-        } else if (!rootDir.exists() || !rootDir.isDirectory || !rootDir.canWrite()) {
+        if (treeUri == null && (!rootDir.exists() || !rootDir.isDirectory || !rootDir.canWrite())) {
+            return emptyList()
+        }
+        if (treeUri != null && !SafStorageManager.isRootWritable(c, treeUri)) {
             return emptyList()
         }
         val defaults = listOf(
@@ -4163,11 +4179,18 @@ object EngineHost {
         } else {
             null
         }
+        val resolved = defaults.map { (id, def) ->
+            id to ((configured?.get(id) as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: def)
+        }
+        val safUsable = if (treeUri != null) {
+            SafStorageManager.probeTypeFoldersUsable(c, treeUri, resolved.map { it.second }) ?: return emptyList()
+        } else {
+            null
+        }
         val posixChildren = if (treeUri == null) rootDir.listFiles() else null
-        return defaults.map { (id, def) ->
-            val name = (configured?.get(id) as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: def
-            val usable = if (treeUri != null) {
-                SafStorageManager.isTypeFolderUsable(c, treeUri, name)
+        return resolved.map { (id, name) ->
+            val usable = if (safUsable != null) {
+                safUsable[name] ?: true
             } else {
                 val sub = posixChildren?.firstOrNull { it.name.equals(name, ignoreCase = true) }
                     ?: File(rootDir, name)
@@ -4253,29 +4276,39 @@ object EngineHost {
     private fun copyOne(c: Context, tree: android.net.Uri, id: String, folder: String, sortedInto: String? = null) {
         val detail = call { NativeCore.nativeGetDetail(id) }
         if (!isOk(detail)) return
-        val (prefix, fellBack) = SafStorageManager.prepareSubfolderInTree(c, tree, sortedInto)
+        val cache = SafStorageManager.SafDocumentCache()
+        val treeStr = tree.toString()
+        val (prefix, fellBack) = SafStorageManager.prepareSubfolderInTree(c, tree, sortedInto, cache)
         var error: String? = null
         val copiedRels = ArrayList<String>()
         // Where an earlier run of this copy saved each file. Only those files may be skipped or replaced.
         // A record made for another folder is not used here: a same-named file in this folder is the user's.
-        val earlier = StorageManager.copiedFilesIn(c, id, tree.toString()) ?: emptyMap()
+        val earlier = StorageManager.copiedFilesIn(c, id, treeStr) ?: emptyMap()
         for (f in Json.list(detail["files"])) {
             val rel = f["path"] as? String ?: continue
             if (f["included"] == false) continue
             if (Json.long(f["progress_bytes"]) < Json.long(f["length"])) { error = "Not all files are complete yet"; break }
             val destRel = if (prefix.isNotEmpty()) "$prefix/$rel" else rel
             // A file of the user's in the way gets a free name; the path written is recorded for every later reader.
-            val r = SafStorageManager.copyTorrentFileIntoTree(c, tree, destRel, File(folder, rel), earlier[rel]) {
-                StorageManager.recordCopiedFile(c, id, rel, it, tree.toString())
-            }
+            var recordedTarget: String? = null
+            val r = SafStorageManager.copyTorrentFileIntoTree(
+                c, tree, destRel, File(folder, rel), earlier[rel],
+                record = {
+                    recordedTarget = it
+                    StorageManager.recordCopiedFile(c, id, rel, it, treeStr)
+                },
+                cache = cache,
+            )
             if (r.error != null) { error = r.error; break }
             val written = r.writtenRel ?: destRel
-            StorageManager.recordCopiedFile(c, id, rel, written, tree.toString())
+            if (recordedTarget != written) {
+                StorageManager.recordCopiedFile(c, id, rel, written, treeStr)
+            }
             copiedRels.add(written)
         }
         if (cancelledCopies.remove(id)) return // deleted while copying
         if (error == null) {
-            StorageManager.markCopied(c, id, folder, tree.toString())
+            StorageManager.markCopied(c, id, folder, treeStr)
             if (prefix.isNotEmpty()) StorageManager.markCopiedPrefix(c, id, prefix)
             if (fellBack) {
                 StorageManager.markSortFallback(c, id)

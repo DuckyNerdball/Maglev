@@ -44,6 +44,11 @@ export interface SearchOptions extends ProviderPrefs {
   page?: number;
   signal?: AbortSignal;
   onUpdate?: (update: SearchUpdate) => void;
+  /**
+   * False when the listener reads only the sources (the assistant's progress line): updates before the last carry no
+   * results, so the list isn't merged and sorted for nobody after every answer. Default true.
+   */
+  streamResults?: boolean;
 }
 
 /**
@@ -115,11 +120,17 @@ export function availableCategories(prefs: ProviderPrefs): Category[] {
 
 const rank = (n: number | undefined) => (n === undefined ? -Infinity : n);
 
+/** A source's place in the user's order (unknown last), looked up in a map: sorts call it for every pair of rows. */
+function priorityOf(priority: readonly string[]): (id: string) => number {
+  const at = new Map<string, number>();
+  priority.forEach((id, i) => {
+    if (!at.has(id)) at.set(id, i);
+  });
+  return (id) => at.get(id) ?? Number.MAX_SAFE_INTEGER;
+}
+
 export function mergeResults(rows: SearchResult[], priority: string[]): MergedResult[] {
-  const prio = (id: string) => {
-    const i = priority.indexOf(id);
-    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
-  };
+  const prio = priorityOf(priority);
   const groups = new Map<string, SearchResult[]>();
   for (const raw of rows) {
     // JSON providers (e.g. Internet Archive) return HTML-escaped titles too.
@@ -152,10 +163,7 @@ export function mergeResults(rows: SearchResult[], priority: string[]): MergedRe
 
 /** Adds one provider's late rows (for example after a solved check) to an existing merged list. */
 export function mergeInto(existing: MergedResult[], rows: SearchResult[], priority: string[]): MergedResult[] {
-  const prio = (id: string) => {
-    const i = priority.indexOf(id);
-    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
-  };
+  const prio = priorityOf(priority);
   const byHash = new Map(existing.map((m) => [m.infoHash, m]));
   for (const r of rows) {
     const m = byHash.get(r.infoHash);
@@ -334,11 +342,14 @@ export async function searchAll(q: string, category: Category, opts: SearchOptio
   const rows = new Map<string, SearchResult[]>();
   for (const p of providers) statuses.set(p.id, { providerId: p.id, state: 'searching', count: 0, ms: 0 });
 
+  // Results are merged and sorted only for someone who reads them: the final update, or a listener that shows them.
+  const streamResults = opts.streamResults ?? true;
   const snapshot = (done: boolean): SearchUpdate => ({
-    results: sortResults(mergeResults(providers.flatMap((p) => rows.get(p.id) ?? []), opts.enabled), opts.sort, q),
+    results: done || streamResults ? sortResults(mergeResults(providers.flatMap((p) => rows.get(p.id) ?? []), opts.enabled), opts.sort, q) : [],
     sources: providers.map((p) => ({ ...statuses.get(p.id)! })),
     done,
   });
+  const listening = typeof opts.onUpdate === 'function';
   const emit = (u: SearchUpdate) => {
     try {
       opts.onUpdate?.(u);
@@ -354,7 +365,7 @@ export async function searchAll(q: string, category: Category, opts: SearchOptio
     return u;
   }
 
-  emit(snapshot(false));
+  if (listening) emit(snapshot(false));
   await Promise.all(
     providers.map(async (p) => {
       const out = await runProvider({
@@ -372,7 +383,7 @@ export async function searchAll(q: string, category: Category, opts: SearchOptio
       });
       statuses.set(p.id, out.status);
       rows.set(p.id, out.results);
-      emit(snapshot(false));
+      if (listening) emit(snapshot(false));
     }),
   );
   const final = snapshot(true);

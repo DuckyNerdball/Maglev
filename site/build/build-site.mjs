@@ -1157,6 +1157,7 @@ ${footer(HOME, { compare: !!cmp })}
 // GitHub Pages serves 404.html at whatever path was asked for, so relative paths would break:
 // its assets and links are root-absolute under BASE_PATH like every other page.
 const notFound = (cmp) => `${head({ title: 'Page not found | Maglev', desc: 'This page does not exist. Go to the Maglev home page to download the app.', base: A, noindex: true })}
+<script src="${A}assets/site.js" defer></script>
 </head>
 <body class="nf-body">
 ${header(A, HOME, { compare: !!cmp })}

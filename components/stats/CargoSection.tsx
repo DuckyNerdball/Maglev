@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { empty, statsCopy as C } from '../../constants/copy';
-import { ThemeColors, spacing, type } from '../../constants/theme';
+import { ThemeColors, spacing, touch, type } from '../../constants/theme';
 import { SegmentedControl } from '../ui';
 import { PressableScale } from '../ui/PressableScale';
 import { CargoTrain, RouteLine, type CargoKind } from './pictures';
@@ -114,7 +114,7 @@ export function CargoSection({ slice, kind }: SectionProps) {
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     seg: { width: 150 },
-    leg: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.xs, borderTopWidth: 1, borderTopColor: c.border },
+    leg: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touch.min, paddingHorizontal: spacing.xs, borderTopWidth: 1, borderTopColor: c.border },
     legOn: { backgroundColor: c.surfaceRaised },
     legName: { ...type.body, fontSize: type.size.md, color: c.text, flex: 1 },
     legPct: { ...type.bodyStrong, fontSize: type.size.md, color: c.text, minWidth: 40, textAlign: 'right', fontVariant: ['tabular-nums'] },
