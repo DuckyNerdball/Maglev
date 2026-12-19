@@ -2061,3 +2061,35 @@ fn new_folder_after_multi_file_takeover_mismatch_preserves_skipped_files_and_use
     let _ = engine.shutdown();
     let _ = std::fs::remove_dir_all(&base);
 }
+
+// A governance or file health pass blocks its thread on folder reads, stats and flushes. It runs on the blocking pool,
+// so even a runtime with a single worker keeps serving other tasks (transfers, the stream server) meanwhile, and the
+// pass can still use timers and spawn on the runtime.
+#[test]
+fn a_blocking_pass_leaves_the_runtime_workers_free() {
+    use std::sync::atomic::AtomicU64;
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+    let beats = Arc::new(AtomicU64::new(0));
+    let b = beats.clone();
+    let beater = rt.spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            b.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let seen = beats.clone();
+    let (during, spawned) = rt.block_on(async {
+        super::tick::off_workers(&Handle::current(), move || async move {
+            let before = seen.load(Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(300));
+            let during = seen.load(Ordering::SeqCst) - before;
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            (during, tokio::spawn(async { 7 }).await.unwrap())
+        })
+        .await
+        .unwrap()
+    });
+    beater.abort();
+    assert_eq!(spawned, 7);
+    assert!(during >= 10, "the worker stood still while the pass blocked: {during} beats");
+}
