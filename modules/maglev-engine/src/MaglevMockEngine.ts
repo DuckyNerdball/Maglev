@@ -1984,7 +1984,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
   public async getPlaybackSupport(): Promise<PlaybackSupport> {
     return {
       avc: 'hardware', hevc: 'hardware', hevc10: 'hardware', av1: 'software', av1_10: 'software',
-      vp9: 'hardware', dolbyVision: 'none', hdr10: true, hdr10plus: false, hlg: true, mock: true,
+      vp9: 'hardware', vp9_10: 'hardware', dolbyVision: 'none', hdr10: true, hdr10plus: false, hlg: true, mock: true,
     };
   }
 

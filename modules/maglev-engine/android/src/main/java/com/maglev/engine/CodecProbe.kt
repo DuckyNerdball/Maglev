@@ -40,6 +40,11 @@ object CodecProbe {
         MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10,
         MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus,
     )
+    private val VP9_10 = listOf(
+        MediaCodecInfo.CodecProfileLevel.VP9Profile2,
+        MediaCodecInfo.CodecProfileLevel.VP9Profile2HDR,
+        MediaCodecInfo.CodecProfileLevel.VP9Profile2HDR10Plus,
+    )
     private val AV1_10 = listOf(
         MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10,
         MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10,
@@ -76,6 +81,7 @@ object CodecProbe {
             "av1" to level(decoders(AV1)),
             "av1_10" to level(decoders(AV1, AV1_10)),
             "vp9" to level(decoders(VP9)),
+            "vp9_10" to level(decoders(VP9, VP9_10)),
             "dolbyVision" to level(decoders(DV)),
             "hdr10" to hdr(HDR_HDR10, 24),
             "hdr10plus" to hdr(HDR_HDR10_PLUS, 29),
@@ -91,7 +97,7 @@ object CodecProbe {
         } catch (e: Throwable) {
             linkedMapOf(
                 "avc" to "unknown", "hevc" to "unknown", "hevc10" to "unknown",
-                "av1" to "unknown", "av1_10" to "unknown", "vp9" to "unknown",
+                "av1" to "unknown", "av1_10" to "unknown", "vp9" to "unknown", "vp9_10" to "unknown",
                 "dolbyVision" to "unknown", "hdr10" to null, "hdr10plus" to null, "hlg" to null,
             )
         }

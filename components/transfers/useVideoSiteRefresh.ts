@@ -6,6 +6,7 @@ import { useSettings } from '../../context/SettingsContext';
 import { useUpdatePrefs } from '../../utils/prefs/update';
 import { buildVideoSiteInfo, engineHeaders, partsOption, postLink } from '../../utils/videoSites';
 import { isVideoSiteUrl } from '../../utils/videoSites';
+import { loadPlaybackSupport } from '../../utils/playbackSupport';
 import {
   forgetLeftWaits,
   isPhotoName,
@@ -86,7 +87,8 @@ async function readAgain(d: DownloadSnapshot, refreshDownloadUrl: RefreshUrl, up
     const raw = JSON.parse(res.json);
     // A page off the list that now holds a playlist has no one video to pick, so it takes a pasted link.
     if (!listed && (raw?._type === 'playlist' || Number(raw?.playlist_count) > 1)) return READ_FAILED;
-    const info = buildVideoSiteInfo(raw);
+    // The same probe the add used, so the same height gives the same picture (a joined download must keep its format).
+    const info = buildVideoSiteInfo(raw, {}, await loadPlaybackSupport());
     // A photo of a post is found again by its place in the post, never by its size.
     if (isPhotoName(d.name) && !d.stream && info.photos.length > 0) {
       const photo = pickSamePhoto(info, pageUrl);

@@ -1931,6 +1931,8 @@ export interface PlaybackSupport {
   /** AV1 Main10 profile. */
   av1_10: CodecSupport;
   vp9: CodecSupport;
+  /** VP9 profile 2 (10-bit, the HDR VP9 sites serve). */
+  vp9_10: CodecSupport;
   dolbyVision: CodecSupport;
   hdr10: boolean | null;
   hdr10plus: boolean | null;

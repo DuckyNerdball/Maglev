@@ -2,6 +2,7 @@ package com.maglev.engine.videosites
 
 import android.content.Context
 import android.util.Log
+import com.maglev.engine.CodecProbe
 import com.maglev.engine.EngineHost
 import com.maglev.engine.NativeCore
 import com.maglev.engine.service.BackgroundStart
@@ -1184,7 +1185,7 @@ object PlaylistQueue {
             currentQueue = null
         }
         if (json == null) return
-        val info = try { VideoSiteInfo.build(JSONObject(json), QuickSharePrefs.soundLanguage(c)) { VideoHosts.siteOf(VideoHosts.all(c), it) != null } } catch (t: Throwable) { null }
+        val info = try { VideoSiteInfo.build(JSONObject(json), QuickSharePrefs.soundLanguage(c), CodecProbe.get(c)) { VideoHosts.siteOf(VideoHosts.all(c), it) != null } } catch (t: Throwable) { null }
         if (isPhoto(q, e)) { addPhoto(c, q, e, info); return }
         // A song (a JioSaavn album's entries) has no picture to pick a height for: it saves as Audio whatever the chip says,
         // as the Quick card does for a sound-only read.

@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Handler
 import android.util.Log
+import com.maglev.engine.CodecProbe
 import com.maglev.engine.browser.LocalHost
 import com.maglev.engine.videosites.AudioAdd
 import com.maglev.engine.videosites.AudioLadder
@@ -316,8 +317,13 @@ class QuickVideoFlow(
     private fun hasSwitch(): Boolean = kinds().size > 1
 
     /** The rows "Ask each time" lists as chips: with the switch on the card, Audio is the switch's job, not a chip's. */
-    private fun askIndexes(): List<Int> =
-        video?.info?.options?.withIndex()?.filter { !hasSwitch() || !it.value.audioOnly }?.map { it.index } ?: emptyList()
+    private fun askIndexes(): List<Int> {
+        val options = video?.info?.options ?: return emptyList()
+        // A height this phone can't play is left off the chips while another one plays (Download options lists it and
+        // says so): a chip becomes a height for the job, and `VideoSiteInfo.pick` would not take that height anyway.
+        val plays = options.any { !it.audioOnly && !it.wontPlay }
+        return options.withIndex().filter { !hasSwitch() || !it.value.audioOnly }.filter { !(plays && it.value.wontPlay) }.map { it.index }
+    }
 
     private fun downloadEnabled(): Boolean {
         if (leaving) return false
@@ -524,7 +530,7 @@ class QuickVideoFlow(
         val trimmed = JSONObject(json)
         if (trimmed.optString("_type") == "playlist") return Result.Failed(PLAYLIST)
         val buildBegan = ReadTiming.now()
-        val info = VideoSiteInfo.build(trimmed, phoneLanguage) { VideoHosts.siteOf(VideoHosts.all(app), it) != null }
+        val info = VideoSiteInfo.build(trimmed, phoneLanguage, CodecProbe.get(app)) { VideoHosts.siteOf(VideoHosts.all(app), it) != null }
         ReadTiming.mark("card", VideoHosts.hostOf(url), "info_build", buildBegan)
         // A page no site-specific reader knows: no formats at all is just a page, not a video Maglev can't save.
         if (via == "page" && (trimmed.optJSONArray("formats")?.length() ?: 0) == 0 && info.photos.isEmpty()) return Result.Failed(VideoSites.NOT_SUPPORTED)
@@ -792,6 +798,12 @@ class QuickVideoFlow(
                 val want = quality.removeSuffix("p").toIntOrNull()
                 val tallest = info.options.filter { !it.audioOnly }.maxOfOrNull { it.height ?: 0 } ?: 0
                 if (!audio && !ask && want != null && pick?.height != null && pick.height < want && pick.height == tallest) lines += QuickShareText.TALLEST
+                // A picture this phone can't decode is said plainly: the row it got, or the taller ones the setting skipped.
+                if (!audio && pick != null && !pick.audioOnly) {
+                    val skipped = !ask && pick.height != null &&
+                        info.options.any { !it.audioOnly && it.wontPlay && it.height != null && it.height > pick.height && (want == null || it.height <= want) }
+                    if (pick.wontPlay) lines += QuickShareText.WONT_PLAY else if (skipped) lines += QuickShareText.TALLER_WONT_PLAY
+                }
                 lines += shareLines()
                 val low = if (ask) null else if (audio) v.lowAudio else v.lowVideo
                 val row = if (low != null) {

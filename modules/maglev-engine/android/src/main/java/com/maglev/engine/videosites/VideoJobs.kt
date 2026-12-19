@@ -3,6 +3,7 @@ package com.maglev.engine.videosites
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.maglev.engine.CodecProbe
 import com.maglev.engine.EngineHost
 import com.maglev.engine.NativeCore
 import com.maglev.engine.service.BackgroundStart
@@ -409,7 +410,7 @@ object VideoJobs {
         if (answer == null || System.currentTimeMillis() - readAt !in 0 until VideoSites.FRESH_MS) {
             return step(c, id, "adding") { it.put("state", "waiting").put("fresh", true); it.remove("answer"); it.remove("readAt") }
         }
-        val info = try { VideoSiteInfo.build(JSONObject(answer), QuickSharePrefs.soundLanguage(c)) { VideoHosts.siteOf(VideoHosts.all(c), it) != null } } catch (t: Throwable) { null }
+        val info = try { VideoSiteInfo.build(JSONObject(answer), QuickSharePrefs.soundLanguage(c), CodecProbe.get(c)) { VideoHosts.siteOf(VideoHosts.all(c), it) != null } } catch (t: Throwable) { null }
         val quality = j.optString("quality", "best")
         // A post with photos: a photo-only post has no video row to pick, and a mixed one is saved the way the card's All is
         // (every photo and video), so both go to the playlist queue instead of one video. Audio was asked for: one sound stays.
