@@ -265,7 +265,7 @@ const makeStyles = (c: ThemeColors) =>
     dot: { position: 'absolute', top: -2, right: 6, width: 8, height: 8, backgroundColor: c.accent },
     badgeText: { fontSize: 10, lineHeight: 12, fontFamily: fontFamily.bodyStrong, color: c.bg, fontVariant: ['tabular-nums'] }, // design-exception: badge text in a fixed 16 px badge
     glyph: { width: ICON, height: ICON },
-    labelWrap: { marginTop: 2, alignItems: 'center' },
+    labelWrap: { marginTop: spacing.xs, alignItems: 'center' },
     label: { fontSize: type.size.xs, textAlign: 'center' },
     labelOn: { fontFamily: fontFamily.bodyStrong, color: c.text },
     labelOff: { position: 'absolute', left: 0, right: 0, top: 0, fontFamily: fontFamily.body, color: c.textMuted },
