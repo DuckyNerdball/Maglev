@@ -75,7 +75,7 @@ export const torrent9: SearchProvider = {
   canPage: false,
   async search(q, category, page, ctx) {
     if (page > 1) return [];
-    const text = await httpText(searchUrl(ctx.baseUrl, q, category), { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(searchUrl(ctx.baseUrl, q, category), { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
   async resolveMagnet(result, signal) {

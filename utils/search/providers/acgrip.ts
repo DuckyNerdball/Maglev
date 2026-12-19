@@ -50,7 +50,7 @@ export const acgrip: SearchProvider = {
   async search(q, category, page, ctx) {
     const base = ctx.baseUrl.replace(/\/+$/, '');
     const url = `${base}/.xml?term=${encodeURIComponent(q)}${page > 1 ? `&page=${page}` : ''}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/rss+xml, application/xml, text/xml' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/rss+xml, application/xml, text/xml' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
   async resolveMagnet(result, signal) {

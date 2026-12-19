@@ -53,7 +53,7 @@ export const torrentscsv: SearchProvider = {
       if (after == null) return [];
       url += `&after=${after}`;
     }
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/json' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' });
     const json = parseJson(text);
     const next = toInt(json?.next);
     if (next != null) cursors.set(cursorKey(q, ctx.baseUrl), next);

@@ -61,7 +61,7 @@ export const animetosho: SearchProvider = {
   canPage: true,
   async search(q, category, page, ctx) {
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/search?q=${encodeURIComponent(q)}&page=${page}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

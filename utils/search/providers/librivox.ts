@@ -54,7 +54,7 @@ export const librivox: SearchProvider = {
     const call = async (field: 'title' | 'author', value: string): Promise<SearchResult[]> => {
       const url = `${joinUrl(ctx.baseUrl, '/api/feed/audiobooks')}?${field}=${encodeURIComponent(value)}&format=json&limit=${ctx.limit}`;
       try {
-        return parse(await httpText(url, { signal: ctx.signal, accept: 'application/json' }), pctx);
+        return parse(await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' }), pctx);
       } catch (e) {
         // No hits is a 404, not a failure.
         if (e instanceof ProviderError && e.kind === 'http' && e.status === 404) return [];

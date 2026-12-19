@@ -66,7 +66,7 @@ export const rutor: SearchProvider = {
   method: 'html',
   canPage: true,
   async search(q, category, page, ctx) {
-    const text = await httpText(searchUrl(ctx.baseUrl, q, category, page), { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(searchUrl(ctx.baseUrl, q, category, page), { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

@@ -80,11 +80,11 @@ export function resetCache(): void {
   cache.clear();
 }
 
-async function loadFeed(baseUrl: string, signal: AbortSignal, now: number): Promise<FeedRow[]> {
+async function loadFeed(baseUrl: string, signal: AbortSignal, now: number, userBase = false): Promise<FeedRow[]> {
   const hit = cache.get(baseUrl);
   if (hit && now - hit.at < CACHE_MS) return hit.rows;
   const url = `${baseUrl.replace(/\/+$/, '')}/other/all.rss`;
-  const text = await httpText(url, { signal, accept: 'application/rss+xml, application/xml, text/xml' });
+  const text = await httpText(url, { signal, allowOwnStart: userBase, accept: 'application/rss+xml, application/xml, text/xml' });
   const rows = parseFeed(text);
   cache.set(baseUrl, { at: now, rows });
   return rows;
@@ -103,7 +103,7 @@ export const showrss: SearchProvider = {
   canPage: false,
   async search(q, category: Category, page, ctx) {
     if (page > 1 || (category !== 'all' && category !== 'tv')) return [];
-    const rows = await loadFeed(ctx.baseUrl, ctx.signal, Date.now());
+    const rows = await loadFeed(ctx.baseUrl, ctx.signal, Date.now(), ctx.userBase);
     return filterFeed(rows, q, ctx.limit);
   },
 };

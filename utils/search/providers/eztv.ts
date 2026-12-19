@@ -89,7 +89,7 @@ export const eztv: SearchProvider = {
     if (!imdb) return [];
     const limit = Math.min(Math.max(ctx.limit, 1), 100);
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/api/get-torrents?imdb_id=${imdb}&limit=${limit}&page=${page}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/json' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

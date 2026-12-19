@@ -157,6 +157,8 @@ export function browseArgsFromQuery(text: string, category: string, sort: string
 interface BrowseContext {
   baseUrl: string;
   signal: AbortSignal;
+  /** True when baseUrl is a mirror the user typed: requests built on it may reach the own network. */
+  userBase: boolean;
 }
 
 interface BrowseSource {
@@ -183,7 +185,7 @@ const yts: BrowseSource = {
     // Newest uploads for both orders: the mirror ignores sort_by=seeds (checked live), and "popular this week"
     // means the most shared of the recent uploads anyway. The runner sorts by sharing.
     const url = `${joinUrl(ctx.baseUrl, '/api/v2/list_movies.json')}?sort_by=date_added&limit=50&page=1`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/json' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' });
     return parseYts(text, parseCtx(ctx.baseUrl, 'movies'));
   },
 };
@@ -194,7 +196,7 @@ const knaben: BrowseSource = {
   async fetch(kind, order, _period, ctx) {
     const body = { order_by: order === 'new' ? 'date' : 'seeders', order_direction: 'desc', categories: [KNABEN_IDS[kind]], size: 50, hide_xxx: true };
     const text = await httpText(joinUrl(ctx.baseUrl, '/v1'), {
-      signal: ctx.signal, accept: 'application/json', method: 'POST', contentType: 'application/json', body: JSON.stringify(body),
+      signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json', method: 'POST', contentType: 'application/json', body: JSON.stringify(body),
     });
     return parseKnaben(text, parseCtx(ctx.baseUrl, kind));
   },
@@ -209,7 +211,7 @@ const tpb: BrowseSource = {
     const codes = TPB_CODES[kind] ?? [];
     const lists = await Promise.all(codes.map(async (code) => {
       const url = joinUrl(ctx.baseUrl, `/precompiled/data_top100${recent ? '_48h' : ''}_${code}.json`);
-      const text = await httpText(url, { signal: ctx.signal, accept: 'application/json' });
+      const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' });
       return parseTpb(text, parseCtx(ctx.baseUrl, kind));
     }));
     return lists.flat();
@@ -222,7 +224,7 @@ const nyaa: BrowseSource = {
   async fetch(_kind, _order, _period, ctx) {
     // English-translated anime, newest first. The feed ignores a sort, so popular is sorted by the runner.
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/?page=rss&f=0&c=1_2&q=`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/rss+xml, application/xml, text/xml' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/rss+xml, application/xml, text/xml' });
     return parseNyaaRss('nyaa', text, parseCtx(ctx.baseUrl, 'anime'));
   },
 };
@@ -295,7 +297,7 @@ async function runSource(
     let lastErr: unknown;
     for (let i = 0; i < attempts; i++) {
       try {
-        return await src.fetch(kind, order, period, { baseUrl: bases[i], signal: controller.signal });
+        return await src.fetch(kind, order, period, { baseUrl: bases[i], signal: controller.signal, userBase: override !== undefined && override !== '' });
       } catch (e) {
         lastErr = e;
         if (controller.signal.aborted) throw e;
