@@ -11,7 +11,7 @@ import { boostBlockedReason, ordinalDay } from '../../utils/boost';
 import { getBoostIntroSeen, markBoostIntroSeen } from '../../utils/prefs/boostIntro';
 import { useForegroundPoll } from '../../utils/useForegroundPoll';
 import { sameFields } from '../transfers/snapshots';
-import { Button, ListRow, Sheet, Toggle } from '../ui';
+import { Button, ButtonPair, ListRow, Sheet, Toggle } from '../ui';
 import { Caption, Card, ChipGroup, InputSheet, parseIntIn } from './SettingsParts';
 import { BoostLimitPicker } from './BoostLimitPicker';
 
@@ -137,8 +137,10 @@ export function BoostCard() {
         <View style={styles.sheetBody}>
           <Text style={styles.sheetText}>{c.sheetBody}</Text>
           <Text style={styles.sheetMuted}>{c.sheetNote}</Text>
-          <Button label={c.sheetConfirm} size="lg" fullWidth onPress={confirmIntro} />
-          <Button label={c.sheetCancel} variant="secondary" size="lg" fullWidth onPress={() => setIntro(false)} />
+          <ButtonPair>
+            <Button label={c.sheetConfirm} size="lg" fullWidth onPress={confirmIntro} />
+            <Button label={c.sheetCancel} variant="secondary" size="lg" fullWidth onPress={() => setIntro(false)} />
+          </ButtonPair>
         </View>
       </Sheet>
     </>

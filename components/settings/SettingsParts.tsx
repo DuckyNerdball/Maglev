@@ -5,7 +5,7 @@ import { SETTINGS_INDEX } from '../../utils/settingsIndex';
 import { FocusAnchor, SettingsFocusProvider, rowKey } from './settingsFocus';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
-import { Button, Chip, Screen, SectionHeader, Sheet, TextField } from '../ui';
+import { Button, ButtonPair, Chip, Screen, SectionHeader, Sheet, TextField } from '../ui';
 import type { TextFieldRef } from '../ui/TextField';
 
 /** Sub-screen shell: header with back, scrolling body, instant-apply content. */
@@ -221,8 +221,10 @@ export function InputSheet({
         accessibilityLabel={title}
       />
       <View style={s.sheetActions}>
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
-        <Button label={submitLabel} onPress={submit} disabled={!!error} />
+        <ButtonPair>
+          <Button label={submitLabel} fullWidth onPress={submit} disabled={!!error} />
+          <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
+        </ButtonPair>
       </View>
     </Sheet>
   );
@@ -263,10 +265,5 @@ const makeStyles = (c: ThemeColors) =>
     groupLabel: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     unit: { ...type.mono, fontSize: type.size.md, color: c.textMuted, paddingHorizontal: spacing.md },
-    sheetActions: {
-      flexDirection: 'row',
-      justifyContent: 'flex-end',
-      gap: spacing.sm,
-      marginTop: spacing.lg,
-    },
+    sheetActions: { marginTop: spacing.lg },
   });
