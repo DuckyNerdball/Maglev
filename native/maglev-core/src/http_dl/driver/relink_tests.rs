@@ -187,6 +187,30 @@ async fn a_server_that_cannot_continue_is_refused_like_another_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A download that waited for its link while it held `start_paused`, given its link again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_plain_re_add_clears_the_hold_and_does_not_pause_while_add_to_queue_keeps_it() {
+    let (dir, port) = (tmp("hold"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.start_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), "").await.unwrap();
+    let r = rec(&d);
+    assert!(!r.start_paused, "the hold is spent with the link");
+    assert_ne!(r.state, State::Paused(PauseReason::User));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let (dir, port) = (tmp("hold_queue"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.start_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"paused":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert!(!r.start_paused);
+    assert_eq!(r.state, State::Paused(PauseReason::User));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 async fn wait_for(d: &Arc<Downloads>, want: State) -> DlRecord {
     let t0 = Instant::now();
     loop {

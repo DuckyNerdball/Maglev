@@ -217,6 +217,7 @@
         }
       ],
       "./plugins/withAbiSplits.js",
+      "./plugins/withNewApiLint.js",
       "./plugins/withSizeReduction.js",
       "./plugins/withShareIntents.js",
       "./plugins/withAppIcons.js",

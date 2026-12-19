@@ -469,7 +469,8 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
       const pr = read(`${KTR}PhotoReader.kt`);
       const vs2 = read(`${KTR}VideoSites.kt`);
       check('photo sites: pin.it is Pinterest, a Tumblr video page gives no photos, a Bluesky original is offered only when it answers', /h == "pin\.it"/.test(read(`${KTR}VideoHosts.kt`)) && /if \(isVideoPage\(html\)\) return null/.test(pr) && /usable = original\?\.takeIf \{ reachable\(/.test(pr) && /Size\(usable \?: img\.optString\("fullsize"\), w, h\)/.test(pr) && /try \{ pdsOf\(did\) \} catch/.test(pr));
-      check('photo sites: a Bluesky server on the local network, by name or by where its name points, is refused, and a redirect from it counts as not reachable', /isLanHost\(host\) && !resolvesLocally\(host\)/.test(pr) && /getAllByName\(host\)/.test(pr) && /instanceFollowRedirects = false/.test(pr));
+      check('photo sites: a Bluesky server on the local network, by name or by where its name points, or whose name does not answer, is refused, and a redirect from it counts as not reachable', /!OwnNetwork\.isOwn\(host, resolve = true, unresolvedIsOwn = true\)\) return end/.test(pr) && /catch \(_: Exception\) \{\s*unresolvedIsOwn\s*\}/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/util/OwnNetwork.kt')) && /instanceFollowRedirects = false/.test(pr));
+      check('photo sites: every redirect of a photo lookup is followed by hand and judged like the first (https, not the local network or this phone)', /for \(hop in 0\.\.MAX_HOPS\) \{[\s\S]{0,300}?val u = publicHttps\(next\) \?: return null/.test(pr) && /fun publicHttps[\s\S]{0,200}OwnNetwork\.isOwn\(OwnNetwork\.hostOf\(u\), resolve = true\)/.test(pr) && !/getAllByName/.test(pr));
       check('photo sites: the photo fallback wraps the read with your account too', /viaAccount\(context, read, site, need\) \{ acct -> photosOr\(context, read\) \{ videoOnce\(context, read, acct\) \} \}/.test(read(`${KTR}VideoSites.kt`)));
       check('photo sites: the lookup is checked for a Stop after it returns, found or not', (vs2.match(/PhotoReader\.read\(VideoHosts\.postLink\(read\.url\), read\.photoStop\)\n\s*(?:\/\/[^\n]*\n\s*)?if \(read\.killing\)/g) || []).length === 2 && /read\.photoStop\.stop\(\)/.test(vs2) && /holdsForPhotos\(read\.url\)/.test(vs2));
     }
@@ -669,7 +670,9 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   const addBody = engineHostSrc.slice(engineHostSrc.indexOf('fun addDownload('), engineHostSrc.indexOf('fun pauseDownload('));
   const refreshBody = engineHostSrc.slice(engineHostSrc.indexOf('fun refreshDownloadUrl('), engineHostSrc.indexOf('fun refreshDownloadUrl(') + 700);
   check('tiktok: every add and every new link gets the cookies the read set for that link, before Rust sees the options',
-    /ReadCookies\.addTo\(opts, url\)\s*\n\s*val res = call \{ NativeCore\.nativeAddDownload\(url, Json\.toJson\(opts\)\)/.test(addBody)
+    /ReadCookies\.addTo\(opts, url\)\s*\n(\s*\/\/[^\n]*\n)*\s*val pausesBefore = pauseAlls\.get\(\)\s*\n\s*val optsJson = Json\.toJson\(opts\)\s*\n\s*val added = NotStarted\.held \{\s*\n\s*val added = call \{ NativeCore\.nativeAddDownload\(url, optsJson\)/.test(addBody)
+    // The same link given to a download that waits for it gets the same options, cookies included.
+    && /call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, optsJson\) \}/.test(addBody)
     && /ReadCookies\.addTo\(opts, url\)\s*\n\s*return call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, Json\.toJson\(opts\)\)/.test(refreshBody));
   check('tiktok: the read notes each kept format\'s cookies by its link; the answer never carries them', /trim\(raw, position, cookies\)/.test(kt) && /val keepsCookies = ReadCookies\.noteRead\(cookies\)/.test(kt) && /!keepsCookies\) store\(context, read\.url, text\)/.test(kt)
     && !/"cookies"/.test(kt.slice(kt.indexOf('private val FORMAT_KEYS'), kt.indexOf('fun requestedVideoMissing'))));

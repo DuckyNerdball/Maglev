@@ -59,6 +59,8 @@ class QuickShareActivity : Activity() {
     @Volatile private var loaded = false
     @Volatile private var engineFailed = false
     @Volatile private var adding = false
+    /** The add in flight (or just done) was Add to queue, so its toast says so. */
+    @Volatile private var addedQueued = false
     @Volatile private var addError = false
     @Volatile private var displayName: String? = null
     private var shape: String = ""
@@ -667,20 +669,27 @@ class QuickShareActivity : Activity() {
                 when {
                     engineFailed -> CardState(Glyph.WARNING, title, detail, null, QuickShareText.ENGINE_FAILED, close, open)
                     e != null -> CardState(glyph, title, "${QuickShareText.ALREADY_IN} · ${e.percent}% done", null, null, open, null)
+                    // Add to queue downloads nothing, so a full phone still allows it.
                     low != null -> CardState(
                         Glyph.WARNING, title, detail, folderName(), QuickShareText.notEnoughSpace(size(low.shortfallBytes), low.othersPending),
-                        CardButton(CardAction.DOWNLOAD_ANYWAY, QuickShareText.DOWNLOAD_ANYWAY, !adding),
+                        addButton(CardAction.DOWNLOAD_ANYWAY, QuickShareText.DOWNLOAD_ANYWAY, queued = false),
                         CardButton(CardAction.FREE_UP_SPACE, QuickShareText.FREE_UP_SPACE),
+                        queue = addButton(CardAction.ADD_TO_QUEUE, QuickShareText.ADD_TO_QUEUE, queued = true),
                     )
                     else -> CardState(
                         glyph, title, detail, folderName(), if (addError) QuickShareText.COULD_NOT_ADD else null,
-                        if (adding) CardButton(CardAction.DOWNLOAD, QuickShareText.ADDING, false) else CardButton(CardAction.DOWNLOAD, QuickShareText.DOWNLOAD),
+                        addButton(CardAction.DOWNLOAD, QuickShareText.DOWNLOAD, queued = false),
                         open,
+                        queue = addButton(CardAction.ADD_TO_QUEUE, QuickShareText.ADD_TO_QUEUE, queued = true),
                     )
                 }
             }
         }
     }
+
+    /** Download or Add to queue ([queued]). While an add runs both are off, and the one that was tapped says "Adding…". */
+    private fun addButton(action: CardAction, label: String, queued: Boolean) =
+        CardButton(action, if (adding && addedQueued == queued) QuickShareText.ADDING else label, !adding)
 
     // endregion
 
@@ -800,6 +809,7 @@ class QuickShareActivity : Activity() {
             when (a) {
                 CardAction.CLOSE -> finish()
                 CardAction.DOWNLOAD -> v.download()
+                CardAction.ADD_TO_QUEUE -> v.download(queued = true)
                 CardAction.DOWNLOAD_ANYWAY -> v.download(anyway = true)
                 CardAction.MORE_OPTIONS -> v.moreOptions()
                 CardAction.TRY_AGAIN, CardAction.READ_VIDEO -> v.tryAgain()
@@ -828,6 +838,7 @@ class QuickShareActivity : Activity() {
             CardAction.PASTE_ANOTHER -> openMaglev(Uri.parse("maglev://add-download"))
             CardAction.FIND_VIDEOS -> openMaglev(Uri.parse("maglev://browser?url=" + Uri.encode(cls.source ?: "")))
             CardAction.DOWNLOAD, CardAction.DOWNLOAD_ANYWAY -> download()
+            CardAction.ADD_TO_QUEUE -> download(queued = true)
             CardAction.COPY_DETAILS -> copyDetails()
             CardAction.MORE_OPTIONS, CardAction.OPEN_BROWSER, CardAction.CHOOSE_VIDEOS, CardAction.GET_PLAYLIST,
             CardAction.READ_VIDEO, CardAction.UPDATE, CardAction.SIGN_IN, CardAction.TRY_ACCOUNT, CardAction.OPEN_OPTIONS,
@@ -846,9 +857,11 @@ class QuickShareActivity : Activity() {
         }
     }
 
-    private fun download() {
+    /** Add to queue ([queued]) adds the same source paused: nothing downloads until it is started on Transfers. */
+    private fun download(queued: Boolean = false) {
         if (adding) return
         adding = true
+        addedQueued = queued
         addError = false
         render()
         val app = applicationContext
@@ -859,7 +872,7 @@ class QuickShareActivity : Activity() {
                 localTorrent = QuickShareAdd.localize(app, cls.source!!)
             }
             // Only the user's own tap on Download attaches the browser's sign-in; a share alone never does.
-            val out = QuickShareAdd.add(app, cls, localTorrent, signedIn = true)
+            val out = QuickShareAdd.add(app, cls, localTorrent, signedIn = true, paused = queued)
             ui.post { finishAdd(out) }
         }
     }
@@ -898,7 +911,7 @@ class QuickShareActivity : Activity() {
         adding = false
         when {
             out.ok -> {
-                toast(if (out.serviceBlocked) QuickShareText.ADDED_SERVICE_LATER else QuickShareText.ADDED)
+                toast(if (addedQueued) QuickShareText.ADDED_TO_QUEUE else if (out.serviceBlocked) QuickShareText.ADDED_SERVICE_LATER else QuickShareText.ADDED)
                 finish()
             }
             out.duplicate -> {

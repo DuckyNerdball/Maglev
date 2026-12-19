@@ -88,7 +88,7 @@ export const archive: SearchProvider = {
       `${joinUrl(ctx.baseUrl, '/advancedsearch.php')}?q=${encodeURIComponent(query)}` +
       `&fl[]=title&fl[]=item_size&fl[]=publicdate&fl[]=mediatype&fl[]=identifier&fl[]=btih` +
       `&rows=${ctx.limit}&page=${page}&output=json`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/json' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

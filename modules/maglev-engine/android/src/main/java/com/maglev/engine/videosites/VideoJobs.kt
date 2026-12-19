@@ -60,7 +60,7 @@ object VideoJobs {
      */
     fun create(
         c: Context, url: String, title: String?, quality: String, cardHolder: String?, answer: String?, readAt: Long?,
-        signIn: String? = null, anyway: Boolean = false,
+        signIn: String? = null, anyway: Boolean = false, queued: Boolean = false,
     ): String? {
         val id = VideoWork.newId("job")
         val now = System.currentTimeMillis()
@@ -81,6 +81,9 @@ object VideoJobs {
             .put("proc", PROC)
             .put("createdAt", now)
         if (anyway) j.put("anyway", true)
+        // Add to queue: the video is added paused, so it waits on Transfers under Not started. Saved with the job, so a
+        // retry or a restart still adds it paused.
+        if (queued) j.put("queued", true)
         if (state == "adding") j.put("answer", answer).put("readAt", readAt)
         // A stale answer is read again past the 10-minute read cache.
         if (state == "waiting") j.put("fresh", true)
@@ -402,11 +405,13 @@ object VideoJobs {
         // (every photo and video), so both go to the playlist queue instead of one video. Audio was asked for: one sound stays.
         val hasVideo = info?.options?.any { !it.audioOnly } == true
         if (info != null && info.photos.isNotEmpty() && (!hasVideo || (info.mixed && quality != "audio"))) {
-            return addPhotos(c, id, url, info, withVideos = info.mixed && hasVideo)
+            return addPhotos(c, id, url, info, withVideos = info.mixed && hasVideo, queued = j.optBoolean("queued"))
         }
+        val hold: Map<String, Any?> = if (j.optBoolean("queued")) mapOf("paused" to true, "queued" to true) else emptyMap()
         val (audio, option) = if (info == null) null to null else kindFor(info, quality, QuickSharePrefs.audio(c), QuickSharePrefs.videoQuality(c))
         if (info == null || (audio == null && option == null)) { fail(c, id, "SITE_NO_FORMAT"); return false }
-        if (!j.optBoolean("anyway")) (audio?.needBytes ?: option?.estBytes)?.let { need ->
+        // A queued video writes nothing until it is started, and starting it checks the room.
+        if (!j.optBoolean("anyway") && !j.optBoolean("queued")) (audio?.needBytes ?: option?.estBytes)?.let { need ->
             QuickShareAdd.lowSpace(need)?.let { low -> fail(c, id, NO_SPACE, VideoSiteInfo.bytes(low.shortfallBytes)); return false }
         }
         // The engine's own duplicate check compares file links, and a video site's file links change on every read, so a
@@ -422,10 +427,10 @@ object VideoJobs {
                 // enough when a failed job is retried beside a new share, so look again right before the add.
                 if (inTransfers(url, audio != null)) { alreadyIn(c, id, audio != null); return false }
                 val res = if (audio != null) {
-                    AudioAdd.add(info, audio, url, null, cover)
+                    AudioAdd.add(info, audio, url, null, cover, extra = hold)
                 } else {
                     val row = option!!
-                    if (row.stream != null) VideoStreams.add(info, row, url, null) else EngineHost.addDownload(row.video.url, VideoSiteInfo.addOptions(info, row, url, null))
+                    if (row.stream != null) VideoStreams.add(info, row, url, null, extra = hold) else EngineHost.addDownload(row.video.url, VideoSiteInfo.addOptions(info, row, url, null) + hold)
                 }
                 when {
                     res["ok"] == true -> {
@@ -453,8 +458,10 @@ object VideoJobs {
      * The photos of a post, through the playlist queue the card's Photo and All use. The job ends once the queue is on disk;
      * if the app dies between the two, the job runs again and the queue's own duplicate check skips what already saved.
      */
-    private fun addPhotos(c: Context, id: String, url: String, info: VideoSiteInfo.Info, withVideos: Boolean): Boolean {
-        val spec = QuickVideoFlow.itemsSpec(info, url, withVideos, QuickSharePrefs.videoQuality(c))
+    private fun addPhotos(c: Context, id: String, url: String, info: VideoSiteInfo.Info, withVideos: Boolean, queued: Boolean = false): Boolean {
+        // A queued post waits as the playlist queue's own paused list ("Start all" on its bar). Only `paused` goes along, not
+        // `queued`: its rows must not also show under Not started, with a second Start all.
+        val spec = QuickVideoFlow.itemsSpec(info, url, withVideos, QuickSharePrefs.videoQuality(c)).let { if (queued) it + ("paused" to true) else it }
         val res = try { PlaylistQueue.start(c, spec) } catch (t: Throwable) { mapOf("ok" to false) }
         val queue = (res["id"] as? String)?.takeIf { res["ok"] == true }
         val cancelled = synchronized(VideoWork.lock) {

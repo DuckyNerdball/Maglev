@@ -35,6 +35,11 @@ export interface SearchContext {
   limit: number;
   /** Drop rows from uploaders that are not trusted, for sources that expose an uploader status (TPB). */
   trustedOnly?: boolean;
+  /**
+   * True when baseUrl is one the user set (a mirror they typed, a Torznab server): requests built on it may reach the own
+   * network. Addresses read from a source's answer never get this.
+   */
+  userBase?: boolean;
 }
 
 export interface SearchProvider {
@@ -56,7 +61,7 @@ export interface SearchProvider {
    * For sources whose list page has no magnet (rows come back with `magnet: ''` and a stand-in `infoHash`):
    * fetch the real magnet and info hash when the user adds the result. Use resolveResult() to call it.
    */
-  resolveMagnet?(result: SearchResult, signal: AbortSignal): Promise<{ magnet: string; infoHash: string }>;
+  resolveMagnet?(result: SearchResult, signal: AbortSignal, userBase?: string): Promise<{ magnet: string; infoHash: string }>;
 }
 
 /** Context handed to the pure parse() functions. */

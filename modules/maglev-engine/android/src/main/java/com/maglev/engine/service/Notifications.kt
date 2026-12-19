@@ -55,6 +55,8 @@ data class TransferSummary(
      * by hand stays paused.
      */
     val pausedByAll: Int = 0,
+    /** Added with Add to queue and never started. Not counted in [pausedByUser]: Resume all leaves them alone. */
+    val notStarted: Int = 0,
 ) {
     val active: Int get() = downloading + seeding
 

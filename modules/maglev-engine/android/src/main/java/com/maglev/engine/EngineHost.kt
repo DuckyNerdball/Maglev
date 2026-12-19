@@ -36,6 +36,7 @@ import com.maglev.engine.service.NoticeGate
 import com.maglev.engine.service.NoticeIds
 import com.maglev.engine.service.NoticePoster
 import com.maglev.engine.service.NoticePrefs
+import com.maglev.engine.service.NotStarted
 import com.maglev.engine.service.StorageHealthDriver
 import com.maglev.engine.service.MaglevTileService
 import com.maglev.engine.service.MaglevTorrentService
@@ -558,7 +559,7 @@ object EngineHost {
         } else {
             evaluateGovernance(force = false)
         }
-        val list = call { NativeCore.nativeListTorrents() }
+        val list = transferList()
         val torrents = Json.list(list["torrents"])
         val downloads = Json.list(list["downloads"])
         // Link downloads count like torrents, or a restart with only a download running stops the service.
@@ -913,7 +914,8 @@ object EngineHost {
 
     private fun pollLocked() {
         if (!initialized) return
-        val res = call { NativeCore.nativeListTorrents() }
+        val addsBefore = NotStarted.addsSoFar()
+        val res = transferList()
         if (!isOk(res)) {
             if (res["code"] == "NOT_INITIALIZED") initialized = false
             return
@@ -925,6 +927,7 @@ object EngineHost {
         ctx?.let { DebridAccounts.syncBadMarks(it, res) }
         val torrents = Json.list(res["torrents"])
         val downloads = Json.list(res["downloads"])
+        ctx?.let { NotStarted.settle(it, addsBefore, torrents, downloads) }
         detectCompletions(torrents)
         detectDownloadCompletions(downloads)
         // URL downloads count as transfers: they keep the service up and show in the notification.
@@ -972,7 +975,9 @@ object EngineHost {
         val notice = DownloadNoticeModel.build(items, noticeFollowed, summary, noticeBatch.savedSnapshot()).copy(grouped = grouped)
         lastNotice = notice
         // Before the service decision: the poll that ends the last batch is often the one that stops the service.
-        noticeBatch.observe(items, summary.initializing == 0, SystemClock.elapsedRealtime())?.let { deliverBatchDone(it) }
+        // A row added with Add to queue was never part of what is being saved, so "N saved" must not count it as paused.
+        val waiting = notStartedKeys(torrents, downloads)
+        noticeBatch.observe(if (waiting.isEmpty()) items else items.filter { it.key !in waiting }, summary.initializing == 0, SystemClock.elapsedRealtime())?.let { deliverBatchDone(it) }
         // One per download follows everything for as long as the service runs, so no download there holds it by being followed.
         val explicitFollowed = if (each) emptySet() else NoticeFollow.explicitFollowed()
         driveService(summary, notice, followShown, explicitFollowed)
@@ -1014,8 +1019,23 @@ object EngineHost {
         if (fresh) ioScope.launch { emitStorageStatus() }
     }
 
-    /** `listTorrents` for JS: the native list with `file_missing` on the rows Kotlin found without their file. */
-    fun listTorrents(): Map<String, Any?> = withFileMissing(call { NativeCore.nativeListTorrents() })
+    /** `listTorrents` for JS: the list with `file_missing` on the rows Kotlin found without their file. */
+    fun listTorrents(): Map<String, Any?> = withFileMissing(transferList())
+
+    /** The engine's list with `not_started` on the rows added with Add to queue that nothing has started yet. */
+    private fun transferList(): Map<String, Any?> {
+        val res = call { NativeCore.nativeListTorrents() }
+        val c = ctx
+        return if (c != null && isOk(res)) NotStarted.flagged(c, res) else res
+    }
+
+    /** The keys of the rows [transferList] flagged. */
+    private fun notStartedKeys(torrents: List<Map<String, Any?>>, downloads: List<Map<String, Any?>>): Set<String> {
+        val out = HashSet<String>()
+        for (t in torrents) if (t["not_started"] == true) (t["id"] as? String)?.let { out.add(DownloadNoticeModel.keyOfTorrent(it)) }
+        for (d in downloads) if (d["not_started"] == true) (d["id"] as? String)?.let { out.add(DownloadNoticeModel.keyOfDownload(it)) }
+        return out
+    }
 
     /** True when the copy of [key] is not running and cannot begin (no name) or has not begun within [COPY_START_GRACE_MS]. */
     private fun copyCannotStart(key: String, name: String?): Boolean {
@@ -1139,7 +1159,7 @@ object EngineHost {
 
     private fun summarize(torrents: List<Map<String, Any?>>, streaming: Boolean = false): TransferSummary {
         var dl = 0; var seed = 0; var queued = 0; var paused = 0; var byRules = 0
-        var checking = 0; var init = 0; var bySchedule = 0
+        var checking = 0; var init = 0; var bySchedule = 0; var notStarted = 0
         var done = 0L; var total = 0L; var down = 0L; var up = 0L
         var dlDone = 0L; var dlTotal = 0L
         var seedId: String? = null
@@ -1168,7 +1188,8 @@ object EngineHost {
                 "INITIALIZING" -> init++
                 // Every file skipped: nothing is wanted, so it is neither "paused" work nor a reason to keep the service up.
                 "PAUSED" -> if (t["all_skipped"] == true) Unit else when (t["paused_by"]) {
-                    null, "user" -> paused++
+                    // Not started rows are counted apart: Resume all leaves them, so it must not be offered for them.
+                    null, "user" -> if (t["not_started"] == true) notStarted++ else paused++
                     "wifi_only" -> { byRules++; wifiPaused = true }
                     "battery" -> { byRules++; batteryPaused = true }
                     "charging_only" -> { byRules++; chargingPaused = true }
@@ -1229,6 +1250,7 @@ object EngineHost {
             streaming = streaming,
             boostText = boost?.notice(),
             boostStoppable = boost?.stoppable() == true,
+            notStarted = notStarted,
         )
     }
 
@@ -1655,6 +1677,8 @@ object EngineHost {
     }
 
     fun pauseAllFromNotification() {
+        // Counted here, before the launch queues behind a Start all that is still going.
+        pauseAllRequested()
         scope.launch {
             if (!engineReadyForAction("pause_all")) return@launch
             pauseAll()
@@ -1685,21 +1709,25 @@ object EngineHost {
     // region bulk actions
 
     fun pauseAll(): Map<String, Any?> {
+        pauseAlls.incrementAndGet()
         ctx?.let {
             setWanted(it, false)
             prefs(it).edit().putBoolean(KEY_USER_PAUSED_ALL, true).apply()
         }
-        val list = call { NativeCore.nativeListTorrents() }
+        val (list, marks) = listWithMarks()
         if (!isOk(list)) return list
         var n = 0
         // What this tap stops, so Resume all can start exactly that. Something you had paused by hand is left out.
         val stopped = HashSet<String>()
+        // A row added with Add to queue is never running, at most still being looked up: it is paused like the rest, but it
+        // isn't something this tap stopped.
         for (t in Json.list(list["torrents"])) {
             if ((t["state"] as? String) in setOf("DOWNLOADING", "SEEDING", "QUEUED", "INITIALIZING") || heldByRule(t) || parkedSeed(t)) {
                 val id = t["id"] as? String ?: continue
-                if (isOk(call { NativeCore.nativePause(id) })) {
+                val key = DownloadNoticeModel.keyOfTorrent(id)
+                if (isOk(call { NativeCore.nativePause(id) }) && !NotStarted.waits(marks, key, t)) {
                     n++
-                    stopped.add(DownloadNoticeModel.keyOfTorrent(id))
+                    stopped.add(key)
                 }
             }
         }
@@ -1709,9 +1737,10 @@ object EngineHost {
             val heldByRule = st == "paused" && d["paused_by"] != null && d["paused_by"] != "user"
             if (st in setOf("downloading", "queued", "resolving") || heldByRule) {
                 val id = d["id"] as? String ?: continue
-                if (isOk(call { NativeCore.nativePauseDownload(id) })) {
+                val key = DownloadNoticeModel.keyOfDownload(id)
+                if (isOk(call { NativeCore.nativePauseDownload(id) }) && !NotStarted.waits(marks, key, d)) {
                     n++
-                    stopped.add(DownloadNoticeModel.keyOfDownload(id))
+                    stopped.add(key)
                 }
             }
         }
@@ -1737,11 +1766,116 @@ object EngineHost {
 
     /**
      * [key] was started by hand or removed: it is no longer Pause all's to start. Without this, a download you resumed
-     * and then paused again by hand would be started by the next Resume all.
+     * and then paused again by hand would be started by the next Resume all. For the same two reasons it is no longer
+     * "Not started".
      */
     fun forgetPausedByAll(key: String) {
+        ctx?.let { NotStarted.clear(it, key) }
+        dropPausedByAll(key)
+    }
+
+    /** [forgetPausedByAll] for a caller that already cleared the Not started mark before it asked Rust. */
+    private fun dropPausedByAll(key: String) {
         val held = pausedByAll()
         if (key in held) savePausedByAll(held - key)
+    }
+
+    /**
+     * Runs Rust's part of starting or removing the item under [key] with its Not started mark already cleared and on
+     * disk. A clear after Rust's part could be lost to Android closing Maglev between the two, and the mark would come
+     * back on an item that has run. [rust] is told whether the item was marked. Both steps hold one lock, so an add or
+     * Resume all can't fall between them. A call that fails puts the mark back: the item still waits.
+     */
+    private fun clearedFirst(key: String, rust: (hadMark: Boolean) -> Map<String, Any?>): Map<String, Any?> {
+        val c = ctx ?: return rust(false)
+        return NotStarted.held {
+            val had = NotStarted.clearNow(c, key)
+            val res = rust(had)
+            if (had && !isOk(res)) NotStarted.restore(c, key)
+            res
+        }
+    }
+
+    /** The torrent and link lists and the Not started marks, read under the lock an add holds over Rust's part and its mark. */
+    private fun listWithMarks(): Pair<Map<String, Any?>, Set<String>> = NotStarted.held {
+        val list = call { NativeCore.nativeListTorrents() }
+        list to (ctx?.let { NotStarted.marks(it) } ?: emptySet())
+    }
+
+    /**
+     * Goes up with every Pause all, from the app, the notification, the tile and a stop. A Start all checks it before
+     * each row. It is counted by the caller's own thread, before the call queues behind the Start all on
+     * `maglev-control`, because a count made when Pause all finally runs would come after the last row.
+     */
+    private val pauseAlls = AtomicLong(0)
+
+    fun pauseAllRequested() {
+        pauseAlls.incrementAndGet()
+    }
+
+    /**
+     * Rows the person removed that are only hidden while Undo is open (keys from DownloadNoticeModel). A Start all checks
+     * it before each row, like a Pause all, because it is told at once from the app's own thread and the row is not
+     * deleted until the Undo window ends.
+     */
+    private val leaving: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    fun setLeaving(keys: List<String>, on: Boolean) {
+        if (on) leaving.addAll(keys) else leaving.removeAll(keys.toSet())
+    }
+
+    /** What [pauseAllRequested] has counted so far: a Start all is handed this when it is tapped, not when it gets its turn. */
+    fun pauseAllsSoFar(): Long = pauseAlls.get()
+
+    /**
+     * Start all on the Not started group. [rows] are `{kind: "torrent" | "download", id}` in the order they start, one
+     * at a time so the engine hands out its free slots in that order. It looks for a Pause all before each row and
+     * stops there with `stopped: true`; the rows left stay Not started. A row removed since the tap (hidden, Undo still
+     * open) is skipped and named in `skipped`, so the screen stops showing it as starting.
+     *
+     * An engine that is not running answers for the whole call (`NOT_INITIALIZED`), not as one failed row each: the
+     * bridge then starts it and calls again. Counted as failed rows, the answer would be ok and hide the stopped engine.
+     */
+    fun startQueued(rows: List<Map<String, Any?>>, pauseAllsBefore: Long): Map<String, Any?> {
+        // An answer that sends the caller to restart the engine carries the count this call was judged against, so the
+        // call that follows the restart is judged against the same tap and not against a later Pause all.
+        fun unavailable(res: Map<String, Any?>): Map<String, Any?> = LinkedHashMap(res).apply { put("pauses_before", pauseAllsBefore) }
+        if (!initialized) return unavailable(Json.failure("NOT_INITIALIZED", "The engine is not running"))
+        val skipped = ArrayList<String>()
+        var started = 0
+        var failed = 0
+        var held = 0
+        var heldForOthers = 0
+        var stopped = false
+        for (row in rows) {
+            if (pauseAlls.get() != pauseAllsBefore) {
+                stopped = true
+                break
+            }
+            val id = row["id"] as? String ?: continue
+            val torrent = row["kind"] == "torrent"
+            // Removed while the rows before it were starting: it is only hidden until Undo ends, so a start would run it.
+            if ((if (torrent) DownloadNoticeModel.keyOfTorrent(id) else DownloadNoticeModel.keyOfDownload(id)) in leaving) {
+                skipped.add(id)
+                continue
+            }
+            val res = if (torrent) resumeTorrent(id) else resumeDownload(id)
+            // The engine stopped under the call: this row kept its mark (a failed start puts it back), the rows before
+            // it started, and a second call after the restart starts the rest.
+            if (res["code"] == "NOT_INITIALIZED" || res["code"] == "ENGINE_UNAVAILABLE") return unavailable(res)
+            when {
+                !isOk(res) -> failed++
+                res["held"] == true -> {
+                    held++
+                    if (res["for_others"] == true) heldForOthers++
+                }
+                else -> started++
+            }
+        }
+        return linkedMapOf(
+            "ok" to true, "started" to started, "held" to held, "held_for_others" to heldForOthers, "failed" to failed, "stopped" to stopped,
+            "skipped" to skipped,
+        )
     }
 
     /**
@@ -1769,16 +1903,21 @@ object EngineHost {
     /**
      * Resumes user-paused torrents, including the rule-paused ones Pause all took over. A rule that still blocks
      * pauses them again on Rust's next tick. Torrents paused by a rule since stay paused until their gate opens,
-     * and so do torrents held by a file health tag.
+     * and so do torrents held by a file health tag. Rows added with Add to queue and never started stay as they are:
+     * Start all in Transfers, or their own Resume, starts those.
      */
     fun resumeAll(onlyPausedByAll: Boolean = false): Map<String, Any?> {
-        val list = call { NativeCore.nativeListTorrents() }
+        // The list and the marks are read together under the lock an add holds over Rust's part and its mark, so an item
+        // that is added right now is either not in the list yet or already marked.
+        val (list, marks) = listWithMarks()
         if (!isOk(list)) return list
         var n = 0
         var heldForRoom = 0
         var heldForOthers = 0 // held only for the transfers already writing
         val torrentRows = Json.list(list["torrents"])
+            .filterNot { t -> (t["id"] as? String)?.let { NotStarted.waits(marks, DownloadNoticeModel.keyOfTorrent(it), t) } == true }
         val downloadRows = Json.list(list["downloads"])
+            .filterNot { d -> (d["id"] as? String)?.let { NotStarted.waits(marks, DownloadNoticeModel.keyOfDownload(it), d) } == true }
         // From the notification or the tile, only what Pause all stopped starts. When none of that is still paused (the
         // tile's Resume after pauses by hand only), the tap means everything you paused, as it always did.
         val held = pausedByAll()
@@ -1911,9 +2050,13 @@ object EngineHost {
 
     fun addTorrent(source: String, options: Map<String, Any?>): Map<String, Any?> {
         val c = requireCtx()
+        // Counted before the fetch below, which can take most of a minute: a Pause all tapped meanwhile pauses this add.
+        val pausesBefore = pauseAlls.get()
+        // A .torrent at a web address is fetched here, before the lock below, so a slow server holds up nothing else.
         val (src, failure) = localizeSource(source)
         if (failure != null) return failure
         val opts = LinkedHashMap(Json.snakeify(options) as Map<String, Any?>)
+        val queued = takeQueued(opts)
         val explicitFolder = (opts["output_folder"] as? String)?.trim()?.isNotEmpty() == true
         if (!explicitFolder && c != null) {
             opts["output_folder"] = StorageManager.activeTarget(c).path
@@ -1931,13 +2074,44 @@ object EngineHost {
             opts["paused"] = true
             opts["keep_missing_files"] = true
         }
-        val res = call { NativeCore.nativeAddTorrent(src, Json.toJson(opts)) }
+        // Rust's add and the mark are one step: Resume all reads the list and the marks under the same lock, so it never
+        // sees the torrent between the two. A magnet's add only registers it, and a file's add (a web address is a file
+        // by now) is local and short. Nothing that waits on the network runs under this lock.
+        var pausedForAll = false
+        val res = NotStarted.held {
+            val added = if (TorrentFetcher.isWeb(src)) {
+                // Only without a context, which has no marks to keep either: Rust would fetch it under the lock.
+                Json.failure("NOT_INITIALIZED", "The engine is not running")
+            } else {
+                call { NativeCore.nativeAddTorrent(src, Json.toJson(opts)) }
+            }
+            val addedId = added["id"] as? String
+            if (c != null && isOk(added) && addedId != null) {
+                NotStarted.onAdded(c, DownloadNoticeModel.keyOfTorrent(addedId), queued)
+                // A Pause all that came while the .torrent was fetched ran before this torrent was there to pause.
+                if (!queued && !userPaused && pauseAlls.get() != pausesBefore) {
+                    pausedForAll = tree != null || isOk(call { NativeCore.nativePause(addedId) })
+                }
+            }
+            added
+        }
         val newId = res["id"] as? String
+        if (pausedForAll && newId != null) savePausedByAll(pausedByAll() + DownloadNoticeModel.keyOfTorrent(newId))
         if (tree != null && c != null && isOk(res) && newId != null && res["needs_choice"] == null) {
-            ioScope.launch { readTreeFilesIn(c, newId, android.net.Uri.parse(tree), userPaused) }
+            ioScope.launch { readTreeFilesIn(c, newId, android.net.Uri.parse(tree), userPaused || pausedForAll) }
         }
         pollNow()
         return res
+    }
+
+    /**
+     * Takes `queued` (Add to queue) out of an add's options: the engine doesn't know it. Such an add is always paused,
+     * also when the caller forgot to say so.
+     */
+    private fun takeQueued(opts: MutableMap<String, Any?>): Boolean {
+        val queued = opts.remove("queued") == true
+        if (queued) opts["paused"] = true
+        return queued
     }
 
     /**
@@ -1978,7 +2152,7 @@ object EngineHost {
         // Delete with files removes the copies Maglev recorded in the user's folder, and nothing else there.
         // They are removed from the folder the record names, while access to it is still held; with no known folder nothing is.
         val copies = if (deleteFiles) ctx?.let { StorageManager.copiesToDelete(it, id) } else null
-        val res = call { NativeCore.nativeDelete(id, deleteFiles) }
+        val res = clearedFirst(DownloadNoticeModel.keyOfTorrent(id)) { call { NativeCore.nativeDelete(id, deleteFiles) } }
         if (isOk(res)) {
             val c = ctx
             if (copies != null && c != null) {
@@ -1994,7 +2168,7 @@ object EngineHost {
             ctx?.let { StorageManager.clearCopied(it, id) }
             if (copying.contains(id)) cancelledCopies.add(id)
             copyFailedAt.remove(id)
-            forgetPausedByAll(DownloadNoticeModel.keyOfTorrent(id))
+            dropPausedByAll(DownloadNoticeModel.keyOfTorrent(id))
             dropFinishedNotice(DownloadNoticeModel.keyOfTorrent(id), id)
         }
         pollNow()
@@ -2138,9 +2312,21 @@ object EngineHost {
     /**
      * Free space of the directory Rust writes into (default, direct SAF path or staging).
      * In staging mode, `targetFreeBytes` is the SAF target volume when the tree resolves to a readable path, else null.
+     * With [folder], the volume of a folder picked for one download, which can be another one (an SD card).
      */
-    fun freeSpace(): Map<String, Any?> {
+    fun freeSpace(folder: String? = null): Map<String, Any?> {
         val c = requireCtx() ?: return Json.failure("ENGINE_UNAVAILABLE", "Module is not attached")
+        if (folder != null) {
+            val own = statOf(File(folder)) ?: return Json.failure("INTERNAL", "Could not read free space")
+            val direct = linkedMapOf<String, Any?>("ok" to true, "path" to folder, "freeBytes" to own.first, "totalBytes" to own.second, "mode" to "direct")
+            // Work staged for the chosen folder still has to be copied there, which may be this very folder's drive.
+            val active = StorageManager.activeTarget(c)
+            if (active.mode == "staging") {
+                direct["stagingRoot"] = active.path
+                direct["targetPath"] = active.treeUri?.let { SafStorageManager.treeToPosixPath(android.net.Uri.parse(it)) }
+            }
+            return direct
+        }
         val t = StorageManager.activeTarget(c)
         val own = statOf(File(t.path)) ?: return Json.failure("INTERNAL", "Could not read free space")
         val m = linkedMapOf<String, Any?>(
@@ -2154,8 +2340,23 @@ object EngineHost {
             m["treeUri"] = t.treeUri
             val tree = t.treeUri?.let { SafStorageManager.treeToPosixPath(android.net.Uri.parse(it)) }
             m["targetFreeBytes"] = tree?.let { statOf(File(it))?.first }
+            m["stagingRoot"] = t.path
+            m["targetPath"] = tree
         }
         return m
+    }
+
+    /**
+     * Whether a download can be written into [path]. A folder that is not there yet counts by the nearest folder above
+     * it, because the engine makes the folder at its first write. Makes no folder itself, so looking at a saved folder
+     * never brings back one the person deleted. [StorageManager.probeNow] answers for a folder that exists: never from
+     * the cache, because the person may have just put the folder or its access back.
+     */
+    fun folderWritable(path: String): Map<String, Any?> {
+        var dir: File? = File(path)
+        while (dir != null && !dir.exists()) dir = dir.parentFile
+        val writable = dir != null && dir.isDirectory && StorageManager.probeNow(dir)
+        return linkedMapOf("ok" to true, "writable" to writable)
     }
 
     /** (available, total) bytes for the nearest existing directory at or above [dir], or null. */
@@ -2755,7 +2956,10 @@ object EngineHost {
 
     private fun startTakeOver(c: Context, id: String, tree: android.net.Uri?) {
         ioScope.launch {
-            call { NativeCore.nativeTakeOver(id, com.maglev.engine.storage.Takeover.Io(c, tree)) }
+            // Continue starts the torrent once its files are over, also one that was added with Add to queue.
+            if (isOk(call { NativeCore.nativeTakeOver(id, com.maglev.engine.storage.Takeover.Io(c, tree)) })) {
+                NotStarted.clear(c, DownloadNoticeModel.keyOfTorrent(id))
+            }
             pollNow()
         }
         pollNow()
@@ -2779,6 +2983,7 @@ object EngineHost {
             "pickAt" to com.maglev.engine.storage.Takeover.pickAt(java.io.File(StorageManager.activeTarget(c).path), folder),
         )
         val res = call { NativeCore.nativeTakeOverDownload(id, com.maglev.engine.storage.Takeover.Io(c, tree)) }
+        if (isOk(res)) NotStarted.clear(c, DownloadNoticeModel.keyOfDownload(id))
         pollNow()
         return if (res["ok"] == true) mapOf("ok" to true, "needsFolder" to false) else res
     }
@@ -2831,6 +3036,8 @@ object EngineHost {
         } finally {
             resolvesInFlight.decrementAndGet()
         }
+        // Every answer but Stop lets the torrent go on, so it is no longer waiting for its first start.
+        if (action != "stop" && isOk(res)) ctx?.let { NotStarted.clear(it, DownloadNoticeModel.keyOfTorrent(id)) }
         pollNow()
         return res
     }
@@ -3191,6 +3398,7 @@ object EngineHost {
     fun addDownload(url: String, options: Map<String, Any?>): Map<String, Any?> {
         val c = requireCtx()
         val opts = LinkedHashMap(Json.snakeify(options) as Map<String, Any?>)
+        val queued = takeQueued(opts)
         val rawFolder = opts["folder"] as? String
         val explicitFolder = rawFolder != null && rawFolder.trim().isNotEmpty()
         if (opts["folder"] == null && c != null) {
@@ -3232,7 +3440,18 @@ object EngineHost {
         // A link from a video-site read (`fromRead`) gets the cookies yt-dlp's read set for it (TikTok refuses its links
         // without them). Any other add, even of the same link, gets none.
         com.maglev.engine.videosites.ReadCookies.addTo(opts, url)
-        val res = call { NativeCore.nativeAddDownload(url, Json.toJson(opts)) }
+        // Rust's add and the mark are one step, as in addTorrent. The add only saves the record and starts the check.
+        val pausesBefore = pauseAlls.get()
+        val optsJson = Json.toJson(opts)
+        val added = NotStarted.held {
+            val added = call { NativeCore.nativeAddDownload(url, optsJson) }
+            if (c != null && isOk(added) && added["refresh_link"] != true) {
+                (added["id"] as? String)?.let { NotStarted.onAdded(c, DownloadNoticeModel.keyOfDownload(it), queued) }
+            }
+            added
+        }
+        val waitingId = (added["id"] as? String)?.takeIf { isOk(added) && added["refresh_link"] == true }
+        val res = if (waitingId != null) giveWaitingLink(c, waitingId, url, optsJson, opts["paused"] == true, pausesBefore) else added
         if (ownCover != null && !isOk(res) && c != null) Mp3Converter.deleteCover(c, ownCover)
         // A song's words are looked up while it downloads; the conversion waits a short while for them (see LyricsStaging).
         // Best effort: nothing about lyrics may turn an add that worked into a failed one.
@@ -3248,11 +3467,38 @@ object EngineHost {
         return res
     }
 
+    /**
+     * The link an add named is the one download [id] waits for (`needs_link`): nothing was added, and the download takes
+     * the link. The refresh reads the network for up to a minute, so it runs after the add has let go of the Not started
+     * lock.
+     *
+     * Added [paused] (Add to queue, or a paused playlist), it is not a start: Rust takes the link and pauses it in one
+     * lock (`paused` is in [optsJson]), so the queue never starts it, and a Not started mark stays, so Start all still
+     * takes it and Resume all still leaves it. Added plainly, it is a start and goes on from its bytes: the mark goes
+     * first and on disk, as in [clearedFirst], and comes back when the refresh fails. A Pause all tapped since
+     * [pausesBefore] pauses it again; that pause is one Resume all undoes.
+     */
+    private fun giveWaitingLink(c: Context?, id: String, url: String, optsJson: String, paused: Boolean, pausesBefore: Long): Map<String, Any?> {
+        val key = DownloadNoticeModel.keyOfDownload(id)
+        val hadMark = c != null && !paused && NotStarted.clearNow(c, key)
+        val refreshed = call { NativeCore.nativeRefreshDownloadUrl(id, url, optsJson) }
+        if (!isOk(refreshed)) {
+            if (hadMark && c != null) NotStarted.restore(c, key)
+            return refreshed
+        }
+        val forAll = !paused && pauseAlls.get() != pausesBefore
+        if (forAll && isOk(call { NativeCore.nativePauseDownload(id) })) savePausedByAll(pausedByAll() + key)
+        return linkedMapOf("ok" to true, "id" to id)
+    }
+
     fun pauseDownload(id: String) = call { NativeCore.nativePauseDownload(id) }.also { pollNow() }
-    fun resumeDownload(id: String) = call { NativeCore.nativeResumeDownload(id) }.also {
-        // A failed resume leaves it paused, so Pause all's list must still name it.
-        if (isOk(it)) forgetPausedByAll(DownloadNoticeModel.keyOfDownload(id))
-        pollNow()
+    fun resumeDownload(id: String): Map<String, Any?> {
+        val key = DownloadNoticeModel.keyOfDownload(id)
+        return clearedFirst(key) { call { NativeCore.nativeResumeDownload(id) } }.also {
+            // A failed resume leaves it paused, so Pause all's list must still name it.
+            if (isOk(it)) dropPausedByAll(key)
+            pollNow()
+        }
     }
 
     /**
@@ -3296,8 +3542,9 @@ object EngineHost {
     /** Resume one torrent by hand. */
     fun resumeTorrent(id: String): Map<String, Any?> {
         freedAtStopRefusal(id)?.let { return it }
-        return call { NativeCore.nativeResume(id) }.also {
-            if (isOk(it)) forgetPausedByAll(DownloadNoticeModel.keyOfTorrent(id))
+        val key = DownloadNoticeModel.keyOfTorrent(id)
+        return clearedFirst(key) { call { NativeCore.nativeResume(id) } }.also {
+            if (isOk(it)) dropPausedByAll(key)
             pollNow()
         }
     }
@@ -3331,7 +3578,16 @@ object EngineHost {
         val list = call { NativeCore.nativeListTorrents() }
         val d = Json.list(list["downloads"]).firstOrNull { it["id"] == id }
         if (d != null && d["state"] == "finished") return downloadAgain(id, d)
-        return call { NativeCore.nativeRetryDownload(id) }.also { pollNow() }
+        // A download added with Add to queue whose link check failed is still an add that ends paused, so a retry alone
+        // would put it back under Not started. Trying again is a start by hand: the mark goes first, and a resume on top
+        // lets it run.
+        val res = clearedFirst(DownloadNoticeModel.keyOfDownload(id)) { hadMark ->
+            val retried = call { NativeCore.nativeRetryDownload(id, false) }
+            if (hadMark && isOk(retried) && retried["held"] != true) call { NativeCore.nativeResumeDownload(id) }
+            retried
+        }
+        pollNow()
+        return res
     }
 
     /**
@@ -3355,7 +3611,7 @@ object EngineHost {
         StorageManager.clearCopied(c, key)
         mediaScanned.remove(key)
         copyFailedAt.remove(key)
-        val res = call { NativeCore.nativeRetryDownload(id) }
+        val res = call { NativeCore.nativeRetryDownload(id, false) }
         if (isOk(res)) missingDownloads.remove(id)
         pollNow()
         return res
@@ -3392,7 +3648,7 @@ object EngineHost {
         if (!AutoRetry.retryable(d)) return false
         if (governanceBlocked()) return null
         AutoRetry.countRound(c, id)
-        val res = call { NativeCore.nativeRetryDownload(id) }
+        val res = call { NativeCore.nativeRetryDownload(id, true) }
         pollNow()
         return isOk(res)
     }
@@ -3405,7 +3661,10 @@ object EngineHost {
     private fun removeDownload(id: String, deleteFiles: Boolean, onlyUnfinished: Boolean): Map<String, Any?> {
         // The document this download's copy created, read before the marker goes. Delete file removes only it.
         val copyUri = if (deleteFiles && !onlyUnfinished) ctx?.let { StorageManager.copiedUri(it, DL_PREFIX + id) } else null
-        val res = if (onlyUnfinished) call { NativeCore.nativeCancelDownload(id) } else call { NativeCore.nativeRemoveDownload(id, deleteFiles) }
+        val markKey = DownloadNoticeModel.keyOfDownload(id)
+        val res = clearedFirst(markKey) {
+            if (onlyUnfinished) call { NativeCore.nativeCancelDownload(id) } else call { NativeCore.nativeRemoveDownload(id, deleteFiles) }
+        }
         if (isOk(res)) {
             // Its MP3 cover picture goes too, not only after a finished conversion.
             ctx?.let { c -> Mp3Converter.deleteCover(c, coverByDownload.remove(id)) }
@@ -3433,7 +3692,7 @@ object EngineHost {
             // Its lyrics, found or still being looked up, and the .lrc written next to it when its files go.
             ctx?.let { com.maglev.engine.videosites.LyricsStaging.discard(it, id) }
             ctx?.let { com.maglev.engine.videosites.LyricsStaging.removePlaced(it, id, deleteFiles) }
-            forgetPausedByAll(DownloadNoticeModel.keyOfDownload(id))
+            dropPausedByAll(markKey)
             dropFinishedNotice(DownloadNoticeModel.keyOfDownload(id), id)
         }
         pollNow()
@@ -3453,7 +3712,10 @@ object EngineHost {
     fun allowLanHost(id: String) = call { NativeCore.nativeAllowLanHost(id) }
 
     /** The answer for a download that waits on a file already in its folder: keep, again, continue or start_over. */
-    fun resolveExistingDownload(id: String, action: String) = call { NativeCore.nativeResolveExistingDownload(id, action) }.also { pollNow() }
+    fun resolveExistingDownload(id: String, action: String) = call { NativeCore.nativeResolveExistingDownload(id, action) }.also {
+        if (isOk(it)) ctx?.let { c -> NotStarted.clear(c, DownloadNoticeModel.keyOfDownload(id)) }
+        pollNow()
+    }
 
     fun setDownloadLimits(id: String, limits: Map<String, Any?>) =
         call { NativeCore.nativeSetDownloadLimits(id, Json.toJson(Json.snakeify(limits))) }
@@ -3502,6 +3764,7 @@ object EngineHost {
                 "added_at" to Json.long(d["added_at"]),
                 "eta_secs" to Json.long(d["eta"]),
                 "finished" to false,
+                "not_started" to (d["not_started"] == true),
             )
         }
 

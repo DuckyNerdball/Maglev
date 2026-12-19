@@ -50,7 +50,7 @@ export const nekobt: SearchProvider = {
   async search(q, category, page, ctx) {
     if (page > 1) return [];
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/api/v1/torrents/search?query=${encodeURIComponent(q)}&limit=${Math.min(ctx.limit, 50)}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/json' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

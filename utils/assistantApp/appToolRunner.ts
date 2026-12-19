@@ -47,7 +47,7 @@ export function createAppToolRunner(): ToolRunner {
     },
     async resolveResult(result, signal) {
       const extra = await loadExtraProviders(getSearchPrefs().torznab);
-      return resolveResult(result, signal, extra);
+      return resolveResult(result, signal, extra, getSearchPrefs().mirrorOverride);
     },
     engine: maglevEngine,
     playbackSupport: () => maglevEngine.getPlaybackSupport().catch(() => null),

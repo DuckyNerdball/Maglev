@@ -32,14 +32,17 @@ async function main() {
 
   const addDownload = read('app/add-download.tsx');
   const addTorrent = read('app/add-torrent.tsx');
+  // The folder picker lives in one hook now (components/add/useSaveTo.ts) that every Save to card shares.
+  const saveTo = read('components/add/useSaveTo.ts');
+  check('Choose from phone uses pickFolder (not the default-saving pickDownloadFolder)',
+    /pickFolderForThisDownload\(\(\) => maglevEngine\.pickFolder\(\)\)/.test(saveTo) && !/pickDownloadFolder/.test(saveTo));
+  check('an unsupported folder shows a plain notice and is not saved', /notices\.inline\.folderNotDirect/.test(saveTo));
   for (const [name, src] of [['add-download', addDownload], ['add-torrent', addTorrent]]) {
-    check(`${name}: Change uses pickFolder (not the default-saving pickDownloadFolder)`,
-      /pickFolderForThisDownload\(\(\) => maglevEngine\.pickFolder\(\)\)/.test(src) && !/pickDownloadFolder/.test(src));
-    check(`${name}: an unsupported folder shows a plain notice`, /notices\.inline\.folderNotDirect/.test(src));
+    check(`${name}: shares the Save to card and never calls the default-saving picker`, /<SaveToCard/.test(src) && /useSaveTo\(/.test(src) && !/pickDownloadFolder/.test(src));
   }
-  check('add-download passes the picked folder to startDownload', /\.\.\.\(folderPath \? \{ folder: folderPath \} : \{\}\)/.test(addDownload));
-  check('add-torrent passes the picked folder as outputFolder (both add paths)',
-    (addTorrent.match(/outputFolder: folder\?\.uri \?\? null/g) || []).length === 2);
+  check('add-download passes the choice to startDownload', (addDownload.match(/\.\.\.saveOptions\(save\.target\)/g) || []).length === 2);
+  check('add-torrent passes the choice as outputFolder (both add paths)',
+    (addTorrent.match(/outputFolder: outputFolder \?\? null/g) || []).length === 2);
   check('Settings, Storage and onboarding still set the default', /pickDownloadFolder/.test(read('app/settings/storage.tsx')) && /pickDownloadFolder/.test(read('app/onboarding.tsx')));
   check('PickFolderResult carries the optional path', /path\?: string \| null/.test(read('modules/maglev-engine/src/MaglevEngine.types.ts')));
 

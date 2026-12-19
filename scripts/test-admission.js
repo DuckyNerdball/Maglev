@@ -107,7 +107,7 @@ async function main() {
   check('Add torrent uses the same refresh', /useFreeSpace\(/.test(addTorrentSrc) && /useSpaceRecheck\(.*doesntFit, recheckSpace\)/.test(addTorrentSrc) && !/setFreeSpace/.test(addTorrentSrc));
   for (const f of ['components/browser/StreamSheet.tsx', 'app/download-options.tsx']) {
     const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-    check(`${f}: a stream or site size is passed as an estimate`, /useDownloadAdmission\([^;]*\{ estimate: true \}\)/.test(src));
+    check(`${f}: a stream or site size is passed as an estimate`, /useDownloadAdmission\([^;]*\{ estimate: true, folder: save\.target\.folder \}\)/.test(src));
   }
   // An estimate larger than the whole volume is a bad playlist, not a file: unknown, never a refusal.
   const { usableEstimate, biggestPending } = await import('../utils/admission.ts');

@@ -2487,6 +2487,20 @@ const ALL_SETTINGS: SettingEntry[] = [
   ],
   ),
   e(
+    "storage-saved-folders",
+    "Saved folders",
+    "storage",
+    "Storage",
+    ["folders", "save to", "more", "new folder", "choose from phone", "remove folder", "clear", "forget", "recent folders", "one download"],
+  ),
+  e(
+    "saved-folders-clear",
+    "Clear all",
+    "saved-folders",
+    "Storage · Saved folders",
+    ["forget folders", "remove all", "saved folders", "recent folders", "reset"],
+  ),
+  e(
     "storage-hide-gallery",
     "Hide from gallery",
     "storage",
