@@ -74,6 +74,13 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   const [sheet, setSheet] = useState<SheetState>(null);
   const dotRef = useRef<any>(null);
   const titleRef = useRef<any>(null);
+  // Each tab row's node by tab id. The list re-renders rows while the menu is up, so the node pressed to open the menu can
+  // be gone by the time it closes; the menu and the group picker hand TalkBack focus back to the tab's row as it is now.
+  const rowRefs = useRef(new Map<string, any>());
+  const focusTab = useRef<string | null>(null);
+  if (tabMenu) focusTab.current = tabMenu;
+  if (picker) focusTab.current = picker;
+  const tabRowRef = useMemo(() => ({ get current() { return rowRefs.current.get(focusTab.current ?? '') ?? null; } }), []);
   // Large text: the words "New tab" would leave no room for the heading.
   const narrow = useNarrowText();
 
@@ -138,6 +145,10 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
     return (
       <View style={[styles.row, styles.tabRow, active && styles.rowActive]}>
         <PressableScale
+          pressableRef={(node: any) => {
+            if (node) rowRefs.current.set(item.id, node);
+            else rowRefs.current.delete(item.id);
+          }}
           onPress={() => {
             haptic('select');
             onSelect(item.id);
@@ -303,9 +314,11 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
         onMoveUp={menuAt > 0 ? () => moveMenuTab(menuAt - 1) : undefined}
         onMoveDown={menuAt >= 0 && menuAt < pageTabs.length - 1 ? () => moveMenuTab(menuAt + 1) : undefined}
         onClose={() => setTabMenu(null)}
+        returnFocusRef={tabRowRef}
       />
       <GroupPicker
         visible={!!pickerTab}
+        returnFocusRef={tabRowRef}
         tabTitle={pickerTab ? titleOf(pickerTab) : ''}
         groups={pickerTab ? pickerGroups(state, pickerTab.id).map((group) => ({ group, count: groupTabs(state, group.id).length })) : []}
         currentId={pickerTab?.group ?? null}

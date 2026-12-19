@@ -52,6 +52,7 @@ check('FoundDownload cards give no focus back', (read('components/browser/FoundD
   check('a group page row has a ⋮ button that opens its tab menu and says the row position', /<IconButton icon="more" accessibilityLabel=\{G\.tabMenuLabel\(title, index \+ 1, count\)\} onPress=\{\(\) => onTabMenu\(tab\.id\)\} \/>/.test(gp));
   check('the tab menu offers Move up and Move down when given them', /onMoveUp \? <ListRow icon="arrow-up" title=\{G\.moveUp\}/.test(tm) && /onMoveDown \? <ListRow icon="arrow-down" title=\{G\.moveDown\}/.test(tm));
   check('the tab switcher moves the tab in its group from the menu, and announces nothing over the focus hand-back', /onMoveUp=\{menuAt > 0 \?/.test(sw) && /groups\.moveInGroup\(tab\.id, to\)/.test(sw) && !/announceForAccessibility/.test(sw));
+  check('the tab menu and the group picker hand focus back to the tab row as it is now, found by tab id', /rowRefs\.current\.set\(item\.id, node\)/.test(sw) && (sw.match(/returnFocusRef=\{tabRowRef\}/g) || []).length === 2 && /returnFocusRef=\{returnFocusRef\}/.test(tm) && /returnFocusRef=\{returnFocusRef\}/.test(read('components/browser/GroupPicker.tsx')));
 }
 check('FloatingSheet has no hex colour and no shadow', !HEX.test(fl) && !/shadow|elevation/.test(fl));
 check('the quiet note row uses a PixelIcon and has no tinted fill', /<PixelIcon name="about"/.test(fl) && !/alpha\(/.test(fl));
