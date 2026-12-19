@@ -118,25 +118,41 @@ object VideoWork {
         VideoJobs.resume(c.applicationContext)
     }
 
+    /** `videoWorkResume()`: Resume on a paused queue or job. Releases the hold Stop Maglev put on video work. */
+    fun resumeHeld(c: Context): Map<String, Any?> {
+        com.maglev.engine.EngineHost.releaseVideoHold(c)
+        return mapOf("ok" to true)
+    }
+
     /** `videoWorkList()`: the queues and jobs that still have something to show, for Transfers. */
     fun list(c: Context): Map<String, Any?> {
         val items = synchronized(lock) { all(c) }
         val showing = VideoNotices.showingIds(c)
+        // Stop Maglev holds the work: nothing runs, so Transfers must not say it does. Held items are reported as
+        // `paused` (the saved state stays as it is on disk, for the restart that carries them on).
+        val held = com.maglev.engine.EngineHost.videoHeld(c)
+        val heldQueue = setOf("running", "waitingNetwork", "undoing")
+        val heldJob = setOf("waiting", "reading", "adding")
         // `usesAccount`: the queue has a grant to use your account, so its card on Transfers offers Stop using my account.
         val queues = items.filter { it.optString("kind") == "queue" }.map {
             val row = LinkedHashMap(PlaylistQueue.toMap(it))
+            if (held && it.optString("state") in heldQueue) row["state"] = "paused"
             // Its result notice is still in the shade (unknown counts as showing): Transfers keeps its row, so the
             // notice's Show details still finds the queue.
             row["noticeShowing"] = showing?.contains(VideoNotices.idFor(it.optString("id"))) ?: true
-            row["usesAccount"] = it.optString("state") == "running" && try {
+            row["usesAccount"] = it.optString("state") == "running" && !held && try {
                 com.maglev.engine.videosites.signin.SignInGrants.sitesOf(c, it.optString("id")).isNotEmpty()
             } catch (_: Throwable) {
                 false
             }
             row
         }
-        val jobs = items.filter { it.optString("kind") == "job" }.map { VideoJobs.toMap(it) }
-        return mapOf("ok" to true, "queues" to queues, "jobs" to jobs)
+        val jobs = items.filter { it.optString("kind") == "job" }.map {
+            val row = LinkedHashMap(VideoJobs.toMap(it))
+            if (held && it.optString("state") in heldJob) row["state"] = "paused"
+            row
+        }
+        return mapOf("ok" to true, "queues" to queues, "jobs" to jobs, "held" to held)
     }
 
     /**

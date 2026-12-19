@@ -885,11 +885,17 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public videoQueueStopAccount(id: string): Promise<EngineResult<{}>> {
     return this.signInCall('videoQueueStopAccount', id);
   }
-  public videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[] }>> {
+  public videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>> {
     if (NativeModule) return this.callNative('videoWorkList');
     const sim = simulatorIfAllowed();
-    if (!sim) return Promise.resolve(unavailable("Video sites aren't available in this build.", 'VIDEO_SITES_UNAVAILABLE') as EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[] }>);
+    if (!sim) return Promise.resolve(unavailable("Video sites aren't available in this build.", 'VIDEO_SITES_UNAVAILABLE') as EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>);
     return sim.videoWorkList();
+  }
+  public videoWorkResume(): Promise<EngineResult<{}>> {
+    if (NativeModule) return this.callNative('videoWorkResume');
+    const sim = simulatorIfAllowed();
+    if (!sim) return Promise.resolve(unavailable("Video sites aren't available in this build.", 'VIDEO_SITES_UNAVAILABLE') as EngineResult<{}>);
+    return sim.videoWorkResume();
   }
   public videoWorkDismiss(id: string): Promise<EngineResult<{}>> {
     if (NativeModule) return this.callNative('videoWorkDismiss', id);

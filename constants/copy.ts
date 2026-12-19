@@ -2592,6 +2592,8 @@ export const messageBarCopy = {
 export const workRowCopy = {
   links: 'Links',
   remove: 'Remove',
+  paused: 'Paused',
+  resume: 'Resume',
   freeSpace: 'Free up space',
   update: 'Update',
   openHint: 'Opens the details.',

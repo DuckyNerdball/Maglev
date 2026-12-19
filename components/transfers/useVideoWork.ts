@@ -42,9 +42,14 @@ export function queueAllAdded(q: VideoQueue): boolean {
   return q.state === 'done' && q.total > 0 && addedCount(q.entries) === q.total && retryableEntries(q.entries, q.state).length === 0;
 }
 
+/** Held by Stop Maglev: it does not run until Resume all or Resume. It is not ended, and not a problem to fix. */
+export function queuePaused(q: VideoQueue): boolean {
+  return q.state === 'paused';
+}
+
 /** Ended and still showing a row: something to fix, not adding, not being undone, not everything in. */
 export function endedWithProblems(q: VideoQueue): boolean {
-  return !queueLive(q) && q.state !== 'undoing' && !queueAllAdded(q);
+  return !queueLive(q) && q.state !== 'undoing' && !queuePaused(q) && !queueAllAdded(q);
 }
 
 /**
@@ -111,6 +116,8 @@ export interface VideoWork {
   tryWithAccount: (id: string) => Promise<void>;
   /** A finished playlist runs its failed videos again in the same list; what went in stays. */
   retryFailed: (id: string) => Promise<void>;
+  /** Resume on a paused queue or job: Stop Maglev's hold on video work is released. */
+  resume: (id: string) => Promise<void>;
   stopAccount: (id: string) => Promise<void>;
 }
 
@@ -287,6 +294,10 @@ export function useVideoWork(onAllAdded: (q: VideoQueue, sawItAdding: boolean, e
         await maglevEngine.videoWorkCancel(id);
         await load();
       }), [load, withBusy]);
+  const resume = useCallback((id: string) => withBusy(id, async () => {
+        await maglevEngine.videoWorkResume();
+        await load();
+      }), [load, withBusy]);
   const stop = useCallback((id: string) => withBusy(id, async () => {
         await maglevEngine.videoQueueStop(id);
         await load();
@@ -346,5 +357,5 @@ export function useVideoWork(onAllAdded: (q: VideoQueue, sawItAdding: boolean, e
     [load, withBusy],
   );
 
-  return { queues, jobs, busy, retryRefused, dismiss, cancel, stop, undo, tryWithAccount, stopAccount, retryFailed };
+  return { queues, jobs, busy, retryRefused, dismiss, cancel, stop, undo, tryWithAccount, stopAccount, retryFailed, resume };
 }

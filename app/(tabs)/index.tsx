@@ -329,7 +329,7 @@ export default function TransfersScreen() {
   // The pills count the work rows too, so a failed shared video under Errors shows in that count and in All.
   const counts = useMemo(() => {
     const c = countByFilter(all, plainDownloads, debridRows);
-    for (const f of FILTERS) c[f.id] += allWorkRows.filter((r) => rowShown(r.working, f.id)).length;
+    for (const f of FILTERS) c[f.id] += allWorkRows.filter((r) => rowShown(r.working, f.id, r.paused)).length;
     return c;
   }, [all, plainDownloads, debridRows, allWorkRows]);
 

@@ -1670,9 +1670,11 @@ export interface MaglevEngineApi {
    */
   videoQueueStartAll(id: string): Promise<EngineResult<{ started: number }>>;
   /** Every playlist queue and background video job that still has something to show. */
-  videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[] }>>;
+  videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>>;
   /** Forgets a finished queue or a failed job. A running queue or a waiting job answers `INVALID_STATE`. */
   videoWorkDismiss(id: string): Promise<EngineResult<{}>>;
+  /** Resume on a queue or job Stop Maglev left `paused`: releases the hold on video work, as Resume all does. */
+  videoWorkResume(): Promise<EngineResult<{}>>;
   /**
    * Whether Transfers is what the person sees (Maglev in front, Transfers focused, the All filter, no name filter, the
    * list at its top). While it is, Kotlin skips the adding progress, "Added …" and "N saved" notices (never a Needs you
@@ -2007,7 +2009,7 @@ export interface VideoQueue {
   id: string;
   title: string;
   pageUrl: string;
-  state: 'running' | 'stopped' | 'full' | 'done' | 'waitingNetwork' | 'undoing' | 'undone';
+  state: 'running' | 'stopped' | 'full' | 'done' | 'waitingNetwork' | 'undoing' | 'undone' | 'paused';
   /** True for an Add multiple links batch. Absent or false for a playlist queue. */
   batch?: boolean;
   /** Epoch ms when a batch was written. Transfers offers Undo until this plus the undo window. */
@@ -2046,7 +2048,7 @@ export interface VideoJob {
   id: string;
   url: string;
   title: string;
-  state: 'waiting' | 'reading' | 'adding' | 'failed';
+  state: 'waiting' | 'reading' | 'adding' | 'failed' | 'paused';
   /** Null until the job failed. */
   code: string | null;
   /** Kotlin's own text for the debug log. Never shown: the held line comes from `code` (and `site`, `source`). */
