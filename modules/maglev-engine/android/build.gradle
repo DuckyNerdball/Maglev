@@ -38,17 +38,19 @@ android {
         }
     }
 
-    // Same settings as plugins/withNewApiLint.js gives the app: a call newer than minSdk 24 with no SDK_INT guard
-    // fails CI (:maglev-engine:lintRelease), and nothing else is checked.
-    lint {
-        checkOnly "NewApi"
-        fatal "NewApi"
-        abortOnError true
-        checkDependencies false
-        textReport true
-        textOutput file("stdout")
-        htmlReport true
-        xmlReport false
+    // Same settings as plugins/withNewApiLint.js gives the app, only with -PmaglevNewApiLint (the CI lint step): a call
+    // newer than minSdk 24 with no SDK_INT guard fails CI (:maglev-engine:lintRelease), and nothing else is checked.
+    // Behind the property because checkOnly would also narrow lintVitalRelease inside assembleRelease.
+    if (project.hasProperty('maglevNewApiLint')) {
+        lint {
+            checkOnly "NewApi"
+            fatal "NewApi"
+            abortOnError true
+            checkDependencies false
+            textReport true
+            htmlReport true
+            xmlReport false
+        }
     }
 
     compileOptions {
