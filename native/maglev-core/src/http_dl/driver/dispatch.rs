@@ -316,10 +316,13 @@ impl Downloads {
             }
             _ => {}
         }
-        // Whatever leaves the wait for a link (a pause, an error, a removal path) ends what the wait was about.
+        // Whatever leaves the wait for a link (a pause, an error, a removal path) ends what the wait was about. The pause
+        // kept from before a restart (`resume_paused`) goes too: a new link takes it in this same step, before the
+        // transition, and any other way out (Start over, another file) is your own, so a later wait must not pause it again.
         if before == State::NeedsLink && next != State::NeedsLink {
             rec.page_on_resume = false;
             rec.unproven_whole = false;
+            rec.resume_paused = false;
         }
         if next == State::Downloading && before != State::Downloading {
             live.bps = 0;

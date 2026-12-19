@@ -553,6 +553,7 @@ impl Downloads {
             // takes to start a download, so nothing starts it in between, and a list saved in between restores it paused.
             let _start = self.start_lock.lock();
             let mut waited = false;
+            let mut again = false;
             self.dispatch_if(id, None, None, |rec, live| {
                 if rec.state != State::NeedsLink {
                     return None;
@@ -562,6 +563,8 @@ impl Downloads {
                     // The hold is set to this add's own choice in the same locked step that gives the link and saves it:
                     // Add to queue keeps it, a plain Download takes a leftover one away.
                     rec.start_paused = opts.paused;
+                    // Paused by you before the restart that lost the link: taken with the link, paused again below.
+                    again = std::mem::take(&mut rec.resume_paused);
                 }
                 waited = true;
                 Some(Event::NewLink { matches: same })
@@ -575,7 +578,7 @@ impl Downloads {
             }
             if same {
                 self.hold_after_link(id, opts.paused);
-                self.pause_again_after_link(id);
+                self.pause_again(id, again);
                 drop(_start);
                 self.pump();
                 return Ok(());
@@ -704,13 +707,16 @@ impl Downloads {
         }
     }
 
-    /// Feeds the machine the answer to a fresh link. A secret-link download the user had paused before a restart
-    /// takes the link and stays paused.
+    /// Feeds the machine the answer to a fresh link. A download the user had paused before a restart takes the link
+    /// and stays paused.
     pub(super) fn apply_new_link(self: &Arc<Self>, id: &str, matches: bool) {
-        self.dispatch(id, Event::NewLink { matches });
-        if matches {
-            self.pause_again_after_link(id);
-        }
+        let _start = self.start_lock.lock();
+        let mut again = false;
+        self.dispatch_if(id, None, None, |rec, _| {
+            again = matches && rec.state == State::NeedsLink && std::mem::take(&mut rec.resume_paused);
+            Some(Event::NewLink { matches })
+        });
+        self.pause_again(id, again);
     }
 
     /// A download that took its new link while it holds `start_paused` (the link added again with Add to queue, or a
@@ -732,10 +738,12 @@ impl Downloads {
         });
     }
 
-    /// A secret-link download the user had paused before a restart, now given its link: paused again.
-    fn pause_again_after_link(self: &Arc<Self>, id: &str) {
-        if self.update(id, |r, _| std::mem::take(&mut r.resume_paused)).unwrap_or(false) {
-            self.dispatch(id, Event::UserPause);
+    /// A download the user had paused before a restart (`resume_paused`, taken in the step that gave it its link), now
+    /// queued with that link: paused again. The caller holds `start_lock` from that step, so the queue can't start it
+    /// in between.
+    pub(super) fn pause_again(self: &Arc<Self>, id: &str, again: bool) {
+        if again {
+            self.dispatch_if(id, None, None, |r, _| (r.state == State::Queued).then_some(Event::UserPause));
         }
     }
 

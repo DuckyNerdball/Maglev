@@ -187,6 +187,29 @@ async fn a_server_that_cannot_continue_is_refused_like_another_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A download you paused (by hand, or with Stop Maglev) that a restart sent to wait for its link: the fresh link (the
+/// app reads a video-site page again as soon as it opens) is taken with the bytes, and the download stays paused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_download_paused_before_the_restart_takes_its_new_link_and_stays_paused() {
+    let (dir, port) = (tmp("paused-before"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.resume_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"from_read":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert_eq!(r.state, State::Paused(PauseReason::User));
+    assert_eq!(r.paused_tag.as_deref(), Some("user"));
+    assert!(r.url.ends_with("/same.bin"), "{}", r.url);
+    assert_eq!(r.held, 1000);
+    assert!(!r.resume_paused, "the mark is spent with the link");
+    // Another file is refused as before, and the mark goes with the wait.
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.resume_paused = true);
+    assert_eq!(d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), "").await.unwrap_err().code, ErrorCode::FileChanged);
+    assert!(!rec(&d).resume_paused);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A download that waited for its link while it held `start_paused`, given its link again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_plain_re_add_clears_the_hold_and_does_not_pause_while_add_to_queue_keeps_it() {

@@ -468,6 +468,7 @@ impl Downloads {
         // Added again with Add to queue (`paused`): it takes the link and stays paused, as in `refresh_url`. The hold,
         // the new link and the pause run under `start_lock`, so the queue can't start it in between.
         let _start = self.start_lock.lock();
+        let mut again = false;
         let applied = self.update_side(id, |rec, live| {
             // Only while it still waits for a link (as in `refresh_url`): a concurrent Add to queue relink that already
             // took the link and paused it must not be overwritten, in the hold or in the link.
@@ -508,6 +509,8 @@ impl Downloads {
             live.host_cookies = host_cookies;
             live.attempts = 0;
             live.denied = 0;
+            // Paused by you before the restart that lost the link (Stop Maglev too): it takes the link and stays paused.
+            again = std::mem::take(&mut rec.resume_paused);
             true
         });
         if applied != Some(true) {
@@ -519,6 +522,7 @@ impl Downloads {
         }
         self.dispatch(id, Event::NewLink { matches: true });
         self.hold_after_link(id, opts.paused);
+        self.pause_again(id, again);
         drop(_start);
         self.pump();
         Ok(())
