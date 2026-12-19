@@ -2267,7 +2267,7 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "speed-upload-until-shared",
-    "Share until I have uploaded N× the size",
+    "Share until I have uploaded this many times the size",
     "speed",
     "Speed and sharing",
     [
