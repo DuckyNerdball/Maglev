@@ -37,12 +37,12 @@ export function Chip({ label, selected = false, onPress, count, disabled = false
         disabled && styles.disabled,
       ]}
     >
-      <Text style={[styles.label, { color: selected ? colors.accentText : colors.text }]}>
+      <Text style={[styles.label, { color: colors.text }]}>
         {label}
       </Text>
       {hasCount ? (
-        <View style={[styles.count, selected && styles.countSelected]}>
-          <Text style={[styles.countText, { color: selected ? colors.accentText : colors.textMuted }]}>{count}</Text>
+        <View style={styles.count}>
+          <Text style={[styles.countText, { color: selected ? colors.text : colors.textMuted }]}>{count}</Text>
         </View>
       ) : null}
     </PressableScale>
@@ -77,6 +77,5 @@ const makeStyles = (c: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    countSelected: { backgroundColor: alpha(c.accent, 0.2) },
     countText: { ...type.mono, fontSize: type.size.xs },
   });

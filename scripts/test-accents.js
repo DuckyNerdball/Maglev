@@ -64,6 +64,12 @@ const hueGap = (a, b) => {
         check(`${tag}: accent text on bg`, onBg >= MIN, onBg.toFixed(2));
         check(`${tag}: accent text on surface`, onSurface >= MIN, onSurface.toFixed(2));
         check(`${tag}: accent text on raised surface`, onRaised >= MIN, onRaised.toFixed(2));
+        // A selected Chip: plain text on its 15% accent tint, and its count in plain text on the raised badge.
+        const chipTint = theme.blend(c.accent, c.surface, 0.15);
+        const chipLabel = contrast(c.text, chipTint);
+        const chipCount = contrast(c.text, c.surfaceRaised);
+        check(`${tag}: selected chip label`, chipLabel >= MIN, chipLabel.toFixed(2));
+        check(`${tag}: selected chip count`, chipCount >= MIN, chipCount.toFixed(2));
         if (!pureBlack) rows.push(`${name.padEnd(7)} ${mode.padEnd(5)} fill ${c.accent} onAccent ${c.onAccent} ${onFill.toFixed(2)}  text ${c.accentText} on bg ${onBg.toFixed(2)}`);
       }
     }
@@ -144,6 +150,11 @@ const hueGap = (a, b) => {
   for (const bad of ['teal', '', 7, null, 'constructor', 'LIME']) {
     check(`saved ${JSON.stringify(bad)} falls back to lime`, migrateSettings({ appearance: { accent: bad } }).appearance.accent === 'lime');
   }
+
+  console.log('selected chip');
+  const chipSrc = read('components/ui/Chip.tsx');
+  check('selected chip keeps the tinted fill and accent border', /selected:\s*\{\s*backgroundColor:\s*alpha\(c\.accent,\s*0\.15\),\s*borderColor:\s*c\.accent\s*\}/.test(chipSrc));
+  check('chip label and count use plain text, never accentText on the tint', !/accentText/.test(chipSrc) && !/countSelected/.test(chipSrc));
 
   if (failed) {
     console.error(`\n${failed} check(s) failed`);
