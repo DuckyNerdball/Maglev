@@ -683,6 +683,24 @@ jobs:
           cd android
           bash ../scripts/ci/gradle-retry.sh :maglev-engine:testDebugUnitTest --stacktrace
 
+      # Only NewApi and InlinedApi (plugins/withNewApiLint.js): a call or constant newer than minSdk 24 with no
+      # Build.VERSION.SDK_INT guard fails here instead of crashing an Android 7 to 10 phone.
+      - name: Android Lint (calls newer than minSdk 24)
+        run: |
+          cd android
+          bash ../scripts/ci/gradle-retry.sh :maglev-engine:lintRelease :app:lintRelease --stacktrace
+
+      - name: Upload lint reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lint-reports
+          path: |
+            android/app/build/reports/lint-results-*
+            modules/maglev-engine/android/build/reports/lint-results-*
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The Accrescent APK set is off: Accrescent isn't accepting new developers, and its rules forbid an app that updates
   # itself. This job runs only when CI is started by hand with `accrescent: true`. It builds the app bundle (a separate
   # Gradle run: bundleRelease in the same invocation as assembleRelease makes plugins/withAbiSplits.js drop the ABI
