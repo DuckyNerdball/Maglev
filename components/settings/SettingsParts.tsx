@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, StyleProp, ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SETTINGS_INDEX } from '../../utils/settingsIndex';
 import { FocusAnchor, SettingsFocusProvider, rowKey } from './settingsFocus';
@@ -7,6 +8,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { Button, ButtonPair, Chip, Screen, SectionHeader, Sheet, TextField } from '../ui';
 import type { TextFieldRef } from '../ui/TextField';
+import { useKeyboardPad } from '../ui/useKeyboardPad';
 
 /** Sub-screen shell: header with back, scrolling body, instant-apply content. */
 export function SettingsPage({
@@ -47,15 +49,21 @@ export function SettingsPage({
       // Not mounted yet.
     }
   }, [router]);
+  // Sign-in and search fields sit low on some pages, and the keyboard would cover them and the button under them.
+  const { ref: kbRef, style: kbPadStyle } = useKeyboardPad();
   return (
     <Screen title={title} onBack={() => router.back()} edges={['top', 'left', 'right', 'bottom']}>
-      <ScrollView ref={scrollRef} style={pageFill} keyboardShouldPersistTaps="handled">
-        <View ref={contentRef} collapsable={false} style={pageStyle}>
-          <SettingsFocusProvider target={target} contentRef={contentRef} scrollTo={scrollTo} onDone={onDone}>
-            {children}
-          </SettingsFocusProvider>
-        </View>
-      </ScrollView>
+      <View ref={kbRef} style={pageFill}>
+        <Animated.View style={[pageFill, kbPadStyle]}>
+          <ScrollView ref={scrollRef} style={pageFill} keyboardShouldPersistTaps="handled">
+            <View ref={contentRef} collapsable={false} style={pageStyle}>
+              <SettingsFocusProvider target={target} contentRef={contentRef} scrollTo={scrollTo} onDone={onDone}>
+                {children}
+              </SettingsFocusProvider>
+            </View>
+          </ScrollView>
+        </Animated.View>
+      </View>
     </Screen>
   );
 }
