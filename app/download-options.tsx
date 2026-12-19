@@ -10,9 +10,8 @@ import { haptic } from '../constants/haptics';
 import { audioCopy, empty, mobileDataLine, notices, photoCopy, queueCopy, videoReadErrorTitle } from '../constants/copy';
 import { hostOf } from '../utils/browserUrl';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
-import { Banner, Button, EmptyBlock, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
+import { Banner, Button, EmptyBlock, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, SelectionRow, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
 import { useKeyboardInset } from '../components/assistant/useKeyboardInset';
-import { Checkbox } from '../components/detail/Checkbox';
 import { ChipGroup } from '../components/settings/SettingsParts';
 import { saveOptions } from '../utils/saveChoice';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
@@ -860,23 +859,24 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
                   const detail = r.photo ? photoCopy.size(r.photo.width, r.photo.height) : r.video?.durationSec ? `${C.video} · ${clock(r.video.durationSec)}` : C.video;
                   return (
                     <ArrivalSlide key={r.position} index={itemsArriving ? i : undefined}>
-                    <View style={[styles.photoRow, i > 0 && styles.photoRowLine]}>
-                      {preview ? (
-                        <Image source={{ uri: preview }} style={styles.photoThumb} resizeMode="cover" accessibilityIgnoresInvertColors />
-                      ) : (
-                        <View style={styles.photoThumb} />
-                      )}
-                      <View style={styles.subText}>
-                        <Text style={styles.subName}>{name}</Text>
-                        <Text style={styles.meta}>{detail}</Text>
-                      </View>
-                      <Checkbox
+                      <SelectionRow
                         checked={on}
                         disabled={adding}
-                        accessibilityLabel={name}
+                        checkboxPosition="trailing"
                         onChange={(next) => setItemOff((off) => (next ? off.filter((x) => x !== r.position) : [...off, r.position]))}
+                        accessibilityLabel={`${name}, ${detail}`}
+                        leading={
+                          preview ? (
+                            <Image source={{ uri: preview }} style={styles.photoThumb} resizeMode="cover" accessibilityIgnoresInvertColors />
+                          ) : (
+                            <View style={styles.photoThumb} />
+                          )
+                        }
+                        title={name}
+                        subtitle={detail}
+                        style={[styles.photoRow, i > 0 && styles.photoRowLine]}
+                        contentStyle={styles.photoRowContent}
                       />
-                    </View>
                     </ArrivalSlide>
                   );
                 })}
@@ -1124,13 +1124,15 @@ function SubtitleRow({ language, note, checked, onChange, styles }: {
 }) {
   const name = languageName(language) || language;
   return (
-    <View style={styles.subRow}>
-      <Checkbox checked={checked} onChange={(on) => onChange(language, on)} accessibilityLabel={name} />
-      <View style={styles.subText}>
-        <Text style={styles.subName}>{name}</Text>
-        {note ? <Text style={styles.meta}>{note}</Text> : null}
-      </View>
-    </View>
+    <SelectionRow
+      checked={checked}
+      onChange={(on) => onChange(language, on)}
+      accessibilityLabel={note ? `${name}, ${note}` : name}
+      title={name}
+      subtitle={note}
+      style={styles.subRow}
+      contentStyle={styles.subRowContent}
+    />
   );
 }
 
@@ -1152,11 +1154,11 @@ const makeStyles = (c: ThemeColors) =>
     ext: { ...type.mono, fontSize: type.size.lg, color: c.textMuted },
     footer: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
     footerSize: { ...type.body, fontSize: type.size.sm, color: c.textMuted, textAlign: 'center' },
-    subRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 },
-    subText: { flex: 1 },
-    subName: { ...type.body, fontSize: type.size.md, color: c.text },
+    subRow: { borderRadius: radius.md, overflow: 'hidden' },
+    subRowContent: { paddingHorizontal: spacing.md },
     photoList: { borderWidth: 1, borderColor: c.border, borderRadius: radius.md, backgroundColor: c.surface, overflow: 'hidden' },
-    photoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64, paddingLeft: spacing.md, paddingRight: spacing.xs },
+    photoRow: { minHeight: 64 },
+    photoRowContent: { paddingHorizontal: spacing.md },
     photoRowLine: { borderTopWidth: 1, borderTopColor: c.border },
     photoThumb: { width: 48, height: 48, borderRadius: radius.sm, backgroundColor: c.bg },
   });
