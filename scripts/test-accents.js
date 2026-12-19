@@ -73,6 +73,21 @@ const hueGap = (a, b) => {
   }
   for (const r of rows) console.log('  ' + r);
 
+  console.log('focus ring (>= 3 on page, cards and raised surface)');
+  for (const name of NAMES) {
+    if (!accents[name]) continue;
+    for (const mode of MODES) {
+      for (const pureBlack of mode === 'oled' ? [false, true] : [false]) {
+        const c = buildColors(mode, name, pureBlack);
+        const tag = `${name} ${mode}${pureBlack ? ' pure' : ''}`;
+        for (const [where, hex] of [['bg', c.bg], ['surface', c.surface], ['raised surface', c.surfaceRaised]]) {
+          const r = contrast(c.focus, hex);
+          check(`${tag}: focus ring on ${where}`, r >= 3, r.toFixed(2));
+        }
+      }
+    }
+  }
+
   console.log('hue distance from danger (>= 20 degrees)');
   const dangers = [...new Set(MODES.map((m) => palettes[m].danger).concat('#FF3366'))];
   for (const name of NAMES) {

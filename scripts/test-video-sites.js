@@ -657,9 +657,41 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('card: says Video sites need an update for a refused video-site download', DC.downloadStatus(dl({})).lead === 'Video sites need an update');
   check('card: the button is Update, then Paste new link', DC.downloadActions(dl({})).map((a) => a.label).join() === 'Update,Paste new link');
   check('card: other sites keep Paste new link', DC.downloadActions(dl({ pageUrl: 'https://example.com/a' })).map((a) => a.label).join() === 'Paste new link');
-  // One you paused before the restart keeps that pause: the read's link leaves it paused, so it never flashes the error.
-  check('card: a wait that keeps your pause says Paused while the page is read again, and keeps its buttons',
-    DC.downloadStatus(dl({ keepsPause: true })).lead === 'Paused' && DC.downloadActions(dl({ keepsPause: true })).map((a) => a.label).join() === 'Update,Paste new link');
+  // One you paused before the restart (or Pause all, or Stop Maglev) keeps that pause: the read's link leaves it paused,
+  // so it never flashes an error no read has shown yet, and Resume takes the pause back.
+  const RK = await import('../utils/videoSiteRefresh.ts');
+  const kept = (code, id) => dl({ id, keepsPause: true, error: { code } });
+  const labels = (d) => DC.downloadActions(d).map((a) => a.label).join();
+  check('card: a wait that keeps your pause says Paused while its page is read again, with Resume first',
+    ['LINK_EXPIRED', 'LINK_REFUSED'].every((code) => DC.downloadStatus(kept(code, 'kept-' + code)).lead === 'Paused'
+      && labels(kept(code, 'kept-' + code)) === 'Resume,Update,Paste new link' && DC.downloadCaption(kept(code, 'kept-' + code)) === null));
+  // A read that keeps failing must not hide behind Paused for good: the real lead and its button show, Resume last.
+  const refusedRead = kept('LINK_REFUSED', 'kept-failed');
+  RK.noteRefreshFailed(refusedRead);
+  check('card: a kept pause whose read failed shows the refusal and Update, then Resume',
+    DC.downloadStatus(refusedRead).lead === 'Video sites need an update' && labels(refusedRead) === 'Update,Paste new link,Resume');
+  const expiredFailed = kept('LINK_EXPIRED', 'kept-expired-failed');
+  RK.noteRefreshFailed(expiredFailed);
+  check('card: a kept pause whose expired link found no new one says Link expired, and Paused again once a read worked',
+    DC.downloadStatus(expiredFailed).lead === 'Link expired · Update' && (RK.noteRefreshWorked(expiredFailed.id), DC.downloadStatus(expiredFailed).lead === 'Paused'));
+  check('card: a wait without a kept pause offers no Resume', !labels(dl({})).includes('Resume'));
+  // A failed read changes no snapshot, so the screens subscribe; a download that left its wait forgets its failed read.
+  {
+    let told = 0;
+    const off = RK.subscribeRefreshMarks(() => told++);
+    const v0 = RK.refreshMarksVersion();
+    const left = kept('LINK_REFUSED', 'kept-left');
+    RK.noteRefreshFailed(left);
+    RK.noteRefreshFailed(left);
+    const toldOnce = told === 1 && RK.refreshMarksVersion() === v0 + 1;
+    RK.forgetLeftWaits([{ id: 'kept-left', state: 'needs_link' }]);
+    const keptWhileWaiting = RK.refreshFailed('kept-left');
+    const toldBefore = told;
+    RK.forgetLeftWaits([{ id: 'kept-left', state: 'queued' }]);
+    off();
+    check('card: a failed read tells the screens once, and is forgotten when the download leaves its wait',
+      toldOnce && keptWhileWaiting && !RK.refreshFailed('kept-left') && told === toldBefore + 1 && DC.downloadStatus(left).lead === 'Paused');
+  }
 
   // ---- TikTok (issue 689): links signed for the read's cookies, a restart, and a pasted page
   // TikTok signs each video link for the `tt_chain_token` cookie its page set; fetched without it, the link gets 403.
@@ -677,6 +709,12 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
     // The same link given to a download that waits for it gets the same options, cookies included.
     && /call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, optsJson\) \}/.test(addBody)
     && /ReadCookies\.addTo\(opts, url\)\s*\n\s*return call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, Json\.toJson\(opts\)\)/.test(refreshBody));
+  // A plain add of the link a download waits for is you starting it (`start`), so a pause kept from before a restart
+  // doesn't hold it; Add to queue sends no `start`. A link given on its page (the app's read, a paste) never carries it.
+  check('relink: a plain add sends start with the link a download waits for; Add to queue and refreshDownloadUrl never do',
+    /val linkJson = if \(paused\) optsJson else Json\.toJson\(LinkedHashMap\(opts\)\.apply \{ put\("start", true\) \}\)\s*\n\s*giveWaitingLink\(c, waitingId, url, linkJson, paused, pausesBefore\)/.test(addBody)
+    && /val paused = opts\["paused"\] == true/.test(addBody)
+    && /opts\.remove\("start"\)[\s\S]*ReadCookies\.addTo\(opts, url\)\s*\n\s*return call \{ NativeCore\.nativeRefreshDownloadUrl\(id, url, Json\.toJson\(opts\)\)/.test(refreshBody));
   check('tiktok: the read notes each kept format\'s cookies by its link; the answer never carries them', /trim\(raw, position, cookies\)/.test(kt) && /val keepsCookies = ReadCookies\.noteRead\(cookies\)/.test(kt) && /!keepsCookies\) store\(context, read\.url, text\)/.test(kt)
     && !/"cookies"/.test(kt.slice(kt.indexOf('private val FORMAT_KEYS'), kt.indexOf('fun requestedVideoMissing'))));
   check('tiktok: the cookies stay in memory (no file, no preferences) and go to Rust as per-host Cookies',

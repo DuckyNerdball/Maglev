@@ -4,7 +4,15 @@
  */
 import { kvGet, kvSet } from '../../utils/prefs/kv.ts';
 import type { SubtitleTarget } from './flow.ts';
-import { clearStaleStates, clearSubtitleState, getSubtitleState, setSubtitleState, type SubtitleState } from '../../utils/subtitles/prefs.ts';
+import {
+  clearStaleStates,
+  clearSubtitleState,
+  clearSubtitleStates,
+  getSubtitleState,
+  setSubtitleState,
+  setSubtitleStates,
+  type SubtitleState,
+} from '../../utils/subtitles/prefs.ts';
 
 // Loading this module is app start: a "getting" state left by a killed process is cleared.
 try {
@@ -74,8 +82,10 @@ export function recallTarget(ownerKey: string): SubtitleTarget | null {
 
 /** Stores one entry under the video path and the card key, and remembers the video for the card. */
 export function recordState(t: SubtitleTarget, entry: SubtitleState): void {
-  setSubtitleState(t.videoPath, entry);
-  setSubtitleState(normKey(t.ownerKey), entry);
+  setSubtitleStates([
+    [t.videoPath, entry],
+    [normKey(t.ownerKey), entry],
+  ]);
   rememberTarget(t);
   bump();
 }
@@ -94,8 +104,7 @@ export function recordOwnerState(t: SubtitleTarget, entry: SubtitleState): void 
 }
 
 export function forgetState(t: Pick<SubtitleTarget, 'videoPath' | 'ownerKey'>): void {
-  if (t.videoPath) clearSubtitleState(t.videoPath);
-  clearSubtitleState(normKey(t.ownerKey));
+  clearSubtitleStates([t.videoPath, normKey(t.ownerKey)]);
   bump();
 }
 
@@ -113,8 +122,7 @@ export function forgetOwnerState(ownerKey: string): void {
 
 /** Clears the stored state of every given video path and the card key at once. */
 export function forgetAll(ownerKey: string, videoPaths: readonly string[]): void {
-  for (const p of videoPaths) if (p) clearSubtitleState(p);
-  clearSubtitleState(normKey(ownerKey));
+  clearSubtitleStates([...videoPaths, normKey(ownerKey)]);
   bump();
 }
 

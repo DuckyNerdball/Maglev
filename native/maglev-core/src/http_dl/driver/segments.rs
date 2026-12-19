@@ -890,6 +890,9 @@ impl Downloads {
                 }
                 Outcome::Stopped => return PartsEnd::Stop,
                 Outcome::Stalled => {
+                    // A stall is often a network change (a Wi-Fi roam): the free lanes' idle connections may be half
+                    // open and would each wait out the read timeout, so the next parts start on new ones.
+                    lanes = Default::default();
                     self.flush_parts(id, &shared, &mut side, &side_path);
                     self.update(id, |rec, _| rec.held = held_of(&shared.snapshot()));
                     if !self.stall_retry(id, Some(&mut clock)).await {

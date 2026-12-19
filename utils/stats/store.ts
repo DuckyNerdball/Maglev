@@ -2,13 +2,24 @@
  * Stats store over an injected database. No React and no native imports.
  */
 import { type StatsDb } from './schema.ts';
-import { dayKey } from './time.ts';
+import { dayKey, localParts } from './time.ts';
 import type { BestRow, DailyRow, DayCounts, DayExtras, MilestoneRow, MonthlyRow, PartRow, StatsRecord } from './types.ts';
 import { planWrites, type Baseline, type StatsItem } from './recorder.ts';
 import type { StatsPrefs } from './prefs.ts';
 import { toBest, toDaily, toMilestone, toMonthly, toPart, toRecord, type DayRow, type MonRow, type RecRow } from './rows.ts';
 import { BEST_KINDS, HOST_PARTS_MAX, bestOfRows, capHosts, partsOfRows } from './parts.ts';
-import { MILESTONE_KEYS, checkMilestones, isMilestoneKey, type MilestoneInput } from './milestones.ts';
+import {
+  MILESTONE_BYTES,
+  MILESTONE_COUNTS,
+  MILESTONE_KEYS,
+  NIGHT_LAST_HOUR,
+  NIGHT_TARGET,
+  checkMilestones,
+  heightOf,
+  isMilestoneKey,
+  type MilestoneInput,
+  type MilestoneKey,
+} from './milestones.ts';
 import { loadSlice, type Slice, type SliceRange } from './slice.ts';
 
 /** Detail rows are kept for the current local month and this many months before it; older whole months are folded. */
@@ -126,27 +137,252 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
 
   /* ---------------------------------------------------------------- milestones */
 
-  /** Stamps every milestone the data now reaches and has not stamped. Reads only what the unstamped ones need. Returns how many. */
-  async function stampMilestonesIn(t: StatsDb, nowSec: number, tz?: number): Promise<number> {
+  interface MilestoneCache {
+    /** Explicit tz argument (or undefined for phone local zone). */
+    tz: number | undefined;
+    /** Effective offset (minutes east of UTC) at the time the cache was built/updated. */
+    tzOffset: number;
+    /** Resolved IANA timezone ID when `tz === undefined` (null if explicit `tz` or unavailable). */
+    tzId: string | null;
+    /** Keys currently known to be stamped in stats_milestones. */
+    stamped: Set<string>;
+    /** Cumulative downloaded bytes across stats_daily. */
+    downloaded: number;
+    /** Cumulative finished count across stats_daily. */
+    finished: number;
+    /** Count of night finishes (hour <= NIGHT_LAST_HOUR) across folded parts and stats rows. */
+    nightCount: number;
+    /** Largest finished_at (unix sec) among night finishes seen while night50 is unstamped. */
+    maxNightAt: number;
+  }
+
+  let milestoneCache: MilestoneCache | null = null;
+  const effectiveTz = (nowMs: number, tz?: number): number => (typeof tz === 'number' ? tz : -new Date(nowMs).getTimezoneOffset());
+  // Building an Intl.DateTimeFormat to read the zone name is slow on Hermes, so the name is read at most once a minute
+  // (wall clock), and at once when the offset moves. A zone switch that keeps the offset is seen within that minute.
+  const ZONE_READ_MS = 60_000;
+  let zoneRead: { atMs: number; offset: number; id: string | null } | null = null;
+  const resolveTzId = (nowMs: number, tz?: number): string | null => {
+    if (tz !== undefined) return null;
+    const offset = effectiveTz(nowMs);
+    const wall = Date.now();
+    if (zoneRead && zoneRead.offset === offset && wall >= zoneRead.atMs && wall - zoneRead.atMs < ZONE_READ_MS) return zoneRead.id;
+    let id: string | null;
+    try {
+      id = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+    } catch {
+      id = null;
+    }
+    zoneRead = { atMs: wall, offset, id };
+    return id;
+  };
+  const tzMatches = (cache: MilestoneCache, nowMs: number, tz?: number): boolean => {
+    if (cache.tz !== tz) return false;
+    if (cache.tzOffset !== effectiveTz(nowMs, tz)) return false;
+    if (tz === undefined) {
+      const currentTzId = resolveTzId(nowMs, tz);
+      if (currentTzId === null || cache.tzId !== currentTzId) return false;
+    }
+    return true;
+  };
+
+  /** Cold-start check: reads only what unstamped milestones need, using ordered/aggregated queries, and returns the cache snapshot to commit after tx succeeds. */
+  async function stampMilestonesIn(t: StatsDb, nowSec: number, tz?: number): Promise<{ count: number; nextCache: MilestoneCache }> {
+    const tzOffset = effectiveTz(nowSec * 1000, tz);
+    const tzId = resolveTzId(nowSec * 1000, tz);
     const stamped = new Set((await t.all<{ key: string }>('SELECT key FROM stats_milestones')).map((r) => String(r.key)));
     const todo = MILESTONE_KEYS.filter((k) => !stamped.has(k));
-    if (todo.length === 0) return 0;
-    const has = (...ks: string[]) => ks.some((k) => (todo as readonly string[]).includes(k));
-    const input: MilestoneInput = { daily: [], rows: [], finishes: [], parts: [] };
-    const daily = has('gb100', 'dl1000', 'tb1', 'dl5000') ? await t.all<{ day: string; downloaded: number; finished: number }>('SELECT day, downloaded, finished FROM stats_daily') : [];
-    const rows = has('first4k', 'firstDebrid')
-      ? await t.all<{ finished_at: number; format: string | null; via: string | null }>("SELECT finished_at, format, via FROM stats WHERE format IS NOT NULL OR via = 'debrid'")
+    if (todo.length === 0) {
+      return { count: 0, nextCache: { tz, tzOffset, tzId, stamped, downloaded: 0, finished: 0, nightCount: 0, maxNightAt: -Infinity } };
+    }
+    const has = (...ks: MilestoneKey[]) => ks.some((k) => todo.includes(k));
+    const needDaily = has('gb100', 'dl1000', 'tb1', 'dl5000');
+    const need4k = has('first4k');
+    const needDebrid = has('firstDebrid');
+    const needNight = has('night50');
+
+    const daily = needDaily
+      ? (await t.all<{ day: string; downloaded: number; finished: number }>('SELECT day, downloaded, finished FROM stats_daily ORDER BY day')).map((d) => ({
+          day: String(d.day),
+          downloaded: Number(d.downloaded),
+          finished: Number(d.finished),
+        }))
       : [];
-    const finishes = has('night50') ? await t.all<{ finished_at: number }>('SELECT finished_at FROM stats') : [];
-    const dims = [has('first4k') ? 'format' : '', has('firstDebrid') ? 'via' : '', has('night50') ? 'wkhr' : ''].filter(Boolean);
-    const parts = dims.length > 0 ? await t.all<{ dim: string; key: string; count: number }>(`SELECT dim, key, count FROM stats_monthly_part WHERE dim IN (${dims.map(() => '?').join(',')})`, dims) : [];
-    input.daily = daily.map((d) => ({ day: String(d.day), downloaded: Number(d.downloaded), finished: Number(d.finished) }));
-    input.rows = rows.map((r) => ({ finishedAt: Number(r.finished_at), format: r.format ?? null, via: r.via ?? null }));
-    input.finishes = finishes.map((r) => Number(r.finished_at));
-    input.parts = parts.map((p) => ({ dim: String(p.dim), key: String(p.key), count: Number(p.count) }));
-    const hits = checkMilestones(input, stamped, nowSec, tz);
-    for (const h of hits) await t.run('INSERT OR IGNORE INTO stats_milestones (key, at, seen) VALUES (?, ?, 0)', [h.key, h.at]);
-    return hits.length;
+    let downloaded = 0;
+    let finished = 0;
+    for (const d of daily) {
+      downloaded += d.downloaded;
+      finished += d.finished;
+    }
+
+    const rows: { finishedAt: number; format: string | null; via: string | null }[] = [];
+    if (need4k && needDebrid) {
+      const aggRows = await t.all<{ format: string | null; via: string | null; finished_at: number }>(
+        "SELECT format, via, MIN(finished_at) AS finished_at FROM stats WHERE format IS NOT NULL OR via = 'debrid' GROUP BY format, via",
+      );
+      for (const r of aggRows) {
+        rows.push({
+          finishedAt: Number(r.finished_at),
+          format: r.format == null ? null : String(r.format),
+          via: r.via == null ? null : String(r.via),
+        });
+      }
+    } else if (need4k) {
+      const fmtRows = await t.all<{ format: string; finished_at: number }>(
+        'SELECT format, MIN(finished_at) AS finished_at FROM stats WHERE format IS NOT NULL GROUP BY format',
+      );
+      for (const r of fmtRows) rows.push({ finishedAt: Number(r.finished_at), format: String(r.format), via: null });
+    } else if (needDebrid) {
+      const debRows = await t.all<{ finished_at: number | null }>("SELECT MIN(finished_at) AS finished_at FROM stats WHERE via = 'debrid'");
+      if (debRows[0]?.finished_at != null) rows.push({ finishedAt: Number(debRows[0].finished_at), format: null, via: 'debrid' });
+    }
+
+    const finishes = needNight
+      ? (await t.all<{ finished_at: number }>('SELECT finished_at FROM stats ORDER BY finished_at')).map((r) => Number(r.finished_at))
+      : [];
+
+    const dims = [need4k ? 'format' : '', needDebrid ? 'via' : '', needNight ? 'wkhr' : ''].filter(Boolean);
+    const parts =
+      dims.length > 0
+        ? (
+            await t.all<{ dim: string; key: string; count: number }>(
+              `SELECT dim, key, count FROM stats_monthly_part WHERE dim IN (${dims.map(() => '?').join(',')})`,
+              dims,
+            )
+          ).map((p) => ({ dim: String(p.dim), key: String(p.key), count: Number(p.count) }))
+        : [];
+
+    let nightCount = 0;
+    let maxNightAt = -Infinity;
+    let night50At: number | null = null;
+    if (needNight) {
+      for (const p of parts) {
+        if (p.dim === 'wkhr' && Number(p.key) % 24 <= NIGHT_LAST_HOUR) nightCount += p.count;
+      }
+      if (nightCount >= NIGHT_TARGET) night50At = nowSec;
+      for (const at of finishes) {
+        if (localParts(at * 1000, tz).hour <= NIGHT_LAST_HOUR) {
+          nightCount++;
+          if (night50At === null && nightCount >= NIGHT_TARGET) night50At = at;
+          if (at > maxNightAt) maxNightAt = at;
+        }
+      }
+    }
+
+    const checkStamped = needNight ? new Set([...stamped, 'night50']) : stamped;
+    const hits = checkMilestones({ daily, rows, finishes: [], parts }, checkStamped, nowSec, tz);
+    if (night50At !== null) hits.push({ key: 'night50', at: night50At });
+    for (const h of hits) {
+      await t.run('INSERT OR IGNORE INTO stats_milestones (key, at, seen) VALUES (?, ?, 0)', [h.key, h.at]);
+      stamped.add(h.key);
+    }
+    return { count: hits.length, nextCache: { tz, tzOffset, tzId, stamped, downloaded, finished, nightCount, maxNightAt } };
+  }
+
+  /**
+   * Warm-path milestone check inside `commitPlan`: inspects only newly inserted rows and `plan.days` deltas.
+   * Queries `stats_daily` or `stats` only when a threshold crosses (or when an out-of-order night finish crosses NIGHT_TARGET).
+   * Never mutates `milestoneCache`; returns the updated snapshot for the caller to store only after `db.tx` commits.
+   */
+  async function stampMilestonesWarmIn(
+    t: StatsDb,
+    cache: MilestoneCache,
+    inserted: readonly StatsRecord[],
+    deltaDownloaded: number,
+    deltaFinished: number,
+    nowSec: number,
+    tz?: number,
+  ): Promise<{ count: number; nextCache: MilestoneCache }> {
+    const stamped = new Set(cache.stamped);
+    let downloaded = cache.downloaded + deltaDownloaded;
+    let finished = cache.finished + deltaFinished;
+    let nightCount = cache.nightCount;
+    let maxNightAt = cache.maxNightAt;
+    const tzOffset = cache.tzOffset;
+    const tzId = cache.tzId;
+
+    if (MILESTONE_KEYS.every((k) => stamped.has(k))) {
+      return { count: 0, nextCache: { tz, tzOffset, tzId, stamped, downloaded, finished, nightCount, maxNightAt } };
+    }
+
+    const hits: { key: MilestoneKey; at: number }[] = [];
+    const needDaily =
+      (!stamped.has('gb100') && downloaded >= MILESTONE_BYTES.gb100) ||
+      (!stamped.has('tb1') && downloaded >= MILESTONE_BYTES.tb1) ||
+      (!stamped.has('dl1000') && finished >= MILESTONE_COUNTS.dl1000) ||
+      (!stamped.has('dl5000') && finished >= MILESTONE_COUNTS.dl5000);
+
+    if (needDaily) {
+      const daily = (await t.all<{ day: string; downloaded: number; finished: number }>('SELECT day, downloaded, finished FROM stats_daily ORDER BY day')).map((d) => ({
+        day: String(d.day),
+        downloaded: Number(d.downloaded),
+        finished: Number(d.finished),
+      }));
+      downloaded = 0;
+      finished = 0;
+      for (const d of daily) {
+        downloaded += d.downloaded;
+        finished += d.finished;
+      }
+      const dailyMask = new Set(stamped);
+      dailyMask.add('first4k');
+      dailyMask.add('firstDebrid');
+      dailyMask.add('night50');
+      for (const h of checkMilestones({ daily, rows: [], finishes: [], parts: [] }, dailyMask, nowSec, tz)) hits.push(h);
+    }
+
+    if (!stamped.has('first4k') && inserted.length > 0) {
+      let min4k = Infinity;
+      for (const r of inserted) {
+        if (heightOf(r.format ?? null) >= 2160 && r.finishedAt < min4k) min4k = r.finishedAt;
+      }
+      if (min4k !== Infinity) hits.push({ key: 'first4k', at: min4k });
+    }
+
+    if (!stamped.has('firstDebrid') && inserted.length > 0) {
+      let minDebrid = Infinity;
+      for (const r of inserted) {
+        if (r.via === 'debrid' && r.finishedAt < minDebrid) minDebrid = r.finishedAt;
+      }
+      if (minDebrid !== Infinity) hits.push({ key: 'firstDebrid', at: minDebrid });
+    }
+
+    if (!stamped.has('night50') && inserted.length > 0) {
+      const newNights: number[] = [];
+      for (const r of inserted) {
+        if (localParts(r.finishedAt * 1000, tz).hour <= NIGHT_LAST_HOUR) newNights.push(r.finishedAt);
+      }
+      if (newNights.length > 0) {
+        if (newNights.length > 1) newNights.sort((a, b) => a - b);
+        const prevCount = nightCount;
+        const prevMax = maxNightAt;
+        nightCount = prevCount + newNights.length;
+        const batchMax = newNights[newNights.length - 1];
+        if (batchMax > maxNightAt) maxNightAt = batchMax;
+        if (nightCount >= NIGHT_TARGET) {
+          if (newNights[0] >= prevMax) {
+            hits.push({ key: 'night50', at: newNights[NIGHT_TARGET - prevCount - 1] });
+          } else {
+            // An out-of-order night finish arrived as we crossed the target: fall back to the sorted query once so the timestamp matches checkMilestones exactly.
+            const finishes = (await t.all<{ finished_at: number }>('SELECT finished_at FROM stats ORDER BY finished_at')).map((r) => Number(r.finished_at));
+            const parts = (await t.all<{ dim: string; key: string; count: number }>("SELECT dim, key, count FROM stats_monthly_part WHERE dim = 'wkhr'")).map((p) => ({
+              dim: String(p.dim),
+              key: String(p.key),
+              count: Number(p.count),
+            }));
+            const nightMask = new Set(stamped);
+            for (const k of MILESTONE_KEYS) if (k !== 'night50') nightMask.add(k);
+            for (const h of checkMilestones({ daily: [], rows: [], finishes, parts }, nightMask, nowSec, tz)) hits.push(h);
+          }
+        }
+      }
+    }
+
+    for (const h of hits) {
+      await t.run('INSERT OR IGNORE INTO stats_milestones (key, at, seen) VALUES (?, ?, 0)', [h.key, h.at]);
+      stamped.add(h.key);
+    }
+    return { count: hits.length, nextCache: { tz, tzOffset, tzId, stamped, downloaded, finished, nightCount, maxNightAt } };
   }
 
   /* ---------------------------------------------------------------- rollup */
@@ -219,6 +455,7 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
       if (month >= cutoff && Number(first.n) <= ROW_CAP) break;
       const n = await db.tx((t) => foldMonthIn(t, month, nowMonth, tz));
       if (n === 0) break;
+      milestoneCache = null;
       folded += n;
     }
     // A run that folded nothing still notes the month, so the foreground check fires once a month.
@@ -231,6 +468,7 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
   const addDaily = (day: string, d: DayAdd): Promise<void> =>
     serial(async () => {
       await db.tx((t) => addDailyIn(t, day, d));
+      milestoneCache = null;
       notify();
     });
 
@@ -238,7 +476,10 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
   const recordFinished = (r: StatsRecord, tz?: number): Promise<boolean> =>
     serial(async () => {
       const fresh = await db.tx((t) => insertFinishedIn(t, r, tz));
-      if (fresh) notify();
+      if (fresh) {
+        milestoneCache = null;
+        notify();
+      }
       return fresh;
     });
 
@@ -250,13 +491,40 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
     serial(async () => {
       if (plan.gen !== generation) return false;
       const now = plan.now ?? Date.now();
-      const over = await db.tx(async (t) => {
-        for (const r of plan.finished) await insertFinishedIn(t, r, plan.tz);
-        for (const w of plan.days) await addDailyIn(t, w.day, w.counts);
-        if (plan.finished.length > 0) await stampMilestonesIn(t, Math.floor(now / 1000), plan.tz);
+      const nowSec = Math.floor(now / 1000);
+      const warmCache = milestoneCache && tzMatches(milestoneCache, now, plan.tz) ? milestoneCache : null;
+      const { over, nextCache } = await db.tx(async (t) => {
+        const inserted: StatsRecord[] = [];
+        for (const r of plan.finished) {
+          if (await insertFinishedIn(t, r, plan.tz)) inserted.push(r);
+        }
+        let deltaDownloaded = 0;
+        let deltaFinished = inserted.length;
+        for (const w of plan.days) {
+          await addDailyIn(t, w.day, w.counts);
+          deltaDownloaded += w.counts.downloaded ?? 0;
+          deltaFinished += w.counts.finished ?? 0;
+        }
+        let next: MilestoneCache | null = warmCache;
+        if (plan.finished.length > 0) {
+          const res = warmCache
+            ? await stampMilestonesWarmIn(t, warmCache, inserted, deltaDownloaded, deltaFinished, nowSec, plan.tz)
+            : await stampMilestonesIn(t, nowSec, plan.tz);
+          next = res.nextCache;
+        } else if (warmCache && (deltaDownloaded !== 0 || deltaFinished !== 0)) {
+          next = {
+            ...warmCache,
+            downloaded: warmCache.downloaded + deltaDownloaded,
+            finished: warmCache.finished + deltaFinished,
+          };
+        }
         await writeBaselineIn(t, plan.baseline);
-        return Number((await t.all<{ n: number }>('SELECT COUNT(*) AS n FROM stats'))[0]?.n ?? 0) > ROW_CAP;
+        return {
+          over: Number((await t.all<{ n: number }>('SELECT COUNT(*) AS n FROM stats'))[0]?.n ?? 0) > ROW_CAP,
+          nextCache: next,
+        };
       });
+      milestoneCache = nextCache;
       if (over) await foldCore(now, plan.tz);
       notify();
       return true;
@@ -299,9 +567,10 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
   /** Stamps milestones the data now reaches (after a start or a restore). Returns how many were new. */
   const checkMilestonesNow = (now: number, tz?: number): Promise<number> =>
     serial(async () => {
-      const n = await db.tx((t) => stampMilestonesIn(t, Math.floor(now / 1000), tz));
-      if (n > 0) notify();
-      return n;
+      const { count, nextCache } = await db.tx((t) => stampMilestonesIn(t, Math.floor(now / 1000), tz));
+      milestoneCache = nextCache;
+      if (count > 0) notify();
+      return count;
     });
 
   /** Turns `seen` on for these milestones (Records has drawn them). */
@@ -327,6 +596,7 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
         await t.run("DELETE FROM stats_meta WHERE key <> 'baseline'");
         await writeBaselineIn(t, baseline);
       });
+      milestoneCache = null;
       notify();
     });
 
@@ -412,8 +682,10 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
         }
         return o;
       });
+      milestoneCache = null;
       // The merged data may reach a milestone, and restored rows older than the window fold at once.
-      await db.tx((t) => stampMilestonesIn(t, Math.floor(now / 1000), tz));
+      const { nextCache } = await db.tx((t) => stampMilestonesIn(t, Math.floor(now / 1000), tz));
+      milestoneCache = nextCache;
       await foldCore(now, tz);
       notify();
       return out;

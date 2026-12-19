@@ -680,6 +680,17 @@ async fn the_same_unproven_link_on_a_wait_you_paused_starts_over_paused() {
     wait_state(&d, "finished").await;
     assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), flaky_body(FILE_LEN));
     let _ = std::fs::remove_dir_all(&dir);
+
+    // With no mark, the same link added again with Add to queue (`paused`) starts over paused by you too: never a start.
+    let (dir, port, st, d, id, _held) = unproven_whole_case("unproven-same-link-queued").await;
+    st.page.store(PAGE_NONE, SeqCst);
+    st.dead.store(false, SeqCst);
+    assert!(!d.inner.lock().records[&id].resume_paused);
+    d.refresh_url(&id, &format!("http://127.0.0.1:{port}/a.bin"), r#"{"paused":true}"#).await.unwrap();
+    assert_eq!(d.state_of(&id), Some(State::Paused(PauseReason::User)));
+    let r = d.inner.lock().records[&id].clone();
+    assert!(r.held == 0 && !r.unproven_whole);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
