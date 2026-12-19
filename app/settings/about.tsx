@@ -6,7 +6,7 @@ import { maglevEngine } from 'maglev-engine';
 import { ThemeColors, spacing, touch, type } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
 import { Button, Dialog, ListRow, PressableScale } from '../../components/ui';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
 import { Wordmark } from '../../components/settings/Wordmark';
 import { MaglevMark } from '../../components/brand/MaglevMark';
@@ -49,7 +49,7 @@ export default function AboutSettings() {
 
   const openUpdates = () => router.push('/settings/updates');
 
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const [logWarning, setLogWarning] = useState(false);
   const [sharing, setSharing] = useState(false);
   const shareLog = async () => {

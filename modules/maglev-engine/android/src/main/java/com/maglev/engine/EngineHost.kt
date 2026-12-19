@@ -584,6 +584,15 @@ object EngineHost {
         if (initialized) mapOf("ok" to true) else startEngine("")
     }
 
+    /** [ensureStarted] for background work queued at [epoch] (the value of [shutdownEpoch]): a Shut down since then wins. */
+    private fun ensureStartedSince(epoch: Long): Map<String, Any?> = synchronized(lifecycleLock) {
+        when {
+            initialized -> mapOf("ok" to true)
+            shutdownEpoch.get() != epoch -> Json.failure("ENGINE_UNAVAILABLE", "Maglev was shut down")
+            else -> startEngine("")
+        }
+    }
+
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun setWanted(c: Context, wanted: Boolean) {
@@ -778,7 +787,9 @@ object EngineHost {
             if (userStop) {
                 com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: pausing every download so they stay stopped on reopen")
                 // Rust resumes what was running when the engine starts again, so the stop has to leave them paused.
-                if (initialized) pauseAll()
+                // After a process death the notification's tap arrives with no engine: start it just to pause, or the
+                // persisted running set would come back on the next open.
+                if (engineReadyForAction("stop")) pauseAll()
                 c?.let { AutoRetry.cancelAll(it) }
             }
             shutdownEngine()
@@ -1978,7 +1989,8 @@ object EngineHost {
                     }
                 }
             }
-            if (staged != null) freeStagedAsync(id, staged.first, staged.second)
+            // The free needs the copy record, so it is read before the record is cleared.
+            if (staged != null && c != null) freeStagedAsync(c, staged.first, staged.second, StorageManager.copyNames(c, id))
             ctx?.let { StorageManager.clearCopied(it, id) }
             if (copying.contains(id)) cancelledCopies.add(id)
             copyFailedAt.remove(id)
@@ -2002,11 +2014,10 @@ object EngineHost {
     }
 
     /** Frees the staged files whose copy in the user's folder matches by size. Runs off the control thread. */
-    private fun freeStagedAsync(id: String, folder: String, rels: List<String>) {
-        val c = ctx ?: return
+    private fun freeStagedAsync(c: Context, folder: String, rels: List<String>, copyName: (String) -> String?) {
         ioScope.launch {
             try {
-                val freed = StorageManager.freeStagedFiles(c, folder, rels, id)
+                val freed = StorageManager.freeStagedFiles(c, folder, rels, copyName)
                 if (freed > 0) Log.i(TAG, "freed $freed bytes of staged files")
             } catch (t: Throwable) {
                 Log.w(TAG, "could not free staged files", t)
@@ -2036,7 +2047,7 @@ object EngineHost {
                     val detail = call { NativeCore.nativeGetDetail(id) }
                     if (!isOk(detail)) { seedLimitFreed.remove(id); return@launch }
                     val rels = Json.list(detail["files"]).mapNotNull { it["path"] as? String }
-                    freed = StorageManager.freeStagedFiles(c, folder, rels, id)
+                    freed = StorageManager.freeStagedFiles(c, folder, rels, StorageManager.copyNames(c, id))
                 } catch (e: Throwable) {
                     Log.w(TAG, "could not free staged files at the seed limit", e)
                 } finally {
@@ -2904,10 +2915,17 @@ object EngineHost {
      * the normal add path. A duplicate counts as done. Network and disk failures stay queued for the next drain.
      */
     fun drainFeedAdds() {
+        val epoch = shutdownEpoch.get()
         scope.launch {
             val c = ctx ?: return@launch
+            // A feed check that ran after Stop Maglev must not start the engine again: the matches stay queued until the
+            // user opens the app or starts something.
+            if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) {
+                stopService()
+                return@launch
+            }
             if (!initialized) {
-                val res = startEngine("")
+                val res = ensureStartedSince(epoch)
                 if (!isOk(res)) {
                     Log.w(TAG, "feed drain: engine did not start: ${res["code"]}")
                     stopService()
@@ -3351,26 +3369,32 @@ object EngineHost {
      * Returns true when a retry was started, false when there was nothing to retry, and null when a rule blocks
      * transfers right now (the worker tries again later).
      */
-    suspend fun autoRetryDownload(id: String): Boolean? = kotlinx.coroutines.withContext(control) {
-        val c = ctx ?: return@withContext false
-        if (!AutoRetry.enabled(c)) return@withContext false
+    suspend fun autoRetryDownload(id: String): Boolean? {
+        // Read before waiting for the control thread: a Shut down that runs first must keep the engine stopped.
+        val epoch = shutdownEpoch.get()
+        return kotlinx.coroutines.withContext(control) { retryOnControl(id, epoch) }
+    }
+
+    private fun retryOnControl(id: String, epoch: Long): Boolean? {
+        val c = ctx ?: return false
+        if (!AutoRetry.enabled(c)) return false
         if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) {
-            return@withContext false
+            return false
         }
-        if (!initialized && !isOk(startEngine(""))) return@withContext null
+        if (!initialized && !isOk(ensureStartedSince(epoch))) return null
         val list = call { NativeCore.nativeListTorrents() }
-        if (!isOk(list)) return@withContext null
+        if (!isOk(list)) return null
         val d = Json.list(list["downloads"]).firstOrNull { it["id"] == id }
         if (d == null) {
             AutoRetry.forget(c, id)
-            return@withContext false
+            return false
         }
-        if (!AutoRetry.retryable(d)) return@withContext false
-        if (governanceBlocked()) return@withContext null
+        if (!AutoRetry.retryable(d)) return false
+        if (governanceBlocked()) return null
         AutoRetry.countRound(c, id)
         val res = call { NativeCore.nativeRetryDownload(id) }
         pollNow()
-        isOk(res)
+        return isOk(res)
     }
     fun removeDownload(id: String, deleteFiles: Boolean): Map<String, Any?> = removeDownload(id, deleteFiles, onlyUnfinished = false)
 
@@ -4132,11 +4156,12 @@ object EngineHost {
 
     /** Clears every no_peers tag so the 10 minute resolve window starts again. Starts the engine if needed. */
     fun resolveRetry() {
+        val epoch = shutdownEpoch.get()
         scope.launch {
             val c = ctx ?: return@launch
             // A worker started the service for this: when there is nothing to do the service must not stay up on its own.
             if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) { stopService(); return@launch }
-            if (!initialized && !isOk(startEngine(""))) { stopService(); return@launch }
+            if (!initialized && !isOk(ensureStartedSince(epoch))) { stopService(); return@launch }
             val list = call { NativeCore.nativeListTorrents() }
             for (t in Json.list(list["torrents"])) {
                 if (t["health"] == "no_peers") (t["id"] as? String)?.let { setHealth(it, "") }

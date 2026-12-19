@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, PanResponder, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, touch } from '../../constants/theme';
 import { aboutExtrasCopy } from '../../constants/aboutCopy';
 import { animateTo, useReduceMotion } from '../motion';
+import { PressableScale } from '../ui';
 import { StarTicket } from './StarTicket';
 import { SupportTicket } from './SupportTicket';
 
@@ -119,8 +120,9 @@ export function AboutCarousel({ onSupport }: { onSupport: () => void }) {
       </View>
       <View style={s.controls}>
         {Array.from({ length: COUNT }, (_, i) => (
-          <Pressable
+          <PressableScale
             key={i}
+            feedback="sink"
             style={[s.hit, i === 0 ? s.hitFirst : s.hitLast]}
             onPress={() => goTo(i)}
             accessibilityRole="button"
@@ -128,7 +130,7 @@ export function AboutCarousel({ onSupport }: { onSupport: () => void }) {
             accessibilityState={{ selected: i === index }}
           >
             <View style={[s.square, i === index && s.squareOn]} />
-          </Pressable>
+          </PressableScale>
         ))}
       </View>
     </View>

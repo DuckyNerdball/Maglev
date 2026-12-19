@@ -36,6 +36,7 @@ export function StateBadge({ state, pausedBy, moveProgress, resumesAt, resolving
 const makeStyles = (_c: ThemeColors) =>
   StyleSheet.create({
     badge: {
+      flexShrink: 1,
       alignSelf: 'flex-start',
       paddingHorizontal: spacing.sm,
       paddingVertical: 2,

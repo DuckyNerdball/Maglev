@@ -163,7 +163,7 @@ const makeStyles = (c: ThemeColors) =>
     list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: radius.lg, paddingRight: spacing.sm },
     rowOn: { borderColor: c.accent },
-    rowText: { flex: 1, gap: 2 },
+    rowText: { flex: 1, gap: spacing.xs },
     name: { ...type.mono, fontSize: type.size.md, color: c.text },
     size: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     bar: { padding: spacing.lg, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },

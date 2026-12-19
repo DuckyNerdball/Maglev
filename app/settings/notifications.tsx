@@ -3,7 +3,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { maglevEngine, type DownloadNoticeMode } from 'maglev-engine';
 import { spacing } from '../../constants/theme';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { useSettings } from '../../context/SettingsContext';
 import { ListRow, SegmentedControl, Toggle } from '../../components/ui';
 import { Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
@@ -21,7 +21,8 @@ const CHOICES: readonly { value: DownloadNoticeMode; label: string }[] = [
 ];
 
 export default function NotificationSettings() {
-  const { permissionStatus, openLiveUpdateSettings } = useMaglevEngine();
+  const { permissionStatus } = useEngineState();
+  const { openLiveUpdateSettings } = useEngineActions();
   const showLiveUpdates = Platform.OS === 'android' && Number(Platform.Version) >= LIVE_UPDATES_API;
   const liveUpdatesOn = permissionStatus?.liveUpdates === 'granted';
   const { settings, updateSettings } = useSettings();

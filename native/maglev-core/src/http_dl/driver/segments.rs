@@ -486,7 +486,7 @@ impl Downloads {
         typed_host: &str,
         may_refresh: bool,
     ) -> PartsEnd {
-        let Some((folder, name, total, validator, url, limit, has_direct)) = self.update(id, |r, l| {
+        let Some((folder, name, total, validator, url, limit, has_direct, origin)) = self.update(id, |r, l| {
             (
                 PathBuf::from(&r.folder),
                 r.name.clone(),
@@ -495,6 +495,7 @@ impl Downloads {
                 sidecar_url(r),
                 r.down_limit_bps,
                 l.direct.is_some(),
+                sidecar_origin(r),
             )
         }) else {
             return PartsEnd::Stop;
@@ -553,7 +554,7 @@ impl Downloads {
             }
         };
         let side_path = sidecar_path(&folder, &name);
-        let mut side = Sidecar::new(&url, &name, Some(total), validator);
+        let mut side = Sidecar::new(&url, &name, Some(total), validator).with_origin(origin);
         let mobile_bytes = self
             .update(id, |_, live| {
                 live.mobile_bytes.store(0, Ordering::Relaxed);
@@ -2281,6 +2282,7 @@ mod tests {
         assert!(most_mobile >= 1, "the snapshot never showed a mobile part");
         assert!(stats.wifi_max.load(Ordering::SeqCst) <= 2, "Wi-Fi went past its two connections");
         assert!(snap["bytes_mobile"].as_u64().unwrap_or(0) > 0, "{snap}");
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), snap["bytes_mobile"].as_u64(), "{snap}");
         assert_eq!(snap["bytes_wifi"].as_u64().unwrap_or(0) + snap["bytes_mobile"].as_u64().unwrap_or(0), BIG as u64);
         assert_eq!(snap["boost_off"], false);
         assert!(d.inner.lock().records.values().all(|r| !r.boost_off && !r.split_off));
@@ -2341,6 +2343,7 @@ mod tests {
         assert_eq!(mobile_requests(&stats), 0);
         assert_eq!(used_bytes(), 0);
         assert_eq!(snap["bytes_mobile"].as_u64(), Some(0));
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), Some(0));
         assert_eq!(snap["segments_mobile"].as_u64(), Some(0));
         boost_reset();
         let _ = std::fs::remove_dir_all(&dir);

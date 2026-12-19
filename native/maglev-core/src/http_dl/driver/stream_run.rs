@@ -1710,6 +1710,7 @@ mod tests {
         assert!(crate::boost::status_json()["used_bytes"].as_u64().unwrap_or(0) > 0);
         assert!(most_mobile >= 1, "the snapshot never showed a mobile segment");
         assert!(snap["bytes_mobile"].as_u64().unwrap_or(0) > 0, "{snap}");
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), snap["bytes_mobile"].as_u64(), "{snap}");
         assert_eq!(snap["boost_off"], false);
         boost_reset();
         let _ = std::fs::remove_dir_all(&d);
@@ -1747,6 +1748,7 @@ mod tests {
         assert_eq!(std::fs::read(d.join(snap["name"].as_str().unwrap())).unwrap(), whole_stream());
         assert!(stats.nets.lock().iter().all(|(_, mobile)| !*mobile));
         assert_eq!(snap["bytes_mobile"].as_u64(), Some(0));
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), Some(0));
         assert_eq!(snap["segments_mobile"].as_u64(), Some(0));
         boost_reset();
         let _ = std::fs::remove_dir_all(&d);

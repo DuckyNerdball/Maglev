@@ -6,14 +6,14 @@ import { browserSettingsCopy, hubSummaries } from '../../constants/browserSettin
 import { ListRow } from '../../components/ui';
 import { Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
 import { useBrowserPrefs } from '../../utils/prefs/browser';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { useBookmarks } from '../../utils/browser/bookmarks';
 import { exportBookmarksToFile, importBookmarksFromFile } from '../../utils/browser/bookmarkTransfer';
 
 /** Settings › Browser: grouped rows, each opening its own screen (app/settings/browser-*.tsx). */
 export default function BrowserSettings() {
   const router = useRouter();
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const hasBookmarks = useBookmarks().length > 0;
   const [prefs] = useBrowserPrefs();
   const summary = useMemo(() => hubSummaries(prefs), [prefs]);
