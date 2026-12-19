@@ -1114,4 +1114,57 @@ class VideoSitesTest {
         assertEquals(listOf("good-job"), loaded.map { it.getString("id") })
         assertEquals(setOf("corrupt.json", "empty.json", "wrong-stem.json"), reported.toSet())
     }
+
+    @Test fun aFailedAddIsOnDiskBeforeTheNextWrite() {
+        val dir = workDir()
+        val store = WorkStore(syncFd = { })
+        val addLock = Any()
+        val cp = SyncCheckpoint(clockMs = { 0L })
+        store.save(dir, makeQueue("queue-fail", batch = true, entryCount = 2, kind = "file"), sync = true)
+        assertTrue(PlaylistQueue.claimWithStore(store, dir, addLock, cp, "queue-fail", "e0", there = null))
+        PlaylistQueue.commitWithStore(
+            store = store, dir = dir, lock = addLock, cp = cp, qid = "queue-fail", eid = "e0",
+            isHeld = { false }, add = { mapOf("ok" to false, "code" to "HTTP_ERROR") },
+        )
+        // Killed right after: the entry must not come back at `adding` and run again.
+        store.reset()
+        val e0 = store.load(dir, "queue-fail")!!.getJSONArray("entries").getJSONObject(0)
+        assertEquals("failed", e0.getString("result"))
+        assertEquals("HTTP_ERROR", e0.getString("code"))
+    }
+
+    @Test fun aPlaylistDuplicateIsOnDiskSoARestartNeverTakesItAsOurs() {
+        val dir = workDir()
+        val store = WorkStore(syncFd = { })
+        val addLock = Any()
+        val cp = SyncCheckpoint(clockMs = { 0L })
+        store.save(dir, makeQueue("queue-dup", batch = false, entryCount = 2, kind = "video"), sync = true)
+        assertTrue(PlaylistQueue.claimWithStore(store, dir, addLock, cp, "queue-dup", "e0", there = null))
+        PlaylistQueue.commitWithStore(
+            store = store, dir = dir, lock = addLock, cp = cp, qid = "queue-dup", eid = "e0",
+            isHeld = { false }, add = { mapOf("ok" to false, "code" to "DUPLICATE") },
+        )
+        store.reset()
+        val e0 = store.load(dir, "queue-dup")!!.getJSONArray("entries").getJSONObject(0)
+        assertEquals("duplicate", e0.getString("result"))
+    }
+
+    @Test fun anEmptyQueueFileAfterAPowerCutLoadsTheLastSyncedCopy() {
+        val dir = workDir()
+        val store = WorkStore(syncFd = { })
+        val q = makeQueue("queue-bak", batch = true, entryCount = 2, kind = "file")
+        store.save(dir, q, sync = true)
+        q.getJSONArray("entries").getJSONObject(0).put("result", "adding")
+        store.save(dir, q, sync = false)
+        // A power cut after the unsynced rename can leave the file empty.
+        File(dir, "queue-bak.json").writeBytes(ByteArray(0))
+        store.reset()
+        val loaded = store.load(dir, "queue-bak")!!
+        assertEquals("waiting", loaded.getJSONArray("entries").getJSONObject(0).getString("result"))
+        // A forgotten item takes its copy with it, so it never comes back.
+        store.delete(dir, "queue-bak")
+        assertFalse(File(dir, "queue-bak.json.bak").exists())
+        store.reset()
+        assertNull(store.load(dir, "queue-bak"))
+    }
 }

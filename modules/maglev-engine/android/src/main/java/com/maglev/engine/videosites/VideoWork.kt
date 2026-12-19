@@ -11,9 +11,10 @@ import com.maglev.engine.service.DownloadNoticeModel
 
 /**
  * Video work that outlives a screen, kept on disk: the playlist queues ([PlaylistQueue]) and the Quick card's background
- * jobs ([VideoJobs]). One JSON file per item in `files/video-work/`, written to a temporary name, synced at lifecycle
- * boundaries and checkpoints, then renamed, so Android closing Maglev mid-write leaves the old file or the new one,
- * never half of one. The foreground service runs while any item still has work ([busy]), and restarts it after
+ * jobs ([VideoJobs]). One JSON file per item in `files/video-work/`, written to a temporary name and renamed, so Android
+ * closing Maglev mid-write leaves the old file or the new one, never half of one. Only lifecycle boundaries and
+ * checkpoints are synced to the disk; each synced write also leaves `<id>.json.bak`, the copy read when a power cut
+ * left `<id>.json` empty or broken. The foreground service runs while any item still has work ([busy]), and restarts it after
  * Android closed Maglev.
  *
  * Lock ordering (outer -> inner): `PlaylistQueue.retryLock` -> [lock] (`addLock`) -> `WorkStore.initLock` -> [stateLock].
@@ -43,17 +44,18 @@ object VideoWork {
     /** Returns the `video-work` directory, creating it if missing (write/sweep paths only). */
     private fun dir(c: Context): File = dirOf(c).also { it.mkdirs() }
 
-    /** Engine start: a kill mid-save leaves `<id>.json.tmp`; delete those a day old. */
+    /** Engine start: a kill mid-save leaves `<id>.json.tmp` (or `<id>.json.bak.tmp`); delete those a day old. */
     fun sweepTmp(c: Context) {
-        com.maglev.engine.util.StaleTmp.sweep(dir(c), listOf(".json.tmp"))
+        com.maglev.engine.util.StaleTmp.sweep(dir(c), listOf(".json.tmp", ".json.bak.tmp"))
     }
 
     fun newId(prefix: String): String = "$prefix-${System.currentTimeMillis().toString(36)}-${(Math.random() * 1e6).toLong().toString(36)}"
 
     /**
      * Writes [item] under its `id` via atomic `tmp -> rename`, updating the in-memory cache after the rename succeeds.
-     * With `sync = false`, the rename still survives an app process kill (`SIGKILL`) via the OS page cache;
-     * `sync = true` checkpoints (lifecycle boundaries and periodic checkpoints) call `fd.sync()` to bound power-loss rollback.
+     * With `sync = false` the write survives Android killing Maglev but not a power cut, which can leave the older file or
+     * an empty one. `sync = true` (lifecycle boundaries and checkpoints) syncs it and refreshes `<id>.json.bak`, which
+     * is read instead of an empty or broken `<id>.json`: a power cut loses at most what came after the last synced write.
      */
     fun save(c: Context, item: JSONObject, sync: Boolean = true) = store.save(dirOf(c), item, sync)
 
@@ -226,6 +228,8 @@ internal class WorkStore(
     val stateLock: Any = Any(),
     private val syncFd: (FileOutputStream) -> Unit = { it.fd.sync() },
     private val onUnreadable: ((String, Throwable) -> Unit)? = null,
+    /** Syncs the `.bak` copy; separate so tests can count the main file's syncs alone. */
+    private val syncBakFd: (FileOutputStream) -> Unit = { it.fd.sync() },
 ) {
     private val initLock = Any()
     private val cache = LinkedHashMap<String, JSONObject>()
@@ -253,25 +257,23 @@ internal class WorkStore(
                 val files = d.listFiles() ?: emptyArray()
                 for (f in files) {
                     if (!f.isFile || !f.name.endsWith(".json")) continue
-                    try {
-                        val raw = f.readBytes()
+                    val stem = f.name.removeSuffix(".json")
+                    fun read(file: File): JSONObject? = try {
+                        val raw = file.readBytes()
                         filesRead++
                         bytesRead += raw.size
-                        if (raw.isEmpty()) {
-                            onUnreadable?.invoke(f.name, IOException("empty file"))
-                            continue
-                        }
+                        if (raw.isEmpty()) throw IOException("empty file")
                         val obj = JSONObject(String(raw, Charsets.UTF_8))
                         val id = obj.optString("id")
-                        val stem = f.name.removeSuffix(".json")
-                        if (!VideoWork.safeId(id) || id != stem) {
-                            onUnreadable?.invoke(f.name, IllegalArgumentException("id mismatch"))
-                            continue
-                        }
-                        loaded[id] = obj
+                        if (!VideoWork.safeId(id) || id != stem) throw IllegalArgumentException("id mismatch")
+                        obj
                     } catch (t: Throwable) {
-                        onUnreadable?.invoke(f.name, t)
+                        onUnreadable?.invoke(file.name, t)
+                        null
                     }
+                    // A power cut after an unsynced write can leave the file empty or cut: the last synced copy is used.
+                    val obj = read(f) ?: File(d, "$stem.json.bak").takeIf { it.isFile }?.let { read(it) } ?: continue
+                    loaded[stem] = obj
                 }
             }
             onDiskRead?.invoke(filesRead, bytesRead)
@@ -308,9 +310,9 @@ internal class WorkStore(
     }
 
     /**
-     * Writes [item] via atomic `tmp -> rename`, then updates the cache under [stateLock].
-     * With `sync = false`, the rename survives an app process kill (`SIGKILL`) via the OS page cache;
-     * `sync = true` calls `fd.sync()` to bound power-loss rollback.
+     * Writes [item] via atomic `tmp -> rename`, then updates the cache under [stateLock]. With `sync = false` the write
+     * survives a process kill but not a power cut; `sync = true` syncs it and refreshes the `.bak` copy [ensureLoaded]
+     * falls back to.
      */
     fun save(d: File, item: JSONObject, sync: Boolean = true) {
         val id = item.getString("id")
@@ -332,6 +334,7 @@ internal class WorkStore(
             tmp.delete()
             throw IOException("Couldn't save $id")
         }
+        if (sync) writeBak(d, id, bytes)
         onWrite?.invoke(id, bytes.size, sync)
         synchronized(stateLock) {
             switchDirIfNeededLocked(dirPath)
@@ -339,6 +342,21 @@ internal class WorkStore(
             deletedDuringLoad.remove(id)
             busyCache = null
             readingCache = null
+        }
+    }
+
+    /** The synced copy read when `<id>.json` is empty or broken. Best effort: the main file is already saved. */
+    private fun writeBak(d: File, id: String, bytes: ByteArray) {
+        val tmp = File(d, "$id.json.bak.tmp")
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                syncBakFd(out)
+            }
+            if (!tmp.renameTo(File(d, "$id.json.bak"))) tmp.delete()
+        } catch (t: Throwable) {
+            tmp.delete()
+            onUnreadable?.invoke("$id.json.bak", t)
         }
     }
 
@@ -379,6 +397,8 @@ internal class WorkStore(
     fun delete(d: File, id: String) {
         if (!VideoWork.safeId(id)) return
         val dirPath = d.absolutePath
+        // The copy first: a kill in between leaves the item as it was, never a lone `.bak` standing for a deleted one.
+        File(d, "$id.json.bak").delete()
         File(d, "$id.json").delete()
         synchronized(stateLock) {
             switchDirIfNeededLocked(dirPath)

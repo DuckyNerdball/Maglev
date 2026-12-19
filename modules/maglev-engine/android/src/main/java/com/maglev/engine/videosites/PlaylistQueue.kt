@@ -1044,11 +1044,11 @@ object PlaylistQueue {
     }
 
     /**
-     * Persists the outcome of an add in [fresh]: normal `added` and non-batch `duplicate` results stay in memory
-     * (coalesced onto the next entry's `adding` write or lifecycle sync to keep disk writes low; a `SIGKILL` in that
-     * narrow window leaves the entry at `adding`, so restart recovery looks it up in Transfers before re-adding).
-     * Preexisting batch duplicates and failure/timeout results are written immediately (`sync = false` unless a
-     * checkpoint is due) so a kill cannot mistake a duplicate for our add or endlessly re-run a failing entry.
+     * Persists the outcome of an add in [fresh]: an `added` result stays in memory (it rides on the next entry's
+     * `adding` write or a lifecycle sync; a kill in between leaves the entry at `adding`, and the restart finds the add in
+     * Transfers). A `duplicate`, batch or playlist, and a failure or timeout are written at once (`sync = false` unless a
+     * checkpoint is due): left at `adding`, a duplicate would be found in Transfers after a kill and taken as the queue's
+     * own add, so Undo or cancelling the post job would remove the user's download, and a failure would run again.
      */
     private fun persistCommitResult(
         store: WorkStore,
@@ -1056,15 +1056,9 @@ object PlaylistQueue {
         cp: SyncCheckpoint,
         fresh: JSONObject,
         x: JSONObject,
-        batch: Boolean,
         full: Boolean,
     ) {
-        val result = x.optString("result")
-        val persistNow = !full && (
-            (batch && result == "duplicate") ||
-                result == "failed" ||
-                result == "timeout"
-            )
+        val persistNow = !full && x.optString("result") in setOf("duplicate", "failed", "timeout")
         if (persistNow) {
             val sync = cp.shouldSync()
             store.save(dir, fresh, sync = sync)
@@ -1127,7 +1121,7 @@ object PlaylistQueue {
         val x = entries(fresh).firstOrNull { it.optString("id") == eid } ?: return@synchronized null
         val batch = fresh.optBoolean("batch")
         val full = settle(x, res, batch, BatchRules.mark(qid, eid), recovering, knownId, isTorrent = isTorrent, snap = snap)
-        persistCommitResult(store, dir, cp, fresh, x, batch, full)
+        persistCommitResult(store, dir, cp, fresh, x, full)
         full
     }
 
