@@ -78,7 +78,9 @@ export function listStoppedLine(q: VideoQueue): string | null {
       ? q.listStoppedSite
         ? signInCopy.listStoppedNotSignedIn(q.listStoppedSite)
         : null
-      : (signInCopy.listStoppedReasons as Record<string, string | undefined>)[by] ?? null;
+      : by === 'SITE_RATE_LIMITED'
+        ? signInCopy.listStoppedRateLimited(q.listStoppedSite)
+        : (signInCopy.listStoppedReasons as Record<string, string | undefined>)[by] ?? null;
   return reason ? signInCopy.queueListStoppedLine(reason) : signInCopy.queueListStopped;
 }
 

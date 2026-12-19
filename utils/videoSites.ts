@@ -472,6 +472,10 @@ export function videoSiteErrorMessage(code: string | undefined, details?: VideoS
       return details?.source === 'file'
         ? `The cookies file you imported has nothing for ${site ?? 'this site'}.`
         : `${site ?? 'This site'} only shows this ${post ? 'post' : 'video'} to people who are signed in.`;
+    case 'SITE_RATE_LIMITED':
+      return site && site !== 'youtube.com'
+        ? `${site} is limiting your account or connection for now. Try again later.`
+        : VIDEO_SITE_MESSAGES.SITE_RATE_LIMITED;
     default: {
       const text = VIDEO_SITE_MESSAGES[known] ?? VIDEO_SITE_MESSAGES.SITE_FAILED;
       // Only the general failure names the kind of page; every other message already says what is wrong.

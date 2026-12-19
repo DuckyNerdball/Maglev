@@ -52,7 +52,10 @@ object SignInSites {
         "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
 
     /** Extra URLs read for cookies, beside the site's own pages. */
-    private val EXTRA_URLS: Map<String, List<String>> = mapOf(YOUTUBE to listOf("https://music.youtube.com/"))
+    private val EXTRA_URLS: Map<String, List<String>> = mapOf(
+        YOUTUBE to listOf("https://music.youtube.com/"),
+        INSTAGRAM to listOf("https://i.instagram.com/"),
+    )
 
     /** Cookie names the cap never drops. */
     private val AUTH_COOKIES: Map<String, Set<String>> = mapOf(
@@ -60,7 +63,7 @@ object SignInSites {
             "LOGIN_INFO", "SID", "HSID", "SSID", "APISID", "SAPISID",
             "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PAPISID", "__Secure-3PAPISID",
         ),
-        INSTAGRAM to setOf("sessionid"),
+        INSTAGRAM to setOf("sessionid", "ds_user_id"),
     )
 
     /**
