@@ -284,7 +284,7 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     /fun holdVideoWork\(c: Context\) \{\s*synchronized\(com\.maglev\.engine\.videosites\.VideoWork\.lock\)/.test(host) &&
     /if \(!stopping\.get\(\)\) return false/.test(fnBody(host, 'fun videoAddHeld(')) &&
     /internal val addLock: Any get\(\) = VideoWork\.lock/.test(queueSrc) &&
-    /lock = addLock,[\s\S]{0,200}isHeld = \{ EngineHost\.videoAddHeld\(c, it\) \}/.test(fnBody(queueSrc, 'private fun commit(')) &&
+    /lock = addLock,[\s\S]{0,400}isHeld = \{ EngineHost\.videoAddHeld\(c, it\) \}/.test(fnBody(queueSrc, 'private fun commit(')) &&
     /if \(isHeld\(qid\)\) return@synchronized null\s*val res = add\(fresh\)/.test(fnBody(queueSrc, 'internal fun commitWithStore(')) &&
     /if \(EngineHost\.videoAddHeld\(c, qid\)\) return/.test(fnBody(queueSrc, 'private fun addPhoto(')) &&
     /if \(EngineHost\.videoAddHeld\(c, id\)\) return false[\s\S]*?AudioAdd\.add/.test(fnBody(jobsSrc, 'private fun add(c: Context, id: String)')) &&

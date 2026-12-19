@@ -522,14 +522,16 @@ object PlaylistQueue {
 
     /**
      * Applies [change] to entry [eid] of queue [qid] on disk (unsynced `tmp -> rename`), only while the queue is in one
-     * of [states]. Used when a recovering `.torrent` entry changes hash and leaves `adding`.
+     * of [states]. Used when a recovering `.torrent` entry changes hash and leaves `adding`, and when persisting
+     * failure/timeout results so a process kill cannot re-run failing entries indefinitely.
      */
-    private fun update(c: Context, qid: String, eid: String, states: Set<String> = RUNNING, change: (JSONObject, JSONObject) -> Unit): Boolean = synchronized(addLock) {
+    private fun update(c: Context, qid: String, eid: String, states: Set<String> = RUNNING, settled: Boolean = false, change: (JSONObject, JSONObject) -> Unit): Boolean = synchronized(addLock) {
         val q = VideoWork.load(c, qid) ?: return false
         if (q.optString("state") !in states) return false
         val e = entries(q).firstOrNull { it.optString("id") == eid } ?: return false
         change(q, e)
         VideoWork.save(c, q, sync = false)
+        if (settled) checkpoint.noteEntrySettled()
         true
     }
 
@@ -889,21 +891,21 @@ object PlaylistQueue {
                 waitForNetwork(c, qid)
                 continue
             }
+            val iterSnap = snapshot()
+            if (diskFull(iterSnap)) { storageFull(c, qid); continue }
             val total = list.size
             val number = if (batch) list.count { it.optString("result") in FINAL } + 1 else at + 1
             // Under the lock Stop takes, and only while the queue runs, so progress never covers the result notice.
             synchronized(addLock) {
                 if (VideoWork.load(c, qid)?.optString("state") == "running") VideoNotices.queueProgress(c, qid, number, total)
             }
-            val iterSnap = snapshot()
-            if (diskFull(iterSnap)) { storageFull(c, qid); continue }
             try {
                 runEntry(c, q, e, iterSnap)
             } catch (t: Throwable) {
                 // One entry going wrong in an unexpected way still gets a result, so the queue moves on and finishes.
                 Log.w(TAG, "entry failed: ${t.javaClass.simpleName}")
                 val eid = e.optString("id")
-                updateMemory(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", VideoSites.FAILED) }
+                update(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", VideoSites.FAILED) }
             }
         }
     }
@@ -1029,6 +1031,7 @@ object PlaylistQueue {
      * a download, so it is never found here and stays ours. Uses [snap] when provided to avoid an extra engine poll.
      */
     internal fun refreshedOther(res: Map<String, Any?>, mark: String, snap: Map<String, Any?>? = null): Boolean {
+        if (res["refreshed"] == true) return true
         val id = res["id"] as? String ?: return false
         val list = if (snap != null) Json.list(snap["downloads"]) else downloads()
         val d = list.firstOrNull { it["id"] == id } ?: return false
@@ -1041,9 +1044,11 @@ object PlaylistQueue {
     }
 
     /**
-     * Persists the outcome of an add in [fresh]: normal results stay in memory until the next entry's `adding` write or
-     * lifecycle sync; preexisting batch duplicates are written immediately (unsynced unless a checkpoint is due) so a
-     * process kill cannot mistake an `adding` entry for our own add.
+     * Persists the outcome of an add in [fresh]: normal `added` and non-batch `duplicate` results stay in memory
+     * (coalesced onto the next entry's `adding` write or lifecycle sync to keep disk writes low; a `SIGKILL` in that
+     * narrow window leaves the entry at `adding`, so restart recovery looks it up in Transfers before re-adding).
+     * Preexisting batch duplicates and failure/timeout results are written immediately (`sync = false` unless a
+     * checkpoint is due) so a kill cannot mistake a duplicate for our add or endlessly re-run a failing entry.
      */
     private fun persistCommitResult(
         store: WorkStore,
@@ -1054,7 +1059,13 @@ object PlaylistQueue {
         batch: Boolean,
         full: Boolean,
     ) {
-        if (!full && batch && x.optString("result") == "duplicate") {
+        val result = x.optString("result")
+        val persistNow = !full && (
+            (batch && result == "duplicate") ||
+                result == "failed" ||
+                result == "timeout"
+            )
+        if (persistNow) {
             val sync = cp.shouldSync()
             store.save(dir, fresh, sync = sync)
             if (sync) cp.markSynced() else cp.noteEntrySettled()
@@ -1165,7 +1176,7 @@ object PlaylistQueue {
                 val meta = fetchFailure ?: EngineHost.resolveMetadata(local, METADATA_MS)
                 val fetched = (meta["info_hash"] as? String)?.lowercase()
                 if (fetched == null) {
-                    updateMemory(c, qid, eid, settled = true) { _, y -> y.put("result", BatchRules.resultFor(meta["code"] as? String)).put("code", BatchRules.failureCode(meta["code"] as? String)) }
+                    update(c, qid, eid, settled = true) { _, y -> y.put("result", BatchRules.resultFor(meta["code"] as? String)).put("code", BatchRules.failureCode(meta["code"] as? String)) }
                     return
                 }
                 // Another file than the one the cut-off add saved: it is a new add, checked for ownership like any other. The new hash
@@ -1179,7 +1190,10 @@ object PlaylistQueue {
                 }
                 hash = fetched
             }
-            addTorrentEntry(c, q, qid, eid, source, hash ?: return, recovering, iterSnap, pendingHash)
+            // A .torrent was fetched and read for its hash, which can take a minute: the look-up in Transfers before
+            // `adding` is then made fresh, so a copy added meanwhile is caught as there first and never taken as ours.
+            val fetched = BatchRules.magnetHash(url) == null
+            addTorrentEntry(c, q, qid, eid, source, hash ?: return, recovering, iterSnap, pendingHash, claimSnap = if (fetched) null else iterSnap)
         } finally {
             temp?.delete()
         }
@@ -1195,13 +1209,14 @@ object PlaylistQueue {
         recovering: Boolean,
         iterSnap: Map<String, Any?>,
         pendingHash: String? = null,
+        claimSnap: Map<String, Any?>? = iterSnap,
     ) {
         val wanted = hash
         val inTorrents = { snap: Map<String, Any?> -> Json.list(snap["torrents"]).any { (it["id"] as? String)?.lowercase() == wanted } }
         if (recovering) {
             // At `adding` it is ours (anything older was caught before `adding`).
             if (inTorrents(iterSnap)) { updateMemory(c, qid, eid, settled = true) { _, y -> markAdded(y, wanted) }; return }
-        } else if (!claim(c, qid, eid, inTorrents, snap = iterSnap, extra = { x -> if (pendingHash != null) x.put("hash", pendingHash) })) {
+        } else if (!claim(c, qid, eid, inTorrents, snap = claimSnap, extra = { x -> if (pendingHash != null) x.put("hash", pendingHash) })) {
             return
         }
         val opts = LinkedHashMap<String, Any?>()
@@ -1228,7 +1243,7 @@ object PlaylistQueue {
                 // The server says it is not a file (or refuses a plain request): the page may still hold a video, unless
                 // its site already stopped the batch (a rate limit, an account), which a read would only ask again.
                 "NOT_A_FILE", "LINK_REFUSED" -> if (!failIfSiteStopped(c, qid, eid, url)) runVideo(c, q, e, quiet = true, iterSnap = iterSnap)
-                else -> updateMemory(c, qid, eid, settled = true) { _, y ->
+                else -> update(c, qid, eid, settled = true) { _, y ->
                     y.put("result", BatchRules.resultFor(code)).put("code", BatchRules.probeFailureCode(code, (probe["http_status"] as? Number)?.toInt()))
                 }
             }
@@ -1253,7 +1268,7 @@ object PlaylistQueue {
         val code = BatchRules.guessStoppedBy(BatchRules.siteOf(url), q.optJSONObject("stoppedSites")?.optString(BatchRules.siteOf(url))) ?: return false
         val x = entries(q).firstOrNull { it.optString("id") == eid } ?: return false
         x.put("result", "failed").put("code", code)
-        VideoWork.putMemory(c, q)
+        VideoWork.save(c, q, sync = false)
         checkpoint.noteEntrySettled()
         true
     }
@@ -1271,14 +1286,14 @@ object PlaylistQueue {
                 "STREAM_UNSUPPORTED" -> "SITE_NO_FORMAT"
                 else -> raw
             }
-            updateMemory(c, qid, eid, settled = true) { _, y -> y.put("result", BatchRules.resultFor(code)).put("code", BatchRules.failureCode(code)) }
+            update(c, qid, eid, settled = true) { _, y -> y.put("result", BatchRules.resultFor(code)).put("code", BatchRules.failureCode(code)) }
             return
         }
         val quality = q.optString("quality", "720p")
         val sound = quality == "audio"
         val stream = VideoStreams.selection(probe, BatchRules.heightOf(quality), sound)
         if (stream == null) {
-            updateMemory(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", "SITE_NO_FORMAT") }
+            update(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", "SITE_NO_FORMAT") }
             return
         }
         if (!claimLink(c, qid, eid)) return
@@ -1355,12 +1370,12 @@ object PlaylistQueue {
             VideoSites.read(c, readUrl, holder, false, null, q.optString("signIn", VideoSites.SIGN_IN_AUTO), qid).json
         } catch (x: VideoSites.VideoSitesException) {
             when {
-                timedOut.get() -> updateMemory(c, qid, eid, settled = true) { _, y -> y.put("result", "timeout") }
+                timedOut.get() -> update(c, qid, eid, settled = true) { _, y -> y.put("result", "timeout") }
                 x.code == VideoSites.CANCELLED -> Unit // Stop adding: the entry already says so
                 // A guess at a page that isn't a known video site: any answer that doesn't prove a video is there is "no video".
-                quiet && !BatchRules.provesVideo(x.code) -> updateMemory(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", "NOT_A_FILE_NO_VIDEO") }
+                quiet && !BatchRules.provesVideo(x.code) -> update(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", "NOT_A_FILE_NO_VIDEO") }
                 x.code in STOPS_LIST -> if (batch) stopSite(c, qid, eid, x.code, x.site, x.source) else stopItself(c, qid, eid, x.code, x.site, x.source)
-                else -> updateMemory(c, qid, eid, settled = true) { _, y -> markEntryFailed(y, x.code, x.site, x.source) }
+                else -> update(c, qid, eid, settled = true) { _, y -> markEntryFailed(y, x.code, x.site, x.source) }
             }
             null
         } finally {
@@ -1380,7 +1395,7 @@ object PlaylistQueue {
         val option = if (quality == "audio") null else info?.let { VideoSiteInfo.pick(it, quality) }
         if (info == null || (audio == null && option == null)) {
             val noVideo = quiet && (info == null || info.options.isEmpty())
-            updateMemory(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", if (noVideo) "NOT_A_FILE_NO_VIDEO" else "SITE_NO_FORMAT") }
+            update(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", if (noVideo) "NOT_A_FILE_NO_VIDEO" else "SITE_NO_FORMAT") }
             return
         }
         val readTitle = if (e.optString("title").isEmpty() && info.title.isNotEmpty()) info.title else null
@@ -1467,6 +1482,40 @@ object PlaylistQueue {
     private fun finishUndo(c: Context, q: JSONObject): Boolean {
         val qid = q.getString("id")
         val snap = snapshot()
+        if (snap["ok"] != true) return false
+        var aborted = false
+        val done = finishUndoWith(
+            q = q,
+            snap = snap,
+            remove = { target, torrent, withFiles ->
+                if (torrent) EngineHost.deleteTorrent(target, withFiles) else EngineHost.removeDownload(target, withFiles)
+            },
+            commit = { idSet, finished ->
+                synchronized(addLock) {
+                    val fresh = VideoWork.load(c, qid) ?: run { aborted = true; return@synchronized }
+                    if (fresh.optString("state") != "undoing") { aborted = true; return@synchronized }
+                    for (x in entries(fresh)) if (x.optString("id") in idSet) x.put("result", "removed")
+                    if (finished) fresh.put("state", "undone")
+                    VideoWork.save(c, fresh, sync = true)
+                    checkpoint.markSynced()
+                }
+            },
+        )
+        if (aborted) return true
+        if (!done) return false
+        VideoNotices.cancel(c, qid)
+        EngineHost.pollNow()
+        return true
+    }
+
+    internal fun finishUndoWith(
+        q: JSONObject,
+        snap: Map<String, Any?>,
+        remove: (id: String, isTorrent: Boolean, withFiles: Boolean) -> Map<String, Any?>,
+        retryDelay: () -> Unit = { Thread.sleep(1_000) },
+        commit: (idSet: Set<String>, finished: Boolean) -> Unit,
+    ): Boolean {
+        if (snap["ok"] != true) return false
         val torrents = Json.list(snap["torrents"])
         val downloads = Json.list(snap["downloads"])
         val removedIds = ArrayList<String>()
@@ -1489,35 +1538,18 @@ object PlaylistQueue {
                 BatchRules.downloadFilesOurs(downloads.firstOrNull { it["id"] == target })
             }
             for (attempt in 0 until 3) {
-                val res = if (torrent) EngineHost.deleteTorrent(target, withFiles) else EngineHost.removeDownload(target, withFiles)
+                val res = remove(target, torrent, withFiles)
                 if (res["ok"] == true || res["code"] == "NOT_FOUND") { removed = true; break }
-                Thread.sleep(1_000)
+                retryDelay()
             }
             if (removed) removedIds.add(eid) else left = true
         }
         val idSet = removedIds.toHashSet()
         if (left) {
-            if (idSet.isNotEmpty()) {
-                synchronized(addLock) {
-                    val fresh = VideoWork.load(c, qid) ?: return true
-                    if (fresh.optString("state") != "undoing") return true
-                    for (x in entries(fresh)) if (x.optString("id") in idSet) x.put("result", "removed")
-                    VideoWork.save(c, fresh, sync = true)
-                    checkpoint.markSynced()
-                }
-            }
+            if (idSet.isNotEmpty()) commit(idSet, false)
             return false
         }
-        synchronized(addLock) {
-            val fresh = VideoWork.load(c, qid) ?: return true
-            if (fresh.optString("state") != "undoing") return true
-            for (x in entries(fresh)) if (x.optString("id") in idSet) x.put("result", "removed")
-            fresh.put("state", "undone")
-            VideoWork.save(c, fresh, sync = true)
-            checkpoint.markSynced()
-        }
-        VideoNotices.cancel(c, qid)
-        EngineHost.pollNow()
+        commit(idSet, true)
         return true
     }
 
@@ -1540,7 +1572,7 @@ object PlaylistQueue {
         val photo = info?.photos?.firstOrNull { it.position == position }
         if (info == null || photo == null) {
             // The post no longer has a photo at that place (it was edited or removed).
-            updateMemory(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", VideoSites.VIDEO_UNAVAILABLE) }
+            update(c, qid, eid, settled = true) { _, y -> y.put("result", "failed").put("code", VideoSites.VIDEO_UNAVAILABLE) }
             return
         }
         val given = VideoSiteInfo.cleanTitle(e.optString("title"))

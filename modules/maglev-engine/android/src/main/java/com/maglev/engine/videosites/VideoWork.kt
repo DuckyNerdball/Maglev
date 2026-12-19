@@ -1,6 +1,7 @@
 package com.maglev.engine.videosites
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -19,6 +20,7 @@ import com.maglev.engine.service.DownloadNoticeModel
  * [stateLock] guards only in-memory cache reads, writes, and copies; it is never held across disk I/O or JNI calls.
  */
 object VideoWork {
+    private const val TAG = "MaglevWork"
     private const val DIR = "video-work"
 
     /**
@@ -30,7 +32,10 @@ object VideoWork {
     /** Inner short-held lock for in-memory cache reads, cache writes, and snapshot copies. Never held across I/O or JNI. */
     val stateLock = Any()
 
-    internal val store = WorkStore(stateLock)
+    internal val store = WorkStore(
+        stateLock = stateLock,
+        onUnreadable = { name, t -> Log.w(TAG, "unreadable $name: ${t.javaClass.simpleName}") },
+    )
 
     /** Returns the `video-work` directory path without creating it (no disk I/O on read paths). */
     internal fun dirOf(c: Context): File = File(c.filesDir, DIR)
@@ -46,8 +51,9 @@ object VideoWork {
     fun newId(prefix: String): String = "$prefix-${System.currentTimeMillis().toString(36)}-${(Math.random() * 1e6).toLong().toString(36)}"
 
     /**
-     * Writes [item] under its `id` via atomic `tmp -> rename`, syncing the file descriptor when [sync] is true
-     * (lifecycle boundaries and periodic checkpoints). Updates the in-memory cache after the rename succeeds.
+     * Writes [item] under its `id` via atomic `tmp -> rename`, updating the in-memory cache after the rename succeeds.
+     * With `sync = false`, the rename still survives an app process kill (`SIGKILL`) via the OS page cache;
+     * `sync = true` checkpoints (lifecycle boundaries and periodic checkpoints) call `fd.sync()` to bound power-loss rollback.
      */
     fun save(c: Context, item: JSONObject, sync: Boolean = true) = store.save(dirOf(c), item, sync)
 
@@ -219,6 +225,7 @@ object VideoWork {
 internal class WorkStore(
     val stateLock: Any = Any(),
     private val syncFd: (FileOutputStream) -> Unit = { it.fd.sync() },
+    private val onUnreadable: ((String, Throwable) -> Unit)? = null,
 ) {
     private val initLock = Any()
     private val cache = LinkedHashMap<String, JSONObject>()
@@ -239,7 +246,6 @@ internal class WorkStore(
         if (cacheLoaded && loadedDir == path) return
         synchronized(initLock) {
             if (cacheLoaded && loadedDir == path) return
-            val switchingDir = loadedDir != null && loadedDir != path
             val loaded = LinkedHashMap<String, JSONObject>()
             var filesRead = 0
             var bytesRead = 0
@@ -251,16 +257,26 @@ internal class WorkStore(
                         val raw = f.readBytes()
                         filesRead++
                         bytesRead += raw.size
+                        if (raw.isEmpty()) {
+                            onUnreadable?.invoke(f.name, IOException("empty file"))
+                            continue
+                        }
                         val obj = JSONObject(String(raw, Charsets.UTF_8))
                         val id = obj.optString("id")
-                        if (VideoWork.safeId(id)) loaded[id] = obj
-                    } catch (_: Throwable) {
-                        // Ignore unreadable files, matching previous VideoWork.all() behavior.
+                        val stem = f.name.removeSuffix(".json")
+                        if (!VideoWork.safeId(id) || id != stem) {
+                            onUnreadable?.invoke(f.name, IllegalArgumentException("id mismatch"))
+                            continue
+                        }
+                        loaded[id] = obj
+                    } catch (t: Throwable) {
+                        onUnreadable?.invoke(f.name, t)
                     }
                 }
             }
             onDiskRead?.invoke(filesRead, bytesRead)
             synchronized(stateLock) {
+                val switchingDir = loadedDir != null && loadedDir != path
                 if (switchingDir) {
                     cache.clear()
                     deletedDuringLoad.clear()
@@ -291,7 +307,11 @@ internal class WorkStore(
         }
     }
 
-    /** Writes [item] via atomic `tmp -> rename` (syncing when [sync] is true), then updates the cache under [stateLock]. */
+    /**
+     * Writes [item] via atomic `tmp -> rename`, then updates the cache under [stateLock].
+     * With `sync = false`, the rename survives an app process kill (`SIGKILL`) via the OS page cache;
+     * `sync = true` calls `fd.sync()` to bound power-loss rollback.
+     */
     fun save(d: File, item: JSONObject, sync: Boolean = true) {
         val id = item.getString("id")
         if (!VideoWork.safeId(id)) throw IOException("Couldn't save $id")

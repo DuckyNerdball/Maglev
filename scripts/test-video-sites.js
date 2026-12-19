@@ -867,7 +867,25 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('queue: one add takes at most 500 videos, in Kotlin and on the Choose videos screen, and the screen says so', queueSrc.includes('MAX_ENTRIES = 500') && queueSrc.includes('.take(MAX_ENTRIES)') && copySrc.includes('addLimit: 500') && chooseSrc.includes('.slice(0, C.addLimit)') && chooseSrc.includes('C.capNote('));
   check('queue: the runner looks again after it lets go, so a queue saved as it left is not left waiting', /drained = loop\(c\)/.test(queueSrc) && /if \(drained && nextRunning\(c\) != null\) kick\(c(, byUser = false)?\)/.test(queueSrc) && /return true/.test(queueSrc));
   check('job: the runner looks again after it lets go, so a Try again as it left is not left waiting', /if \(clean && [^\n]*in BUSY[\s\S]{0,60}kick\(c, id(, byUser = false)?\)/.test(jobsSrc));
-  check('queue: every result after a Stop is written only while the queue runs (Stop wins over a read that finishes late)', /internal val addLock: Any get\(\) = VideoWork\.lock/.test(queueSrc) && /private fun update\([\s\S]*?\): Boolean = synchronized\(addLock\) \{[^}]*optString\("state"\) !in states\) return false/s.test(queueSrc) && /private fun updateMemory\([\s\S]*?\): Boolean = synchronized\(addLock\) \{[^}]*optString\("state"\) !in states\) return false/s.test(queueSrc) && /private fun updateAdding\([\s\S]*?\): Boolean = synchronized\(addLock\) \{[^}]*optString\("state"\) != "running"\) return false/s.test(queueSrc) && /val RUNNING = setOf\("running"\)/.test(queueSrc) && /private fun commit\([\s\S]*?commitWithStore\([\s\S]*?lock = addLock/.test(queueSrc) && /internal fun commitWithStore\([\s\S]*?synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return@synchronized null/.test(queueSrc) && /private fun claim\([\s\S]*?claimWithStore\(VideoWork\.store, VideoWork\.dirOf\(c\), addLock/.test(queueSrc) && /internal fun claimWithStore\([\s\S]*?synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return false/.test(queueSrc));
+  {
+    const fnBody = (src, sig) => {
+      const i = src.indexOf(sig);
+      if (i < 0) return '';
+      const rest = src.slice(i + sig.length);
+      const next = rest.search(/\n    (?:\/\*\*|private |internal |fun |override |@)/);
+      return src.slice(i, next < 0 ? src.length : i + sig.length + next);
+    };
+    check('queue: every result after a Stop is written only while the queue runs (Stop wins over a read that finishes late)',
+      /internal val addLock: Any get\(\) = VideoWork\.lock/.test(queueSrc) &&
+      /\): Boolean = synchronized\(addLock\) \{[^}]*optString\("state"\) !in states\) return false/s.test(fnBody(queueSrc, 'private fun update(')) &&
+      /\): Boolean = synchronized\(addLock\) \{[^}]*optString\("state"\) !in states\) return false/s.test(fnBody(queueSrc, 'private fun updateMemory(')) &&
+      /\): Boolean = synchronized\(addLock\) \{[^}]*optString\("state"\) != "running"\) return false/s.test(fnBody(queueSrc, 'private fun updateAdding(')) &&
+      /val RUNNING = setOf\("running"\)/.test(queueSrc) &&
+      /commitWithStore\([\s\S]*?lock = addLock/.test(fnBody(queueSrc, 'private fun commit(')) &&
+      /synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return@synchronized null/.test(fnBody(queueSrc, 'internal fun commitWithStore(')) &&
+      /claimWithStore\(VideoWork\.store, VideoWork\.dirOf\(c\), addLock/.test(fnBody(queueSrc, 'private fun claim(')) &&
+      /synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return false/.test(fnBody(queueSrc, 'internal fun claimWithStore(')));
+  }
   const mp3Src = read(`${ktDir}storage/Mp3Route.kt`);
   check('mp3: the final name is claimed with an exclusive create just before the rename, so another file is never overwritten', mp3Src.includes('output.createNewFile()') && mp3Src.indexOf('output.createNewFile()') < mp3Src.indexOf('tmp.renameTo(output)'));
   const storeSrc = read(`${ktDir}videosites/signin/SignInStore.kt`);
