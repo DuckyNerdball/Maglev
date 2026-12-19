@@ -1019,6 +1019,18 @@ impl Downloads {
         let mut biggest_seen: u64 = 0;
         // The estimates above only decide how many requests to open; this counts the real bytes of every body.
         let budget = std::sync::Arc::new(stream::ByteBudget::new(stream::in_flight_bytes_cap(chunks)));
+        // One client per request slot, so the segments in flight go over as many connections as the setting asks, also
+        // when the server speaks HTTP/2 (one client keeps one HTTP/2 connection per host; see `own_client`).
+        let lane = |base: &ReqCtx, mobile: bool| {
+            let mut cx = base.clone();
+            if let Some(client) = self.own_client(c.id, mobile) {
+                cx.client = client;
+            }
+            cx
+        };
+        let lanes: Vec<ReqCtx> = (0..chunks.clamp(1, stream::MAX_IN_FLIGHT as u32)).map(|_| lane(c.ctx, false)).collect();
+        let mobile_lanes: Vec<ReqCtx> =
+            boost.as_ref().map(|m| (0..m.cap.max(1)).map(|_| lane(&m.ctx, true)).collect()).unwrap_or_default();
         let mut limit = self.update(c.id, |r, _| r.down_limit_bps).unwrap_or(0);
         let start_bytes = runs[ti].bytes;
         let mut pacer = Pacer::default();
@@ -1068,7 +1080,7 @@ impl Downloads {
                     break;
                 }
                 let seq = f.seq;
-                let handle = self.spawn_piece(&c.ctx, &items[seq].url, items[seq].range, seq, &budget);
+                let handle = self.spawn_piece(&lanes[seq % lanes.len()], &items[seq].url, items[seq].range, seq, &budget);
                 window.0[i].handle = Some(handle);
             }
             while next < total {
@@ -1077,7 +1089,7 @@ impl Downloads {
                 if !stream::may_start(&flying, weight, chunks) {
                     break;
                 }
-                let handle = self.spawn_piece(&c.ctx, &items[next].url, items[next].range, next, &budget);
+                let handle = self.spawn_piece(&lanes[next % lanes.len()], &items[next].url, items[next].range, next, &budget);
                 window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: false, result: None });
                 next += 1;
             }
@@ -1094,7 +1106,8 @@ impl Downloads {
                     && !boost::skip_host(&host_lower(&items[next].url))
                 {
                     let weight = stream::segment_weight(items[next].range, biggest_seen);
-                    let handle = self.spawn_piece(&m.ctx, &items[next].url, items[next].range, next, &budget);
+                    let cx = mobile_lanes.get(next % mobile_lanes.len().max(1)).unwrap_or(&m.ctx);
+                    let handle = self.spawn_piece(cx, &items[next].url, items[next].range, next, &budget);
                     window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: true, result: None });
                     next += 1;
                 }

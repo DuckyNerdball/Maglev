@@ -909,8 +909,9 @@ impl Downloads {
         patient: bool,
         mobile: bool,
     ) {
-        let (me, id2, client2, sh, host) =
-            (self.clone(), id.to_string(), client.clone(), shared.clone(), typed_host.to_string());
+        // Each part on a connection of its own, also when the server speaks HTTP/2 (see `own_client`).
+        let own = self.own_client(id, mobile).unwrap_or_else(|| client.clone());
+        let (me, id2, client2, sh, host) = (self.clone(), id.to_string(), own, shared.clone(), typed_host.to_string());
         let abort = set.spawn(async move { (idx, me.segment_loop(&id2, &client2, &sh, idx, &host, patient, mobile).await) });
         running.insert(abort.id(), Running { idx, mobile, started: Instant::now(), abort });
     }

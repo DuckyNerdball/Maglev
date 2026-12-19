@@ -1503,6 +1503,11 @@ pub(super) fn build_client(proxy: Option<&str>, scope: LanScope) -> Result<Clien
 }
 
 /// `loopback_direct` is false only for Boost's relay, which is itself the way out for every host it is given.
+///
+/// Over https the client offers both HTTP/2 and HTTP/1.1 in the TLS handshake (ALPN) and the server picks one; plain
+/// http stays HTTP/1.1. Some CDNs refuse HTTP/1.1 with a 403 and serve only HTTP/2, so neither may be dropped. One
+/// client keeps one HTTP/2 connection per host, so the parts of a split file and the lanes of a stream each take a
+/// client of their own (`Downloads::own_client`).
 pub(super) fn build_client_with(proxy: Option<&str>, scope: LanScope, loopback_direct: bool) -> Result<Client, String> {
     // Redirects are followed by `redirect::send_following` (a cookie per hop's own host, at most
     // 10 hops, https to http refused). This policy never follows: it refuses a hop onto the local network (unless the
