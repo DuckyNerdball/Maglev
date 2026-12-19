@@ -211,7 +211,7 @@ object VideoWork {
 }
 
 /**
- * Pure JVM backing store for [VideoWork] (no Android types): lazily loads `video-work/*.json` once per directory,
+ * Pure JVM backing store for [VideoWork] (no Android types): lazily loads `.json` files in `video-work` once per directory,
  * serves independent deep copies under [stateLock], and keeps [stateLock] unheld across all disk I/O and `fsync` calls.
  *
  * Lock ordering: `initLock` -> [stateLock]. [save], [putMemory], and [delete] never acquire `initLock`.
