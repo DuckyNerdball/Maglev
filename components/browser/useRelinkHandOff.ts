@@ -1,15 +1,40 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { DownloadSnapshot } from 'maglev-engine';
+import { useEngineTelemetry } from '../../context/EngineContext';
 import { waitsForLink } from '../transfers/relink';
 import type { RelinkTarget } from './FoundDownload';
 
 interface HandOff {
   id: string;
+  /** The open that started it. A second one for the same download is a new hand-off. */
+  open: string;
   /** Change link paused this download: run it again when the hand-off ends without a new link. */
   resume: boolean;
   /** The tabs open when it started; the first new one is the tab the page opened in. */
   before: string[];
   tab: string | null;
+}
+
+/**
+ * Headless telemetry subscriber mounted only while a relink hand-off is active, so BrowserScreen
+ * does not subscribe to 1 Hz download ticks while browsing normally.
+ */
+export function RelinkDownloadsWatcher({
+  id,
+  downloadRef,
+  onDownload,
+}: {
+  id: string;
+  downloadRef: MutableRefObject<DownloadSnapshot | null>;
+  onDownload: (download: DownloadSnapshot | null) => void;
+}): null {
+  const { downloads } = useEngineTelemetry();
+  const download = downloads.find((d) => d.id === id) ?? null;
+  downloadRef.current = download;
+  useEffect(() => {
+    onDownload(download);
+  }, [id, download, onDownload]);
+  return null;
 }
 
 /**
@@ -26,15 +51,20 @@ export function useRelinkHandOff(args: {
   open: string | undefined;
   relinkId: string | undefined;
   relinkResume: string | undefined;
-  downloads: DownloadSnapshot[];
   tabIds: string[];
   focused: boolean;
   resumeDownload: (id: string) => unknown;
-}): { target: RelinkTarget | null; end: (used: boolean) => void } {
-  const { open, relinkId, relinkResume, downloads, tabIds, focused, resumeDownload } = args;
+}): {
+  handOff: HandOff | null;
+  target: RelinkTarget | null;
+  end: (used: boolean) => void;
+  downloadRef: MutableRefObject<DownloadSnapshot | null>;
+  onDownload: (download: DownloadSnapshot | null) => void;
+} {
+  const { open, relinkId, relinkResume, tabIds, focused, resumeDownload } = args;
   const [handOff, setHandOff] = useState<HandOff | null>(null);
-  const downloadsRef = useRef(downloads);
-  downloadsRef.current = downloads;
+  const [download, setDownload] = useState<DownloadSnapshot | null>(null);
+  const downloadRef = useRef<DownloadSnapshot | null>(null);
   const tabIdsRef = useRef(tabIds);
   tabIdsRef.current = tabIds;
   const handOffRef = useRef(handOff);
@@ -44,23 +74,51 @@ export function useRelinkHandOff(args: {
     (used: boolean) => {
       const h = handOffRef.current;
       if (!h) return;
+      const d = downloadRef.current;
       handOffRef.current = null;
+      downloadRef.current = null;
       setHandOff(null);
+      setDownload(null);
       if (used || !h.resume) return;
-      const d = downloadsRef.current.find((x) => x.id === h.id);
-      if (d && d.state === 'paused' && d.pausedBy === 'user') void resumeDownload(d.id);
+      if (d && d.id === h.id && d.state === 'paused' && d.pausedBy === 'user') void resumeDownload(d.id);
     },
     [resumeDownload],
   );
+
+  const onDownload = useCallback((d: DownloadSnapshot | null) => {
+    downloadRef.current = d;
+    const h = handOffRef.current;
+    if (!h) return;
+    if (!d || d.id !== h.id || !waitsForLink(d)) {
+      handOffRef.current = null;
+      downloadRef.current = null;
+      setHandOff(null);
+      setDownload(null);
+      return;
+    }
+    setDownload((prev) =>
+      prev &&
+      prev.id === d.id &&
+      prev.state === d.state &&
+      prev.pausedBy === d.pausedBy &&
+      prev.name === d.name &&
+      prev.size === d.size &&
+      prev.stream === d.stream
+        ? prev
+        : d,
+    );
+  }, []);
 
   useEffect(() => {
     if (typeof open !== 'string') return;
     // A new open ends the hand-off before it, without a link.
     end(false);
     if (typeof relinkId === 'string' && relinkId) {
-      const next = { id: relinkId, resume: relinkResume === '1', before: tabIdsRef.current, tab: null };
+      const next = { id: relinkId, open, resume: relinkResume === '1', before: tabIdsRef.current, tab: null };
       handOffRef.current = next;
+      downloadRef.current = null;
       setHandOff(next);
+      setDownload(null);
     }
     // Only a new open changes the hand-off; its params arrive with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,15 +149,7 @@ export function useRelinkHandOff(args: {
   // So does the screen going away.
   useEffect(() => () => end(false), [end]);
 
-  const download = handOff ? (downloads.find((d) => d.id === handOff.id) ?? null) : null;
-  const waiting = waitsForLink(download);
-  useEffect(() => {
-    if (handOff && !waiting) {
-      handOffRef.current = null;
-      setHandOff(null);
-    }
-  }, [handOff, waiting]);
-
+  const waiting = download != null && handOff != null && download.id === handOff.id && waitsForLink(download);
   const target = useMemo(() => (handOff && download && waiting ? { download, resume: handOff.resume } : null), [handOff, download, waiting]);
-  return { target, end };
+  return { handOff, target, end, downloadRef, onDownload };
 }

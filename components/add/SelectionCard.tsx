@@ -192,7 +192,7 @@ const makeBarStyles = (c: ThemeColors) =>
     fill: { position: 'absolute', left: 0, top: 0, bottom: 0 },
     pole: { position: 'absolute', top: -6, bottom: -4, width: 2, marginLeft: -1, backgroundColor: c.text },
     pennant: { position: 'absolute', left: 2, top: 0, width: 6, height: 6, backgroundColor: c.text },
-    labels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+    labels: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
     label: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     roomLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     glyphPole: { width: 8, height: 10, borderLeftWidth: 2, borderLeftColor: c.text },

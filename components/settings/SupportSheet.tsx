@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { SvgXml } from 'react-native-svg';
 import { haptic } from '../../constants/haptics';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { KOFI_URL, SPONSORS_URL, UPI_ID, aboutExtrasCopy } from '../../constants/aboutCopy';
 import { UPI_QR_TILE, UPI_QR_XML } from '../../constants/upiQr';
@@ -32,7 +32,7 @@ async function copyText(text: string): Promise<boolean> {
 export function SupportSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const [view, setView] = useState<'pick' | 'upi'>('pick');
 
   // Every open starts on the list.

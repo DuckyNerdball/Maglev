@@ -297,17 +297,30 @@ export function createHistoryStore(db: HistoryDb, prefs: () => HistoryPrefs) {
 
   async function restorePagesNow(rows: HistoryEntry[]): Promise<void> {
     await init();
-    for (const r of rows) {
-      await db.run('INSERT OR REPLACE INTO pages (url, title, host, first_visited, last_visited, visits) VALUES (?, ?, ?, ?, ?, ?)', [
-        r.url,
-        r.title,
-        r.host,
-        r.firstVisited,
-        r.lastVisited,
-        r.visits,
-      ]);
+    if (rows.length === 0) return;
+    // One transaction: a page at a time would sync the disk for each, and a failure half way would leave part of the undo.
+    await db.exec('BEGIN');
+    try {
+      for (const r of rows) {
+        await db.run('INSERT OR REPLACE INTO pages (url, title, host, first_visited, last_visited, visits) VALUES (?, ?, ?, ?, ?, ?)', [
+          r.url,
+          r.title,
+          r.host,
+          r.firstVisited,
+          r.lastVisited,
+          r.visits,
+        ]);
+      }
+      await db.exec('COMMIT');
+    } catch (e) {
+      try {
+        await db.exec('ROLLBACK');
+      } catch {
+        // Nothing to roll back.
+      }
+      throw e;
     }
-    if (rows.length) notify();
+    notify();
   }
 
   function clearRange(range: HistoryRange, now: number = Date.now()): Promise<number> {

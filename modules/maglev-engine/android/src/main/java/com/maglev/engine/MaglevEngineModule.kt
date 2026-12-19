@@ -742,8 +742,8 @@ class MaglevEngineModule : Module() {
             promise.resolve(if (err == null) mapOf("ok" to true) else Json.failure("INTERNAL", err))
         }
         AsyncFunction("requestLegacyStorage") { promise: Promise ->
-            // Only API 28 and below use the runtime permission. Newer versions answer "n/a" in the status.
-            requestRuntimePermission(promise, Manifest.permission.WRITE_EXTERNAL_STORAGE, 0, false, maxSdk = Build.VERSION_CODES.P)
+            // Only API 29 and below use the runtime permission. Newer versions answer "n/a" in the status.
+            requestRuntimePermission(promise, Manifest.permission.WRITE_EXTERNAL_STORAGE, 0, false, maxSdk = Build.VERSION_CODES.Q)
         }
     }
 
@@ -978,6 +978,7 @@ class MaglevEngineModule : Module() {
             AsyncFunction("loadUrl") { view: MaglevBrowserView, url: String -> view.loadTyped(url) }
             AsyncFunction("setVisitExempt") { view: MaglevBrowserView, on: Boolean -> view.setVisitExempt(on) }
             AsyncFunction("openAnyway") { view: MaglevBrowserView, url: String -> view.openAnyway(url) }
+            AsyncFunction("forgetPage") { view: MaglevBrowserView -> view.forgetPage() }
             AsyncFunction("scan") { view: MaglevBrowserView -> view.scan() }
             AsyncFunction("resetFound") { view: MaglevBrowserView, promise: Promise -> view.resetFound(promise) }
             AsyncFunction("clearData") { view: MaglevBrowserView, options: Map<String, Any?> ->
@@ -1502,7 +1503,7 @@ class MaglevEngineModule : Module() {
     }
 
     /**
-     * On Android 9 and older the default folder is Download/Maglev only while storage access is granted, so the folder's
+     * On Android 10 and older the default folder is Download/Maglev only while storage access is granted, so the folder's
      * .nomedia and the status the screens hold (read before the grant) must be redone when access changes. It runs from
      * the permission answer and from every permission read (the app reads it on each return to the foreground), so a
      * grant made in system settings is covered too. The last answer is remembered, so a change is acted on once.

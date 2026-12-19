@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, motion, spacing, touch, type } from '../../constants/theme';
 import { addressCopy, copiedCopy, historyCopy } from '../../constants/copy';
@@ -175,7 +175,7 @@ export function HistorySuggestions({ text, skip, pageTitle, pageUrl, copied, onP
                   accessibilityLabel={r.sub ? `${r.title}, ${r.sub}${r.icon === 'bookmark' ? `, ${historyCopy.bookmarkHint}` : ''}` : r.title}
                   style={styles.main}
                 >
-                  <PixelIcon name={r.icon} color={r.accent ? colors.accent : colors.textMuted} />
+                  <PixelIcon name={r.icon} color={r.accent ? colors.accentText : colors.textMuted} />
                   <View style={styles.text}>
                     <Text style={styles.title} numberOfLines={1}>
                       {r.title}
@@ -188,11 +188,11 @@ export function HistorySuggestions({ text, skip, pageTitle, pageUrl, copied, onP
                   </View>
                 </PressableScale>
                 {r.fill ? (
-                  <Pressable onPress={() => onFill(r.fill)} accessibilityRole="button" accessibilityLabel={addressCopy.fill(r.title)} style={styles.fill}>
+                  <PressableScale onPress={() => onFill(r.fill)} feedback="sink" accessibilityRole="button" accessibilityLabel={addressCopy.fill(r.title)} style={styles.fill}>
                     <View style={styles.arrow}>
                       <PixelIcon name="back" size={20} color={colors.textMuted} />
                     </View>
-                  </Pressable>
+                  </PressableScale>
                 ) : null}
               </View>
             </View>

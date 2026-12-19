@@ -44,7 +44,7 @@ export function IconActionRow({ actions }: { actions: IconAction[] }) {
   }
   const wrapped = wrapMode && perRow < actions.length;
   const item = (a: IconAction) => {
-    const tint = a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accent : colors.text;
+    const tint = a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accentText : colors.text;
     return (
       <PressableScale
         key={a.key}
@@ -57,7 +57,7 @@ export function IconActionRow({ actions }: { actions: IconAction[] }) {
         style={wrapped ? [styles.item, { width: itemWidth }] : [styles.item, styles.itemShare]}
       >
         <PixelIcon name={a.icon} size={24} color={tint} />
-        <Text style={[styles.label, { color: a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accent : colors.textMuted }]} numberOfLines={2}>
+        <Text style={[styles.label, { color: a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accentText : colors.textMuted }]} numberOfLines={2}>
           {a.label}
         </Text>
       </PressableScale>

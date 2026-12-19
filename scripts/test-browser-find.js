@@ -64,7 +64,7 @@ async function main() {
   check('the ref has findInPage, findNext and clearFind', /findInPage\(query: string\): Promise<void>/.test(ts) && /findNext\(forward: boolean\): Promise<void>/.test(ts) && /clearFind\(\): Promise<void>/.test(ts));
   check('the commands reach the native ref', /findInPage: \(query: string\) => nativeRef\.current\?\.findInPage\(query\)/.test(ts) && /findNext: \(forward: boolean\) => nativeRef\.current\?\.findNext\(forward\)/.test(ts) && /clearFind: \(\) => nativeRef\.current\?\.clearFind\(\)/.test(ts));
   check('the event is unwrapped from nativeEvent', /onFindResult=\{onFindResult \? \(e\) => onFindResult\(e\.nativeEvent\)/.test(ts));
-  check('every live tab view gets textZoom and a tab-id onFindResult', /textZoom=\{textZoom\}/.test(tab) && /onFindResult=\{\(e\) => h\.onFindResult\(id, e\)\}/.test(tab) && /textZoom=\{prefs\.browserTextZoom\}/.test(scr));
+  check('every live tab view gets textZoom and a tab-id onFindResult', /textZoom=\{textZoom\}/.test(tab) && /onFindResult:\s*\(e[^)]*\)\s*=>\s*h\.onFindResult\(id, e\)/.test(tab) && /\{\.\.\.boundHandlers\}/.test(tab) && /textZoom=\{prefs\.browserTextZoom\}/.test(scr));
 
   console.log('find bar');
   check('the bar replaces the address row while find is open', /\{findOpen \? \(\s*<FindBar[\s\S]*?\) : \(\s*<AddressSwipe/.test(scr));

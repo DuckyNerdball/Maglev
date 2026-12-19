@@ -123,8 +123,8 @@ export function DebridChoice({ services, value, onChange, subtitles, status, ser
       <DebridChoiceLine services={services} value={value} onChange={onChange} subtitles={subtitles} />
       {line ? (
         <View style={s.status} accessibilityLiveRegion="polite">
-          {status === 'ready' ? <PixelIcon name="check" size={16} color={colors.accent} /> : null}
-          <Text style={[s.line, status === 'ready' && { color: colors.accent }]}>{line}</Text>
+          {status === 'ready' ? <PixelIcon name="check" size={16} color={colors.accentText} /> : null}
+          <Text style={[s.line, status === 'ready' && { color: colors.accentText }]}>{line}</Text>
         </View>
       ) : null}
     </View>

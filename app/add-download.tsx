@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
 import { DownloadParts, PART_CHOICES, useLinkDownloadPrefs } from '../utils/prefs/linkDownloads';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { consumeTrustedShare, getLinkHeaders, maglevEngine, infoHashToMagnet, isDownloadLink, isShareOpen, isTorrentSource, normalizeIncoming, sanitizeFileName, type SignInMode, type SignInUse, type UrlProbe } from 'maglev-engine';
@@ -13,7 +13,7 @@ import { haptic } from '../constants/haptics';
 import { StreamSheet } from '../components/browser/StreamSheet';
 import { streamKindOfLink } from '../components/browser/streamChoice';
 import type { DownloadOptions, FoundItem, VideoSitePeek } from 'maglev-engine';
-import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, ProgressBar, RadioCard, Screen, TextField, useMorphSettle } from '../components/ui';
+import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, PressableScale, ProgressBar, RadioCard, Screen, TextField, useMorphSettle } from '../components/ui';
 import { openBugReport } from '../utils/update/reportBug';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
 import { duplicateNotice } from '../utils/duplicateNotice';
@@ -240,7 +240,7 @@ export default function AddDownloadScreen() {
         // read succeeded with, and `private` keeps the host out of Stats.
         router.push({
           pathname: '/download-options',
-          params: { url: input, from: 'add-link', ...(signIn === 'on' || signIn === 'off' ? { account: signIn } : {}), ...(fresh ? { fresh: '1' } : {}), ...(privateOpen ? { private: '1' } : {}) },
+          params: { url: input, from: 'add-link', ...(signIn === 'on' || signIn === 'off' ? { account: signIn } : {}), ...(privateOpen ? { private: '1' } : {}) },
         });
         return true;
       }
@@ -331,8 +331,8 @@ export default function AddDownloadScreen() {
       urlRef.current = input;
       linkHeadersRef.current = {};
       allowLanRef.current = allowLan;
-      // A video page (YouTube, X, Instagram...) has no file to probe: read the page for its videos.
-      if (!cloudShare && isVideoLink(input)) {
+      // A video page (YouTube, X, Instagram...) or an account retry has no file to probe: read the page for its videos.
+      if (!cloudShare && (isVideoLink(input) || signIn === 'on')) {
         await readSite(input, mine, false, fresh, signIn);
         return;
       }
@@ -379,7 +379,7 @@ export default function AddDownloadScreen() {
       // The engine reports a 403 as LINK_REFUSED (a 403 on a link with a login is AUTH_REQUIRED, which is not guessed).
       const code = (res.code ?? '').toUpperCase();
       const pageGuess = !cloudShare && (code === 'NOT_A_FILE' || code === 'LINK_REFUSED');
-      if (pageGuess && (await readSite(input, mine, true))) return;
+      if (pageGuess && (await readSite(input, mine, true, fresh, signIn))) return;
       if (mine !== token.current) return;
       setNotAFile((res.code ?? '').toUpperCase() === 'NOT_A_FILE');
       setErrorView(probeErrorView(res.code, res.debugMessage, res.httpStatus));
@@ -921,14 +921,14 @@ export default function AddDownloadScreen() {
         ) : null}
         <View style={styles.captionRow}>
           <Text style={styles.caption}>Video links are experimental. If this one fails,</Text>
-          <Pressable
+          <PressableScale
             onPress={openBugReport}
             hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}
             accessibilityRole="link"
             accessibilityLabel="Report a bug"
           >
             <Text style={styles.captionLink}>report it</Text>
-          </Pressable>
+          </PressableScale>
           <Text style={styles.caption}>.</Text>
         </View>
         <SaveToRow
@@ -1062,7 +1062,7 @@ const makeStyles = (c: ThemeColors) =>
     labelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     captionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
     caption: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
-    captionLink: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText, marginLeft: 4 },
+    captionLink: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText, marginLeft: spacing.xs },
     centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, paddingHorizontal: spacing.xxxl },
     heading: { ...type.bodyStrong, fontSize: type.size.xl, color: c.text, textAlign: 'center' },
     loadingBar: { width: '70%' },

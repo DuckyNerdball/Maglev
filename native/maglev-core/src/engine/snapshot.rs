@@ -135,6 +135,7 @@ impl MaglevEngine {
             session_bytes: m.timing.session_bytes,
             bytes_wifi: m.timing.bytes_wifi,
             bytes_mobile: m.timing.bytes_mobile,
+            boost_mobile_bytes: m.timing.boost_mobile_bytes,
             sorted_into: m.sorted_into.clone(),
             sort_fallback: m.sort_fallback,
             stats: m.stats.clone(),
@@ -150,7 +151,7 @@ impl MaglevEngine {
     }
 
     /// A torrent that is mid-move and has no librqbit handle for a moment (between forget and re-add).
-    fn moving_snapshot(&self, id: &str, m: &TorrentMeta, e: &MoveEntry) -> Snapshot {
+    pub(super) fn moving_snapshot(&self, id: &str, m: &TorrentMeta, e: &MoveEntry) -> Snapshot {
         let (down_limit_bps, up_limit_bps) = self.limit_pair(id);
         Snapshot {
             id: id.to_string(),
@@ -206,6 +207,7 @@ impl MaglevEngine {
             session_bytes: m.timing.session_bytes,
             bytes_wifi: m.timing.bytes_wifi,
             bytes_mobile: m.timing.bytes_mobile,
+            boost_mobile_bytes: m.timing.boost_mobile_bytes,
             sorted_into: m.sorted_into.clone(),
             sort_fallback: m.sort_fallback,
             stats: m.stats.clone(),
@@ -284,6 +286,7 @@ impl MaglevEngine {
             session_bytes: m.timing.session_bytes,
             bytes_wifi: m.timing.bytes_wifi,
             bytes_mobile: m.timing.bytes_mobile,
+            boost_mobile_bytes: m.timing.boost_mobile_bytes,
             sorted_into: m.sorted_into.clone(),
             sort_fallback: m.sort_fallback,
             stats: m.stats.clone(),
