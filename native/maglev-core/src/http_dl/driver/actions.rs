@@ -206,13 +206,24 @@ impl Downloads {
             State::Paused(r) => r != PauseReason::User,
             State::NeedsLink => {
                 // Nothing runs while it waits for its link, so the pause is a saved mark (`resume_paused`): the link it
-                // takes next leaves it paused, as for one you paused before a restart. Stop Maglev's pause owed from a
-                // stop that couldn't pause (no engine, or a pause refused) reaches this way the rows the restart sent to
-                // wait for their link, whose page the app reads again as soon as it opens.
-                if self.update(id, |r, _| r.state == State::NeedsLink && !std::mem::replace(&mut r.resume_paused, true)) == Some(true) {
-                    self.save();
+                // takes next leaves it paused, as for one you paused before a restart. Pause all and Stop Maglev reach
+                // the rows waiting for their link this way, whose page the app reads again as soon as it opens.
+                match self.update(id, |r, _| (r.state == State::NeedsLink).then(|| !std::mem::replace(&mut r.resume_paused, true))) {
+                    Some(Some(marked)) => {
+                        if marked {
+                            self.save();
+                        }
+                        return Ok(());
+                    }
+                    // A link was taken between the read above and this lock, so there is no wait to mark any more: the
+                    // download is queued, running or paused now and is paused like any other, or Pause all would answer
+                    // Ok and leave it running.
+                    _ => match self.state_of(id) {
+                        Some(State::Downloading | State::Queued | State::Resolving) => true,
+                        Some(State::Paused(r)) => r != PauseReason::User,
+                        _ => false,
+                    },
                 }
-                return Ok(());
             }
             _ => false,
         };

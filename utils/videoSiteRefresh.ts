@@ -116,14 +116,27 @@ export function canReadPageAgain(d: Pick<DownloadSnapshot, 'pageUrl' | 'fromRead
 /** Ids of unlisted-site downloads whose refresh has already failed this session; they say "Paste new link" from then on. */
 const gaveUp = new Set<string>();
 
-/** Remembers that reading the page again did not give a usable link (marked downloads on an unlisted site only). */
+/** Ids of downloads whose page was read again this session without giving a link the download took. */
+const readFailed = new Set<string>();
+
+/**
+ * Remembers that reading the page again did not give a usable link. Every download counts for `refreshFailed`; only a
+ * marked download on an unlisted site gives up on Update.
+ */
 export function noteRefreshFailed(d: Pick<DownloadSnapshot, 'id' | 'pageUrl'>): void {
+  readFailed.add(d.id);
   if (d.pageUrl && !isVideoSiteUrl(d.pageUrl)) gaveUp.add(d.id);
 }
 
 /** The refresh worked, so the next expiry may try again. */
 export function noteRefreshWorked(id: string): void {
+  readFailed.delete(id);
   gaveUp.delete(id);
+}
+
+/** True once a read of this download's page failed this session (and none has worked since). */
+export function refreshFailed(id: string): boolean {
+  return readFailed.has(id);
 }
 
 /** True for a `needs_link` download we can read again, whose link was refused or expired, with no try in the last hour. */

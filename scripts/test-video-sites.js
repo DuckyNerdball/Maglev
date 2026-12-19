@@ -657,13 +657,24 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('card: says Video sites need an update for a refused video-site download', DC.downloadStatus(dl({})).lead === 'Video sites need an update');
   check('card: the button is Update, then Paste new link', DC.downloadActions(dl({})).map((a) => a.label).join() === 'Update,Paste new link');
   check('card: other sites keep Paste new link', DC.downloadActions(dl({ pageUrl: 'https://example.com/a' })).map((a) => a.label).join() === 'Paste new link');
-  // One you paused before the restart keeps that pause: the read's link leaves it paused, so it never flashes the error.
-  const kept = (code) => dl({ keepsPause: true, error: { code } });
-  check('card: a wait that keeps your pause says Paused while the expired link is read again, and keeps its buttons',
-    DC.downloadStatus(kept('LINK_EXPIRED')).lead === 'Paused' && DC.downloadActions(kept('LINK_EXPIRED')).map((a) => a.label).join() === 'Update,Paste new link');
-  // A read that keeps failing must not hide behind Paused for good: the real lead and its button show.
-  check('card: a kept pause whose read was refused shows the refusal and Update, not Paused',
-    DC.downloadStatus(kept('LINK_REFUSED')).lead === 'Video sites need an update' && DC.downloadActions(kept('LINK_REFUSED')).map((a) => a.label).join() === 'Update,Paste new link');
+  // One you paused before the restart (or Pause all, or Stop Maglev) keeps that pause: the read's link leaves it paused,
+  // so it never flashes an error no read has shown yet, and Resume takes the pause back.
+  const RK = await import('../utils/videoSiteRefresh.ts');
+  const kept = (code, id) => dl({ id, keepsPause: true, error: { code } });
+  const labels = (d) => DC.downloadActions(d).map((a) => a.label).join();
+  check('card: a wait that keeps your pause says Paused while its page is read again, with Resume first',
+    ['LINK_EXPIRED', 'LINK_REFUSED'].every((code) => DC.downloadStatus(kept(code, 'kept-' + code)).lead === 'Paused'
+      && labels(kept(code, 'kept-' + code)) === 'Resume,Update,Paste new link' && DC.downloadCaption(kept(code, 'kept-' + code)) === null));
+  // A read that keeps failing must not hide behind Paused for good: the real lead and its button show, Resume last.
+  const refusedRead = kept('LINK_REFUSED', 'kept-failed');
+  RK.noteRefreshFailed(refusedRead);
+  check('card: a kept pause whose read failed shows the refusal and Update, then Resume',
+    DC.downloadStatus(refusedRead).lead === 'Video sites need an update' && labels(refusedRead) === 'Update,Paste new link,Resume');
+  const expiredFailed = kept('LINK_EXPIRED', 'kept-expired-failed');
+  RK.noteRefreshFailed(expiredFailed);
+  check('card: a kept pause whose expired link found no new one says Link expired, and Paused again once a read worked',
+    DC.downloadStatus(expiredFailed).lead === 'Link expired · Update' && (RK.noteRefreshWorked(expiredFailed.id), DC.downloadStatus(expiredFailed).lead === 'Paused'));
+  check('card: a wait without a kept pause offers no Resume', !labels(dl({})).includes('Resume'));
 
   // ---- TikTok (issue 689): links signed for the read's cookies, a restart, and a pasted page
   // TikTok signs each video link for the `tt_chain_token` cookie its page set; fetched without it, the link gets 403.
