@@ -26,6 +26,7 @@ import {
   type TorrentTelemetry,
   type UrlProbe,
 } from 'maglev-engine';
+import { afterFirstFrame } from '../utils/afterFirstFrame';
 import { etaSecs, smoothRate } from '../utils/rates';
 import { fromCached, readTransferCache, saveTransferCache } from '../utils/transferCache';
 import {
@@ -368,22 +369,6 @@ function cachedAggregate(): TransferAggregate | null {
   if (cached.length === 0) return EMPTY_AGGREGATE;
   const torrents = cached.map((c) => ({ ...fromCached(c), rawDownBps: 0, rawUpBps: 0, lastKnown: true }));
   return { ...EMPTY_AGGREGATE, torrents };
-}
-
-/**
- * Runs `fn` once the frame being rendered now has been handed to the screen: the next animation
- * frame, then a macrotask so the work lands after that frame's commit, not inside it.
- * (InteractionManager is removed in React Native 0.88: node_modules/react-native/index.js.)
- */
-function afterFirstFrame(fn: () => void): () => void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const raf = requestAnimationFrame(() => {
-    timer = setTimeout(fn, 0);
-  });
-  return () => {
-    cancelAnimationFrame(raf);
-    if (timer) clearTimeout(timer);
-  };
 }
 
 interface Smoothed {

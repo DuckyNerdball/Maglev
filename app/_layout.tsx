@@ -7,23 +7,26 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SettingsProvider, useSettings } from '../context/SettingsContext';
 import { ThemeProvider, useTheme } from '../context/ThemeContext';
 import { EngineProvider, useEngineStatus } from '../context/EngineContext';
-import { useVideoSiteRefresh } from '../components/transfers/useVideoSiteRefresh';
 import NavigationBarSync from '../components/NavigationBarSync';
 import NavigationBarBackdrop from '../components/NavigationBarBackdrop';
 import { NoticeHost } from '../components/ui/NoticeHost';
-import { StarPrompt } from '../components/StarPrompt';
-import { HighlightSheet } from '../components/HighlightSheet';
-import { ShareHandoff } from '../components/ShareHandoff';
+import { AfterFirstPaint, lazyHost } from '../components/AfterFirstPaint';
 import { syncScheduleToNative } from '../utils/prefs/schedule';
 import { syncFeedAutomationToNative } from '../utils/prefs/feedAutomation';
-import { initHistory } from '../utils/history';
 import { endPrivateSiteChoices, privateSession } from '../utils/browser/privateSession';
-import { startUpdates } from '../utils/update';
-import { useSubtitleRequests } from '../components/subtitles/useSubtitleRequests';
+import { afterFirstFrame } from '../utils/afterFirstFrame';
 import { installGlobalHandler, setCurrentRoute } from '../utils/crashLog';
 import { watchRollup } from '../utils/stats';
 import { UiTraceHost } from '../components/debug/UiTraceHost';
 import { DebugActionHost } from '../components/debug/DebugActionHost';
+
+// Hosts the first screen does not need. Their code loads after the first frame (see AfterFirstPaint), so the
+// subtitle, video-site, star, highlight and share code is not evaluated on the way to the first paint.
+const SubtitleRequestRunner = lazyHost(() => import('../components/DeferredRunners'), 'SubtitleRequestRunner');
+const VideoSiteRefresher = lazyHost(() => import('../components/DeferredRunners'), 'VideoSiteRefresher');
+const StarPrompt = lazyHost(() => import('../components/StarPrompt'), 'StarPrompt');
+const HighlightSheet = lazyHost(() => import('../components/HighlightSheet'), 'HighlightSheet');
+const ShareHandoff = lazyHost(() => import('../components/ShareHandoff'), 'ShareHandoff');
 
 // Record uncaught JS errors on this phone, then let React Native handle them as before.
 installGlobalHandler();
@@ -51,18 +54,6 @@ const ENGINE_RESOLVE_TIMEOUT_MS = 15000;
  * queue calls made before start).
  */
 const ENGINE_FIRST_ROUTE = /^\/(add-torrent|add-links|add-download|download-options|choose-videos|torrent\/|download\/)/;
-
-/** Runs the subtitle requests. Renders nothing; does no work while there are none. */
-function SubtitleRequestRunner() {
-  useSubtitleRequests();
-  return null;
-}
-
-/** Renders nothing. Keeps its own telemetry subscription so the navigator doesn't re-render on every tick. */
-function VideoSiteRefresher() {
-  useVideoSiteRefresh();
-  return null;
-}
 
 function AppNavigation() {
   const { colors, dark } = useTheme();
@@ -102,9 +93,17 @@ function AppNavigation() {
     if (resolved) SplashScreen.hideAsync().catch(() => {});
   }, [resolved]);
 
-  // H4 cold start: open history, then wipe or prune. Never blocks render; the History screen waits on it itself.
+  // H4 cold start: open history, then wipe or prune. Never blocks render; the History screen waits on it itself
+  // (initHistory is idempotent), so it can wait for the first frame and load its code then.
+  useEffect(
+    () =>
+      afterFirstFrame(() => {
+        const { initHistory } = require('../utils/history') as typeof import('../utils/history');
+        initHistory().catch(() => {});
+      }),
+    [],
+  );
   useEffect(() => {
-    initHistory().catch(() => {});
     // A private session that was killed leaves its host list behind: wipe those cookies now.
     void privateSession.wipe();
     // Site choices from that session go back as they were too.
@@ -125,7 +124,16 @@ function AppNavigation() {
   // In-app updates: the daily check when the app becomes active, and the download and install triggers.
   useEffect(() => {
     if (!engineReady) return;
-    return startUpdates();
+    let stop: (() => void) | undefined;
+    // Loaded here, after the frame, so the updater's code is not evaluated on the way to the first paint.
+    const cancel = afterFirstFrame(() => {
+      const { startUpdates } = require('../utils/update') as typeof import('../utils/update');
+      stop = startUpdates();
+    });
+    return () => {
+      cancel();
+      stop?.();
+    };
   }, [engineReady]);
 
   // Native splash stays up (see preventAutoHideAsync); render the background only, no navigator, until resolved.
@@ -141,7 +149,6 @@ function AppNavigation() {
       <NavigationBarSync />
       <UiTraceHost />
       <DebugActionHost />
-      {main ? <VideoSiteRefresher /> : null}
       <Stack screenOptions={screenOptions}>
         <Stack.Protected guard={unavailable}>
           <Stack.Screen name="engine-error" options={{ gestureEnabled: false, animation: 'none' }} />
@@ -242,12 +249,17 @@ function AppNavigation() {
         </Stack.Protected>
       </Stack>
       <NavigationBarBackdrop />
-      {main ? <SubtitleRequestRunner /> : null}
       {main ? <NoticeHost /> : null}
-      {main ? <StarPrompt /> : null}
-      {main ? <HighlightSheet /> : null}
-      {/* After HighlightSheet: its effect must be listening before a waiting link is taken. */}
-      {main ? <ShareHandoff /> : null}
+      {main ? (
+        <AfterFirstPaint>
+          <VideoSiteRefresher />
+          <SubtitleRequestRunner />
+          <StarPrompt />
+          <HighlightSheet />
+          {/* After HighlightSheet: its effect must be listening before a waiting link is taken. */}
+          <ShareHandoff />
+        </AfterFirstPaint>
+      ) : null}
     </>
   );
 }
