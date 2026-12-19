@@ -364,6 +364,17 @@ const REDUCE_ALLOW = {
   check('every file that animates reads reduce motion (useReduceMotion, useMotion, animateTo or a reduce param)', problems);
 }
 
+console.log('Touch targets');
+// The minimum touch target is `touch.min`, never a bare 44, so it can't drift from DESIGN.md. A drawing that happens
+// to be 44 wide says `// design-exception: <why>` on its line.
+check(
+  'no hardcoded 44 dp minHeight/minWidth/height/width in app/ or components/ (use touch.min, or // design-exception:)',
+  scan(['app', 'components'], {
+    test: (line) =>
+      /\b(?:minHeight|minWidth|height|width)\s*:\s*44\b/.test(line) && !DESIGN_EXCEPTION.test(line) ? 'hardcoded 44 (use touch.min)' : null,
+  }),
+);
+
 console.log('One text input, token font sizes');
 check(
   'no raw <TextInput in app/ or components/ outside components/ui/ (use TextField)',
