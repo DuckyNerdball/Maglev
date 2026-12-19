@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { getCookies, maglevEngine, sanitizeFileName, type DownloadOptions, type DownloadSnapshot, type UrlProbe } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
@@ -93,7 +93,8 @@ export function FoundDownloadSheet({
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { probeUrl, startDownload, showNotice, onMeteredNetwork, refreshDownloadUrl, resumeDownload } = useMaglevEngine();
+  const { onMeteredNetwork } = useEngineState();
+  const { probeUrl, startDownload, showNotice, refreshDownloadUrl, resumeDownload } = useEngineActions();
   const { settings } = useSettings();
   const last = useRef<DownloadTarget | null>(target);
   if (target) last.current = target;

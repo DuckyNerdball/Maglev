@@ -3,7 +3,7 @@ import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimension
 import * as Clipboard from 'expo-clipboard';
 import type { FoundItem } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { banners, empty, foundTray, notices } from '../../constants/copy';
@@ -52,7 +52,7 @@ function Row({
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { probeStream } = useMaglevEngine();
+  const { probeStream } = useEngineActions();
   const [thumbFailed, setThumbFailed] = useState(false);
   const installer = isInstaller(item);
   // While ticking, a stream can't be ticked (it is saved from its own sheet): it is dimmed and takes no tap.
@@ -148,7 +148,7 @@ export interface FoundTrayProps {
 export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRemove, onClear, onScanAgain, onDownloadSelected, undo = null, onUndo, transfers, onOpenTransfer, userAgent = '' }: FoundTrayProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const { height } = useWindowDimensions();
   const [prefs, updatePrefs] = useBrowserPrefs();
   const [choice, setChoice] = useState<{ key: string; filter: FoundFilter } | null>(null);

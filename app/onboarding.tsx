@@ -7,7 +7,7 @@ import { BrandMark } from '../components/onboarding/BrandMark';
 import { ProgressSquares } from '../components/onboarding/ProgressSquares';
 import { StepLayout } from '../components/onboarding/StepLayout';
 import { StepSlide } from '../components/onboarding/StepSlide';
-import { useMaglevEngine } from '../context/EngineContext';
+import { useEngineActions, useEngineState } from '../context/EngineContext';
 import { useSettings } from '../context/SettingsContext';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../constants/theme';
@@ -41,7 +41,8 @@ export default function OnboardingScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { settings, updateSettings } = useSettings();
-  const { storageStatus, permissionStatus, refreshPermissions } = useMaglevEngine();
+  const { storageStatus, permissionStatus } = useEngineState();
+  const { refreshPermissions } = useEngineActions();
   const [index, setIndex] = useState(0);
   // Which way the last move went, so the next step slides in from the right side.
   const [direction, setDirection] = useState<1 | -1>(1);
