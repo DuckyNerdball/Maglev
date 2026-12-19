@@ -195,11 +195,11 @@ object KeptLinkStore {
      * answered that it is for another file or has run out, so the download waits for a link you paste. Any other failure
      * (no network yet, Wi-Fi only on mobile data, a timeout) is given again after the backoff.
      */
-    fun afterGiveBack(id: String, code: String?) = synchronized(lock) {
-        when (code) {
-            null -> failures = 0
-            in SETTLED -> {}
-            else -> {
+    fun afterGiveBack(id: String, code: String?) {
+        synchronized(lock) {
+            if (code == null) {
+                failures = 0
+            } else if (code !in SETTLED) {
                 givenBack -= id
                 failed()
             }
