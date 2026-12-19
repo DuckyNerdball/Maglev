@@ -37,7 +37,7 @@ export function autoDownloadAllowed(net: UpdateNet | null, rules: { wifiOnly: bo
   return networkAllows(net, rules) && net !== null && !net.metered;
 }
 
-const UPLOAD_QUIET_MS = 60_000;
+export const UPLOAD_QUIET_MS = 60_000;
 
 export interface SafeFacts {
   now: number;

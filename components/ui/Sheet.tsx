@@ -10,6 +10,7 @@ import { useMotion } from './useMotion';
 import { useKeyboardInset } from '../assistant/useKeyboardInset';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
+import { recentlyPressed } from '../../utils/lastPressed';
 
 export interface SheetProps {
   visible: boolean;
@@ -31,7 +32,10 @@ export interface SheetProps {
   hideTitle?: boolean;
   children?: React.ReactNode;
   testID?: string;
-  /** The control that opened the sheet. TalkBack focus goes back to it after the sheet closes. */
+  /**
+   * The control that opened the sheet. TalkBack focus goes back to it after the sheet closes. Optional: without it focus
+   * returns to the shared control that was pressed just before the sheet opened.
+   */
   returnFocusRef?: React.RefObject<any>;
   /**
    * Wrap the content in a vertical ScrollView so a tall sheet can be scrolled to its last row (default true).
@@ -47,6 +51,27 @@ export interface SheetProps {
 }
 
 const MAX_NAME = 120;
+
+/**
+ * Delays after a sheet's window is gone at which TalkBack focus is handed back. Android re-focuses the screen's first
+ * element once the dismissed window stops being modal, and that can land after the first attempt, so the later ones win.
+ * Setting focus on a node that already has it is harmless.
+ */
+const RETURN_FOCUS_DELAYS = [120, 450];
+
+/**
+ * Gives TalkBack focus to a control after a sheet closed. Deliberately outside the component: a screen that mounts its
+ * sheet only while editing unmounts it on close, and anything the sheet's own effects own would be cancelled with it.
+ */
+function returnFocusTo(node: unknown): void {
+  if (!node) return;
+  for (const delay of RETURN_FOCUS_DELAYS) {
+    setTimeout(() => {
+      const tag = findNodeHandle(node as never);
+      if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
+    }, delay);
+  }
+}
 
 /**
  * A file name with a zero-width space after . - _ [ ] ( ) + so a line can end anywhere in it, and cut in the middle
@@ -70,7 +95,7 @@ export function breakable(name: string): string {
  * brings its own GestureHandlerRootView.
  */
 export function Sheet(props: SheetProps) {
-  const { visible, returnFocusRef } = props;
+  const { visible } = props;
   // The Modal stays mounted while the sheet slides out.
   const [mounted, setMounted] = useState(visible);
   if (visible && !mounted) setMounted(true);
@@ -78,34 +103,9 @@ export function Sheet(props: SheetProps) {
   // the old copy, parked off screen, and wait for a first layout that never comes.
   const [epoch, setEpoch] = useState(0);
 
-  const returnRef = useRef(returnFocusRef);
-  returnRef.current = returnFocusRef;
-  const returnFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (visible && returnFocusTimer.current) {
-      clearTimeout(returnFocusTimer.current);
-      returnFocusTimer.current = null;
-    }
-  }, [visible]);
-
-  useEffect(() => () => {
-    if (returnFocusTimer.current) clearTimeout(returnFocusTimer.current);
-  }, []);
-
   const handleUnmounted = useCallback(() => {
     setMounted(false);
     setEpoch((n) => n + 1);
-    // Hand TalkBack focus back to the opener once the sheet is gone.
-    if (returnFocusTimer.current) clearTimeout(returnFocusTimer.current);
-    const node = returnRef.current?.current;
-    if (node) {
-      returnFocusTimer.current = setTimeout(() => {
-        returnFocusTimer.current = null;
-        const tag = findNodeHandle(node as never);
-        if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
-      }, 100);
-    }
   }, []);
 
   if (!mounted) return null;
@@ -125,6 +125,7 @@ function SheetContent({
   testID,
   scroll = true,
   onOpened,
+  returnFocusRef,
   onUnmounted,
 }: SheetProps & { onUnmounted: () => void }) {
   const { colors } = useTheme();
@@ -158,6 +159,8 @@ function SheetContent({
   const snapBackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  // True while the Modal window exists, so an unmount that skips the slide-out still hands focus back.
+  const windowUp = useRef(true);
   // onOpened waits for two things that can arrive in either order: the Modal window showing and the slide ending.
   const windowShown = useRef(false);
   const slideDone = useRef(false);
@@ -177,6 +180,10 @@ function SheetContent({
     windowShown.current = true;
     sendOpened();
   }, [sendOpened]);
+  const returnRef = useRef(returnFocusRef);
+  returnRef.current = returnFocusRef;
+  // Without a returnFocusRef, focus goes back to the control pressed just before the sheet opened.
+  const openerRef = useRef<React.RefObject<any> | null>(null);
 
   const focusNode = useCallback((node: unknown, delay: number) => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -188,6 +195,8 @@ function SheetContent({
   useEffect(() => () => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
     if (snapBackTimer.current) clearTimeout(snapBackTimer.current);
+    // The owner removed the sheet while its window was up (no slide-out ran): hand focus back now.
+    if (windowUp.current) returnFocusTo(returnRef.current?.current ?? openerRef.current?.current);
   }, []);
 
   const open = useCallback(() => {
@@ -213,11 +222,15 @@ function SheetContent({
     windowShown.current = false;
     slideDone.current = false;
     openedSent.current = false;
+    // Hand TalkBack focus back to the opener once the sheet is gone.
+    windowUp.current = false;
+    returnFocusTo(returnRef.current?.current ?? openerRef.current?.current);
     onUnmounted();
   }, [onUnmounted]);
 
   useEffect(() => {
     if (visible) {
+      openerRef.current = recentlyPressed();
       if (!pendingOpen.current) {
         // Opened again while sliding out.
         open();

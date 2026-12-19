@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
-import { Button, Chip, Sheet } from '../ui';
+import { Button, ButtonPair, Chip, Sheet } from '../ui';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
 const MINUTES = ['00', '15', '30', '45'];
@@ -48,8 +48,10 @@ export function TimePickerSheet({ visible, title, value, onClose, onSubmit }: Ti
         ))}
       </View>
       <View style={styles.actions}>
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
-        <Button label={`Set ${hour}:${minute}`} onPress={() => onSubmit(`${hour}:${minute}`)} />
+        <ButtonPair>
+          <Button label={`Set ${hour}:${minute}`} fullWidth onPress={() => onSubmit(`${hour}:${minute}`)} />
+          <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
+        </ButtonPair>
       </View>
     </Sheet>
   );
@@ -59,5 +61,5 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     label: { ...type.body, fontSize: type.size.md, color: c.textMuted, marginBottom: spacing.sm, marginTop: spacing.xs },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.sm },
+    actions: { marginTop: spacing.sm },
   });

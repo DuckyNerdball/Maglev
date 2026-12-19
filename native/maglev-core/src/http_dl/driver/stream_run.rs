@@ -258,7 +258,7 @@ impl Downloads {
             .iter()
             .map(|t| (format!("{:?}", t.role).to_lowercase(), t.items.len()))
             .collect();
-        let found = self.inspect_stream(id, &wanted, &shape);
+        let (found, on_disk) = self.inspect_stream(id, &wanted, &shape);
 
         let mut guard = self.inner.lock();
         let inner = &mut *guard;
@@ -289,6 +289,11 @@ impl Downloads {
                 // A name another transfer of this list holds is never adopted.
                 let found = if taken_by_others.contains(&format!("{key}\u{0}{wanted}")) { Inspect::Fresh } else { found };
                 Downloads::apply_inspect(rec, found, &wanted, free);
+                // The held parts are counted in bytes on disk, so progress, the space check and the stats baseline agree
+                // with what a Continue restores.
+                if rec.existing.as_ref().is_some_and(|e| e.kind == crate::http_dl::existing::Kind::Part) {
+                    rec.held = on_disk.min(rec.size.unwrap_or(u64::MAX));
+                }
                 rec.remux_to_mp4 = rewrap;
             } else if rec.remux_to_mp4 && !rewrap {
                 // The name is fixed at the first probe. A later probe (a new link, a restart) that no longer finds one
@@ -724,8 +729,10 @@ impl Downloads {
             self.dispatch(&id, Event::Enospc);
             return;
         }
-        self.update(&id, |r, _| {
+        self.update(&id, |r, l| {
             r.held = held0;
+            // Bytes already on disk at a start are not this run's, so the stats baseline follows them.
+            l.acct = Some(held0);
             if let Some(s) = r.stream.as_mut() {
                 s.segments_done = done0;
             }
