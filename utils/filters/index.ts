@@ -61,13 +61,17 @@ export function useFilterStatus(): FilterStatus | null {
 function onStatus(next: FilterStatus) {
   status = next;
   const prefs = getBrowserPrefs();
-  const failed = new Set(next.lists.filter((l) => l.failed === 'download' || l.failed === 'refused').map((l) => l.id));
+  const failed = new Set(next.lists.filter((l) => l.failed === 'download' || l.failed === 'refused' || l.failed === 'load').map((l) => l.id));
   const newlyFailed = [...failed].filter((id) => !seenFailed.has(id));
   seenFailed = failed;
   // A list Maglev switched on is recorded as applied only now that it is on and on the phone.
   const landed = next.lists.filter((l) => l.on && l.onPhone && autoThisRun.has(l.id)).map((l) => l.id);
-  for (const l of next.lists) if (l.onPhone) autoThisRun.delete(l.id);
-  if (landed.length > 0) updateBrowserPrefs({ filterAutoApplied: markApplied(prefs.filterAutoApplied, landed) });
+  // One this phone couldn't load is recorded too: switching it on again at every start would download and compile it
+  // again each time. Its row says so, and turning it on is a new try.
+  const notLoaded = next.lists.filter((l) => l.failed === 'load' && autoThisRun.has(l.id)).map((l) => l.id);
+  for (const l of next.lists) if (l.onPhone || l.failed === 'load') autoThisRun.delete(l.id);
+  const decided = [...landed, ...notLoaded];
+  if (decided.length > 0) updateBrowserPrefs({ filterAutoApplied: markApplied(prefs.filterAutoApplied, decided) });
   const reverted = next.revertCount > seenRevert && next.reverted != null;
   seenRevert = Math.max(seenRevert, next.revertCount);
   if (reverted || newlyFailed.length > 0) {

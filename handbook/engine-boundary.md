@@ -263,7 +263,7 @@ The browser's ad blocker: Brave's adblock-rust in Rust, the lists and the update
   "lists": [ { "id": "easylist", "on": true, "onPhone": true,
                "updatedAt": 1764633600000,   // epoch ms of the text in use, or null; moves only when an engine built from a new text goes live
                "downloading": false,          // a list switched on that is being fetched for the first time
-               "failed": "download" | "refused" | "update" | "waiting" | null } ],   // download: the last first download failed (a host didn't answer); refused: its text failed a check; update: the last update failed; waiting: switched on but its first download is held by Wi-Fi only, VPN only or "Update lists automatically" off, and comes with the next update
+               "failed": "download" | "refused" | "update" | "waiting" | "load" | null } ],   // download: the last first download failed (a host didn't answer); refused: its text failed a check; update: the last update failed; load: it was downloaded but the engine with it failed to compile or ran past the 120 s limit of a download's compile, so the switch went back; waiting: switched on but its first download is held by Wi-Fi only, VPN only or "Update lists automatically" off, and comes with the next update
   "reverted": ["ubo-badware"] | null,   // a rebuild failed or ran out of time: these switches went back ("Couldn't apply that change")
   "lastUpdate": UpdateResult | null,   // the last Update now or daily run, not stored across restarts
   "loadsWithBrowser": false }   // true while no engine was started because this phone loads it when the browser first opens

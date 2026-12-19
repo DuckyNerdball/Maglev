@@ -262,6 +262,11 @@ check('filter lists: functions, https only, atomic generations, 10 MB cap, 30 s 
   assert(store.includes('fd.sync()') && store.includes('renameTo'), 'tmp + fsync + rename');
   for (const c of ['NETWORK', 'HTTP_STATUS', 'LIST_INVALID', 'LIST_TOO_LARGE']) assert(fetch.includes(`"${c}"`), `${c} code`);
   assert(store.includes('BrowserGovernance.blockedReason'), 'governance check');
+  // A download's or an update's compile runs beside the engine in use, so the page's 10 s must not throw it away: a
+  // slow phone then downloaded and compiled the same list at every start. One that still fails says so on its row.
+  assert(/BACKGROUND_BUDGET_MS = 120_000L/.test(store) && /kind == "download" \|\| kind == "update" -> BACKGROUND_BUDGET_MS/.test(store), 'a download or update compile has its own limit');
+  assert(/associateWith \{ "load" \}/.test(store), 'a list that could not be loaded is marked on its row');
+  assert(/failed === 'load'/.test(read('app/settings/browser-blocklists.tsx')) && /l\.failed === 'load' && autoThisRun\.has/.test(read('utils/filters/index.ts')), 'the row shows it and Maglev does not switch it on again at every start');
 });
 
 check('the APK carries the ten filter lists, nine fetched at build time, one copied from the repo', () => {

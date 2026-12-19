@@ -39,10 +39,17 @@ import java.util.concurrent.TimeoutException
  */
 object FilterStore {
     /**
-     * The longest a page waits for an engine, and the longest a compile may take before it counts as failed. The APK's
-     * texts are the exception: they compile with no limit.
+     * The longest a page waits for an engine, and the longest a compile pages wait for (at start, or after a switch)
+     * may take before it counts as failed. The APK's texts are the exception: they compile with no limit.
      */
     const val BUDGET_MS = 10_000L
+    /**
+     * The longest the compile of a first download or an update may take. No page waits for one: pages keep the engine
+     * in use until the new one goes live (a page that does wait, after a switch made meanwhile, still gives up after
+     * [BUDGET_MS]). With the page's 10 s here, a slow phone threw away every compile of a list switched on, so the list
+     * was downloaded and compiled again at every start and never went live. This only ends a compile that never would.
+     */
+    private const val BACKGROUND_BUDGET_MS = 120_000L
     private const val DEBOUNCE_MS = 500L
     /** Starts whose compile never finished before the APK's texts are used instead. */
     private const val MAX_TRIES = 2
@@ -521,7 +528,8 @@ object FilterStore {
             val before = enabled
             enabled = next
             reverted = null
-            failedFirst = failedFirst.filterKeys { it in next }
+            // A list switched on again after it couldn't be loaded is a new try: its row stops saying it failed.
+            failedFirst = failedFirst.filter { (id, why) -> id in next && !(why == "load" && id !in before) }
             waiting = waiting intersect next
             val a = active
             if (a == null) {
@@ -662,11 +670,16 @@ object FilterStore {
         }
         val out = File(staging, "engine.bin")
         val future = pool.submit<String> { NativeCore.nativeFiltersCompile(e, specs.toString(), out.path) }
+        // The APK's texts are the floor: nothing sits below them, so a slow phone gets as long as it needs.
+        val limit = when {
+            floor && staged.isEmpty() -> null
+            kind == "download" || kind == "update" -> BACKGROUND_BUDGET_MS
+            else -> BUDGET_MS
+        }
         val answer = try {
-            // The APK's texts are the floor: nothing sits below them, so a slow phone gets as long as it needs.
-            if (floor && staged.isEmpty()) future.get() else future.get(BUDGET_MS, TimeUnit.MILLISECONDS)
+            if (limit == null) future.get() else future.get(limit, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
-            Log.w(TAG, "the $kind compile ran over its budget")
+            Log.w(TAG, "the $kind compile ran over its budget of $limit ms")
             // The compile keeps going in Rust; once it ends, whatever it kept is freed and its files deleted.
             pool.execute {
                 try {
@@ -848,6 +861,15 @@ object FilterStore {
                     endJobLocked()
                 }
                 else -> {
+                    // The lists a first download or an update brought that aren't on the phone go back off with the
+                    // switches. Their rows say they couldn't be loaded, so none is dropped without a word.
+                    if (hadStaged && (jobKind == "download" || jobKind == "update")) {
+                        val notLoaded = (jobStagedIds ?: emptySet()) - (a?.have ?: emptySet())
+                        if (notLoaded.isNotEmpty()) {
+                            Log.w(TAG, "couldn't load $notLoaded on this phone")
+                            failedFirst = failedFirst + notLoaded.associateWith { "load" }
+                        }
+                    }
                     revertLocked()
                     idleLocked()
                     if (hadStaged) endJobLocked()
