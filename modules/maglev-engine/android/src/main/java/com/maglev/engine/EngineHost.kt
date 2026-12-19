@@ -4155,6 +4155,9 @@ object EngineHost {
         if (treeUri == null && (!rootDir.exists() || !rootDir.isDirectory || !rootDir.canWrite())) {
             return emptyList()
         }
+        if (treeUri != null && !SafStorageManager.isRootWritable(c, treeUri)) {
+            return emptyList()
+        }
         val defaults = listOf(
             "videos" to "Videos",
             "music" to "Music",

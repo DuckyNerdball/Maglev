@@ -93,6 +93,10 @@ internal class SafTreeCache<D : Any> {
     }
 
     @Synchronized
+    fun hasListing(dirKey: String): Boolean =
+        listings.containsKey(dirKey.lowercase(Locale.ROOT))
+
+    @Synchronized
     fun invalidateChildren(dirKey: String) {
         listings.remove(dirKey.lowercase(Locale.ROOT))
     }
@@ -111,7 +115,9 @@ internal class SafTreeCache<D : Any> {
             val cname = nameOf(child) ?: continue
             listing.put(cname, child, replace = false)
         }
-        listings[norm] = listing
+        // An empty answer is used once but never kept: a provider that failed quietly also answers empty, and a kept
+        // empty listing would hide every file in that folder for the rest of the job.
+        if (listing.byExact.isNotEmpty()) listings[norm] = listing
         return listing
     }
 
@@ -162,8 +168,9 @@ internal class SafTreeCache<D : Any> {
         val norm = dirKey.lowercase(Locale.ROOT)
         listings[norm]?.remove(name)
         val childDirKey = childKey(norm, name)
-        if (listings.containsKey(childDirKey) || resolvedDirs.containsKey(childDirKey)) {
-            invalidateDir(childDirKey)
+        val targetKey = resolvedDirs[childDirKey]?.canonicalKey ?: childDirKey
+        if (listings.containsKey(targetKey) || resolvedDirs.containsKey(targetKey) || resolvedDirs.containsKey(childDirKey)) {
+            invalidateDir(targetKey)
         }
     }
 
@@ -296,42 +303,86 @@ object SafStorageManager {
         ): SafTreeCache.DirEntry<DocumentFile> =
             inner.putDir(parentKey, requestedSegment, dir, actualName)
 
-        internal fun findChildIgnoreCase(dir: DocumentFile, dirKey: String, name: String): SafTreeCache.Entry<DocumentFile>? =
+        internal fun findChildIgnoreCase(
+            context: Context,
+            dir: DocumentFile,
+            dirKey: String,
+            name: String,
+        ): SafTreeCache.Entry<DocumentFile>? =
             inner.findChildIgnoreCase(
                 dirKey = dirKey,
                 name = name,
-                listChildren = { try { dir.listFiles() } catch (_: Exception) { null } },
+                listChildren = { listChildrenOrNull(context, dir) },
                 nameOf = { it.name },
                 fallback = { dir.findFile(name)?.let { SafTreeCache.Entry(it, it.name ?: name) } },
             )
 
-        internal fun findChildExact(dir: DocumentFile, dirKey: String, name: String): SafTreeCache.Entry<DocumentFile>? =
+        internal fun findChildExact(
+            context: Context,
+            dir: DocumentFile,
+            dirKey: String,
+            name: String,
+        ): SafTreeCache.Entry<DocumentFile>? =
             inner.findChildExact(
                 dirKey = dirKey,
                 name = name,
-                listChildren = { try { dir.listFiles() } catch (_: Exception) { null } },
+                listChildren = { listChildrenOrNull(context, dir) },
                 nameOf = { it.name },
                 fallback = { dir.findFile(name)?.let { SafTreeCache.Entry(it, it.name ?: name) } },
             )
 
-        internal fun hasChild(dir: DocumentFile, dirKey: String, name: String): Boolean =
+        internal fun hasChild(context: Context, dir: DocumentFile, dirKey: String, name: String): Boolean =
             inner.hasChildIgnoreCase(
                 dirKey = dirKey,
                 name = name,
-                listChildren = { try { dir.listFiles() } catch (_: Exception) { null } },
+                listChildren = { listChildrenOrNull(context, dir) },
                 nameOf = { it.name },
                 fallback = { dir.findFile(name) != null },
             )
 
+        internal fun hasListing(dirKey: String): Boolean = inner.hasListing(dirKey)
         internal fun putChild(dirKey: String, name: String, doc: DocumentFile) = inner.putChild(dirKey, name, doc)
         internal fun removeChild(dirKey: String, name: String) = inner.removeChild(dirKey, name)
         internal fun invalidateDir(dirKey: String) = inner.invalidateDir(dirKey)
         internal fun invalidateChildren(dirKey: String) = inner.invalidateChildren(dirKey)
     }
 
+    /**
+     * Lists direct children of [dir], guarding against `androidx.documentfile:1.0.1` `TreeDocumentFile.listFiles()`
+     * swallowing provider exceptions into `emptyArray()`. Returns null when the provider query fails so callers
+     * fall back to `findFile` instead of caching or acting on a bogus empty listing.
+     */
+    private fun listChildrenOrNull(context: Context, dir: DocumentFile): Array<DocumentFile>? {
+        val children = try {
+            dir.listFiles()
+        } catch (_: Exception) {
+            return null
+        }
+        if (children.isNotEmpty()) return children
+        return try {
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                dir.uri,
+                DocumentsContract.getDocumentId(dir.uri),
+            )
+            val cursor = context.contentResolver.query(
+                childrenUri,
+                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+                null,
+                null,
+                null,
+            ) ?: return null
+            cursor.use {
+                // Non-empty cursor means listFiles() swallowed an exception and returned a bogus empty array.
+                if (it.moveToFirst()) null else emptyArray()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** Looks up a child ignoring ASCII/Unicode case so existing `videos` matches `Videos`. */
-    private fun findChildIgnoreCase(dir: DocumentFile, name: String): DocumentFile? {
-        val children = try { dir.listFiles() } catch (_: Exception) { return dir.findFile(name) }
+    private fun findChildIgnoreCase(context: Context, dir: DocumentFile, name: String): DocumentFile? {
+        val children = listChildrenOrNull(context, dir) ?: return dir.findFile(name)
         var fallback: DocumentFile? = null
         for (child in children) {
             val cname = child.name ?: continue
@@ -343,6 +394,7 @@ object SafStorageManager {
 
     /** Finds or creates a direct child directory under [treeUri], serialized per tree. */
     private fun findOrCreateSubdir(
+        context: Context,
         treeUri: Uri,
         parent: DocumentFile,
         name: String,
@@ -352,16 +404,24 @@ object SafStorageManager {
         cache?.getDir(parentKey, name)?.let { return it }
         return synchronized(lockFor(treeUri)) {
             cache?.getDir(parentKey, name)?.let { return@synchronized it }
-            val existing = if (cache != null) {
-                cache.findChildIgnoreCase(parent, parentKey, name)
+            val hadCachedListing = cache?.hasListing(parentKey) == true
+            var existing = if (cache != null) {
+                cache.findChildIgnoreCase(context, parent, parentKey, name)
             } else {
-                findChildIgnoreCase(parent, name)?.let { SafTreeCache.Entry(it, it.name ?: name) }
+                findChildIgnoreCase(context, parent, name)?.let { SafTreeCache.Entry(it, it.name ?: name) }
+            }
+            if (existing == null && hadCachedListing && cache != null) {
+                cache.invalidateChildren(parentKey)
+                existing = cache.findChildIgnoreCase(context, parent, parentKey, name)
             }
             when {
                 existing != null && existing.node.isDirectory && existing.node.canWrite() ->
                     cache?.putDir(parentKey, name, existing.node, existing.name)
                         ?: SafTreeCache.DirEntry(existing.node, existing.name, SafTreeCache.childKey(parentKey, existing.name))
                 existing == null -> {
+                    // The folder may be there and only the listing failed: making it now would leave two folders
+                    // (`Videos` and `Videos (1)`), so a level that can't be listed is not made.
+                    if (listChildrenOrNull(context, parent) == null) return@synchronized null
                     val created = parent.createDirectory(name)?.takeIf { it.isDirectory && it.canWrite() }
                         ?: return@synchronized null
                     val actualName = created.name ?: name
@@ -379,6 +439,7 @@ object SafStorageManager {
      * names the levels (a provider may rename a level it creates), or null when a level can't be used.
      */
     private fun findOrCreatePath(
+        context: Context,
         treeUri: Uri,
         root: DocumentFile,
         path: String,
@@ -390,7 +451,7 @@ object SafStorageManager {
         for (part in path.split('/')) {
             val level = part.trim()
             if (level.isEmpty()) continue
-            val next = findOrCreateSubdir(treeUri, dir, level, cache, dirKey) ?: return null
+            val next = findOrCreateSubdir(context, treeUri, dir, level, cache, dirKey) ?: return null
             names.add(next.actualName)
             dir = next.node
             dirKey = next.canonicalKey
@@ -477,7 +538,7 @@ object SafStorageManager {
         if (!root.exists() || !root.isDirectory || !root.canWrite()) return null
         return evaluateTypeFoldersUsable(
             names = names,
-            listChildren = { try { root.listFiles() } catch (_: Exception) { null } },
+            listChildren = { listChildrenOrNull(context, root) },
             nameOf = { it.name },
             isWritableDir = { it.isDirectory && it.canWrite() },
             findFallback = { root.findFile(it) },
@@ -501,10 +562,10 @@ object SafStorageManager {
         if (parts.isEmpty()) return null
         var dir: DocumentFile = root
         for (seg in parts.dropLast(1)) {
-            dir = findOrCreateSubdir(treeUri, dir, seg)?.node ?: return "Could not create folder $seg"
+            dir = findOrCreateSubdir(context, treeUri, dir, seg)?.node ?: return "Could not create folder $seg"
         }
         val name = parts.last()
-        val existing = findChildIgnoreCase(dir, name)
+        val existing = findChildIgnoreCase(context, dir, name)
         if (!replace && existing != null && sameBytes(context, existing, source)) return null
         return placeCopy(context, dir, name, source, replaceExisting = true, pendingKey = null).error
     }
@@ -536,7 +597,7 @@ object SafStorageManager {
         var dirKey = ""
         val dirNames = ArrayList<String>()
         for (seg in parts.dropLast(1)) {
-            val next = findOrCreateSubdir(treeUri, dir, seg, cache, dirKey)
+            val next = findOrCreateSubdir(context, treeUri, dir, seg, cache, dirKey)
                 ?: return FileCopy("Could not create folder $seg", null)
             dir = next.node
             dirKey = next.canonicalKey
@@ -548,8 +609,8 @@ object SafStorageManager {
             ?.takeIf { it.substringBeforeLast('/', "").equals(dirRel, ignoreCase = true) }
             ?.substringAfterLast('/')
         val ownEntry = ownName?.let {
-            if (cache != null) cache.findChildIgnoreCase(dir, dirKey, it)
-            else findChildIgnoreCase(dir, it)?.let { doc -> SafTreeCache.Entry(doc, doc.name ?: it) }
+            if (cache != null) cache.findChildIgnoreCase(context, dir, dirKey, it)
+            else findChildIgnoreCase(context, dir, it)?.let { doc -> SafTreeCache.Entry(doc, doc.name ?: it) }
         }?.takeIf { it.node.isFile }
         if (ownEntry != null && sameBytes(context, ownEntry.node, source)) {
             return FileCopy(null, relOf(ownEntry.name))
@@ -558,9 +619,9 @@ object SafStorageManager {
         // no second copy. Equal size alone proves nothing, so a different file keeps its name and this one gets a free name.
         val targetLeaf = parts.last()
         val sameEntry = (if (cache != null) {
-            cache.findChildIgnoreCase(dir, dirKey, targetLeaf)
+            cache.findChildIgnoreCase(context, dir, dirKey, targetLeaf)
         } else {
-            findChildIgnoreCase(dir, targetLeaf)?.let { doc -> SafTreeCache.Entry(doc, doc.name ?: targetLeaf) }
+            findChildIgnoreCase(context, dir, targetLeaf)?.let { doc -> SafTreeCache.Entry(doc, doc.name ?: targetLeaf) }
         })?.takeIf { it.node.isFile && it.name != ownEntry?.name }
         if (sameEntry != null && sameBytes(context, sameEntry.node, source)) {
             return FileCopy(null, relOf(sameEntry.name))
@@ -595,7 +656,7 @@ object SafStorageManager {
         if (clean.isEmpty()) return "" to false
         val root = cache?.root(context, treeUri) ?: DocumentFile.fromTreeUri(context, treeUri) ?: return "" to false
         if (!root.exists() || !root.isDirectory || !root.canWrite()) return "" to false
-        val made = findOrCreatePath(treeUri, root, clean, cache)
+        val made = findOrCreatePath(context, treeUri, root, clean, cache)
         return if (made != null) (made.second to false) else ("" to true)
     }
 
@@ -619,7 +680,7 @@ object SafStorageManager {
         var actualSub: String? = null
         var dir: DocumentFile = root
         if (cleanSub.isNotEmpty()) {
-            val resolvedSub = findOrCreatePath(treeUri, root, cleanSub)
+            val resolvedSub = findOrCreatePath(context, treeUri, root, cleanSub)
             if (resolvedSub != null) {
                 dir = resolvedSub.first
                 actualSub = resolvedSub.second
@@ -708,14 +769,14 @@ object SafStorageManager {
         fun targetName(): String = when {
             replaceExisting -> name
             ownName != null -> ownName
-            cache != null -> FreeName.pick(name) { cache.hasChild(dir, dirKey, it) }
+            cache != null -> FreeName.pick(name) { cache.hasChild(context, dir, dirKey, it) }
             else -> FreeName.pick(name) { dir.findFile(it) != null }
         }
         // Removes the old file of the same name, never a folder.
         fun clearTarget(target: String): String? {
             if (!replaceExisting && ownName == null) return null
             val oldEntry = if (cache != null) {
-                cache.findChildExact(dir, dirKey, target)
+                cache.findChildExact(context, dir, dirKey, target)
             } else {
                 dir.findFile(target)?.let { SafTreeCache.Entry(it, it.name ?: target) }
             } ?: return null
@@ -730,7 +791,7 @@ object SafStorageManager {
 
         val first = targetName()
         if (replaceExisting) {
-            val blocker = if (cache != null) cache.findChildExact(dir, dirKey, first)?.node else dir.findFile(first)
+            val blocker = if (cache != null) cache.findChildExact(context, dir, dirKey, first)?.node else dir.findFile(first)
             if (blocker != null && !blocker.isFile) return CopyOutcome(
                 "A folder named $first is in the way. Rename or remove it, then Maglev will try again.", null, null,
             )
@@ -747,9 +808,12 @@ object SafStorageManager {
         if (!renameSupported(context, tmp.uri)) {
             if (removeTemp(context, tmpKey)) cache?.removeChild(dirKey, actualTmpName)
             return synchronized(lockFor(dir.uri)) {
-                onTarget?.invoke(first)
-                clearTarget(first)?.let { return CopyOutcome(it, null, null) }
-                writeDirect(context, dir, first, source, cache, dirKey)
+                // Refresh this directory's listing under the lock so concurrent jobs can't leave stale entries.
+                cache?.invalidateChildren(dirKey)
+                val target = targetName()
+                onTarget?.invoke(target)
+                clearTarget(target)?.let { return CopyOutcome(it, null, null) }
+                writeDirect(context, dir, target, source, cache, dirKey)
             }
         }
 
@@ -763,6 +827,9 @@ object SafStorageManager {
         // with the same name cannot pick the same free name or delete the file the other just placed. The byte copy
         // above stays outside it.
         return synchronized(lockFor(dir.uri)) {
+            // Refresh this directory's listing under the lock so concurrent jobs (or uncached writers) can't cause
+            // a stale name collision or deletion. FreeName.pick still probes the single refreshed listing.
+            cache?.invalidateChildren(dirKey)
             // The temp now holds every byte. From here it is deleted only once the final name holds them too.
             val target = targetName()
             if (pendingKey != null) StorageManager.markPendingFinal(context, pendingKey, target)
@@ -932,9 +999,9 @@ object SafStorageManager {
                 continue
             }
             val entry = if (cache != null) {
-                cache.findChildIgnoreCase(cur, curKey, seg)
+                cache.findChildIgnoreCase(context, cur, curKey, seg)
             } else {
-                findChildIgnoreCase(cur, seg)?.let { SafTreeCache.Entry(it, it.name ?: seg) }
+                findChildIgnoreCase(context, cur, seg)?.let { SafTreeCache.Entry(it, it.name ?: seg) }
             } ?: return null
             if (i < segs.lastIndex && cache != null) {
                 curKey = cache.putDir(curKey, seg, entry.node, entry.name).canonicalKey
@@ -961,11 +1028,11 @@ object SafStorageManager {
             root = root,
             relativePath = relativePath,
             findChild = { dir, dirKey, seg ->
-                if (cache != null) cache.findChildIgnoreCase(dir, dirKey, seg)
-                else findChildIgnoreCase(dir, seg)?.let { SafTreeCache.Entry(it, it.name ?: seg) }
+                if (cache != null) cache.findChildIgnoreCase(context, dir, dirKey, seg)
+                else findChildIgnoreCase(context, dir, seg)?.let { SafTreeCache.Entry(it, it.name ?: seg) }
             },
             deleteNode = { node -> try { node.delete() } catch (_: Exception) { false } },
-            isEmptyDir = { dir -> try { dir.isDirectory && dir.listFiles().isEmpty() } catch (_: Exception) { false } },
+            isEmptyDir = { dir -> try { dir.isDirectory && listChildrenOrNull(context, dir)?.isEmpty() == true } catch (_: Exception) { false } },
             onDeleted = { step ->
                 cache?.removeChild(step.parentRelKey, step.actualName)
                 cache?.invalidateDir(step.relKey)

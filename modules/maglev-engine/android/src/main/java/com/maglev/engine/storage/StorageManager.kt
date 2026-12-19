@@ -273,11 +273,14 @@ object StorageManager {
         Unit
     }
 
-    /** Drops a temp document from the record once it is renamed or deleted. */
+    /**
+     * Drops a temp document from the record once it is renamed, deleted, or kept as a fallback verified copy.
+     * Written with commit() so startup cleanup can't delete a kept copy after process death.
+     */
     fun forgetTemp(context: Context, uri: String) = synchronized(tempLock) {
         val p = prefs(context)
         val next = HashSet(p.getStringSet(KEY_TEMPS, emptySet()) ?: emptySet())
-        if (next.remove(uri)) p.edit().putStringSet(KEY_TEMPS, next).apply()
+        if (next.remove(uri)) p.edit().putStringSet(KEY_TEMPS, next).commit()
         Unit
     }
 

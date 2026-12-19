@@ -194,7 +194,7 @@ async function main() {
     check('a redone copy ignores a record made for another folder', /val treeStr = tree\.toString\(\)/.test(copyOne) && /copiedFilesIn\(c, id, treeStr\)/.test(copyOne) && !/StorageManager\.copiedFiles\(c, id\)/.test(copyOne) && /recordCopiedFile\(c, id, rel, it, treeStr\)/.test(copyOne) && /recordCopiedFile\(c, id, rel, written, treeStr\)/.test(copyOne));
     check('freeing staged files only trusts a record of the folder it checks', /customUri\(context\)\?\.let \{ copiedFilesIn\(context, id, it\) \}/.test(sm));
     check('Remove file reads only a record of the current folder', /copiedFilesIn\(c, id, treeStr\)/.test(rm) && !/StorageManager\.copiedFiles\(c, id\)/.test(rm));
-    const cd = sm.slice(sm.indexOf('fun copiesToDelete('), sm.indexOf('fun recordCopiedFile(') );
+    const cd = sm.slice(sm.indexOf('fun copiesToDelete('), sm.indexOf('internal fun updateCopiedFilesJson('));
     check('Delete with files uses the record\'s own folder, only while access is held, and nothing otherwise', /copiedFilesTree\(context, id\)/.test(cd) && /wasCopiedIn\(context, id, it\)/.test(cd) && /hasPersistedPermission\(context, tree\)\) return null/.test(cd) && /\?: return null/.test(cd));
     check('Delete with files no longer resolves the record in the current folder', !/customUri\(it\)/.test(del) && !/customUri\(c\)/.test(del));
     const vu = host.slice(host.indexOf('private fun viewUri('), host.indexOf('/** Summary for the Quick Settings tile'));

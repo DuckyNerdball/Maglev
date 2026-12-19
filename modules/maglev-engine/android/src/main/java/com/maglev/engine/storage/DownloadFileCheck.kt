@@ -27,10 +27,13 @@ object DownloadFileCheck {
     class TreeCheckCache {
         private val readableTrees = HashMap<String, Boolean>()
 
-        /** Returns the cached readability of [treeKey], invoking [check] at most once per unique tree URI per pass. */
-        fun isTreeReadable(treeKey: String, check: () -> Boolean): Boolean =
-            readableTrees.getOrPut(treeKey, check)
-    }
+        /** Returns the cached readability for [treeKey], or null if it has not been checked in this pass yet. */
+        fun get(treeKey: String): Boolean? = readableTrees[treeKey]
+
+        /** Records whether [treeKey] is readable for the remainder of this pass. */
+        fun put(treeKey: String, readable: Boolean) {
+            readableTrees[treeKey] = readable
+        }    }
 
     /** Blocking (a content query for a copied file), call from IO. */
     fun look(
@@ -74,15 +77,20 @@ object DownloadFileCheck {
         checkTreeAccessible: () -> Boolean,
         checkDocExists: () -> Boolean?,
     ): Seen {
-        val treeOk = if (treeCache != null) {
-            treeCache.isTreeReadable(treeKey, checkTreeAccessible)
-        } else {
-            checkTreeAccessible()
-        }
+        val cachedTreeOk = treeCache?.get(treeKey)
+        val treeOk = cachedTreeOk ?: checkTreeAccessible().also { treeCache?.put(treeKey, it) }
         if (!treeOk) return Seen.UNKNOWN
         return when (checkDocExists()) {
             true -> Seen.PRESENT
-            false -> Seen.ABSENT
+            false -> {
+                // Re-check once when readability came from cache so a mid-pass unmount or delete reads as UNKNOWN.
+                if (cachedTreeOk == true && !checkTreeAccessible()) {
+                    treeCache.put(treeKey, false)
+                    Seen.UNKNOWN
+                } else {
+                    Seen.ABSENT
+                }
+            }
             null -> Seen.UNKNOWN
         }
     }
