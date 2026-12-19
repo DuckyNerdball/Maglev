@@ -962,6 +962,18 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
       /val marked = claim\(\s*c,\s*qid,\s*eid,\s*there = \{ snap -> [^\n]*pageLinkMatches\(d\["page_url"\] as\? String, url\) && VideoJobs\.isSound\(d\) == wantsSound/.test(runVideoSrc) &&
       !/if \(batch\) snapshot\(\)/.test(runVideoSrc) && !/updateAdding\(/.test(runVideoSrc) &&
       /duplicate: 'Already in Maglev'/.test(copySrc));
+    // ...and its results header counts only what the queue added, with what was already in Maglev said apart.
+    const PLc = (await import('../utils/videoPlaylist.ts'));
+    const Sc = (await import('../constants/copy.ts')).PLAYLIST_COPY.summary;
+    const again = Array.from({ length: 11 }, () => ({ result: 'duplicate' }));
+    check('queue: adding a playlist again reads "Added 0 of 11. 11 already in Maglev." on the results, Transfers and the notice',
+      PLc.addedCount(again) === 0 && PLc.alreadyCount(again) === 11 &&
+      Sc.done(PLc.addedCount(again), 11, 0, PLc.alreadyCount(again)) === 'Added 0 of 11. 11 already in Maglev.' &&
+      Sc.done(2, 5, 1, 2) === "Added 2 of 5. 2 already in Maglev. 1 couldn't be downloaded." && Sc.done(3, 3, 0) === 'Added 3 of 3.' &&
+      /C\.summary\.done\(added, queue\.total, retryable, already\)/.test(chooseSrc) &&
+      /C\.summary\.done\(added, q\.total, retryableEntries\(q\.entries, q\.state\)\.length, already\)/.test(read('components/transfers/WorkRows.tsx')) &&
+      /addedCount\(q\.entries\) \+ alreadyCount\(q\.entries\) === q\.total/.test(read('components/transfers/useVideoWork.ts')) &&
+      /val alreadyLine = if \(!batch && n\.already > 0\) " \$\{n\.already\} already in Maglev\."/.test(read(`${ktDir}videosites/VideoNotices.kt`)));
   }
   const mp3Src = read(`${ktDir}storage/Mp3Route.kt`);
   check('mp3: the final name is claimed with an exclusive create just before the rename, so another file is never overwritten', mp3Src.includes('output.createNewFile()') && mp3Src.indexOf('output.createNewFile()') < mp3Src.indexOf('tmp.renameTo(output)'));

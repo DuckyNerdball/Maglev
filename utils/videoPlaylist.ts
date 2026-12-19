@@ -246,7 +246,12 @@ export function canTryWithAccount(q: QueueLike): boolean {
   return !q.listStoppedBy || q.stoppedWhy === 'account';
 }
 
-/** How many entries ended as added, or already in Maglev (both are in Transfers). */
+/** How many entries this queue really added. One that was already in Maglev is counted by `alreadyCount`, not here. */
 export function addedCount(entries: QueueEntryLike[]): number {
-  return entries.filter((e) => e.result === 'added' || e.result === 'duplicate').length;
+  return entries.filter((e) => e.result === 'added').length;
+}
+
+/** How many entries were already in Maglev, so the queue left them alone. They are in Transfers, but not added by it. */
+export function alreadyCount(entries: QueueEntryLike[]): number {
+  return entries.filter((e) => e.result === 'duplicate').length;
 }
