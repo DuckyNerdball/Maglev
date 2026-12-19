@@ -102,6 +102,8 @@ object NativeCore {
     @JvmStatic external fun nativeStreamUrl(id: String, fileIndex: Int): String
     // URL downloads
     @JvmStatic external fun nativeProbeUrl(url: String, optionsJson: String, timeoutMs: Long): String
+    /** Pull request builds only: the connection test's two requests (debug/ConnectionTest.kt). */
+    @JvmStatic external fun nativeTestConnection(url: String, optionsJson: String, timeoutMs: Long): String
     @JvmStatic external fun nativeAddDownload(url: String, optionsJson: String): String
     @JvmStatic external fun nativePauseDownload(id: String): String
     @JvmStatic external fun nativeResumeDownload(id: String): String
