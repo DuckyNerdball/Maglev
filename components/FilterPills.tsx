@@ -16,7 +16,7 @@ const FADE_STEPS = [0.2, 0.45, 0.7, 0.92] as const;
 
 export function FilterPills({ value, counts, onChange }: FilterPillsProps) {
   const chips = useMemo(
-    () => FILTERS.map((f) => <Chip key={f.id} label={f.label} count={counts[f.id]} selected={value === f.id} onPress={() => onChange(f.id)} />),
+    () => FILTERS.map((f) => <Chip key={f.id} label={f.label} role="radio" count={counts[f.id]} selected={value === f.id} onPress={() => onChange(f.id)} />),
     [value, counts, onChange],
   );
   const { colors } = useTheme();
@@ -26,6 +26,8 @@ export function FilterPills({ value, counts, onChange }: FilterPillsProps) {
     <View>
       <ScrollView
         horizontal
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Filter"
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.row}
         style={styles.scroll}

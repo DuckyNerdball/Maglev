@@ -124,6 +124,8 @@ export interface TorrentTelemetry {
   bytesWifi?: number;
   /** The same on a metered link. */
   bytesMobile?: number;
+  /** Of `bytesMobile`: downloaded bytes fetched over mobile data by Boost. */
+  boostMobileBytes?: number;
   /** Seconds a torrent with metadata has waited with no peer and no byte, null otherwise. */
   stalledSecs?: number | null;
   /** Type folder segment chosen for this torrent, or null when unsorted. */
@@ -568,6 +570,8 @@ export interface Snapshot {
   bytesWifi?: number;
   /** The same on a metered link. */
   bytesMobile?: number;
+  /** Of `bytesMobile`: downloaded bytes fetched over mobile data by Boost. */
+  boostMobileBytes?: number;
   /** Type folder segment chosen for this torrent, or null when unsorted. */
   sortedInto?: string | null;
   /** True when Maglev fell back to the root download folder because the type folder wasn't writable. */
@@ -933,6 +937,8 @@ export interface DownloadSnapshot {
   bytesWifi?: number;
   /** The same on a metered link. */
   bytesMobile?: number;
+  /** Of `bytesMobile`: downloaded bytes fetched over mobile data by Boost. */
+  boostMobileBytes?: number;
   /** Type folder segment chosen for this download, or null when unsorted. */
   sortedInto?: string | null;
   /** True when Maglev fell back to the root download folder because the type folder wasn't writable. */

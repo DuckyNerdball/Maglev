@@ -139,6 +139,7 @@ interface TorrentMeta {
   sessionBytes?: number;
   bytesWifi?: number;
   bytesMobile?: number;
+  boostMobileBytes?: number;
 }
 
 /** Messages for a Resume the engine refuses while a health tag is set, same as the Rust engine. */
@@ -875,6 +876,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
       sessionBytes: m.sessionBytes ?? 0,
       bytesWifi: m.bytesWifi ?? 0,
       bytesMobile: m.bytesMobile ?? 0,
+      boostMobileBytes: m.boostMobileBytes ?? 0,
       stalledSecs: null,
     };
   }
@@ -885,8 +887,17 @@ export class MaglevMockEngine implements MaglevEngineApi {
     m.activeMs = (m.activeMs ?? 0) + ms;
     m.sessionBytes = (m.sessionBytes ?? 0) + downBytes;
     const moved = downBytes + upBytes;
-    if (this.settings.network.networkType === 'CELLULAR') m.bytesMobile = (m.bytesMobile ?? 0) + moved;
-    else m.bytesWifi = (m.bytesWifi ?? 0) + moved;
+    if (this.settings.network.networkType === 'CELLULAR') {
+      m.bytesMobile = (m.bytesMobile ?? 0) + moved;
+    } else if (downBytes > 0 && this.boostState() === 'boosting') {
+      const boostMobile = Math.floor(downBytes * 0.3);
+      m.bytesMobile = (m.bytesMobile ?? 0) + boostMobile;
+      m.boostMobileBytes = (m.boostMobileBytes ?? 0) + boostMobile;
+      m.bytesWifi = (m.bytesWifi ?? 0) + moved - boostMobile;
+      this.boostUsed += boostMobile;
+    } else {
+      m.bytesWifi = (m.bytesWifi ?? 0) + moved;
+    }
   }
 
   private snapshots(): Snapshot[] {

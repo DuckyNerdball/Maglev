@@ -36,15 +36,15 @@ export function TimePickerSheet({ visible, title, value, onClose, onSubmit }: Ti
   return (
     <Sheet visible={visible} onClose={onClose} title={title}>
       <Text style={styles.label}>Hour</Text>
-      <View style={styles.grid}>
+      <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel="Hour">
         {HOURS.map((h) => (
-          <Chip key={h} label={h} selected={h === hour} onPress={() => setHour(h)} />
+          <Chip key={h} label={h} role="radio" selected={h === hour} onPress={() => setHour(h)} />
         ))}
       </View>
       <Text style={styles.label}>Minute</Text>
-      <View style={styles.grid}>
+      <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel="Minute">
         {minutes.map((m) => (
-          <Chip key={m} label={m} selected={m === minute} onPress={() => setMinute(m)} />
+          <Chip key={m} label={m} role="radio" selected={m === minute} onPress={() => setMinute(m)} />
         ))}
       </View>
       <View style={styles.actions}>

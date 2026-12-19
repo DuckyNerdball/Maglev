@@ -47,6 +47,9 @@ class VideoSitesTest {
     @Test fun instagramIsSignedInByItsSessionCookie() {
         assertEquals("sessionid", SignInSites.loginCookieName("instagram.com"))
         assertNull(SignInSites.loginCookieName("vimeo.com"))
+        assertTrue(SignInSites.extraUrls("instagram.com").contains("https://i.instagram.com/"))
+        assertTrue(SignInCookies.urlsFor("instagram.com", "https://www.instagram.com/reel/abc/").contains("https://i.instagram.com/"))
+        assertEquals(setOf("sessionid", "ds_user_id"), SignInSites.authCookieNames("instagram.com"))
         assertTrue(SignInCookies.hasLoginCookie(listOf(cookie("csrftoken", "a"), cookie("sessionid", "abc")), "instagram.com"))
         assertFalse(SignInCookies.hasLoginCookie(listOf(cookie("csrftoken", "a"), cookie("sessionid", "")), "instagram.com"))
         assertFalse(SignInCookies.hasLoginCookie(listOf(cookie("sessionid", "abc", domain = ".example.org")), "instagram.com"))
@@ -614,6 +617,12 @@ class VideoSitesTest {
         )
         assertEquals(VideoSites.SIGN_IN_REFUSED, e.code)
     }
+
+    private val igAuth = listOf(
+        Cookie(".instagram.com", "/", "sessionid", "ig-session-value-1234", 0L, true, true),
+        Cookie(".instagram.com", "/", "ds_user_id", "123456789", 0L, true, false),
+    )
+    private val withInstagram = VideoSites.AccountUse("instagram.com", SignInSource.BROWSER, igAuth)
 
     @Test fun rateLimitIsItsOwnCode() {
         val msg = "ERROR: [youtube] x: This content isn't available, try again later. The current session has been rate-limited by YouTube for up to an hour."

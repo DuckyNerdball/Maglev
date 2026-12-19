@@ -5,7 +5,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
 import { PixelIcon } from '../PixelIcon';
 import { PressableScale } from '../ui';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { useSeasonBulk } from './bulkSave';
 import { ROW_LABEL } from '../../utils/subtitles/copy';
 import { getRequests, retryRequest, skipSubtitles, useRequestPhases } from '../../utils/subtitles/requests';
@@ -47,7 +47,7 @@ function SubtitlesRowImpl({ requestKey, stateKey = requestKey, started, canOpenS
   const router = useRouter();
   const off = useSubtitleOffSources(false);
   const bulk = useSeasonBulk();
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const entry = getRequests()[requestKey];
   const stored = useMemo(() => cardIconModel(stateFor(stateKey), Date.now()), [stateKey, stateVersion, phases[requestKey]]); // eslint-disable-line react-hooks/exhaustive-deps
   const m = rowModel({
@@ -165,7 +165,7 @@ const makeStyles = (c: ThemeColors) =>
     icon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
     ring: { position: 'absolute', width: 28, height: 28, borderRadius: radius.lg, borderWidth: 1, borderStyle: 'dotted' },
     text: { flex: 1, gap: 2 },
-    label: { ...type.heading, fontSize: type.size.md, color: c.text },
+    label: { ...type.bodyStrong, fontSize: type.size.md, color: c.text },
     line: { ...type.body, fontSize: type.size.md, color: c.text },
     // The button's hit area is at least 44 dp; tapping the row does the same.
     button: { minWidth: touch.min, minHeight: touch.min, paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center' },

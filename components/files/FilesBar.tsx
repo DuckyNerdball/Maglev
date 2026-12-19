@@ -4,7 +4,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, touch, type } from '../../constants/theme';
 import { addTorrentFilterCopy, folderViewCopy as copy } from '../../constants/copy';
 import type { TickState } from '../../utils/fileTree';
-import { Button, IconButton, TextField } from '../ui';
+import { Button, IconButton, TextField, useNarrowText } from '../ui';
 import type { TextFieldRef } from '../ui/TextField';
 import { Checkbox } from '../detail/Checkbox';
 import type { FileBrowser } from './useFileBrowser';
@@ -42,6 +42,8 @@ interface Props {
 export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTone = 'muted', canSearch, searchTestID, showBox = true, children, style, onReveal }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  // With large text the words get a row of their own: between the box and two buttons only a few letters would fit.
+  const narrow = useNarrowText();
   const { view, filtering } = browser;
   // A Show chip on its own keeps the folders: the box and the counts then belong to the folder being looked at.
   const inFolder = !view.flat && view.dir !== '';
@@ -57,6 +59,12 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
     ? [hasQuery ? copy.matches(inFolder ? view.visible.length : view.matched.length) : null, kindWord ? copy.only(kindWord) : null].filter(Boolean).join(' · ')
     : null;
   const searching = canSearch && browser.searchOpen;
+  const words = (
+    <>
+      <Text style={styles.title}>{title}</Text>
+      {subtitle ? <Text style={[styles.sub, { color: toneColor }]}>{subtitle}</Text> : null}
+    </>
+  );
   // autoFocus is unreliable inside a list header on Android, so focus once the field has mounted and the layout settled.
   const fieldRef = useRef<TextFieldRef>(null);
   useEffect(() => {
@@ -101,10 +109,7 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
             />
           </View>
         ) : (
-          <View style={[styles.body, showBox && styles.bodyAfterBox]}>
-            <Text style={styles.title}>{title}</Text>
-            {subtitle ? <Text style={[styles.sub, { color: toneColor }]}>{subtitle}</Text> : null}
-          </View>
+          <View style={[styles.body, showBox && styles.bodyAfterBox]}>{narrow ? null : words}</View>
         )}
         {canSearch ? (
           <>
@@ -119,6 +124,8 @@ export function FilesBar({ browser, boxState, onBox, title, subtitle, subtitleTo
           </>
         ) : null}
       </View>
+
+      {narrow && !searching ? <View style={styles.wordsRow}>{words}</View> : null}
 
       {matchLine ? (
         <View style={styles.matchRow}>
@@ -150,6 +157,7 @@ const makeStyles = (c: ThemeColors) =>
     bar: { paddingHorizontal: 1 + spacing.xs, gap: spacing.xs },
     head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 },
     body: { flex: 1, justifyContent: 'center', gap: 2 },
+    wordsRow: { gap: 2, paddingBottom: spacing.xs },
     // Folder rows and Add torrent rows put a 20 dp icon between the box and the name.
     bodyAfterBox: { paddingLeft: 20 },
     title: { ...type.mono, fontSize: type.size.md, color: c.text },

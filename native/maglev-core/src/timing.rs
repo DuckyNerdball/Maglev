@@ -23,6 +23,9 @@ pub struct Timing {
     pub bytes_wifi: u64,
     /// The same on a metered link.
     pub bytes_mobile: u64,
+    /// Downloaded payload bytes fetched over mobile data by Boost (a subset of `bytes_mobile`).
+    #[serde(default)]
+    pub boost_mobile_bytes: u64,
     /// The engine has seen this item unfinished, so a later finish is a real edge. An item that was already done
     /// when it was first seen (added before 0.26) keeps `finished_at` 0 instead of a made-up time.
     pub tracked: bool,
@@ -49,6 +52,12 @@ impl Timing {
     pub fn add_down(&mut self, n: u64, metered: bool) {
         self.session_bytes = self.session_bytes.saturating_add(n);
         self.add_split(n, metered);
+    }
+
+    /// Downloaded payload bytes fetched over mobile data by Boost: counts toward session, mobile, and Boost totals.
+    pub fn add_boost_down(&mut self, n: u64) {
+        self.add_down(n, true);
+        self.boost_mobile_bytes = self.boost_mobile_bytes.saturating_add(n);
     }
 
     /// Uploaded bytes (torrents): only the network split.
@@ -166,10 +175,14 @@ mod tests {
         let mut t = Timing::new();
         t.tick(s(4), true);
         t.add_down(1000, false);
+        t.add_boost_down(250);
         t.add_up(10, true);
         t.observe_finished(true, 99);
         t.reset();
-        assert_eq!((t.active_ms, t.finished_at, t.session_bytes, t.bytes_wifi, t.bytes_mobile), (0, 0, 0, 0, 0));
+        assert_eq!(
+            (t.active_ms, t.finished_at, t.session_bytes, t.bytes_wifi, t.bytes_mobile, t.boost_mobile_bytes),
+            (0, 0, 0, 0, 0, 0)
+        );
         assert!(t.tracked);
         t.observe_finished(true, 120);
         assert_eq!(t.finished_at, 120);
@@ -183,8 +196,22 @@ mod tests {
         t.add_up(50, false);
         t.add_up(25, true);
         assert_eq!(t.session_bytes, 1000);
-        assert_eq!((t.bytes_wifi, t.bytes_mobile), (750, 325));
+        assert_eq!((t.bytes_wifi, t.bytes_mobile, t.boost_mobile_bytes), (750, 325, 0));
         assert_eq!(t.bytes_wifi + t.bytes_mobile, t.session_bytes + 75);
+    }
+
+    #[test]
+    fn boost_mobile_bytes_counts_boost_only_without_double_counting_mobile() {
+        let mut t = Timing::new();
+        t.add_down(600, false);
+        t.add_boost_down(400);
+        t.add_down(200, true); // regular cellular, not Boost
+        t.add_up(50, true);
+        assert_eq!(t.session_bytes, 1200);
+        assert_eq!(t.bytes_wifi, 600);
+        assert_eq!(t.bytes_mobile, 650);
+        assert_eq!(t.boost_mobile_bytes, 400);
+        assert_eq!(t.bytes_wifi + t.bytes_mobile, t.session_bytes + 50);
     }
 
     #[test]
@@ -221,7 +248,11 @@ mod tests {
     fn old_records_load_with_zeros() {
         let t: Timing = serde_json::from_str("{}").unwrap();
         assert_eq!(t, Timing::default());
-        let t: Timing = serde_json::from_str(r#"{"active_ms":61000,"finished_at":7,"tracked":true}"#).unwrap();
-        assert_eq!((t.active_secs(), t.finished_at, t.session_bytes), (61, 7, 0));
+        assert_eq!(t.boost_mobile_bytes, 0);
+        let t: Timing = serde_json::from_str(
+            r#"{"active_ms":61000,"finished_at":7,"session_bytes":500,"bytes_wifi":300,"bytes_mobile":200,"tracked":true}"#,
+        )
+        .unwrap();
+        assert_eq!((t.active_secs(), t.finished_at, t.session_bytes, t.bytes_mobile, t.boost_mobile_bytes), (61, 7, 500, 200, 0));
     }
 }

@@ -22,6 +22,11 @@ export default function BrowserMoreSettings() {
             subtitle={c.hideSmallSubtitle}
             accessory={<Toggle value={prefs.hideSmallFiles} onValueChange={(hideSmallFiles) => setPrefs({ hideSmallFiles })} accessibilityLabel={c.hideSmall} />}
           />
+          <ListRow
+            title={c.namePage}
+            subtitle={c.namePageSubtitle}
+            accessory={<Toggle value={prefs.nameFilesAfterPage} onValueChange={(nameFilesAfterPage) => setPrefs({ nameFilesAfterPage })} accessibilityLabel={c.namePage} />}
+          />
         </Card>
       </Section>
 
