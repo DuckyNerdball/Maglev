@@ -126,6 +126,22 @@ const utf8 = (s) => Uint8Array.from(Buffer.from(s, 'utf8'));
   rows = rank.rankCandidates([cand({ id: 'a', releaseName: 'Show.S01E02-NTB', downloads: 2 }), cand({ id: 'b', releaseName: 'show s01e02 ntb', downloads: 50 }), cand({ id: 'c', releaseName: 'Show.S01E02-NTB', language: 'de' }), cand({ id: 'd', providerId: 'p2', releaseName: 'Show.S01E02-NTB' })], opt);
   check('duplicates: same provider and release name once per language', eq(rows.map((x) => x.candidate.id).sort(), ['b', 'c', 'd']));
   check('duplicates keep the hash match', rank.rankCandidates([cand({ id: 'a', releaseName: 'X', downloads: 999 }), cand({ id: 'b', releaseName: 'X', matchedBy: 'hash' })], opt)[0].candidate.id === 'b');
+  rows = rank.rankCandidates([cand({ id: 'a1', releaseName: 'Same.Rel', downloads: 10 }), cand({ id: 'b', releaseName: 'Other.Rel', downloads: 20 }), cand({ id: 'a2', releaseName: 'same rel', downloads: 20 })], opt);
+  check('duplicate replacement keeps the first copy position', eq(rows.map((x) => x.candidate.id), ['a2', 'b']));
+  rows = rank.rankCandidates([cand({ id: 'h1', releaseName: 'Same.Rel', downloads: 10, matchedBy: 'release' }), cand({ id: 'h2', releaseName: 'Other.Rel', matchedBy: 'hash', downloads: 1 }), cand({ id: 'h3', releaseName: 'same rel', matchedBy: 'hash', downloads: 1 })], opt);
+  check('duplicate hash replacement keeps position and promotes group', eq(rows.map((x) => x.candidate.id), ['h3', 'h2']) && eq(rows.map((x) => x.group), ['fits', 'fits']));
+  const inc = rank.createCandidateRanker(opt);
+  inc.add(2, [cand({ providerId: 'p2', id: 'p2-0', releaseName: 'Rel.Two', downloads: 10 })]);
+  inc.add(0, [cand({ providerId: 'p0', id: 'p0-0', releaseName: 'Rel.Zero.A', downloads: 10 }), cand({ providerId: 'p0', id: 'p0-1', releaseName: 'Rel.Zero.B', downloads: 10 })]);
+  inc.add(1, [cand({ providerId: 'p1', id: 'p1-0', releaseName: 'Rel.One', downloads: 10 })]);
+  const incFirst = inc.ranked();
+  incFirst.reverse();
+  inc.add(3, []);
+  check('incremental ranker preserves providerIndex then localIndex order and copies cached array', eq(inc.ranked().map((x) => x.candidate.id), ['p0-0', 'p0-1', 'p1-0', 'p2-0']));
+  const dupOutOfOrder = rank.createCandidateRanker(opt);
+  dupOutOfOrder.add(1, [cand({ providerId: 'shared', id: 'later-loser', releaseName: 'Dup.Rel', downloads: 5 })]);
+  dupOutOfOrder.add(0, [cand({ providerId: 'shared', id: 'earlier-winner', releaseName: 'dup rel', downloads: 5 })]);
+  check('incremental ranker keeps earlier flat-order copy when providers arrive out of order', eq(dupOutOfOrder.ranked().map((x) => x.candidate.id), ['earlier-winner']));
   check('default selection: first row only when it fits', rank.defaultSelection(rank.rankCandidates([cand({ matchedBy: 'hash' }), cand({})], opt)) === 0);
   check('default selection: none when the first row does not fit', rank.defaultSelection(rank.rankCandidates([cand({}), cand({})], opt)) === null && rank.defaultSelection(rank.rankCandidates([cand({ releaseName: 'Show.S01E02.1080p.WEB-DL-NTB' })], opt)) === null && rank.defaultSelection([]) === null);
   check('forLanguage filters a tab', rank.forLanguage(rank.rankCandidates([cand({ language: 'de' }), cand({ releaseName: 'Z' })], opt), 'de').length === 1);
@@ -374,6 +390,40 @@ const utf8 = (s) => Uint8Array.from(Buffer.from(s, 'utf8'));
   check('every provider got the hash and a base URL; the query is returned', seen.every(([, h, b]) => h === '0123456789abcdef' && /^https:/.test(b)) && res.query.episode === 2);
   check('updates: a start snapshot, one per source, then done', updates[0].done === false && updates[0].sources.every((s) => s.state === 'searching') && updates.length === providers.length + 2 && updates[updates.length - 1].done === true);
   check('a throwing listener does not break the search', (await srch.searchSubtitles({ fileName: 'a.mkv', videoBytes: 1 }, { providers: [providers[0]], languages: ['en'], hearingImpaired: 'both', onUpdate() { throw new Error('x'); } })).ranked.length === 2);
+  // Out-of-order settlement tie-breaking, duplicate replacement within a provider, empty/failed updates, mutation safety, and with vs without onUpdate.
+  const makeDelayed = (id, delayMs, fn) => mk(id, true, { name: id.toUpperCase(), async search() { await new Promise((resolve) => setTimeout(resolve, delayMs)); return fn(); } });
+  const oooProviders = () => [
+    makeDelayed('p0', 30, () => [
+      c1({ id: 'p0-a1', releaseName: 'Same.Rel', downloads: 5 }),
+      c1({ id: 'p0-b', releaseName: 'Unique.P0', downloads: 10 }),
+      c1({ id: 'p0-a2', releaseName: 'same rel', downloads: 10 }),
+    ]),
+    makeDelayed('p1', 5, () => [c1({ id: 'p1-0', releaseName: 'Unique.P1', downloads: 10 })]),
+    makeDelayed('p2-empty', 1, () => []),
+    makeDelayed('p3-fail', 10, () => { throw new Error('boom'); }),
+    makeDelayed('p4', 20, () => [c1({ id: 'p4-0', releaseName: 'Unique.P4', downloads: 10 })]),
+  ];
+  const oooUpdates = [];
+  const oooWithUpdate = await srch.searchSubtitles(
+    { fileName: 'Show.S01E02.1080p.WEB-DL.x264-NTB.mkv', videoBytes: 1234 },
+    {
+      providers: oooProviders(),
+      languages: ['en'],
+      hearingImpaired: 'both',
+      onUpdate(u) {
+        oooUpdates.push({ done: u.done, ids: u.ranked.map((x) => x.candidate.id), states: u.sources.map((s) => s.state) });
+        u.ranked.length = 0; // mutating an update must not corrupt later updates or the final result
+      },
+    },
+  );
+  const oooWithoutUpdate = await srch.searchSubtitles(
+    { fileName: 'Show.S01E02.1080p.WEB-DL.x264-NTB.mkv', videoBytes: 1234 },
+    { providers: oooProviders(), languages: ['en'], hearingImpaired: 'both' },
+  );
+  const expectedOooIds = ['p0-a2', 'p0-b', 'p1-0', 'p4-0'];
+  check('out-of-order settlement keeps provider order and within-provider duplicate replacement', eq(oooWithUpdate.ranked.map((x) => x.candidate.id), expectedOooIds));
+  check('search without onUpdate matches search with onUpdate', eq(oooWithoutUpdate.ranked.map((x) => x.candidate.id), expectedOooIds) && eq(oooWithoutUpdate.sources.map((s) => [s.providerId, s.state, s.count]), oooWithUpdate.sources.map((s) => [s.providerId, s.state, s.count])));
+  check('empty and failed providers emit updates and caller mutation does not corrupt cache', oooUpdates.length === 5 + 2 && oooUpdates.some((u) => u.states[2] === 'empty' && !u.done) && oooUpdates.some((u) => u.states[3] === 'error' && !u.done) && eq(oooUpdates[oooUpdates.length - 1].ids, expectedOooIds));
   check('no providers: an empty, finished result', (await srch.searchSubtitles({ fileName: 'a.mkv', videoBytes: 1 }, { providers: [], languages: ['en'], hearingImpaired: 'both' })).done === true);
   const ac = new AbortController();
   const pending = srch.searchSubtitles({ fileName: 'a.mkv', videoBytes: 1 }, { providers: [fake('slow2', hang)], languages: ['en'], hearingImpaired: 'both', waitSeconds: 30, signal: ac.signal });
