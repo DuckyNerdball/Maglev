@@ -8,7 +8,8 @@ const CRASH_LOG_KEY = 'maglev.crashLog.v1';
 const MAX_CRASHES = 20;
 const MAX_STACK_CHARS = 4096;
 
-export type CrashSource = 'global' | 'boundary';
+/** global: an uncaught JS error. boundary: a screen's error boundary. startup: the native splash check (SplashWatchdog.kt). */
+export type CrashSource = 'global' | 'boundary' | 'startup';
 
 export interface CrashEntry {
   time: string;
@@ -70,7 +71,7 @@ export function setEnvProvider(fn: (() => CrashEnv) | null): void {
   envProvider = fn ?? readEnv;
 }
 
-export function getCrashLog(): CrashEntry[] {
+function readStored(): CrashEntry[] {
   try {
     const raw = kvGet(CRASH_LOG_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
@@ -78,6 +79,61 @@ export function getCrashLog(): CrashEntry[] {
   } catch {
     return [];
   }
+}
+
+type StartupNotes = { takeStartupNotes?: () => string };
+let notesModule: StartupNotes | null | undefined;
+
+/** The native module that keeps the start-up notes; null on web, in the mock and under Node. */
+function startupNotesModule(): StartupNotes | null {
+  if (notesModule !== undefined) return notesModule;
+  let found: StartupNotes | null = null;
+  try {
+    const { Platform } = require('react-native');
+    if (Platform?.OS === 'android') found = require('expo-modules-core').requireOptionalNativeModule('MaglevDebug') ?? null;
+  } catch {
+    found = null;
+  }
+  notesModule = found;
+  return found;
+}
+
+/**
+ * Notes the native splash check wrote, as crash entries, taken once. That check runs when JS could not hide the splash
+ * itself (a blocked or broken start), so its note usually waits in native storage until this start reads it.
+ */
+function takeStartupEntries(): CrashEntry[] {
+  try {
+    const raw = startupNotesModule()?.takeStartupNotes?.();
+    const notes = typeof raw === 'string' && raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(notes)) return [];
+    const out: CrashEntry[] = [];
+    for (const n of notes) {
+      if (!n || typeof n.message !== 'string') continue;
+      out.push({
+        time: new Date(typeof n.time === 'number' ? n.time : Date.now()).toISOString(),
+        appVersion: typeof n.version === 'string' && n.version ? n.version : envProvider().appVersion,
+        route: 'start',
+        name: 'Start',
+        message: redact(n.message),
+        stack: '',
+        isFatal: false,
+        source: 'startup',
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function getCrashLog(): CrashEntry[] {
+  const stored = readStored();
+  const startup = takeStartupEntries();
+  if (startup.length === 0) return stored;
+  const next = [...stored, ...startup].slice(-MAX_CRASHES);
+  kvSet(CRASH_LOG_KEY, JSON.stringify(next));
+  return next;
 }
 
 export function clearCrashLog(): void {

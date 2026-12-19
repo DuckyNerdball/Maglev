@@ -54,6 +54,8 @@ android {
 
 dependencies {
     implementation project(':expo-modules-core')
+    // SplashWatchdog hides a splash that stayed up too long through SplashScreenManager.hide().
+    implementation project(':expo-splash-screen')
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.23"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
     implementation "androidx.core:core-ktx:1.17.0"

@@ -5,7 +5,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
- * The calls the debug hooks need, in a module of their own: MaglevEngineModule's definition is already at the JVM's
+ * The calls the debug hooks and the start-up notes need, in a module of their own: MaglevEngineModule's definition is already at the JVM's
  * method size limit. Register it in modules/maglev-engine/expo-module.config.json.
  */
 class MaglevDebugModule : Module() {
@@ -45,6 +45,9 @@ class MaglevDebugModule : Module() {
         Function("debugActionsReady") { ready: Boolean ->
             DebugActions.appReady = ready && (context?.let { PrDebugHooks.enabled(it) } ?: false)
         }
+
+        // Notes the splash check (SplashWatchdog.kt) wrote, as a JSON array, once: JS puts them in the crash log. Every build.
+        Function("takeStartupNotes") { context?.let { com.maglev.engine.SplashNotes.take(it) } ?: "[]" }
 
         // JS's answer to an action: ok, an error text, and a JSON object as text. Ignored outside pull request builds.
         Function("debugActionDone") { id: String, ok: Boolean, error: String?, resultJson: String? ->
