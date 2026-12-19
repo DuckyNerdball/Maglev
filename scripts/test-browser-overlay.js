@@ -38,6 +38,16 @@ check('FloatingSheet takes the same props as Sheet', ['visible', 'onClose', 'tit
 check('FloatingSheet is inset 16 px and sits above the bottom inset', /paddingHorizontal: spacing\.lg/.test(fl) && /marginBottom: kb > 0 \? spacing\.lg : Math\.max\(insets\.bottom, spacing\.lg\)/.test(fl));check('FloatingSheet closes from the scrim and from Back', /onPress=\{onClose\}/.test(fl) && /accessibilityLabel="Close"/.test(fl) && /onRequestClose=\{onClose\}/.test(fl));
 check('FloatingSheet follows its content height and moves TalkBack focus', !/\n\s+height: /.test(fl) && /setAccessibilityFocus/.test(fl) && /accessibilityViewIsModal/.test(fl));
 check('FloatingSheet honours reduce motion', /m\.disabled/.test(fl));
+check('FloatingSheet hands TalkBack focus back to its opener once it is gone', /recentlyPressed\(\)/.test(fl) && /overlayOpened\(\)/.test(fl) && /returnFocusTo\(returnRef\.current\?\.current \?\? openerRef\.current\?\.current, overlayRef\.current\)/.test(fl) && /scheduleOnRN\(gone\)/.test(fl));
+{
+  // Reordering a group by drag has a tap and keyboard way too: each row's ⋮ opens the tab menu with Move up and Move down.
+  const gp = read('components/browser/GroupPage.tsx');
+  const tm = read('components/browser/TabMenu.tsx');
+  const sw = read('components/browser/TabSwitcher.tsx');
+  check('a group page row has a ⋮ button that opens its tab menu', /<IconButton icon="more" accessibilityLabel=\{G\.tabMenuLabel\(title\)\} onPress=\{\(\) => onTabMenu\(tab\.id\)\} \/>/.test(gp));
+  check('the tab menu offers Move up and Move down when given them', /onMoveUp \? <ListRow icon="arrow-up" title=\{G\.moveUp\}/.test(tm) && /onMoveDown \? <ListRow icon="arrow-down" title=\{G\.moveDown\}/.test(tm));
+  check('the tab switcher moves the tab in its group from the menu and says where it landed', /onMoveUp=\{menuAt > 0 \?/.test(sw) && /groups\.moveInGroup\(tab\.id, to\)/.test(sw) && /announceForAccessibility/.test(sw));
+}
 check('FloatingSheet has no hex colour and no shadow', !HEX.test(fl) && !/shadow|elevation/.test(fl));
 check('the quiet note row uses a PixelIcon and has no tinted fill', /<PixelIcon name="about"/.test(fl) && !/alpha\(/.test(fl));
 check('Sheet itself is untouched in kind: still exports Sheet', /export function Sheet\b/.test(read('components/ui/Sheet.tsx')));

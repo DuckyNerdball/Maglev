@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, FlatList, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, FlatList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
@@ -105,6 +105,16 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   }, [page, initialGroup]);
 
   const menuTab = tabMenu ? getTab(state, tabMenu) : undefined;
+  // On a group page the menu also moves the tab one place, the same as a drag or the screen reader's actions.
+  const pageTabs = pageGroup ? groupTabs(state, pageGroup.id) : [];
+  const menuAt = menuTab ? pageTabs.findIndex((t) => t.id === menuTab.id) : -1;
+  const moveMenuTab = (to: number) => {
+    const tab = menuTab;
+    setTabMenu(null);
+    if (!tab) return;
+    groups.moveInGroup(tab.id, to);
+    AccessibilityInfo.announceForAccessibility(`${titleOf(tab)}, ${to + 1} of ${pageTabs.length}`);
+  };
   const pickerTab = picker ? getTab(state, picker) : undefined;
   const editGroup = sheet?.mode === 'edit' ? getGroup(state, sheet.groupId) : undefined;
   const sheetInitial = editGroup ? { name: editGroup.name, color: editGroup.color } : { name: '', color: nextGroupColor(state) };
@@ -255,7 +265,7 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
       {pageGroup ? (
         <GroupPage
           group={pageGroup}
-          tabs={groupTabs(state, pageGroup.id)}
+          tabs={pageTabs}
           activeId={activeId}
           onBack={back}
           onSelect={onSelect}
@@ -290,6 +300,8 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
           if (tabMenu) onClose(tabMenu);
           setTabMenu(null);
         }}
+        onMoveUp={menuAt > 0 ? () => moveMenuTab(menuAt - 1) : undefined}
+        onMoveDown={menuAt >= 0 && menuAt < pageTabs.length - 1 ? () => moveMenuTab(menuAt + 1) : undefined}
         onClose={() => setTabMenu(null)}
       />
       <GroupPicker

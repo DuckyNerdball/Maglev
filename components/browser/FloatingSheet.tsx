@@ -10,6 +10,7 @@ import { useMotion } from '../ui/useMotion';
 import { useKeyboardInset } from '../assistant/useKeyboardInset';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
+import { overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
 
 export interface FloatingSheetProps {
   visible: boolean;
@@ -18,6 +19,11 @@ export interface FloatingSheetProps {
   subtitle?: string;
   children?: React.ReactNode;
   testID?: string;
+  /**
+   * The control that opened the card. TalkBack focus goes back to it once the card is gone. Optional: without it focus
+   * returns to the shared control that was pressed just before the card opened.
+   */
+  returnFocusRef?: React.RefObject<any>;
 }
 
 /** Points the card travels while it fades in and out. */
@@ -53,6 +59,7 @@ function FloatingSheetContent({
   subtitle,
   children,
   testID,
+  returnFocusRef,
   onUnmounted,
 }: FloatingSheetProps & { onUnmounted: () => void }) {
   const { colors } = useTheme();
@@ -80,7 +87,27 @@ function FloatingSheetContent({
   const titleRef = useRef<any>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current); }, []);
+  const returnRef = useRef(returnFocusRef);
+  returnRef.current = returnFocusRef;
+  const openerRef = useRef<React.RefObject<any> | null>(null);
+  const overlayRef = useRef<number | null>(null);
+  // True while the Modal window exists, so an owner that removes the card without the fade still gets focus back.
+  const windowUp = useRef(true);
+  const giveFocusBack = useCallback(() => {
+    windowUp.current = false;
+    returnFocusTo(returnRef.current?.current ?? openerRef.current?.current, overlayRef.current);
+    overlayRef.current = null;
+  }, []);
+  // Hand TalkBack focus back to the opener once the card is gone.
+  const gone = useCallback(() => {
+    giveFocusBack();
+    onUnmounted();
+  }, [giveFocusBack, onUnmounted]);
+
+  useEffect(() => () => {
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    if (windowUp.current) giveFocusBack();
+  }, [giveFocusBack]);
 
   const show = useCallback(() => {
     cancelAnimation(progress);
@@ -95,6 +122,9 @@ function FloatingSheetContent({
 
   useEffect(() => {
     if (visible) {
+      openerRef.current = recentlyPressed() ?? openerRef.current;
+      if (overlayRef.current === null) overlayRef.current = overlayOpened();
+      windowUp.current = true;
       show();
       return;
     }
@@ -105,11 +135,11 @@ function FloatingSheetContent({
     cancelAnimation(progress);
     if (m.disabled) {
       progress.value = 0;
-      onUnmounted();
+      gone();
       return;
     }
     progress.value = withTiming(0, { duration: m.base, easing: m.easing }, (finished) => {
-      if (finished) scheduleOnRN(onUnmounted);
+      if (finished) scheduleOnRN(gone);
     });
     // Only the visible edge drives this.
     // eslint-disable-next-line react-hooks/exhaustive-deps

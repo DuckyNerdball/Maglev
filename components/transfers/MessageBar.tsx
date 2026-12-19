@@ -688,7 +688,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
                           styles={styles}
                           onDismiss={onDismiss}
                           keysAt={keysAt}
-                          onHiddenBySpeech={focusHead}
+                          onHiddenInPlace={focusHead}
                         />
                       ))}
                     </ScrollView>
@@ -709,8 +709,9 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
 /**
  * One message of the open bar, with its title, line and buttons. One a swipe can hide follows the finger sideways and,
  * past a third of its width, flies off and is hidden on its own; short of that it goes back. A vertical drag fails the
- * swipe and scrolls the list. A screen reader gets "Hide this message" on its words instead, and its focus then goes
- * to the bar's head. The rows after a hidden one glide up into its place.
+ * swipe and scrolls the list. The swipe is only a shortcut: a Hide button beside the message's own buttons does the same
+ * with one tap or a keyboard, and a screen reader also gets "Hide this message" on its words. Focus then goes to the
+ * bar's head. The rows after a hidden one glide up into its place.
  */
 function MessageRow({
   item,
@@ -720,7 +721,7 @@ function MessageRow({
   styles,
   onDismiss,
   keysAt,
-  onHiddenBySpeech,
+  onHiddenInPlace,
 }: {
   item: MessageItem;
   color: string;
@@ -731,7 +732,7 @@ function MessageRow({
   onDismiss: (key: string, held?: readonly string[]) => void;
   /** What the bar holds now, read when the finger lifts. */
   keysAt: () => readonly string[];
-  onHiddenBySpeech: () => void;
+  onHiddenInPlace: () => void;
 }) {
   const canHide = hideable(item);
   const tx = useSharedValue(0);
@@ -798,6 +799,10 @@ function MessageRow({
     [w],
   );
   const spokenText = item.body ? item.title + '. ' + item.body : item.title;
+  const hideByButton = useCallback(() => {
+    onDismiss(key);
+    onHiddenInPlace();
+  }, [onDismiss, key, onHiddenInPlace]);
   return (
     <GestureDetector gesture={pan}>
       <Animated.View
@@ -813,17 +818,18 @@ function MessageRow({
           onAccessibilityAction={(e) => {
             if (e.nativeEvent.actionName !== 'dismiss' || !canHide) return;
             onDismiss(key);
-            onHiddenBySpeech();
+            onHiddenInPlace();
           }}
         >
           <Text style={[styles.title, { color }]}>{item.title}</Text>
           {item.body ? <Text style={styles.body}>{item.body}</Text> : null}
         </View>
-        {item.actions.length ? (
+        {item.actions.length || canHide ? (
           <View style={styles.actions}>
             {item.actions.map((a, at) => (
               <Button key={a.label} label={a.label} variant={at === 0 ? 'secondary' : 'ghost'} disabled={a.disabled} onPress={a.onPress} />
             ))}
+            {canHide ? <Button label={copy.hide} variant="ghost" accessibilityLabel={copy.hideOne} onPress={hideByButton} /> : null}
           </View>
         ) : null}
       </Animated.View>

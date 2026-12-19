@@ -356,7 +356,8 @@ Words to avoid on screen: pipeline jargon, "Save configuration" buttons (setting
 - **Reduce motion is respected.** See Motion. Animations are short, optional and skipped when the setting is on.
 - **Contrast is enforced.** Use roles from `ThemeColors` and the contrast limits hold in all three themes and all eight accents. Do not put `textFaint` on anything the person must read.
 - **Text scales.** Do not clip numbers when the system font is large; use `monoSlotWidth` with `fontScale`, and let copy wrap.
-- **Return focus.** A sheet or dialog gives focus back to what opened it.
+- **Return focus.** A sheet, dialog, floating card or full-screen check gives focus back to what opened it, unless a newer one has opened meanwhile (`returnFocusTo` with `overlayOpened` in `utils/lastPressed.ts`).
+- **Nothing is drag-only.** A drag, swipe or hold is a shortcut. The same action is a tap away on a visible button or menu row (a `Hide` button, Move up and Move down), so one finger, a switch or a keyboard can do it.
 
 ## Checklist for a new screen
 

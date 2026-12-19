@@ -204,6 +204,8 @@ function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOve
             </Text>
           ) : null}
         </PressableScale>
+        {/* The hold and drag are shortcuts: this opens the same menu, with Move up and Move down, for one tap or a keyboard. */}
+        <IconButton icon="more" accessibilityLabel={G.tabMenuLabel(title)} onPress={() => onTabMenu(tab.id)} />
         <IconButton
           icon="close"
           accessibilityLabel={browserTabs.switcher.closeTabLabel(title)}
@@ -217,7 +219,7 @@ function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOve
   );
 }
 
-/** One group, full screen: its tabs in group order, "+" for a new tab in it, and a menu. Hold a row and drag to reorder. */
+/** One group, full screen: its tabs in group order, "+" for a new tab in it, and a menu. Hold a row and drag to reorder, or use its ⋮ menu. */
 export function GroupPage(props: GroupPageProps) {
   const { group, tabs, activeId, onBack, onNewTab, onRename, onChangeColour, onUngroup, onDelete, dotRef, titleRef } = props;
   const { colors } = useTheme();

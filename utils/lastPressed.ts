@@ -1,4 +1,5 @@
 import type { MutableRefObject } from 'react';
+import { AccessibilityInfo, findNodeHandle } from 'react-native';
 
 /** How long after a press a sheet that opens still counts as opened by it. */
 const WINDOW_MS = 2000;
@@ -17,4 +18,42 @@ export function notePressed(ref: MutableRefObject<any>): void {
 /** The control pressed within the last couple of seconds, or null. A sheet reads this as it opens. */
 export function recentlyPressed(): MutableRefObject<any> | null {
   return last && Date.now() - last.at <= WINDOW_MS ? last.ref : null;
+}
+
+/**
+ * Delays after an overlay's window is gone at which TalkBack focus is handed back. Android re-focuses the screen's first
+ * element once the dismissed window stops being modal, and that can land after the first attempt, so the later ones win.
+ * Setting focus on a node that already has it is harmless.
+ */
+const RETURN_FOCUS_DELAYS = [120, 450];
+
+let lastOverlay = 0;
+/** Overlays (sheets, dialogs, cards) whose window is up, by the order they opened in. */
+const openOverlays = new Set<number>();
+
+/**
+ * Notes that an overlay opened and returns its number. Hand the number to returnFocusTo when it closes: focus then goes
+ * back only if no overlay that opened after it is still up, so a sheet opened from a dialog's button keeps focus when
+ * the dialog's late hand-back fires.
+ */
+export function overlayOpened(): number {
+  lastOverlay += 1;
+  openOverlays.add(lastOverlay);
+  return lastOverlay;
+}
+
+/**
+ * Gives TalkBack focus to a control after an overlay closed. Deliberately module-level: a screen that mounts its overlay
+ * only while it is open unmounts it on close, and anything the overlay's own effects own would be cancelled with it.
+ */
+export function returnFocusTo(node: unknown, overlay?: number | null): void {
+  if (overlay != null) openOverlays.delete(overlay);
+  if (!node) return;
+  for (const delay of RETURN_FOCUS_DELAYS) {
+    setTimeout(() => {
+      if (overlay != null) for (const o of openOverlays) if (o > overlay) return;
+      const tag = findNodeHandle(node as never);
+      if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
+    }, delay);
+  }
 }
