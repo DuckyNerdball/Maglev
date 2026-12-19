@@ -1423,6 +1423,7 @@ export default function TorrentDetailScreen() {
                   selected={!!selection && picked === 'all'}
                   missing={missingHere}
                   progress={wanted.count === 0 ? undefined : prog.fraction}
+                  resetKey={node.path}
                   paused={snap.state === 'PAUSED'}
                   onToggle={() => {
                     haptic('select');
