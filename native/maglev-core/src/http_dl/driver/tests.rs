@@ -361,9 +361,10 @@ fn remove_keeps_or_deletes_the_files() {
     std::fs::write(d.join("a.bin.maglev-dl.json"), b"{}").unwrap();
     delete_files(&rec, false, false);
     assert!(d.join("a.bin.part").exists());
-    assert!(!d.join("a.bin.maglev-dl.json").exists());
+    assert!(d.join("a.bin.maglev-dl.json").exists(), "a kept part keeps its resume record");
     delete_files(&rec, true, false);
     assert!(!d.join("a.bin.part").exists());
+    assert!(!d.join("a.bin.maglev-dl.json").exists());
     std::fs::write(d.join("a.bin"), b"done").unwrap();
     delete_files(&rec, false, true);
     assert!(d.join("a.bin").exists());
@@ -1629,8 +1630,12 @@ async fn a_late_flush_cannot_bring_back_a_removed_sidecar() {
     // Present: written.
     d.flush_side("dl_a", &mut sc, &side_path, &file, 5, true);
     assert!(side_path.exists());
-    // Removed (the sidecar goes with it), then a late flush: nothing comes back.
+    // Removed with the file kept: the record stays beside the part, so adding the link again can continue.
     d.remove("dl_a", false).unwrap();
+    assert!(side_path.exists());
+    // Removed with the file (the sidecar goes with it), then a late flush: nothing comes back.
+    put(&d, "dl_a", State::Paused(PauseReason::User), |r| r.name = "a.bin".into());
+    d.remove("dl_a", true).unwrap();
     assert!(!side_path.exists());
     d.flush_side("dl_a", &mut sc, &side_path, &file, 7, true);
     assert!(!side_path.exists());

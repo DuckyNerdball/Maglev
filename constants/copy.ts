@@ -2419,7 +2419,7 @@ export const notificationsCopy = {
 /**
  * Sample words for the drawn notification previews in Settings → Notifications. They copy the real lines built in
  * modules/maglev-engine/android/src/main/java/com/maglev/engine/service/DownloadNoticeText.kt (severalTitle,
- * everyOwnTitle, oneText, EACH_HAS_OWN, and the PAUSE, CANCEL, PAUSE_ALL and OPEN_MAGLEV labels). Names and numbers
+ * everyOwnTitle, oneText, EACH_HAS_OWN, and the PAUSE, CANCEL, PAUSE_ALL and STOP_MAGLEV labels). Names and numbers
  * are made up, never live data. With several downloads the real summary has no text line: its expanded view lists
  * one "name · percent" row per file, so the preview does the same.
  */
@@ -2433,7 +2433,7 @@ export const notificationPreviewCopy = {
     { file: 'Podcast.mp3', pct: 9, text: '9% · 1.2 MB/s' },
   ],
   pauseAll: 'Pause all',
-  openMaglev: 'Open Maglev',
+  stopMaglev: 'Stop Maglev',
   previewLabel: 'How it looks in your notifications',
   pause: 'Pause',
   cancel: 'Cancel',

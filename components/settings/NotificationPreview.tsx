@@ -60,7 +60,7 @@ export function NotificationPreview({ kind, bigOwn = false }: { kind: Notificati
   const child = (f: File, tight = false) => notice(f.file, f.text, f.pct, [copy.pause, copy.cancel], [], tight);
   // The bar is the mean of the rows under it, so the two never disagree.
   const avg = (rows: readonly { pct: number }[]) => Math.round(rows.reduce((n, r) => n + r.pct, 0) / rows.length);
-  const summaryActions = [copy.pauseAll, copy.openMaglev];
+  const summaryActions = [copy.pauseAll, copy.stopMaglev];
   const [first, second, third] = copy.files;
   // Android 16 and newer: the real summary is the title and a segmented bar with no file lines (ROWS_UNDER_PROGRESS_STYLE
   // in Notifications.kt). Android 15 and older keep up to three file lines, then "+N more", in the expanded text.
