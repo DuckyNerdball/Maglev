@@ -27,9 +27,12 @@ parking_lot = "0.12"
 bytes = "1"
 tracing = "0.1"
 # URL downloads. Same major as the reqwest librqbit pulls in, so cargo
-# resolves one copy. Only `rustls` (already on through librqbit) and `socks` (proxy, also on through librqbit) are
-# selected; `Response::chunk` needs no feature. The rustls-platform-verifier patch below applies to this copy too.
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "socks"] }
+# resolves one copy. `rustls` (already on through librqbit), `socks` (proxy, also on through librqbit) and `http2`
+# are selected; `Response::chunk` needs no feature. The rustls-platform-verifier patch below applies to this copy too.
+# `http2` is for hosts that refuse HTTP/1.1 (some CDNs answer 403 to it and serve only HTTP/2): downloads start over
+# HTTP/1.1 and ask such a host again over HTTP/2 (`http_dl::client`). Features unify, so librqbit's own client offers
+# h2 and http/1.1 (ALPN) too and lets the server pick.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "socks", "http2"] }
 # statvfs for the free-space check of URL downloads (no helper existed). Already in the graph through tokio and librqbit.
 libc = "0.2"
 # HLS and DASH downloads. `roxmltree` parses the MPD: read-only, no unsafe, no

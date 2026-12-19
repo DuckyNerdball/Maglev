@@ -48,10 +48,11 @@
    (`pausedBefore`, `resume_paused`): the app reads a video-site page again as soon as it
    opens, and the fresh link must not start it. The link is taken with its bytes and the
    download is paused again under the same lock, and any other way out of the wait ends
-   the mark. A Stop Maglev that couldn't pause (no engine, or a pause refused) leaves
-   its pause owed to the next start (`stopOwed`, stop_pending), which runs before
-   anything can start: it pauses what runs and marks what the restart sent to wait for
-   its link.
+   the mark. Pause all and Stop Maglev give a download already waiting for its link the
+   same mark, and Resume (Resume all, Start all) takes it away. A Stop Maglev that
+   couldn't pause (no engine, or a pause refused) leaves its pause owed to the next start
+   (`stopOwed`, stop_pending), which runs before anything can start: it pauses what runs
+   and marks what the restart sent to wait for its link.
 
    A resume answered with the file sent whole and nothing to prove it is the same file
    (a 200 with no length, ETag or date) waits as an expired link with its bytes, marked
@@ -116,8 +117,10 @@ VARIABLES
   unproven,     \* saved: a needs_link wait whose resume got the file sent whole with nothing to prove it (`unproven_whole`)
   deadDrop,     \* ghost: Start over on the card dropped bytes for a link that can't be shown to answer
   restarted,    \* ghost: a broken connection started over from byte 0 though the link answers ranges with its size
-  pausedBefore, \* saved: you had paused this download when a restart sent it to wait for its link (`resume_paused`)
-  keptPause,    \* ghost: you had paused the download when Maglev opened again, and haven't started it since
+  pausedBefore, \* saved: a pause kept while it waits for its link (`resume_paused`): you had paused it when a restart
+                \* sent it there, or Pause all or Stop Maglev paused it there
+  keptPause,    \* ghost: you had paused the download when Maglev opened again, or paused it with Pause all or Stop
+                \* Maglev, and haven't started it since
   stopOwed,     \* saved: Stop Maglev couldn't pause, so the next start pauses everything first (stop_pending)
   fresh,        \* memory: every byte on disk came from the one answer the running transfer reads (not stitched)
   wrongChanged  \* ghost: the end check called a file changed when the link only refused it or sent a page
@@ -226,9 +229,10 @@ ResumeWrite ==
 \* same spread is read again over the whole file: what the link serves now (`now`) is the same file, and it is done,
 \* or another, and it ends in CHANGED_WHILE_DOWNLOADING with the part kept. A file sent whole by one answer from byte
 \* 0 (fresh) is that answer's own file and needs no look, nor does a record with an ETag or date (If-Range vouched).
-\* A look that can't be answered now (the network, 408, 429, 5xx, a 200) is retried: no step. One refused (401, 403,
+\* A look that can't be answered now (the network, 408, 429, 5xx, a 200) is retried: no step. One refused (401,
 \* 404, 410) or answered with a page is the link no longer serving the file: it waits for a new link with every byte,
-\* which is LinkExpires. The rejected "refusedIsChanged" (the first version) called that "changed" too ("none").
+\* which is LinkExpires. A 403 is asked again after a back-off and is that wait only at the third in a row, counted
+\* from the last byte that arrived (`denied`, reset when all bytes are in); the model leaves the retries out. The rejected "refusedIsChanged" (the first version) called that "changed" too ("none").
 Finish ==
   /\ state = "running" /\ tasks >= 1 /\ named /\ progress = 1
   /\ tasks' = 0 /\ fresh' = FALSE
@@ -276,7 +280,7 @@ RuleClears ==
 
 \* ---- you ----
 
-\* Stop Maglev pauses every running download this same way before Maglev stops (specs/service-restart).
+\* Pause on the card. Pause all and Stop Maglev pause a running download the same way (YouPauseAll).
 YouPause ==
   /\ app = "front" /\ state = "running"
   /\ state' = "paused" /\ heldBy' = "user" /\ tasks' = 0
@@ -498,6 +502,34 @@ YouRestart ==
   /\ keptPause' = FALSE
   /\ UNCHANGED <<app, heldBy, rule, link, secret, named, probed, known, facts>> /\ UNCHANGED Ui /\ UNCHANGED NotYou
 
+\* Pause all, and Stop Maglev's own pause before Maglev stops (EngineHost.pauseAll, specs/service-restart), one step under
+\* Rust's lock for this download: a running one, or one a rule holds, is paused by you; one waiting for its link gets the
+\* saved mark (Rust's pause of a `needs_link` download), so the link the app reads again from its page leaves it paused.
+\* Stop Maglev is this step and then Maglev closing (AndroidKillsMaglev); the stop holds its lock from one to the other,
+\* so the model, which lets other steps fall between them, only allows more. The rejected "pauseAllSkipsWaiting" pauses
+\* only what runs or a rule holds, as the code did before: the wait keeps no mark. The ghost `keptPause` follows the wait
+\* only: a running download paused here is paused as by YouPause, and a Start over you tapped before may still land.
+YouPauseAll ==
+  /\ app = "front"
+  /\ \/ /\ (state = "running" \/ (state = "paused" /\ heldBy = "rule"))
+        /\ state' = "paused" /\ heldBy' = "user" /\ tasks' = 0
+        /\ UNCHANGED <<pausedBefore, keptPause>>
+     \/ /\ state = "needsLink"
+        /\ pausedBefore' = (pausedBefore \/ DESIGN # "pauseAllSkipsWaiting")
+        /\ UNCHANGED <<state, heldBy, tasks>>
+        /\ keptPause' = TRUE
+  /\ UNCHANGED <<app, rule, link, secret, progress, part, named, probed, known, bare, facts>>
+  /\ UNCHANGED <<fromRead, code, why, unproven>> /\ UNCHANGED Ui /\ UNCHANGED NotYou
+
+\* Resume, Resume all or Start all on a download waiting for its link with a pause kept for it: the mark goes, saved
+\* (Rust's resume of a `needs_link` download, under the lock the link is taken in), and the link it takes next runs it.
+\* Nothing runs before that link.
+YouResumeWaiting ==
+  /\ app = "front" /\ state = "needsLink" /\ pausedBefore
+  /\ pausedBefore' = FALSE /\ keptPause' = FALSE
+  /\ UNCHANGED Rec /\ UNCHANGED <<app, rule, tasks>>
+  /\ UNCHANGED <<fromRead, code, why, unproven>> /\ UNCHANGED Ui /\ UNCHANGED NotYou
+
 \* ---- Android ----
 
 \* Android closes Maglev: every transfer and everything in memory is gone.
@@ -565,6 +597,7 @@ KeepsFresh == fresh' = (fresh /\ tasks >= 1 /\ tasks' >= 1 /\ progress' = 1)
 Next ==
   \/ /\ \/ KeepsWait /\ UNCHANGED Wait /\ UNCHANGED stopOwed
         \/ (LinkExpires \/ CheckEnds \/ AppReadsPage \/ YouStartOverWaiting) /\ UNCHANGED stopOwed
+        \/ (YouPauseAll \/ YouResumeWaiting) /\ UNCHANGED stopOwed
         \/ YouOpenMaglev \/ YouStopUnpaused
      /\ KeepsFresh /\ UNCHANGED wrongChanged
   \* Write is the answer that wrote the bytes; ResumeWrite is a reconnect, so what follows is stitched.
@@ -631,8 +664,8 @@ StartOverNeedsAWorkingLink == ~deadDrop
 \* A link that answers a range request with its total size never starts over from byte 0 for lack of an ETag or date.
 RangedLinkResumes == ~restarted
 
-\* A download you had paused (Stop Maglev pauses the same way) when Maglev opens again runs only when you start it:
-\* not when the app reads its page again for the link the restart lost.
+\* A download you had paused (Stop Maglev pauses the same way) when Maglev opens again, or paused with Pause all or Stop
+\* Maglev, runs only when you start it: not when the app reads its page again for the link it waits for.
 PausedByYouStaysPaused == keptPause => state # "running"
 
 \* The mark that keeps your pause lives only while the download waits for its link.

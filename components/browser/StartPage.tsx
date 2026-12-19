@@ -281,7 +281,7 @@ const makeStyles = (c: ThemeColors) =>
     hint: { ...type.body, fontSize: type.size.sm, color: c.textMuted, paddingBottom: spacing.sm },
     headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     seeAll: { minHeight: touch.min, minWidth: touch.min, justifyContent: 'center', alignItems: 'flex-end' },
-    seeAllText: { ...type.body, fontSize: type.size.sm, color: c.accent },
+    seeAllText: { ...type.body, fontSize: type.size.sm, color: c.accentText },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     tileOuter: { width: '48.5%' },
     tile: {

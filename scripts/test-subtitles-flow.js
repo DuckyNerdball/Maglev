@@ -240,6 +240,34 @@ const nativeErr = (code) => Object.assign(new Error(code), { code });
   check('the card can recall the video it stands for', S.recallTarget('t:zzz')?.videoPath === '/a/b.mkv' && S.recallTarget('t:zzz')?.complete === true);
   S.forgetState(tgt);
   check('forgetState clears both keys', S.stateFor('t:zzz') === null && P.getSubtitleState('/a/b.mkv') === null && ticks === 2);
+  // Each write saves the whole map (up to 300 entries): a card's two keys and a pack's episodes go in one write, and what
+  // is stored always matches what the cards show, so a kill right after loses nothing.
+  const KV = await import('../utils/prefs/kv.ts');
+  const stored = () => JSON.parse(KV.kvGet('subtitles.state') || '{}');
+  const stateWrites = (fn) => {
+    const orig = JSON.stringify;
+    let n = 0;
+    JSON.stringify = (v, ...rest) => {
+      if (v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((e) => e && typeof e === 'object' && 'savedAt' in e)) n++;
+      return orig(v, ...rest);
+    };
+    try {
+      fn();
+    } finally {
+      JSON.stringify = orig;
+    }
+    return n;
+  };
+  check('recordState stores both keys in one write', stateWrites(() => S.recordState(tgt, entry('saved'))) === 1 && stored()['/a/b.mkv']?.state === 'saved' && stored()['t:zzz']?.state === 'saved');
+  const eps = ['/p/e1.mkv', '/p/e2.mkv', '/p/e3.mkv'];
+  for (const p of eps) S.recordVideoState({ videoPath: p }, entry('saved'));
+  const ticksBefore = ticks;
+  check(
+    'forgetAll clears a pack and its card in one write and one notice',
+    stateWrites(() => S.forgetAll('t:ZZZ', eps)) === 1 && ticks === ticksBefore + 1 && eps.every((p) => !(p in stored())) && !('t:zzz' in stored()) && '/a/b.mkv' in stored(),
+  );
+  check('forgetState stores both removals in one write', stateWrites(() => S.forgetState(tgt)) === 1 && !('/a/b.mkv' in stored()));
+  check('clearing keys that are not stored writes nothing', stateWrites(() => S.forgetAll('t:zzz', eps)) === 0 && stateWrites(() => S.forgetState(tgt)) === 0);
   off2();
 
   console.log('[wiring]');

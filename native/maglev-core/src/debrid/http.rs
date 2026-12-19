@@ -199,9 +199,11 @@ pub struct HttpReply {
 }
 
 /// The client every debrid call uses: no redirects (the APIs never redirect), short connect timeout, a plain
-/// `Maglev` user agent.
+/// `Maglev` user agent. HTTP/1.1 only, as before reqwest's `http2` feature was on for link downloads: this client has
+/// no way back when a host refuses HTTP/2 (see `http_dl::client`).
 pub fn build_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        .http1_only()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
         .user_agent("Maglev")

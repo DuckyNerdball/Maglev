@@ -15,7 +15,7 @@ export const MILESTONE_BYTES = { gb100: 100 * GB, tb1: 1024 * GB } as const;
 export const MILESTONE_COUNTS = { dl1000: 1000, dl5000: 5000 } as const;
 export const NIGHT_TARGET = 50;
 /** First hour (0 to 4, local) counts as "after midnight". */
-const NIGHT_LAST_HOUR = 4;
+export const NIGHT_LAST_HOUR = 4;
 
 export interface MilestoneInput {
   /** Every daily row, any order. */
@@ -31,21 +31,46 @@ export interface MilestoneInput {
 export const isMilestoneKey = (k: string): k is MilestoneKey => (MILESTONE_KEYS as readonly string[]).includes(k);
 
 /** The pixel height of a format like `2160p`, or 0 when it is not a video height. */
-const heightOf = (format: string | null): number => {
+export const heightOf = (format: string | null): number => {
   const m = /^(\d{3,4})p$/.exec(format ?? '');
   return m ? Number(m[1]) : 0;
 };
 
 /** Noon of a local day as unix seconds, so the date reads right in any zone. */
-function dayStamp(day: string, tz?: number): number {
+export function dayStamp(day: string, tz?: number): number {
   const off = typeof tz === 'number' ? tz : -new Date(dayNumber(day) * 86_400_000 + 43_200_000).getTimezoneOffset();
   return dayNumber(day) * 86_400 + 43_200 - off * 60;
 }
 
-/** Running totals: the first day the running sum of `pick` reaches `target`, or null. */
+/** Returns `daily` without copying when already ordered by `day`. */
+function sortedDaily(daily: MilestoneInput['daily']): MilestoneInput['daily'] {
+  for (let i = 1; i < daily.length; i++) {
+    if (daily[i].day < daily[i - 1].day) {
+      return [...daily].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+    }
+  }
+  return daily;
+}
+
+/** Returns `finishes` without copying when already non-decreasing. */
+function sortedFinishes(finishes: readonly number[]): readonly number[] {
+  for (let i = 1; i < finishes.length; i++) {
+    if (!(finishes[i] >= finishes[i - 1])) {
+      return [...finishes].sort((a, b) => {
+        const aNan = Number.isNaN(a);
+        const bNan = Number.isNaN(b);
+        if (aNan || bNan) return aNan === bNan ? 0 : aNan ? 1 : -1;
+        return a - b;
+      });
+    }
+  }
+  return finishes;
+}
+
+/** Running totals: the first day the running sum of `pick` reaches `target`, or null. Expects `daily` ordered by `day`. */
 function reachedOn(daily: MilestoneInput['daily'], pick: (d: MilestoneInput['daily'][number]) => number, target: number): string | null {
   let sum = 0;
-  for (const d of [...daily].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))) {
+  for (const d of daily) {
     sum += pick(d);
     if (sum >= target) return d.day;
   }
@@ -62,9 +87,11 @@ export function checkMilestones(input: MilestoneInput, stamped: ReadonlySet<stri
   const hit = (key: MilestoneKey, at: number | null) => {
     if (at !== null && !stamped.has(key)) out.push({ key, at });
   };
+  let orderedDaily: MilestoneInput['daily'] | null = null;
   const fromDay = (key: MilestoneKey, pick: (d: MilestoneInput['daily'][number]) => number, target: number) => {
     if (stamped.has(key)) return;
-    const day = reachedOn(input.daily, pick, target);
+    orderedDaily ??= sortedDaily(input.daily);
+    const day = reachedOn(orderedDaily, pick, target);
     hit(key, day === null ? null : dayStamp(day, tz));
   };
   fromDay('gb100', (d) => d.downloaded, MILESTONE_BYTES.gb100);
@@ -87,8 +114,8 @@ export function checkMilestones(input: MilestoneInput, stamped: ReadonlySet<stri
     if (base >= NIGHT_TARGET) hit('night50', nowSec);
     else {
       let n = base;
-      for (const at of [...input.finishes].sort((a, b) => a - b)) {
-        if (localParts(at * 1000, tz).hour > NIGHT_LAST_HOUR) continue;
+      for (const at of sortedFinishes(input.finishes)) {
+        if (!(localParts(at * 1000, tz).hour <= NIGHT_LAST_HOUR)) continue;
         if (++n >= NIGHT_TARGET) {
           hit('night50', at);
           break;

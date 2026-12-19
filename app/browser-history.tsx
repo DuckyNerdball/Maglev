@@ -3,7 +3,7 @@ import { ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../context/ThemeContext';
 import { useEngineActions } from '../context/EngineContext';
-import { ThemeColors, spacing, type } from '../constants/theme';
+import { ThemeColors, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { empty, historyCopy, notices } from '../constants/copy';
 import { Chip, EmptyBlock, IconButton, ListRow, PressableScale, Screen, Sheet, TextField } from '../components/ui';
@@ -445,7 +445,7 @@ const makeStyles = (c: ThemeColors) =>
     chipsScroll: { flexGrow: 0, marginBottom: spacing.xs },
     chips: { paddingHorizontal: spacing.lg, gap: spacing.sm },
     // Opaque, so rows scrolling underneath never show through the pinned header.
-    header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.lg, backgroundColor: c.bg },
+    header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touch.min, paddingHorizontal: spacing.lg, backgroundColor: c.bg },
     headerTitle: { ...type.heading, fontSize: type.size.md, color: c.textMuted, flex: 1, minWidth: 0 },
     headerCount: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     row: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.lg, paddingRight: spacing.xs },

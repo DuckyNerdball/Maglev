@@ -785,7 +785,9 @@ impl Session {
                     b
                 };
 
+                // Maglev: HTTP/1.1 only (hunk H1 in MAGLEV_PATCH.md).
                 builder
+                    .http1_only()
                     .user_agent(&client_name_and_version)
                     .build()
                     .context("error building HTTP(S) client")?
