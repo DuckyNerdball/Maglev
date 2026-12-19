@@ -627,9 +627,11 @@ export const browserTabs = {
 export const foundTray = {
   title: 'Files',
   /** The floating Files button's screen reader hint and actions (components/browser/FilesButton.tsx). */
-  buttonHint: 'Lists the files found on this page. Drag to move the button.',
+  buttonHint: 'Opens the list of files found on this page.',
   buttonOpen: 'Open',
   buttonMoveSide: 'Move to the other side',
+  /** Read out after "Move to the other side", with the side the button now sits on. */
+  buttonMoved: (side: 'left' | 'right') => `Files button moved to the ${side}`,
   count: (n: string | number) => `${n} found on this page`,
   clear: 'Clear',
   clearLabel: 'Clear the list of found files',
