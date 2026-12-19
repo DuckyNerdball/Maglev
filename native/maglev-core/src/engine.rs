@@ -1355,6 +1355,11 @@ impl MaglevEngine {
         self.run(Duration::from_secs(60), self.downloads.refresh_url(id, url, options_json))?
     }
 
+    /// The whole links the phone should keep, for Kotlin's encrypted store (`nativeKeptLinks`).
+    pub fn kept_links(&self, since: i64) -> serde_json::Value {
+        self.downloads.kept_links_since(since)
+    }
+
     pub fn set_download_limits(&self, id: &str, json: &str) -> Result<(), EngineError> {
         self.downloads.set_limits(id, json)
     }

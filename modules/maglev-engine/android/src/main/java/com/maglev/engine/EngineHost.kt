@@ -436,8 +436,13 @@ object EngineHost {
         startGovernanceWatchers(c)
         val networkOff = vpnBlockedNow()
         call { NativeCore.nativeSetNetworkOff(networkOff) }
+        // Links whose only secret is their query come back whole from the phone's encrypted store, before Rust reads the
+        // list, so those downloads go on instead of waiting for their link.
+        com.maglev.engine.links.KeptLinkStore.handToEngine(c, session)
         val res = call { NativeCore.nativeInit(configJson, session, target.path) }
         if (!isOk(res)) return res
+        // The first poll after a start copies the whole set again, which also drops a link left from before the restart.
+        keptLinksGen = -1L
         networkOffApplied = networkOff
         // Rust holds debrid keys in memory only: hand over the saved ones at every start, app or headless.
         DebridAccounts.handTokensToEngine(c)
@@ -1054,6 +1059,23 @@ object EngineHost {
 
     private fun hasObserver() = emitter != null || MaglevTorrentService.instance != null
 
+    /** The mark of the whole-link set last copied into `KeptLinkStore` (`nativeKeptLinks`); -1 at every start. */
+    @Volatile private var keptLinksGen = -1L
+
+    /** A kept link that opened late goes back to its waiting download, off the poll thread: the refresh reads the network. */
+    private fun giveKeptLink(id: String, link: String) {
+        ioScope.launch {
+            val res = call { NativeCore.nativeRefreshDownloadUrl(id, link, """{"kept_link":true}""") }
+            val code = if (isOk(res)) null else (res["code"] as? String ?: "INTERNAL")
+            val status = (res["http_status"] ?: res["httpStatus"]) as? Number
+            if (code != null) Log.w(TAG, "a kept link did not go back to its download: $code ${status ?: ""}".trimEnd())
+            // A failure that may pass (no network yet, Wi-Fi only on mobile data, a busy server) is given again after
+            // this download's backoff; any other answer settles it.
+            com.maglev.engine.links.KeptLinkStore.afterGiveBack(id, code, status?.toInt())
+            pollNow()
+        }
+    }
+
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = pollScope.launch {
@@ -1125,6 +1147,7 @@ object EngineHost {
             return
         }
         lastPollAt = SystemClock.elapsedRealtime()
+        ctx?.let { keptLinksGen = com.maglev.engine.links.KeptLinkStore.sync(it, keptLinksGen, ::giveKeptLink) }
         NoticePoster.onGoodPoll()
         ctx?.let { heartbeat(it) }
         boost?.poll()

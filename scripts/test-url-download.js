@@ -86,6 +86,7 @@ async function main() {
   console.log('recovery');
   const err = (code, extra) => d({ state: 'error', error: { code, message: 'x', ...extra } });
   const kinds = (x) => copy.downloadActions(x).map((a) => a.kind).join(',');
+  check('a link the restart could not give back asks for it again, not a sign-in', copy.downloadStatus(d({ state: 'needs_link', linkNotKept: true, error: { code: 'LINK_EXPIRED', message: 'Paste the link again to continue.' } })).lead === 'Paste the link again to continue');
   check('auth needs sign-in label', copy.downloadStatus(d({ state: 'needs_link', error: { code: 'AUTH_REQUIRED', message: '' } })).lead === 'Needs sign-in · Paste new link');
   check('not a file offers Remove, not Retry', kinds(err('NOT_A_FILE')) === 'remove');
   check('checksum offers Remove, not Retry', kinds(err('CHECKSUM_MISMATCH')) === 'remove');

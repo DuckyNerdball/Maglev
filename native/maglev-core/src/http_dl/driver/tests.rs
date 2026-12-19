@@ -1678,6 +1678,85 @@ fn restore_sends_a_download_that_needs_a_login_to_needs_link() {
 }
 
 #[test]
+fn restore_gives_a_kept_link_back_and_waits_for_one_it_cannot_give() {
+    // A TorBox direct link: the token is the only secret, so the phone's encrypted store keeps the whole link and Kotlin
+    // hands it back before the start. The list on disk holds the path only.
+    let (rt, dir) = (rt(), tmp("kept-links"));
+    let rec = |id: &str, url: &str, state| DlRecord {
+        id: id.into(),
+        url: url.into(),
+        state,
+        needs_login: true,
+        keep_link: true,
+        ..DlRecord::default()
+    };
+    let downloads = vec![
+        // Paused by you, link kept: it comes back paused on its whole link.
+        rec("dl_k1", "https://cdn.test/a.bin", State::Paused(PauseReason::User)),
+        // Running, no link in the store (Maglev closed before Kotlin wrote it, or the Keystore key is gone).
+        rec("dl_k2", "https://cdn.test/b.bin", State::Downloading),
+        // The store holds a link to another path (one this download had before): never taken.
+        rec("dl_k3", "https://cdn.test/c.bin", State::Downloading),
+        // A link with a cookie is never kept, whatever the store holds.
+        DlRecord { keep_link: false, ..rec("dl_k4", "https://cdn.test/d.bin", State::Downloading) },
+    ];
+    std::fs::write(dir.join(STORE_FILE), serde_json::to_vec(&StoreFile { version: 1, downloads }).unwrap()).unwrap();
+    let links: HashMap<String, String> = [
+        ("dl_k1", "https://cdn.test/a.bin?token=SECRET1"),
+        ("dl_k3", "https://cdn.test/other.bin?token=SECRET3"),
+        ("dl_k4", "https://cdn.test/d.bin?token=SECRET4"),
+        ("dl_gone", "https://cdn.test/e.bin?token=SECRET5"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    set_kept_links(&dir, links);
+    let d = manager(&rt, &dir, &[]);
+    assert_eq!(d.state_of("dl_k1"), Some(State::Paused(PauseReason::User)));
+    let snap = d.snapshots();
+    let row = |id: &str| snap.iter().find(|s| s["id"] == id).unwrap().clone();
+    assert!(row("dl_k1")["error"].is_null());
+    assert_eq!(row("dl_k1")["link_not_kept"], false);
+    for id in ["dl_k2", "dl_k3"] {
+        assert_eq!(d.state_of(id), Some(State::NeedsLink), "{id}");
+        assert_eq!(row(id)["error"]["code"], "LINK_EXPIRED", "{id}");
+        assert_eq!(row(id)["error"]["message"], "Paste the link again to continue.", "{id}");
+        assert_eq!(row(id)["link_not_kept"], true, "{id}");
+    }
+    assert_eq!(row("dl_k4")["error"]["code"], "AUTH_REQUIRED");
+    assert_eq!(row("dl_k4")["link_not_kept"], false);
+    // Kotlin's next read: only the link that came back, for the store to keep; nothing left over for the others.
+    let first = d.kept_links_since(-1);
+    assert_eq!(first["links"], json!({ "dl_k1": "https://cdn.test/a.bin?token=SECRET1" }));
+    assert!(d.kept_links_since(first["gen"].as_i64().unwrap()).get("links").is_none(), "unchanged: no links sent");
+    // The two that wait: Kotlin keeps what it holds for them (a link the Keystore failed to open for a moment).
+    assert_eq!(first["waiting"], json!(["dl_k2", "dl_k3"]));
+    // Given back later, a kept link fits only its own wait and its own path; anything else changes nothing.
+    let kept = r#"{"kept_link":true}"#;
+    for (id, url) in [("dl_k3", "https://cdn.test/other.bin?token=SECRET3"), ("dl_k1", "https://cdn.test/a.bin?token=SECRET1")] {
+        let e = rt.block_on(d.refresh_url(id, url, kept)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidState, "{id}");
+    }
+    assert_eq!(d.state_of("dl_k3"), Some(State::NeedsLink));
+    // The list never holds a token; the restore took every handed link out of memory.
+    let saved = std::fs::read_to_string(dir.join(STORE_FILE)).unwrap();
+    assert!(!saved.contains("SECRET") && !saved.contains("token="), "{saved}");
+    assert!(super::manager::take_kept_links(&dir).is_empty());
+    // Removing it changes the set Kotlin reads next: the store then drops the link.
+    d.remove("dl_k1", false).unwrap();
+    let after = d.kept_links_since(first["gen"].as_i64().unwrap());
+    assert_eq!(after["links"], json!({}));
+    // Which links the phone may keep whole: the query is the only secret.
+    let plain = |url: &str| DlRecord { url: url.into(), ..DlRecord::default() };
+    assert!(keeps_whole_link(&plain("https://torbox.test/dl/1?token=abc"), false));
+    assert!(!keeps_whole_link(&plain("https://torbox.test/dl/1?token=abc"), true), "a cookie or a sign-in");
+    assert!(!keeps_whole_link(&plain("https://torbox.test/dl/1"), false), "no secret to keep");
+    assert!(!keeps_whole_link(&DlRecord { secret_link: true, ..plain("https://torbox.test/dl/1?token=abc") }, false));
+    assert!(!keeps_whole_link(&DlRecord { from_read: true, ..plain("https://v.test/x?sig=1") }, false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn restore_sends_a_video_site_download_to_needs_link_as_an_expired_link() {
     // A TikTok link: signed, and fetched with the read's cookies, which a restart loses. Also a record an older build
     // saved as "Needs sign-in" while it waited: it loads as an expired link the app refreshes from its page.

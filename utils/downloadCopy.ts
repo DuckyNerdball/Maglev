@@ -13,7 +13,7 @@ import { isVideoSiteUrl } from './videoSites.ts';
 import { scrubUrl } from './backup/format.ts';
 import { isApk } from './fileKind.ts';
 import { canInstallApks } from './installFlag.ts';
-import { BROWSER_FILE_REFUSED, BROWSER_LINK_REFUSED, audioCopy, existingFile, sortByTypeCopy } from '../constants/copy.ts';
+import { BROWSER_FILE_REFUSED, BROWSER_LINK_REFUSED, audioCopy, existingFile, keptLinkCopy, sortByTypeCopy } from '../constants/copy.ts';
 import { debridRowCopy } from './debridCopy.ts';
 import type { DebridService } from 'maglev-engine';
 
@@ -359,6 +359,8 @@ export function downloadStatus(
       if (d.debridJobId) return held(opts.debrid?.stoppedTitle || debridRowCopy.freshLink(opts.debrid?.service ?? null), opts.debrid?.stoppedTitle ? 'danger' : 'muted');
       if (waitsPaused(d)) return held('Paused', 'muted');
       if (offersFreshLink(d)) return held(d.error?.code === 'LINK_REFUSED' ? VIDEO_SITES_UPDATE_LEAD : 'Link expired · Update', 'danger');
+      // A link whose only secret was its token, which the restart couldn't give back: nobody has to sign in.
+      if (d.linkNotKept === true) return held(keptLinkCopy.lead, 'danger');
       return held(
         d.error?.code === 'AUTH_REQUIRED'
           ? 'Needs sign-in · Paste new link'
@@ -688,6 +690,7 @@ export const CANT_RESUME_HINT = "This server can't resume. Pausing starts over."
  * existing sign-in copy, or the engine's own message when it gave one.
  */
 export function linkProblem(d: DownloadSnapshot): { title: string; body: string } {
+  if (d.linkNotKept === true) return { title: keptLinkCopy.title, body: keptLinkCopy.body };
   if (d.error?.code === 'AUTH_REQUIRED') return { title: 'Needs sign-in', body: AUTH_BODY };
   if (d.error?.code === 'LINK_REFUSED') return { title: 'Site refused', body: LINK_REFUSED_TEXT };
   return { title: 'Link expired', body: d.error?.message || 'The server no longer accepts this link.' };

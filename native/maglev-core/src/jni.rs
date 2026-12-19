@@ -963,6 +963,36 @@ pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeRefreshDownloadUr
     reply(&mut env, &out)
 }
 
+/// Kotlin hands the whole links its encrypted store keeps (`{"<id>": "<link>"}`) before `nativeInit`; the restore of
+/// `session_dir`'s list takes them. Process-wide, needs no engine. The links are never echoed or logged.
+#[no_mangle]
+pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeSetKeptLinks(
+    mut env: JNIEnv,
+    _class: JClass,
+    session_dir: JString,
+    links_json: JString,
+) -> jstring {
+    let out = match (read_str(&mut env, &session_dir), read_str(&mut env, &links_json)) {
+        (Some(dir), Some(json)) => guarded(|| match serde_json::from_str::<HashMap<String, String>>(&json) {
+            Ok(links) => {
+                crate::http_dl::driver::set_kept_links(std::path::Path::new(&dir), links);
+                ok_empty()
+            }
+            Err(_) => bad_argument(),
+        }),
+        _ => bad_argument(),
+    };
+    reply(&mut env, &out)
+}
+
+/// The whole links Kotlin's encrypted store should hold: `{gen}` when nothing changed since `since`, else
+/// `{gen, links}`.
+#[no_mangle]
+pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeKeptLinks(mut env: JNIEnv, _class: JClass, since: jlong) -> jstring {
+    let out = guarded(|| with_engine(|e| ok_envelope(&e.kept_links(since))));
+    reply(&mut env, &out)
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeAllowLanHost(
     mut env: JNIEnv,

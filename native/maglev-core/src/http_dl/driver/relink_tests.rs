@@ -22,7 +22,7 @@ static BARE_LEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize
 /// bytes. `/mirror.bin`: another host's copy of the stored file (same bytes, another ETag); `/mirror-diff.bin`:
 /// the same size and another ETag with other bytes; `/mirror-bare.bin`: the same bytes with no ETag or date;
 /// `/mirror-stuck.bin`: another ETag and no ranges. `/split-mirror.bin` is `/mirror.bin` for the split test.
-/// The stored bytes are all 7; a file of other bytes is all 9.
+/// The stored bytes are all 7; a file of other bytes is all 9. Any other path is the stored file.
 async fn answer(mut sock: TcpStream) -> std::io::Result<()> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 2048];
@@ -38,6 +38,10 @@ async fn answer(mut sock: TcpStream) -> std::io::Result<()> {
     }
     let text = String::from_utf8_lossy(&buf).into_owned();
     let path = text.split_whitespace().nth(1).unwrap_or("/").to_string();
+    // `/slow-…`: the stored file, answered late, so a test can act while a link to it is probed.
+    if path.starts_with("/slow-") {
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    }
     let range = text
         .lines()
         .find(|l| l.to_ascii_lowercase().starts_with("range:"))
@@ -1253,5 +1257,40 @@ async fn a_refused_relink_keeps_the_audio_link_of_the_one_that_won() {
     assert_eq!(after.url, before.url);
     assert_eq!(after.state, before.state);
     assert_eq!(d.inner.lock().live.get("dl_a").unwrap().two_files.as_ref(), Some(&won));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_pasted_while_a_kept_link_is_probed_wins_and_the_kept_link_changes_nothing() {
+    // A restart couldn't give this download its kept link (the Keystore failed for a moment). Kotlin gives it back
+    // later; while that link is probed you paste a link to the same file. Yours is taken, and the kept link, checked
+    // again in the step that would take it, is refused and changes nothing.
+    let (dir, port) = (tmp("kept-race"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    {
+        let mut inner = d.inner.lock();
+        let r = inner.records.get_mut("dl_a").unwrap();
+        r.url = format!("http://127.0.0.1:{port}/slow-a.bin");
+        r.paused_tag = None;
+        r.keep_link = true;
+        r.error = Some(not_kept_info());
+    }
+    assert!(lost_kept_link(&rec(&d)));
+    let given = {
+        let d = d.clone();
+        tokio::spawn(async move {
+            d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/slow-a.bin?token=kept"), r#"{"kept_link":true}"#).await
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin?token=pasted"), r#"{"paused":true}"#).await.unwrap();
+    let e = given.await.unwrap().unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidState);
+    let r = rec(&d);
+    assert_ne!(r.state, State::NeedsLink);
+    assert!(r.url.contains("token=pasted"), "{}", r.url);
+    assert_eq!(r.held, 1000);
+    assert!(!lost_kept_link(&r));
     let _ = std::fs::remove_dir_all(&dir);
 }

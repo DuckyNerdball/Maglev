@@ -933,6 +933,12 @@ export interface DownloadSnapshot {
    * clear it. Absent means false.
    */
   keepsPause?: boolean;
+  /**
+   * A `needs_link` download whose link had only a secret query (a TorBox direct link with a token) and came back from a
+   * restart without it: the phone's encrypted store had none, couldn't open it, or held one for another path. The row
+   * says "Paste the link again to continue". Absent means false.
+   */
+  linkNotKept?: boolean;
   /** Boost did not use mobile data for this download (the site refused it, or it is skipped: debrid, signed-in, YouTube). Absent means false. */
   boostOff?: boolean;
   /** This download's own speed limit in bytes per second. 0 = no limit. Saved, so it survives a restart. */
