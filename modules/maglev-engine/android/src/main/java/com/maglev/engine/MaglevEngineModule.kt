@@ -966,6 +966,7 @@ class MaglevEngineModule : Module() {
             AsyncFunction("loadUrl") { view: MaglevBrowserView, url: String -> view.loadTyped(url) }
             AsyncFunction("setVisitExempt") { view: MaglevBrowserView, on: Boolean -> view.setVisitExempt(on) }
             AsyncFunction("openAnyway") { view: MaglevBrowserView, url: String -> view.openAnyway(url) }
+            AsyncFunction("forgetPage") { view: MaglevBrowserView -> view.forgetPage() }
             AsyncFunction("scan") { view: MaglevBrowserView -> view.scan() }
             AsyncFunction("resetFound") { view: MaglevBrowserView, promise: Promise -> view.resetFound(promise) }
             AsyncFunction("clearData") { view: MaglevBrowserView, options: Map<String, Any?> ->
