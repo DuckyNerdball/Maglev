@@ -33,7 +33,8 @@ object PermissionHelper {
     }
 
     private fun legacyStorage(context: Context): String {
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) return "n/a"
+        // Android 10 too: the app uses its legacy storage mode, where writing to Download still needs the permission.
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.Q) return "n/a"
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
             PackageManager.PERMISSION_GRANTED
         return if (granted) "granted" else "denied"
@@ -114,15 +115,6 @@ object PermissionHelper {
                 // fall through to the app notification settings
             }
         }
-        return try {
-            context.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-            null
-        } catch (e: Exception) {
-            e.message ?: "Notification settings are not available"
-        }
+        return com.maglev.engine.service.Notifications.openAppSettings(context)
     }
 }
