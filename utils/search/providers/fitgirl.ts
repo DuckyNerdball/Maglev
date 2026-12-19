@@ -51,7 +51,7 @@ export const fitgirl: SearchProvider = {
   async search(q, category, page, ctx) {
     const b = ctx.baseUrl.replace(/\/+$/, '');
     const url = `${b}${page > 1 ? `/page/${page}` : ''}/?s=${encodeURIComponent(q.trim())}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
   async resolveMagnet(result, signal) {

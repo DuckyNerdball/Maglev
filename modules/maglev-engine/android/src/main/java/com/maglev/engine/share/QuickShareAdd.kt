@@ -240,13 +240,16 @@ object QuickShareAdd {
      * Adds the source. Starts the engine and the foreground service first (the card is on screen, so Android allows it).
      * A refused service start is reported, not hidden: the add still happens.
      */
-    fun add(c: Context, cls: ShareClass, localTorrent: String?, signedIn: Boolean = false): Outcome {
+    fun add(c: Context, cls: ShareClass, localTorrent: String?, signedIn: Boolean = false, paused: Boolean = false): Outcome {
         if (!startEngine(c)) return Outcome(false, "ENGINE_UNAVAILABLE", false, false)
-        val serviceStarted = BackgroundStart.start(c, MaglevTorrentService.ACTION_START)
+        // A paused add (Add to queue) has nothing to run, so it does not start the foreground service: the service
+        // would only be turned off again at once.
+        val serviceStarted = paused || BackgroundStart.start(c, MaglevTorrentService.ACTION_START)
+        val hold: Map<String, Any?> = if (paused) mapOf("paused" to true, "queued" to true) else emptyMap()
         val res = if (cls.kind == ShareKind.FILE_LINK) {
-            EngineHost.addDownload(cls.source ?: "", (if (signedIn) signInOptions(c, cls.source ?: "") else emptyMap()) + mapOf("stats" to mapOf("via" to "share")))
+            EngineHost.addDownload(cls.source ?: "", (if (signedIn) signInOptions(c, cls.source ?: "") else emptyMap()) + mapOf("stats" to mapOf("via" to "share")) + hold)
         } else {
-            EngineHost.addTorrent(localTorrent ?: cls.source ?: "", mapOf("stats" to mapOf("via" to "share")))
+            EngineHost.addTorrent(localTorrent ?: cls.source ?: "", mapOf("stats" to mapOf("via" to "share")) + hold)
         }
         val ok = res["ok"] == true
         val code = res["code"] as? String

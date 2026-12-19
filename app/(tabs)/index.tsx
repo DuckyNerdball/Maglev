@@ -30,6 +30,8 @@ import { StopMaglevDialog } from '../../components/settings/StopMaglev';
 import { TransfersMenuSheet } from '../../components/transfers/TransfersMenuSheet';
 import { SortSheet } from '../../components/transfers/SortSheet';
 import { TeachingEmptyState } from '../../components/transfers/TeachingEmptyState';
+import { NotStartedHeader } from '../../components/transfers/NotStartedHeader';
+import { groupNotStarted, isNotStarted, type NotStartedHeader as NotStartedItem } from '../../components/transfers/resumeRules';
 import { FILTERS, TransferFilter, countByFilter, debridMatchesFilter, downloadMatchesFilter, finishedTransfers, isHeldByFiles, magnetHash, matchesFilter, mergeTransfers, sortTorrents, splitDebridChildren, type DebridRow, type TransferItem } from '../../components/transfers/model';
 import { Button, EmptyBlock, IconButton, TextField } from '../../components/ui/index';
 import { ProgressMotionContext, type ProgressMotion } from '../../components/ui/ProgressBar';
@@ -68,8 +70,9 @@ import { isAddableLink } from '../../utils/addableLink';
 import { openBrowser } from '../../utils/browser/openBrowser';
 
 const Separator = () => <View style={{ height: CARD_GAP }} />;
-const keyOfItem = (item: TransferItem<TransferTelemetry>) => item.key;
-const typeOfItem = (item: TransferItem<TransferTelemetry>) => item.kind;
+type ListItem = TransferItem<TransferTelemetry> | NotStartedItem;
+const keyOfItem = (item: ListItem) => item.key;
+const typeOfItem = (item: ListItem) => item.kind;
 /**
  * Off: the list is re-sorted by live values (speed, progress), and FlashList's default anchoring
  * would scroll to follow whichever card was on top. FlatList never did that; neither does this.
@@ -161,6 +164,7 @@ export default function TransfersScreen() {
     resumeTorrent,
     pauseAll,
     resumeAll,
+    startQueued,
     resumeHeldNotice,
     deleteTorrent,
     removeTransfers,
@@ -253,8 +257,9 @@ export default function TransfersScreen() {
       downloads.some((d) => d.state === 'downloading' || d.state === 'queued'),
     [all, downloads],
   );
+  // Resume all leaves rows added with Add to queue alone, so they don't count: their header has Start all.
   const anyPaused = useMemo(
-    () => all.some((t) => t.state === 'PAUSED') || downloads.some((d) => d.state === 'paused'),
+    () => all.some((t) => t.state === 'PAUSED' && !isNotStarted(t)) || downloads.some((d) => d.state === 'paused' && !isNotStarted(d)),
     [all, downloads],
   );
   // Changes only when the list crosses the line, so scrolling doesn't re-render the screen.
@@ -760,16 +765,36 @@ export default function TransfersScreen() {
     [selectionMode, selectedIds, onCardPress, startSelection, onPause, onResume, onKeepTrying, onOpenTorrent, onResumeAnyway, onPlay, onSwipeRemove, swipeEnabled, subtitleIcon, onTorrentSubtitles, showFileIcons, nameLines],
   );
   // One list: torrents and link downloads, ordered by the current sort.
-  const items = useMemo(() => mergeTransfers(visible, shownDownloads, sort, shownDebrid), [visible, shownDownloads, sort, shownDebrid]);
+  const rows = useMemo(() => mergeTransfers(visible, shownDownloads, sort, shownDebrid), [visible, shownDownloads, sort, shownDebrid]);
+  // Rows added with "Add to queue" and never started sit first under their own header; the rest keep the sort order.
+  const notStartedRef = useRef<NotStartedItem | null>(null);
+  const items = useMemo(() => {
+    const next = groupNotStarted(rows, notStartedRef.current);
+    notStartedRef.current = next[0]?.kind === 'notStarted' ? (next[0] as NotStartedItem) : null;
+    return next;
+  }, [rows]);
+  // The ref stops a second tap in the same frame; the state turns the button off.
+  const startingAllRef = useRef(false);
+  const [startingAll, setStartingAll] = useState(false);
+  const startAll = useCallback(() => {
+    const group = notStartedRef.current;
+    if (!group || startingAllRef.current) return;
+    startingAllRef.current = true;
+    setStartingAll(true);
+    void startQueued(group.rows).finally(() => {
+      startingAllRef.current = false;
+      setStartingAll(false);
+    });
+  }, [startQueued]);
   // Select… from the menu starts a selection on the top row, because selection mode here means "at least one row
   // chosen" and the bulk bar needs a row to act on; the person taps more rows or Select all from there.
   const selectFirstRow = useCallback(() => {
-    const first = items[0];
+    const first = rows[0];
     if (!first) return;
     if (first.kind === 'torrent') startSelection(first.torrent.id);
     else if (first.kind === 'download') startDownloadSelection(first.download.id);
     else startDebridSelection(first.row.job.id);
-  }, [items, startSelection, startDownloadSelection, startDebridSelection]);
+  }, [rows, startSelection, startDownloadSelection, startDebridSelection]);
   // The folder new downloads go to, in the system file manager. A phone with no file manager gets a notice, not silence.
   const openDownloadFolder = useCallback(() => {
     void maglevEngine
@@ -780,8 +805,10 @@ export default function TransfersScreen() {
       .catch(() => showNotice({ message: transfersMenuCopy.openFolderFailed }));
   }, [showNotice]);
   const renderItem = useCallback(
-    ({ item }: { item: TransferItem<TransferTelemetry> }) =>
-      item.kind === 'torrent' ? (
+    ({ item }: { item: ListItem }) =>
+      item.kind === 'notStarted' ? (
+        <NotStartedHeader count={item.rows.length} canStart={!selectionMode} busy={startingAll} onStartAll={startAll} />
+      ) : item.kind === 'torrent' ? (
         renderTorrent(item)
       ) : item.kind === 'debrid' ? (
         <DebridCard
@@ -813,7 +840,7 @@ export default function TransfersScreen() {
         />
       ),
     // A new nameLines re-renders the list, so FlashList measures the new card heights in the same pass.
-    [renderTorrent, onDownloadPress, onDownloadAction, onDebridPress, onDebridAction, startDebridSelection, selectionMode, selectedIds, startDownloadSelection, onSwipeRemoveDownload, swipeEnabled, subtitleIcon, onDownloadSubtitles, showFileIcons, nameLines],
+    [renderTorrent, startingAll, startAll, onDownloadPress, onDownloadAction, onDebridPress, onDebridAction, startDebridSelection, selectionMode, selectedIds, startDownloadSelection, onSwipeRemoveDownload, swipeEnabled, subtitleIcon, onDownloadSubtitles, showFileIcons, nameLines],
   );
   const progressMotion = useMemo<ProgressMotion>(() => ({ active: focused, sweeps: null }), [focused]);
 

@@ -1,5 +1,6 @@
 import Storage from 'expo-sqlite/kv-store';
 import { countNewFromStored, setFeedsNewCount } from './feedsBadge';
+import { LinkRefused, guardedFetch, readCapped } from './guardedFetch.ts';
 
 export { badgeLabel, countNewFromStored, getFeedsNewCount, setFeedsNewCount, useFeedsNewCount } from './feedsBadge';
 
@@ -26,6 +27,8 @@ const FEEDS_KEY = 'maglev.feeds.list.v1';
 const SEEN_KEY = 'maglev.feeds.seen.v1';
 const SEEN_CAP = 300;
 const FETCH_TIMEOUT_MS = 10_000;
+// The same cap as the background feed check, so a feed that reads here also reads there.
+const MAX_FEED_BYTES = 2 * 1024 * 1024;
 
 let memFeeds: Feed[] | null = null;
 let memSeen: Record<string, string[]> | null = null;
@@ -247,17 +250,25 @@ export function parseFeed(xml: string): ParsedFeed {
   return { title: feedTitle, items };
 }
 
-/** Fetches and parses one feed. Throws Error with a plain message (timeout, HTTP status, not a feed). */
-export async function fetchFeed(url: string): Promise<ParsedFeed> {
+/**
+ * Fetches and parses one feed. Throws Error with a plain message (timeout, HTTP status, not a feed). [opts.allowOwnStart]
+ * is for a feed the user added or is adding (one on a NAS at home may be read); a feed address Maglev made up itself
+ * leaves it off.
+ */
+export async function fetchFeed(url: string, opts: { allowOwnStart?: boolean } = {}): Promise<ParsedFeed> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    // No cookies, as the background feed check sends none: a feed that needs them would fail there anyway.
+    const res = await guardedFetch(url, { signal: controller.signal, credentials: 'omit', allowOwnStart: opts.allowOwnStart === true });
     if (!res.ok) throw new Error(`The feed server answered ${res.status}.`);
-    return parseFeed(await res.text());
+    const bytes = await readCapped(res, MAX_FEED_BYTES);
+    if (!bytes) throw new Error('The feed is too large to read.');
+    return parseFeed(new TextDecoder().decode(bytes));
   } catch (e) {
     if (controller.signal.aborted) throw new Error('The feed took too long to respond.');
-    if (e instanceof Error && /answered|not an RSS/.test(e.message)) throw e;
+    if (e instanceof LinkRefused) throw new Error(e.message);
+    if (e instanceof Error && /answered|not an RSS|too large/.test(e.message)) throw e;
     throw new Error('Could not reach the feed. Check your connection.');
   } finally {
     clearTimeout(timer);

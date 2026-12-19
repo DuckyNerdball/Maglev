@@ -22,6 +22,8 @@ data class TileModel(val state: TileUiState, val subtitle: String, val tapAction
                 return TileModel(TileUiState.ACTIVE, subtitle, TileTap.PAUSE_ALL)
             }
             val paused = s.pausedByUser + s.pausedByRules + s.pausedBySchedule
+            // Rows added with Add to queue start in the app only, so the tile opens it instead of offering Resume all.
+            if (paused == 0 && s.notStarted > 0) return TileModel(TileUiState.INACTIVE, "${s.notStarted} not started", TileTap.OPEN_APP)
             if (paused == 0) return TileModel(TileUiState.INACTIVE, "No transfers", TileTap.OPEN_APP)
             val subtitle = when {
                 s.pausedByUser == 0 && s.pausedByRules > 0 -> when (s.ruleReason) {

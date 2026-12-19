@@ -2,6 +2,7 @@
 // The same User-Agent must be reused for the cookie to be accepted. Memory only here; utils/prefs/search.ts persists and hydrates it.
 
 import { hostOf } from './challenge.ts';
+import { redirectSiteKey } from '../browser/siteRules.ts';
 
 export interface Clearance {
   host: string;
@@ -41,6 +42,22 @@ export function setClearance(host: string, userAgent: string, at: number = Date.
 /** The user's solved check for the host of `url`, if any. */
 export function clearanceFor(url: string): Clearance | undefined {
   return table.get(hostOf(url));
+}
+
+/**
+ * The solved check that covers [url]: its own host's, or else one of the same site (`example.org` and `www.example.org`),
+ * since Cloudflare's clearance cookie is set for the whole site and a site often redirects between the two. Separate
+ * accounts on a shared host (`a.github.io`, `b.github.io`) are separate sites, and an address only matches itself.
+ */
+export function clearanceForSite(url: string): Clearance | undefined {
+  const exact = clearanceFor(url);
+  if (exact) return exact;
+  const host = hostOf(url);
+  if (!host) return undefined;
+  const site = redirectSiteKey(host);
+  if (!site || !site.includes('.')) return undefined;
+  for (const c of table.values()) if (redirectSiteKey(c.host) === site) return c;
+  return undefined;
 }
 
 /** A cleared host answered with a challenge again: forget it so the chip returns. */

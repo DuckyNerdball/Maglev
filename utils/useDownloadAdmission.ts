@@ -3,19 +3,19 @@ import { AppState } from 'react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { maglevEngine, type FreeSpace } from 'maglev-engine';
 import { useEngineTelemetry } from '../context/EngineContext';
-import { admissionFree, admit, biggestPending, pendingNeedOf, usableEstimate, type AdmissionOutcome, type PendingHolder } from './admission';
+import { admissionFree, admit, biggestPending, pendingNeedOf, pendingOnDrive, usableEstimate, type AdmissionOutcome, type PendingHolder } from './admission';
 import { noSpaceBody } from './admissionCopy';
 
 /** How often a sheet that says "Not enough space" looks again, so space freed in another app lets the download go. */
 export const SPACE_RECHECK_MS = 5000;
 
 /**
- * Free space for a screen or sheet that checks a download against it. Read when `active` turns on (and when `key`
- * changes while it is on), when the app comes back to the front, and when the screen is focused again (back from
+ * Free space for a screen or sheet that checks a download against it, on the volume of `folder` when one was picked for
+ * this download (it can be an SD card). Read when `active` turns on (and when `folder` changes while it is on), when the app comes back to the front, and when the screen is focused again (back from
  * Free up space). The last answer is kept while `active` is off, so a preview that is starting still shows it.
  * `recheck` reads it at once; only the newest read's answer is kept.
  */
-export function useFreeSpace(active: boolean, key?: unknown): { free: FreeSpace | null; recheck: () => Promise<void> } {
+export function useFreeSpace(active: boolean, folder?: string): { free: FreeSpace | null; recheck: () => Promise<void> } {
   const [free, setFree] = useState<FreeSpace | null>(null);
   const seq = useRef(0);
   const activeRef = useRef(active);
@@ -23,15 +23,15 @@ export function useFreeSpace(active: boolean, key?: unknown): { free: FreeSpace 
   const recheck = useCallback(async () => {
     const n = ++seq.current;
     try {
-      const res = await maglevEngine.getFreeSpace();
+      const res = await maglevEngine.getFreeSpace(folder ?? null);
       if (n === seq.current) setFree(res.ok ? res : null);
     } catch {
       if (n === seq.current) setFree(null);
     }
-  }, []);
+  }, [folder]);
   useEffect(() => {
     if (active) void recheck();
-  }, [active, key, recheck]);
+  }, [active, recheck]);
   // An answer that lands after the screen closed is dropped.
   useEffect(() => () => void seq.current++, []);
   useEffect(() => {
@@ -78,15 +78,16 @@ export interface DownloadAdmission {
 /**
  * Free space and the admission check for a web-link download (Add download, Download options and the browser's
  * sheets share it). `estimate`: the size is a stream's or a site's guess, so one larger than the whole volume is
- * treated as unknown rather than refused (`usableEstimate`). While the selection doesn't fit, free space is read
+ * treated as unknown rather than refused (`usableEstimate`). `folder`: the folder picked for this one download. While the selection doesn't fit, free space is read
  * again every few seconds, so the Start button turns on as soon as there is room.
  */
-export function useDownloadAdmission(size: number | null | undefined, active: boolean, opts?: { estimate?: boolean }): DownloadAdmission {
+export function useDownloadAdmission(size: number | null | undefined, active: boolean, opts?: { estimate?: boolean; folder?: string }): DownloadAdmission {
   const { telemetry, downloads } = useEngineTelemetry();
-  const { free, recheck } = useFreeSpace(active);
+  const { free, recheck } = useFreeSpace(active, opts?.folder);
   const freeBytes = free ? admissionFree(free) : null;
-  const pendingNeed = pendingNeedOf(telemetry.torrents, downloads);
-  const holder = useMemo(() => biggestPending(telemetry.torrents, downloads), [telemetry.torrents, downloads]);
+  const pending = useMemo(() => pendingOnDrive(free?.path, telemetry.torrents, downloads, free), [free, telemetry.torrents, downloads]);
+  const pendingNeed = pendingNeedOf(pending.torrents, pending.downloads);
+  const holder = useMemo(() => biggestPending(pending.torrents, pending.downloads), [pending]);
   const selection = opts?.estimate ? usableEstimate(size, free?.totalBytes) : size;
   const outcome =
     freeBytes !== null && selection

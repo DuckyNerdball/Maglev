@@ -225,6 +225,7 @@ function AppNavigation() {
           <Stack.Screen name="settings/notifications" />
           <Stack.Screen name="settings/opensubtitles" />
           <Stack.Screen name="settings/power" />
+          <Stack.Screen name="settings/saved-folders" />
           <Stack.Screen name="settings/scheduling" />
           <Stack.Screen name="settings/search-providers" />
           <Stack.Screen name="settings/speed" />
