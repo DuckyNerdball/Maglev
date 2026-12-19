@@ -297,16 +297,35 @@ impl Drop for Staged {
     }
 }
 
-/// A kill between the temp write and the rename of `write_atomic` leaves `maglev*.json.tmp` behind. Deletes those in
-/// `dir` (not below it) once they are older than `min_age`: a younger one may belong to a write still running. Only
-/// Maglev's own names are touched. Returns how many went.
+/// The file a temp name of `stage_atomic` (`<file>.<process>.<count>.tmp`) was written for, or None for any other name.
+pub fn staged_for(name: &str) -> Option<&str> {
+    let rest = name.strip_suffix(".tmp")?;
+    let (rest, count) = rest.rsplit_once('.')?;
+    let (file, process) = rest.rsplit_once('.')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    (digits(count) && digits(process) && !file.is_empty()).then_some(file)
+}
+
+/// A kill between the temp write and the rename of `write_atomic` leaves `maglev*.json.<process>.<count>.tmp` behind
+/// (`maglev*.json.tmp` from older builds). Deletes those in `dir` (not below it) once they are older than
+/// `min_age`: a younger one may belong to a write still running. Only Maglev's own names are touched. Returns how
+/// many went.
 pub fn sweep_stale_tmp(dir: &Path, min_age: std::time::Duration) -> usize {
+    sweep_old_files(dir, min_age, |name| {
+        let file = staged_for(name).or_else(|| name.strip_suffix(".tmp"));
+        file.is_some_and(|f| f.starts_with("maglev") && f.ends_with(".json"))
+    })
+}
+
+/// Deletes the files in `dir` (not below it) whose name `matches` and that are older than `min_age`. Returns how
+/// many went.
+pub fn sweep_old_files(dir: &Path, min_age: std::time::Duration, matches: impl Fn(&str) -> bool) -> usize {
     let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
     let mut n = 0;
     for e in rd.flatten() {
         let name = e.file_name();
         let Some(name) = name.to_str() else { continue };
-        if !(name.starts_with("maglev") && name.ends_with(".json.tmp")) {
+        if !matches(name) {
             continue;
         }
         let old = e
@@ -456,12 +475,20 @@ mod tests {
     #[test]
     fn sweep_stale_tmp_removes_only_old_maglev_temp_files() {
         let dir = temp_dir("sweep-tmp");
-        for n in ["maglev_meta.json.tmp", "maglev-limits.json.tmp", "maglev_meta.json", "other.json.tmp"] {
+        for n in [
+            "maglev_meta.json.tmp",
+            "maglev-limits.json.tmp",
+            "maglev_meta.json.812.3.tmp",
+            "maglev_meta.json",
+            "other.json.tmp",
+            "other.json.812.3.tmp",
+        ] {
             std::fs::write(dir.join(n), b"x").unwrap();
         }
         // Nothing is a day old yet: a write may still be running.
         assert_eq!(sweep_stale_tmp(&dir, std::time::Duration::from_secs(86_400)), 0);
-        assert_eq!(sweep_stale_tmp(&dir, std::time::Duration::ZERO), 2);
+        assert_eq!(sweep_stale_tmp(&dir, std::time::Duration::ZERO), 3);
+        assert!(dir.join("other.json.812.3.tmp").exists());
         assert!(dir.join("maglev_meta.json").exists());
         assert!(dir.join("other.json.tmp").exists());
         assert!(!dir.join("maglev_meta.json.tmp").exists());

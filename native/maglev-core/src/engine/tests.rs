@@ -2100,6 +2100,19 @@ fn a_blocking_pass_leaves_the_runtime_workers_free() {
     assert!(during >= 10, "the worker stood still while the pass blocked: {during} beats");
 }
 
+// The loop itself must hand both passes to `off_workers`: a plain spawn would put their file IO back on a worker. The
+// loop runs every second for the engine's whole life, so this reads its source rather than waiting on one.
+#[test]
+fn the_tick_loop_runs_both_passes_through_off_workers() {
+    let src = include_str!("tick.rs");
+    let start = src.find("fn start_tick_loop").expect("start_tick_loop");
+    let body = &src[start..start + src[start..].find("\n    }\n").expect("its end")];
+    let flat: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("off_workers(&handle, move || async move { e.tick().await })"), "the governance pass: {flat}");
+    assert!(flat.contains("off_workers(&handle, move || async move { e.scan_file_health().await; })"), "the file health scan: {flat}");
+    assert!(!flat.contains("tokio::spawn"), "a pass spawned on the workers: {flat}");
+}
+
 #[test]
 fn torrent_snapshots_expose_boost_mobile_bytes_separately_from_regular_mobile() {
     let (engine, base) = debrid_test_engine("boost-snap");

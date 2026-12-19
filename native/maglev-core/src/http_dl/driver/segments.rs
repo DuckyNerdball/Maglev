@@ -2206,6 +2206,42 @@ mod tests {
         assert!(!valid_layout(&many, 65), "more than the layout limit is not trusted");
     }
 
+    // The periodic write of a split run, and the collapse to one connection, are flushed with the list unlocked: a pause,
+    // a removal or the shutdown in that gap wins, and the older layout never lands after it.
+    #[test]
+    fn a_split_flush_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_split");
+            let path = sidecar_path(&dir, "a.bin");
+            let segs = vec![Segment { start: 0, end: 499, pos: 300 }, Segment { start: 500, end: 999, pos: 800 }];
+            let shared = PartsShared::new(file, segs, 1000, "v".into(), 0, Arc::default());
+            let d2 = d.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let mut side = Sidecar::new(STALE_URL, "a.bin", Some(1000), Some("\"v\"".into()));
+                d2.flush_parts("dl_a", &shared, &mut side, &path);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_fallback_collapse_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_fallback");
+            let path = sidecar_path(&dir, "a.bin");
+            let segs = vec![Segment { start: 0, end: 499, pos: 300 }, Segment { start: 500, end: 999, pos: 800 }];
+            let shared = PartsShared::new(file, segs, 1000, "v".into(), 0, Arc::default());
+            let d2 = d.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let mut side = Sidecar::new(STALE_URL, "a.bin", Some(1000), Some("\"v\"".into()));
+                d2.fall_back_once("dl_a", &shared, &mut side, &path);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     #[test]
     fn a_part_that_goes_back_to_the_queue_is_cut_where_it_was_written() {
         let dir = tmpdir("putback");

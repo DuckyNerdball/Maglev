@@ -519,7 +519,7 @@ impl Downloads {
                         // A page is never saved: drop the part file. Bytes of the file written before the page came
                         // stay, so a new link can go on from them, unless the record has no ETag, date or size to
                         // resume them by: then nothing could ever go on from them, and they would only fill the disk.
-                        self.update(&id, |rec, _| {
+                        self.update_side(&id, |rec, _| {
                             if held == 0 || (rec.validator.is_none() && rec.size.is_none()) {
                                 delete_partial(rec);
                             }
@@ -716,11 +716,9 @@ impl Downloads {
             let mut sc = Sidecar::new(&url, &name, total, validator).with_origin(origin);
             sc.set_single_pos(held);
             // Skipped when the download was removed meanwhile (see `flush_side`).
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
+            self.update_side(id, |_, _| {
                 let _ = sc.save(&side_path);
-            }
-            drop(guard);
+            });
         }
         self.update(id, |r, _| r.held = held);
         Ok((file, held))
@@ -1152,6 +1150,9 @@ impl Downloads {
             let Some(l) = stage_name(&folder, &name, &new) else { return };
             leftovers = l;
             rec.name = new;
+            if let Some(live) = inner.live.get_mut(id) {
+                live.sidecar_changed();
+            }
         }
         // The old names go only once the list on disk holds the new one; if the save failed, a later save writes it and
         // the extra links cost no space.

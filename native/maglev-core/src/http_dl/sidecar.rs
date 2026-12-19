@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::meta::{stage_atomic, write_atomic, Staged};
+use crate::meta::{stage_atomic, staged_for, sweep_old_files, write_atomic, Staged};
 
 pub const SIDECAR_SUFFIX: &str = ".maglev-dl.json";
 pub const PART_SUFFIX: &str = ".part";
@@ -230,6 +230,15 @@ pub fn final_path(folder: &Path, name: &str) -> PathBuf {
     folder.join(name)
 }
 
+/// A sidecar write staged in the download's own folder and never renamed: Android closed Maglev between the flush and
+/// the rename. Deletes `<name>.maglev-dl.json.<process>.<count>.tmp` files in `folder` (not below it) once they are
+/// older than `min_age`, and nothing else: the folder is the user's. Returns how many went.
+pub fn sweep_stale_sidecar_tmp(folder: &Path, min_age: std::time::Duration) -> usize {
+    sweep_old_files(folder, min_age, |name| {
+        staged_for(name).and_then(|f| f.strip_suffix(SIDECAR_SUFFIX)).is_some_and(|n| !n.is_empty())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,6 +248,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn only_stale_staged_sidecars_are_swept_from_a_download_folder() {
+        let d = temp_dir("sweep");
+        let names = [
+            "a.bin.maglev-dl.json.812.3.tmp",
+            "a.bin.maglev-dl.json",
+            "a.bin.part",
+            "a.bin.maglev-dl.json.tmp",
+            "a.bin.maglev-dl.json.x.3.tmp",
+            ".maglev-dl.json.812.3.tmp",
+            "film.mp4.812.3.tmp",
+            "maglev_meta.json.812.3.tmp",
+        ];
+        for n in names {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        // A young one may be a write still running.
+        assert_eq!(sweep_stale_sidecar_tmp(&d, std::time::Duration::from_secs(300)), 0);
+        assert_eq!(sweep_stale_sidecar_tmp(&d, std::time::Duration::ZERO), 1);
+        assert!(!d.join(names[0]).exists());
+        for n in &names[1..] {
+            assert!(d.join(n).exists(), "{n} is not a staged sidecar");
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

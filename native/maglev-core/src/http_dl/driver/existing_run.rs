@@ -314,7 +314,7 @@ impl Downloads {
                 Ok(())
             }
             (Kind::Part, "start_over") => {
-                self.update(id, |r, _| {
+                self.update_side(id, |r, _| {
                     delete_partial(r);
                     r.existing = None;
                     r.adopted = false;

@@ -223,11 +223,21 @@ struct Live {
     /// Memory only: the host signs it and the signature runs out, so it is read again after a restart, a refusal,
     /// Retry and Change link (`specs/cloud-share-links`). `None` for any other link.
     direct: Option<Resolved>,
-    /// Counts the events this download has stepped. A transfer's periodic sidecar write is flushed to the disk with
-    /// the list unlocked, then put in place under the lock only while this count is the one it read before taking its
-    /// snapshot: a pause, removal or restart in between has written or deleted the sidecar itself, and an older
-    /// snapshot landing after it would undo that.
+    /// Counts every write or deletion of this download's sidecar made under the list lock: each event it steps, and
+    /// the steps outside the machine that touch the sidecar (the shutdown's last write, a restart from 0, the
+    /// extension a nameless file takes). A transfer's periodic sidecar write is flushed to the disk with the list
+    /// unlocked, then put in place under the lock only while this count is the one it read before taking its
+    /// snapshot: anything in between has written or deleted the sidecar itself, and an older snapshot landing after
+    /// it would undo that. Bumped through `Live::sidecar_changed` only. `specs/sidecar-flush` models this.
     side_epoch: u64,
+}
+
+impl Live {
+    /// Marks that the sidecar was just written or deleted under the list lock, so a periodic write staged before it
+    /// is dropped (`Downloads::save_side`).
+    fn sidecar_changed(&mut self) {
+        self.side_epoch = self.side_epoch.wrapping_add(1);
+    }
 }
 
 /// The address a request for bytes goes to: the share link's file address when one was found, else the link itself.
@@ -1608,6 +1618,9 @@ pub struct Downloads {
     /// Free and total bytes the space checks read instead of the disk, so a test can put a volume in any state.
     #[cfg(test)]
     space_test: Mutex<Option<Space>>,
+    /// Runs once between a periodic sidecar write's flush and its rename, so a test can step an event in that gap.
+    #[cfg(test)]
+    side_gap_test: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Held by every resume admission (torrents and link downloads) from reading free space and what the other
     /// writers still need until the outcome is written, so two resumes, or a resume and a storage clear, can't both
     /// pass against the same reading and together write past the reserve. Taken after the engine's tick lock and
