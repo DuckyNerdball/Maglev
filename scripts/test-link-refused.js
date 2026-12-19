@@ -45,8 +45,20 @@ async function main() {
   check('sign-in caption is unchanged', /sign in/.test(copy.downloadCaption(auth) || ''));
   check('why-it-stopped block', copy.linkProblem(refused).title === 'Site refused' && copy.linkProblem(refused).body === REFUSED);
   check('probe body is exact', copy.probeErrorView('LINK_REFUSED', 'x', 403).body === PROBE);
-  check('in the browser sheet the refusal does not send people to the browser', copy.probeErrorView('LINK_REFUSED', 'x', 403, 'sheet').body === "The site refused this download. Play the video for a moment, then try again, or paste a fresh link.");
+  check('in the browser sheet the refusal does not send people to the browser', copy.probeErrorView('LINK_REFUSED', 'x', 403, 'sheet').body === "The site refused this video. Play it for a moment, then try again.");
+  check('in the browser sheet for a file the refusal says to reload, not to play', copy.probeErrorView('LINK_REFUSED', 'x', 403, 'file').body === 'The site refused this download. Reload the page, then tap the file again.');
   check('header-like keys (RetryOrigin) are not split on the way to Rust', /isUpperCase\(\)\) k else camelToSnake/.test(read(KT + 'util/Json.kt')));
+  // Kotlin splits a key to snake_case unless it starts with a capital (a header name), so no setting key may.
+  const lower = (keys) => keys.filter((k) => !/^[a-z]/.test(k));
+  const cfgSrc = read('modules/maglev-engine/src/toNativeConfig.ts');
+  const cfgBody = cfgSrc.slice(cfgSrc.indexOf('export function toNativeConfig'));
+  const cfgKeys = [...cfgBody.matchAll(/^ {4}([A-Za-z_]\w*):/gm)].map((m) => m[1]);
+  check('toNativeConfig keys are found', cfgKeys.length > 20, String(cfgKeys.length));
+  check('every toNativeConfig key starts lower-case', lower(cfgKeys).length === 0, lower(cfgKeys).join(','));
+  const optBlock = types.slice(types.indexOf('export interface DownloadOptions'));
+  const optKeys = [...optBlock.slice(0, optBlock.search(/^}/m)).matchAll(/^ {2}([A-Za-z_]\w*)\??:/gm)].map((m) => m[1]);
+  check('DownloadOptions keys are found', optKeys.length > 20, String(optKeys.length));
+  check('every DownloadOptions key starts lower-case (headers hold the capitals)', lower(optKeys).length === 0, lower(optKeys).join(','));
   check('probe offers a fresh link', copy.probeErrorView('LINK_REFUSED', 'x', 403).primary === 'pasteAnother');
   check('probe sign-in copy is unchanged', /wants you to sign in/.test(copy.probeErrorView('AUTH_REQUIRED', 'x', 401).body));
 

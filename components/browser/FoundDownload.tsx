@@ -158,7 +158,7 @@ export function FoundDownloadSheet({
         onStream(target, playlistKind(target.mime, url) ?? 'hls');
         return;
       }
-      setMessage(probeErrorView(res.code, res.debugMessage, res.httpStatus, 'sheet').body);
+      setMessage(probeErrorView(res.code, res.debugMessage, res.httpStatus, 'file').body);
       setPhase('error');
     })();
     // The target object changes with every render of the parent; the link and a retry decide a new probe.
