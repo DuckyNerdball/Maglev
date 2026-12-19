@@ -1627,8 +1627,8 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
             </Pressable>
           ) : null}
           {/* Idle, the address is a plain label that can never take focus. AddressSwipe's tap calls startEditing; a screen
-              reader's double tap has no touch to hand it, so the activate action calls it too. The value carries the
-              address, which a bare "Address" label would hide. box-none, not none: exploring by touch finds only what a
+              reader's double tap has no touch to hand it, so the activate action calls it too. The label carries the
+              address: TalkBack does not read a value on a button, so a bare "Address" label would hide it. box-none, not none: exploring by touch finds only what a
               touch can reach. */}
           <View pointerEvents="box-none" style={styles.addressInput}>
             <Text
@@ -1636,8 +1636,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
               numberOfLines={1}
               accessible
               accessibilityRole="button"
-              accessibilityLabel="Address"
-              accessibilityValue={{ text: idleText || 'Search or type an address' }}
+              accessibilityLabel={idleText ? `Address, ${idleText}` : 'Address, search or type an address'}
               accessibilityHint="Double tap to type an address"
               accessibilityActions={[{ name: 'activate' }]}
               onAccessibilityAction={(e) => {
