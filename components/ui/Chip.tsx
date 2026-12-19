@@ -53,8 +53,10 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     chip: {
       minHeight: touch.min,
+      minWidth: touch.min,
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'center',
       gap: spacing.sm,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.xs,
