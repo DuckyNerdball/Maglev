@@ -255,6 +255,7 @@ export function GroupPage(props: GroupPageProps) {
     fn();
   };
   return (
+    // iOS only: on Android the tab list under this page hides itself with importantForAccessibility.
     <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]} accessibilityViewIsModal>
       <View style={s.header}>
         <IconButton icon="back" accessibilityLabel="Back" onPress={onBack} />

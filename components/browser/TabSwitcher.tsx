@@ -208,6 +208,8 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   };
 
   return (
+    // accessibilityViewIsModal only works on iOS. On Android the browser screen hides everything behind this list with
+    // importantForAccessibility, and the list hides its own header and tabs while a group page is open.
     <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]} accessibilityViewIsModal>
       <View style={styles.header} {...underGroup}>
         <IconButton icon="back" accessibilityLabel="Close" onPress={onDismiss} />
