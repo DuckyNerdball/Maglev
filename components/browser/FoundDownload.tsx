@@ -16,13 +16,13 @@ import { buildDownloadHeaders } from './downloadHeaders';
 import { Banner, Button, ButtonPair, TextField } from '../ui';
 import { FloatingSheet, afterSheetCloses, NoteRow } from './FloatingSheet';
 import { useSettings } from '../../context/SettingsContext';
-import { SaveToChoice, useSaveRoot } from './SaveToChoice';
-import { saveFolder } from './saveTo';
+import { SaveToCard } from '../add/SaveToCard';
+import { useSaveTo } from '../add/useSaveTo';
+import { saveOptions } from '../../utils/saveChoice';
 import { pageUrlOption } from './pageUrlOption';
 import { getBrowserPrefs } from '../../utils/prefs/browser';
 import { browserTag, statsOption } from '../../utils/stats/tag';
 import { playlistKind, preferredFoundFileName } from './defaultName';
-import { categoryIdForFolder } from '../../utils/sortDestination';
 import { RELINK, looksLikeSameFile, relinkOutcome } from '../transfers/relink';
 import { RelinkChoice } from '../transfers/RelinkChoice';
 import { partsSegments } from '../../utils/prefs/linkDownloads';
@@ -109,8 +109,6 @@ export function FoundDownloadSheet({
   const [probe, setProbe] = useState<UrlProbe | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
-  // null = the default folder. Else the subfolder name typed for this download only.
-  const [sub, setSub] = useState<string | null>(null);
   const [previewFolder, setPreviewFolder] = useState<string | null>(null);
   // The engine refused the link for the paused download: Keep the old link or Start over.
   const [choice, setChoice] = useState<string | null>(null);
@@ -133,7 +131,7 @@ export function FoundDownloadSheet({
     setProbe(null);
     setMessage(null);
     setName(preferredFoundFileName({ pageTitle: target.pageTitle, itemName: target.name, pageUrl: target.pageUrl, mime: target.mime, video: target.video, titleFirst: getBrowserPrefs().nameFilesAfterPage }));
-    setSub(null);
+    resetSave.current();
     setChoice(null);
     void (async () => {
       const headers = await downloadHeaders(target);
@@ -168,14 +166,20 @@ export function FoundDownloadSheet({
   }, [url, tries, probeUrl]);
 
   const size = probe?.size ?? t?.size ?? null;
-  const space = useDownloadAdmission(size, target != null && phase === 'ready');
-  const { doesntFit } = space;
   const effectiveName = (name.trim() || probe?.name || t?.name || '').trim();
   const sortEnabled = settings.storage.sortByType.enabled;
   const sortFolders = settings.storage.sortByType.folders;
 
+  // Where this file goes. The card shows it and Start sends exactly that (`save.target`). Every hook runs before the
+  // early return below, and the choice starts again for each file tapped.
+  const save = useSaveTo({ detectedFolder: previewFolder });
+  const space = useDownloadAdmission(size, target != null && phase === 'ready', { folder: save.target.folder });
+  const { doesntFit } = space;
+  const resetSave = useRef(() => {});
+  resetSave.current = () => save.select(null);
+
   useEffect(() => {
-    if (!target || !sortEnabled || sub != null) {
+    if (!target || !sortEnabled) {
       setPreviewFolder(null);
       return;
     }
@@ -191,11 +195,10 @@ export function FoundDownloadSheet({
     return () => {
       alive = false;
     };
-  }, [target, sortEnabled, sortFolders, sub, effectiveName]);
+  }, [target, sortEnabled, sortFolders, effectiveName]);
 
   // Every hook runs before the early return: the sheet renders with no target first, and a hook that only ran once a
   // file was tapped changed the hook count between renders, which React treats as a crash.
-  const root = useSaveRoot();
   if (!t) return null;
   const offerRelink = relink != null && phase === 'ready' && looksLikeSameFile(relink.download, { name: probe?.name ?? t.name, size });
 
@@ -236,8 +239,6 @@ export function FoundDownloadSheet({
 
   const mobileNote = phase === 'ready' ? mobileDataLine(onMeteredNetwork, settings.network.wifiOnly, size) : null;
   const adding = phase === 'adding';
-  const folder = sub != null && root ? saveFolder(root, sub) : null;
-  const folderMissing = sub != null && folder == null;
 
   // `queued` adds the file paused ("Add to queue"): it waits on Transfers under Not started.
   const start = async (queued = false) => {
@@ -253,22 +254,19 @@ export function FoundDownloadSheet({
       const edited = name.trim() !== '' && clean !== (probe?.name ?? t.name);
       const headers = await downloadHeaders(t);
       if (mine !== token.current) return;
-      const categoryId = !folder && sortEnabled ? categoryIdForFolder(sortFolders, previewFolder) : null;
-      const explicitCategoryId = categoryId && categoryId !== 'other' ? categoryId : null;
       const res = await startDownload(t.url, {
         headers,
         ...partsSegments(),
         ...pageUrlOption(t.pageUrl),
         ...statsOption(browserTag(getBrowserPrefs().privateBrowsing)),
         ...(edited ? { name: clean } : {}),
-        ...(folder ? { folder } : {}),
-        sort: !folder && sortEnabled,
-        ...(explicitCategoryId ? { category: explicitCategoryId } : {}),
+        ...saveOptions(save.target),
         ...(queued ? { paused: true, queued: true } : {}),
       });
       if (mine !== token.current) return;
       if (res.ok) {
         haptic('commit');
+        save.remember();
         // Close first: the sheet is a Modal (its own window), so a notice raised while it is still up is hidden under it.
         onClose();
         if (queued) afterSheetCloses(() => showNotice({ message: queueCopy.added, actionLabel: foundTray.view, onAction: () => onView?.(res.id) }, 5000));
@@ -281,6 +279,7 @@ export function FoundDownloadSheet({
         return;
       }
       haptic('fail');
+      save.noteAddFailure(res.code);
       setMessage(res.debugMessage || notices.inline.startDownloadFailed);
       startedRef.current = false;
       setPhase('ready');
@@ -333,7 +332,7 @@ export function FoundDownloadSheet({
           accessibilityLabel="File name"
         />
         <Text style={styles.meta}>{phase === 'probing' ? 'Checking the file' : size != null ? formatBytes(size) : 'Size unknown'}</Text>
-        <SaveToChoice value={sub} onChange={setSub} root={root} previewFolder={previewFolder} disabled={adding} />
+        <SaveToCard save={save} disabled={adding} />
         {mobileNote ? <NoteRow text={mobileNote} /> : null}
         {t.installer ? <Banner tone="warning" title={banners.browser.installer.title} body={banners.browser.installer.body} /> : null}
         <NoSpaceBanner admission={space} leave={(go) => { dismiss(); afterSheetCloses(go); }} stay={relink != null} />
@@ -347,7 +346,7 @@ export function FoundDownloadSheet({
                 label="Start"
                 fullWidth
                 loading={adding && !queuedAdd}
-                disabled={(phase !== 'ready' && !(adding && !queuedAdd)) || doesntFit || folderMissing || relinking}
+                disabled={(phase !== 'ready' && !(adding && !queuedAdd)) || doesntFit || save.blocked || relinking}
                 onPress={() => void start()}
               />
             )}
@@ -360,7 +359,7 @@ export function FoundDownloadSheet({
               variant="secondary"
               fullWidth
               loading={adding && queuedAdd}
-              disabled={(phase !== 'ready' && !(adding && queuedAdd)) || folderMissing || relinking}
+              disabled={(phase !== 'ready' && !(adding && queuedAdd)) || save.blocked || relinking}
               onPress={() => void start(true)}
             />
           )}

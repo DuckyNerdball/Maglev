@@ -12,6 +12,7 @@ import {
   type MaglevSettings,
 } from './MaglevSettings.types.ts';
 import { sanitizeSortByType } from './sortFolders.ts';
+import { sanitizeSavedFolders } from './savedFolders.ts';
 
 /** Minimal sync key-value surface shared by expo-sqlite/kv-store and the in-memory fallback. */
 interface SyncKv {
@@ -195,6 +196,7 @@ export function migrateSettings(raw: unknown, listenPort: number = DEFAULT_LISTE
   merged.downloadFolder = sanitizeFolder(isPlainObject(body) ? body.downloadFolder : null);
   const rawStorage = isPlainObject(body) && isPlainObject(body.storage) ? body.storage : null;
   merged.storage.sortByType = sanitizeSortByType(rawStorage?.sortByType).value;
+  merged.storage.savedFolders = sanitizeSavedFolders(rawStorage?.savedFolders);
   if (merged.notifications.downloads !== 'each') merged.notifications.downloads = 'summary';
   if (merged.notifications.bigOwn !== true) merged.notifications.bigOwn = false;
   return merged;

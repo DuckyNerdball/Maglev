@@ -507,7 +507,7 @@ contract('C-W3-1', 'P1', 'File priority, reannounce, free space, Live Updates', 
   }
   assert(/Keep at least one file/.test(mock) && /every\(\(e\) => e\.priority === 'skip'\)/.test(mock), 'mock rejects an all-skip priority list');
   assert(/60_000/.test(mock) && /retryAfterSecs/.test(mock), 'mock rate-limits reannounce to once per 60 s');
-  assert(/useFreeSpace\(/.test(add) && /getFreeSpace\(\)/.test(read('utils/useDownloadAdmission.ts')), 'add-torrent reads getFreeSpace (through useFreeSpace)');
+  assert(/useFreeSpace\(/.test(add) && /getFreeSpace\(folder \?\? null\)/.test(read('utils/useDownloadAdmission.ts')), 'add-torrent reads getFreeSpace (through useFreeSpace)');
   assert(/admit\(/.test(add) && /'DoesntFit'/.test(add) && /doesntFit && !debridOn/.test(add) && /doAdd\(false, true\)/.test(add), 'add-torrent checks the free-space budget: Start is disabled when it does not fit, and Add to queue (paused) stays');
   assert(/file_priorities|filePriorities/.test(add), 'add-torrent sends file priorities');
   assert(/reannounce/.test(detail) && /Find more peers/.test(detail), 'detail has Find more peers (reannounce)');

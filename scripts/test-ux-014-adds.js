@@ -19,12 +19,12 @@ check(/useEngineNotice/.test(host) && /<Banner/.test(host) && /dismissNotice/.te
   'NoticeHost reads the engine notice and renders a Banner with action and dismiss');
 check(/useSafeAreaInsets/.test(host), 'NoticeHost is safe-area aware');
 
-check(!fs.existsSync(path.join(root, 'components/browser/SaveToRow.tsx')), 'the global-picker SaveToRow is gone');
+check(!fs.existsSync(path.join(root, 'components/browser/SaveToRow.tsx')) && !fs.existsSync(path.join(root, 'components/add/SaveToRow.tsx')), 'the global-picker SaveToRow is gone');
 for (const f of ['components/browser/FoundDownload.tsx', 'components/browser/StreamSheet.tsx']) {
   const s = read(f);
   check(/mobileDataLine/.test(s) && /onMeteredNetwork/.test(s) && /wifiOnly/.test(s), `${f} shows the mobile-data note`);
-  // Both browser sheets choose a folder for this download only (SaveToChoice); neither calls the global picker.
-  check(/<SaveToChoice/.test(s) && !/pickDownloadFolder/.test(s), `${f} has a one-download Save to choice`);
+  // Both browser sheets choose a folder for this download only (the shared Save to card); neither calls the global picker.
+  check(/<SaveToCard/.test(s) && !/pickDownloadFolder/.test(s), `${f} has a one-download Save to choice`);
 }
 
 const add = read('app/add-download.tsx');

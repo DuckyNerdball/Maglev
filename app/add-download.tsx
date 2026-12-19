@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
+import { ChipGroup } from '../components/settings/SettingsParts';
 import { DownloadParts, PART_CHOICES, useLinkDownloadPrefs } from '../utils/prefs/linkDownloads';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -18,13 +18,13 @@ import { openBugReport } from '../utils/update/reportBug';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
 import { duplicateNotice } from '../utils/duplicateNotice';
 import { queuedNotice } from '../utils/queueNotice';
-import { SaveToRow } from '../components/add/SaveToRow';
+import { SaveToCard } from '../components/add/SaveToCard';
+import { useSaveTo } from '../components/add/useSaveTo';
+import { saveOptions } from '../utils/saveChoice';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { actionRoute, probeErrorView } from '../utils/downloadCopy';
 import { banners, empty, mobileDataLine, notices, queueCopy, recognisedCopy } from '../constants/copy';
 import { isCloudShareLink, recognisedLink } from '../utils/linkRecognised';
-import { pickFolderForThisDownload } from '../utils/downloadFolder';
-import { buildSavePreview, categoryIdForFolder } from '../utils/sortDestination';
 import { useSettings } from '../context/SettingsContext';
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
 import { findFinishedDownload } from '../utils/alreadyDownloaded';
@@ -73,7 +73,7 @@ export default function AddDownloadScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const params = useLocalSearchParams<{ url?: string; source?: string; from?: string; private?: string }>();
-  const { defaultStoragePath, storageStatus, downloads, probeUrl, probeStream, startDownload, showNotice, onMeteredNetwork, restartEngine } = useMaglevEngine();
+  const { downloads, probeUrl, probeStream, startDownload, showNotice, onMeteredNetwork, restartEngine } = useMaglevEngine();
   const { settings } = useSettings();
   // The browser adds `private=1` when it hands a video over from private browsing: Stats then stores no site for it.
   const privateOpen = params.private === '1';
@@ -104,8 +104,6 @@ export default function AddDownloadScreen() {
   const [addStopped, setAddStopped] = useState(false);
   /** The last add was Add to queue: that button shows the wait, and "Start the engine" tries the same add again. */
   const [queuedAdd, setQueuedAdd] = useState(false);
-  const [folderLabel, setFolderLabel] = useState<string | null>(null);
-  const [folderPath, setFolderPath] = useState<string | null>(null);
   const [previewFolder, setPreviewFolder] = useState<string | null>(null);
   const [streamItem, setStreamItem] = useState<FoundItem | null>(null);
   const [baseName, setBaseName] = useState('');
@@ -454,8 +452,6 @@ export default function AddDownloadScreen() {
   const picked = displayedOptions.find((o) => o.id === optionId) ?? null;
   const activeSoundTier: SoundQuality = soundOverride ?? defaultSoundQuality(picked, site?.audioOptions ?? []);
   // A size from the server is exact; a site's format size is a guess (an absurd one is treated as unknown).
-  const space = useDownloadAdmission(probe?.size ?? picked?.estBytes ?? null, phase === 'ready', { estimate: probe?.size == null });
-  const { doesntFit } = space;
   const sortEnabled = settings.storage.sortByType.enabled;
   const sortFolders = settings.storage.sortByType.folders;
   const previewInputName =
@@ -466,7 +462,7 @@ export default function AddDownloadScreen() {
         : null;
 
   useEffect(() => {
-    if ((phase !== 'ready' && phase !== 'adding') || !sortEnabled || folderPath || !previewInputName) {
+    if ((phase !== 'ready' && phase !== 'adding') || !sortEnabled || !previewInputName) {
       setPreviewFolder(null);
       return;
     }
@@ -482,18 +478,17 @@ export default function AddDownloadScreen() {
     return () => {
       alive = false;
     };
-  }, [phase, sortEnabled, sortFolders, folderPath, previewInputName]);
+  }, [phase, sortEnabled, sortFolders, previewInputName]);
 
-  const savePreview = buildSavePreview({
-    sortEnabled,
-    customFolderLabel: folderLabel,
-    isStagingRoot: settings.downloadFolder?.mode === 'staging',
-    previewFolder,
-    storageStatus,
-    rootDisplay: settings.downloadFolder?.displayName ?? storageStatus?.path ?? defaultStoragePath,
-  });
-  const previewCategoryId = !folderPath && sortEnabled ? categoryIdForFolder(sortFolders, previewFolder) : null;
-  const explicitCategoryId = previewCategoryId && previewCategoryId !== 'other' ? previewCategoryId : null;
+  // Where this download goes. The card shows it and the add sends exactly that (`save.target`).
+  const save = useSaveTo({ detectedFolder: previewFolder });
+  const space = useDownloadAdmission(probe?.size ?? picked?.estBytes ?? null, phase === 'ready', { estimate: probe?.size == null, folder: save.target.folder });
+  const { doesntFit } = space;
+  // A pick is for one link: the next one typed here starts from the settings again.
+  const resetSave = save.select;
+  useEffect(() => {
+    if (phase === 'input') resetSave(null);
+  }, [phase, resetSave]);
 
   const onChangeText = (next: string) => {
     token.current++;
@@ -523,30 +518,6 @@ export default function AddDownloadScreen() {
     void submit(link);
   };
 
-  // "Change" picks a folder for this download only: the path goes to startDownload and the default folder is untouched.
-  const handleChangeFolder = async () => {
-    haptic('tap');
-    try {
-      const res = await pickFolderForThisDownload(() => maglevEngine.pickFolder());
-      if (res.kind === 'cancelled') return;
-      if (res.kind === 'unsupported') {
-        setAddError(notices.inline.folderNotDirect);
-        return;
-      }
-      setFolderPath(res.path);
-      setFolderLabel(res.label);
-    } catch {
-      setAddError(notices.inline.folderPickerFailed);
-    }
-  };
-
-  // Back to the default folder: the label and the path go together, so sorting and its note return as well.
-  const clearFolder = () => {
-    haptic('tap');
-    setFolderPath(null);
-    setFolderLabel(null);
-  };
-
   const nameProblem = baseNameProblem(baseName);
   const nameInvalid = nameProblem !== null;
   const nameError = nameProblem === 'empty' ? 'Enter a file name.' : nameProblem === 'slash' ? "A file name can't contain a slash." : null;
@@ -571,14 +542,13 @@ export default function AddDownloadScreen() {
         ...(allowLanRef.current ? { allowLan: true } : {}),
         ...linkHeadersRef.current,
         ...(renamed ? { name: renamed } : {}),
-        ...(folderPath ? { folder: folderPath } : {}),
-        sort: !folderPath && sortEnabled,
-        ...(explicitCategoryId ? { category: explicitCategoryId } : {}),
+        ...saveOptions(save.target),
         segments: parts,
         ...(queued ? { paused: true, queued: true } : {}),
       });
       if (res.ok) {
         haptic('commit');
+        save.remember();
         // A queued link asks for subtitles when it is started, not now.
         if (probe && subs.show && !queued) {
           const ask = buildAsk({ infoHash: '', key: `d:${res.id}`, name: renamed ?? probe.name, sizeBytes: probe.size ?? undefined });
@@ -598,6 +568,7 @@ export default function AddDownloadScreen() {
         return;
       }
       haptic('fail');
+      save.noteAddFailure(res.code);
       const stopped = isEngineStopped(res);
       const reason = stopped ? engineStoppedBody(res) : startFailureText(res);
       if (fromError) {
@@ -651,8 +622,7 @@ export default function AddDownloadScreen() {
           ...(privateOpen ? { noSite: true } : {}),
         }),
         name: `${sanitizeFileName(baseName.trim()) || 'Video'}.${picked.ext}`,
-        ...(folderPath ? { folder: folderPath } : {}),
-        sort: !folderPath && sortEnabled,
+        ...saveOptions(save.target),
         ...(queued ? { paused: true, queued: true } : {}),
       };
       // A site that only streams: the row is a playlist, saved by the same stream path the browser's stream sheet uses.
@@ -670,6 +640,7 @@ export default function AddDownloadScreen() {
       }
       if (res.ok) {
         haptic('commit');
+        save.remember();
         if (queued) showNotice(queuedNotice());
         else await settleMorph();
         if (leftRef.current) return;
@@ -682,6 +653,7 @@ export default function AddDownloadScreen() {
         return;
       }
       haptic('fail');
+      save.noteAddFailure(res.code);
       const stopped = isEngineStopped(res);
       setAddStopped(stopped);
       setAddError(stopped ? engineStoppedBody(res) : startFailureText(res));
@@ -709,10 +681,7 @@ export default function AddDownloadScreen() {
       const row = displayedOptions.find((o) => o.id === id);
       if (row && site) setBaseName(suggestedBaseName(site, row));
     },
-    setFolder: (path: string) => {
-      setFolderPath(path);
-      setFolderLabel(friendlyPath(path));
-    },
+    setFolder: (path: string) => save.select({ kind: 'folder', path }),
     start: () => void (site ? startSite() : start()),
   });
 
@@ -933,13 +902,7 @@ export default function AddDownloadScreen() {
           </PressableScale>
           <Text style={styles.caption}>.</Text>
         </View>
-        <SaveToRow
-          destination={savePreview.destination}
-          note={savePreview.note}
-          onChange={() => void handleChangeFolder()}
-          disabled={adding}
-          onUseDefault={folderPath ? clearFolder : undefined}
-        />
+        <SaveToCard save={save} disabled={adding} />
         {mobileNote ? <Banner tone="info" title={mobileNote} /> : null}
         <NoSpaceBanner admission={space} />
         {addError ? (
@@ -957,8 +920,8 @@ export default function AddDownloadScreen() {
           )
         ) : null}
         <View style={styles.gap}>
-          <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={doesntFit || nameInvalid || (adding && queuedAdd)} onPress={() => void startSite()} />
-          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={adding && queuedAdd} disabled={(adding && !queuedAdd) || nameInvalid} onPress={() => void startSite(true)} />
+          <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={doesntFit || nameInvalid || save.blocked || (adding && queuedAdd)} onPress={() => void startSite()} />
+          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={adding && queuedAdd} disabled={(adding && !queuedAdd) || nameInvalid || save.blocked} onPress={() => void startSite(true)} />
           <Button label="Cancel" variant="ghost" size="lg" fullWidth disabled={adding} onPress={close} />
         </View>
       </Screen>
@@ -990,13 +953,7 @@ export default function AddDownloadScreen() {
         <Text style={styles.meta}>
           {probe.resumable ? 'You can pause and resume this one.' : "This server can't resume. It starts over if it stops."}
         </Text>
-        <SaveToRow
-          destination={savePreview.destination}
-          note={savePreview.note}
-          onChange={() => void handleChangeFolder()}
-          disabled={adding}
-          onUseDefault={folderPath ? clearFolder : undefined}
-        />
+        <SaveToCard save={save} disabled={adding} />
         {subs.show ? <SubtitlesAutoRow on={subs.on} onChange={subs.setOn} disabled={adding} /> : null}
         {subs.node}
         <ChipGroup label="Parts" options={PART_OPTIONS} value={parts} onChange={(v) => setPartsOverride(v)} />
@@ -1017,8 +974,8 @@ export default function AddDownloadScreen() {
           )
         ) : null}
         <View style={styles.gap}>
-          <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={doesntFit || nameInvalid || (adding && queuedAdd)} onPress={() => void start()} />
-          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={adding && queuedAdd} disabled={(adding && !queuedAdd) || nameInvalid} onPress={() => void start(false, true)} />
+          <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={doesntFit || nameInvalid || save.blocked || (adding && queuedAdd)} onPress={() => void start()} />
+          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={adding && queuedAdd} disabled={(adding && !queuedAdd) || nameInvalid || save.blocked} onPress={() => void start(false, true)} />
           <Button label="Cancel" variant="ghost" size="lg" fullWidth disabled={adding} onPress={close} />
         </View>
       </Screen>

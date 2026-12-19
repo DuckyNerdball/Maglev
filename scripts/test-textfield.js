@@ -66,7 +66,7 @@ check('onSurface fills the box with bg', /boxOnSurface: \{ backgroundColor: c\.b
 {
   // Fields inside sheets and cards (surface) must pass onSurface, or they vanish into the sheet.
   const onSurfaceSites = [
-    'components/assistant/provider/Field.tsx', 'components/browser/FoundDownload.tsx', 'components/browser/SaveToChoice.tsx',
+    'components/assistant/provider/Field.tsx', 'components/browser/FoundDownload.tsx', 'components/add/SaveToCard.tsx',
     'components/browser/StreamSheet.tsx', 'components/detail/TrackerSheets.tsx', 'components/feeds/NewFeedSheet.tsx',
     'components/feeds/RuleEditorSheet.tsx', 'components/search-providers/ProviderSheet.tsx', 'components/search-providers/TorznabSheet.tsx',
     'components/settings/SettingsParts.tsx', 'components/subtitles/MultiSubtitleSheet.tsx', 'components/subtitles/SubtitleSheet.tsx',

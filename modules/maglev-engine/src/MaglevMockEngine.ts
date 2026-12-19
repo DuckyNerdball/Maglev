@@ -1800,10 +1800,10 @@ export class MaglevMockEngine implements MaglevEngineApi {
     return /^maglev-\d{4}-ticket\.png$/.test(fileName) ? ok() : fail('NOT_FOUND', "The ticket couldn't be drawn.");
   }
 
-  public async getFreeSpace(): Promise<EngineResult<FreeSpace>> {
+  public async getFreeSpace(folder?: string | null): Promise<EngineResult<FreeSpace>> {
     return {
       ok: true,
-      path: this.getDefaultStoragePath(),
+      path: folder ?? this.getDefaultStoragePath(),
       freeBytes: 21_400_000_000,
       totalBytes: 128_000_000_000,
       mode: 'direct',
@@ -1967,6 +1967,11 @@ export class MaglevMockEngine implements MaglevEngineApi {
   }
 
   public async useDefaultDownloadFolder(): Promise<void> {}
+
+  /** Mock: every plain folder can be written. */
+  public async folderWritable(_path: string): Promise<EngineResult<{ writable: boolean }>> {
+    return { ok: true, writable: true };
+  }
 
   public async pickFolder(_initialPath: string | null = null): Promise<PickFolderResult> {
     return this.pickDownloadFolder();

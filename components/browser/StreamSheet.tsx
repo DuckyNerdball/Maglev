@@ -17,8 +17,9 @@ import { FloatingSheet, afterSheetCloses, NoteRow } from './FloatingSheet';
 import { useSettings } from '../../context/SettingsContext';
 import { streamHeaders } from './FoundDownload';
 import { probeStreamWithAgents, userAgentCandidates } from './streamProbe';
-import { SaveToChoice, useSaveRoot } from './SaveToChoice';
-import { saveFolder } from './saveTo';
+import { SaveToCard } from '../add/SaveToCard';
+import { useSaveTo } from '../add/useSaveTo';
+import { saveOptions } from '../../utils/saveChoice';
 import { pageUrlOption } from './pageUrlOption';
 import { audioLabel, buildSelection, defaultAudio, isAudioOnly, needsAudioPicker, pickStreamVariant, qualityLabel } from './streamChoice';
 import { preferredStreamName } from './defaultName';
@@ -61,9 +62,9 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
   if (item) last.current = item;
   const it = item ?? last.current;
 
-  // null = the default folder. Else the subfolder name typed for this download only.
   const [copiedNow, flashCopied] = useCopied();
-  const [sub, setSub] = useState<string | null>(null);
+  // Starts again for each stream tapped (set below, where the choice lives).
+  const resetSave = useRef(() => {});
   // Set before the first await, so a second tap in the same frame is ignored; a failed start clears it so Retry works.
   const startedRef = useRef(false);
   const [phase, setPhase] = useState<Phase>('probing');
@@ -99,6 +100,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
     setMessage(null);
     setVariantId(null);
     setAudioId(null);
+    resetSave.current();
     const initial = preferredStreamName({
       pageTitle,
       itemPageTitle: item.pageTitle,
@@ -149,11 +151,6 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, referer, tries, probeStream, resolveFreshStreamLink]);
 
-  // The folder typed for one download must not carry into the next stream: the sheet stays mounted between openings.
-  useEffect(() => {
-    setSub(null);
-  }, [url]);
-
   useEffect(() => {
     if (!item || editedRef.current) return;
     const next = preferredStreamName({
@@ -168,15 +165,15 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
   }, [pageTitle, item?.pageTitle, probe?.title, item?.name, item?.pageUrl, pageUrl, item]);
 
   const variant = probe?.variants.find((v) => v.id === variantId) ?? null;
-  const space = useDownloadAdmission(variant?.estBytes ?? null, item != null && phase === 'ready', { estimate: true });
-  const { doesntFit } = space;
   const sortEnabled = settings.storage.sortByType.enabled;
   const sortFolders = settings.storage.sortByType.folders;
   const previewFolder = sortEnabled ? (variant && isAudioOnly(variant) ? sortFolders.music : sortFolders.videos) : null;
 
-  const root = useSaveRoot();
-  const folder = sub != null && root ? saveFolder(root, sub) : null;
-  const folderMissing = sub != null && folder == null;
+  // Where this stream goes. The card shows it and Start sends exactly that (`save.target`).
+  const save = useSaveTo({ detectedFolder: previewFolder });
+  const space = useDownloadAdmission(variant?.estBytes ?? null, item != null && phase === 'ready', { estimate: true, folder: save.target.folder });
+  const { doesntFit } = space;
+  resetSave.current = () => save.select(null);
 
   // Declared before the early return: the sheet mounts with no item and gets one later, so a hook below it would change the hook count.
   const settleMorph = useMorphSettle();
@@ -208,14 +205,14 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
         ...(allowLan ? { allowLan: true } : {}),
         ...statsOption(browserTag(getBrowserPrefs().privateBrowsing)),
         ...(clean ? { name: clean } : {}),
-        ...(folder ? { folder } : {}),
-        sort: !folder && sortEnabled,
+        ...saveOptions(save.target),
         stream: buildSelection(probe.kind, probe, variant, audioId),
         ...(queued ? { paused: true, queued: true } : {}),
       });
       if (mine !== token.current) return;
       if (res.ok) {
         haptic('commit');
+        save.remember();
         // Start has become the bar: let it finish before the sheet closes. Add to queue has no bar to wait for.
         if (!queued) await settleMorph();
         if (mine !== token.current) return;
@@ -230,6 +227,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
         return;
       }
       haptic('fail');
+      save.noteAddFailure(res.code);
       setMessage(res.debugMessage || notices.inline.startDownloadFailed);
       startedRef.current = false;
       setPhase('ready');
@@ -306,7 +304,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
               editable={!adding}
               accessibilityLabel="File name"
             />
-            <SaveToChoice value={sub} onChange={setSub} root={root} previewFolder={previewFolder} disabled={adding} />
+            <SaveToCard save={save} disabled={adding} />
           </>
         ) : null}
 
@@ -328,7 +326,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
             canRetry ? <Button label="Try again" onPress={() => setTries((n) => n + 1)} /> : <Button label="Close" onPress={onClose} />
           ) : (
             <View style={styles.startCell}>
-              <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={phase !== 'ready' || !variant || doesntFit || folderMissing} onPress={() => void start()} />
+              <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={phase !== 'ready' || !variant || doesntFit || save.blocked} onPress={() => void start()} />
             </View>
           )}
         </View>
@@ -340,7 +338,7 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
             size="lg"
             fullWidth
             loading={adding && queuedAdd}
-            disabled={(phase !== 'ready' && !(adding && queuedAdd)) || !variant || folderMissing}
+            disabled={(phase !== 'ready' && !(adding && queuedAdd)) || !variant || save.blocked}
             onPress={() => void start(true)}
           />
         )}

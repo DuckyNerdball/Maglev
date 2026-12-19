@@ -741,6 +741,10 @@ export interface FreeSpace {
   mode: 'direct' | 'staging';
   /** Staging mode only: free bytes on the SAF target volume, or null when unknown. */
   targetFreeBytes?: number | null;
+  /** Staging mode only (also when `path` is a folder picked for one download): the folder staged downloads are written in. */
+  stagingRoot?: string | null;
+  /** Staging mode only: the chosen folder as a plain path, where finished files are copied to, or null when it can't be told. */
+  targetPath?: string | null;
 }
 
 export interface NetworkState {
@@ -1483,7 +1487,8 @@ export interface MaglevEngineApi {
   shareExportedTorrent(path: string): Promise<EngineResult>;
   /** Draws the React view with this tag to a PNG `widthPx` wide and opens the share sheet. `fileName` is `maglev-<year>-ticket.png`. */
   shareViewPng(viewTag: number, widthPx: number, fileName: string): Promise<EngineResult>;
-  getFreeSpace(): Promise<EngineResult<FreeSpace>>;
+  /** Free space where downloads go, or on the volume of `folder` (a folder picked for one download) when given. */
+  getFreeSpace(folder?: string | null): Promise<EngineResult<FreeSpace>>;
   openLiveUpdateSettings(): Promise<void>;
   /** Opens the Android notification settings for the "Completed" or "Problems" channel (or the app page below API 26). */
   openNotificationSettings(channel?: 'completed' | 'problems'): Promise<void>;
@@ -1526,6 +1531,12 @@ export interface MaglevEngineApi {
    */
   pickFolder(initialPath?: string | null): Promise<PickFolderResult>;
   getStorageStatus(): Promise<StorageStatus>;
+  /**
+   * Whether a file can be written for a download into `path` (a plain folder path). A folder that is not there yet counts
+   * as writable when the nearest folder above it is, because the engine makes it at the first write. False means the
+   * folder was moved or deleted with nothing to write into, or access was removed. Makes no folder itself.
+   */
+  folderWritable(path: string): Promise<EngineResult<{ writable: boolean }>>;
   openFile(id: string, fileIndex: number): Promise<EngineResult>;
   shareFile(id: string, fileIndex: number): Promise<EngineResult>;
   openFolder(id: string): Promise<EngineResult>;
