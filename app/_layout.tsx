@@ -17,13 +17,14 @@ import { endPrivateSiteChoices, privateSession } from '../utils/browser/privateS
 import { afterFirstFrame } from '../utils/afterFirstFrame';
 import { installGlobalHandler, setCurrentRoute } from '../utils/crashLog';
 import { watchRollup } from '../utils/stats';
+import { useVideoSiteRefresh } from '../components/transfers/useVideoSiteRefresh';
+import { useSubtitleRequests } from '../components/subtitles/useSubtitleRequests';
 import { UiTraceHost } from '../components/debug/UiTraceHost';
 import { DebugActionHost } from '../components/debug/DebugActionHost';
 
 // Hosts the first screen does not need. Their code loads after the first frame (see AfterFirstPaint), so the
-// subtitle, video-site, star, highlight and share code is not evaluated on the way to the first paint.
-const SubtitleRequestRunner = lazyHost(() => import('../components/DeferredRunners'), 'SubtitleRequestRunner');
-const VideoSiteRefresher = lazyHost(() => import('../components/DeferredRunners'), 'VideoSiteRefresher');
+// star, highlight and share code is not evaluated on the way to the first paint. (The subtitle and video-site
+// runners stay eager: the first screen imports the same modules for its cards, so deferring them saves nothing.)
 const StarPrompt = lazyHost(() => import('../components/StarPrompt'), 'StarPrompt');
 const HighlightSheet = lazyHost(() => import('../components/HighlightSheet'), 'HighlightSheet');
 const ShareHandoff = lazyHost(() => import('../components/ShareHandoff'), 'ShareHandoff');
@@ -54,6 +55,18 @@ const ENGINE_RESOLVE_TIMEOUT_MS = 15000;
  * queue calls made before start).
  */
 const ENGINE_FIRST_ROUTE = /^\/(add-torrent|add-links|add-download|download-options|choose-videos|torrent\/|download\/)/;
+
+/** Runs the subtitle requests. Renders nothing; does no work while there are none. */
+function SubtitleRequestRunner() {
+  useSubtitleRequests();
+  return null;
+}
+
+/** Renders nothing. Keeps its own telemetry subscription so the navigator doesn't re-render on every tick. */
+function VideoSiteRefresher() {
+  useVideoSiteRefresh();
+  return null;
+}
 
 function AppNavigation() {
   const { colors, dark } = useTheme();
@@ -250,10 +263,10 @@ function AppNavigation() {
       </Stack>
       <NavigationBarBackdrop />
       {main ? <NoticeHost /> : null}
+      {main ? <VideoSiteRefresher /> : null}
+      {main ? <SubtitleRequestRunner /> : null}
       {main ? (
         <AfterFirstPaint>
-          <VideoSiteRefresher />
-          <SubtitleRequestRunner />
           <StarPrompt />
           <HighlightSheet />
           {/* After HighlightSheet: its effect must be listening before a waiting link is taken. */}

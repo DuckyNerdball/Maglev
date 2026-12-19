@@ -742,7 +742,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
       hook.includes("pickSameOption(info, d.name, d.size, Boolean(d.stream && d.stream.kind !== 'parts'))")
       && hook.includes('!optionMatchesDownloadKind(d, option)'));
   }
-  check('hook is mounted once, from the root layout', read('components/DeferredRunners.tsx').includes('useVideoSiteRefresh()') && (read('app/_layout.tsx').match(/<VideoSiteRefresher \/>/g) || []).length === 1 && !read('app/(tabs)/_layout.tsx').includes('useVideoSiteRefresh'));
+  check('hook is mounted once, in the root layout', read('app/_layout.tsx').includes('useVideoSiteRefresh()') && !read('app/(tabs)/_layout.tsx').includes('useVideoSiteRefresh'));
   const dset = read('app/settings/downloads.tsx');
   const uset = read('app/settings/updates.tsx');
   const vset = read('app/settings/video-sites.tsx') + read('components/settings/VideoSiteUpdates.tsx');

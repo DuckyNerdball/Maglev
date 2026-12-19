@@ -1,12 +1,35 @@
-import React, { Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import React, { Component, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { afterFirstFrame } from '../utils/afterFirstFrame';
+import { recordCrash } from '../utils/crashLog';
+
+/** Renders nothing when its child throws (a dynamic import that failed, say) and logs it, so one host can't take down the app root. */
+class HostBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    recordCrash(error, { source: 'boundary' });
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 /**
  * A component whose module is only loaded when it first renders. The root layout uses it for hosts the first
  * screen does not need, so their code (and what it pulls in) is evaluated after the first frame, not before it.
+ * Each host has its own boundary: if its module fails to load it renders nothing and the others carry on.
  */
 export function lazyHost<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K): ComponentType {
-  return React.lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
+  const Lazy = React.lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
+  return function LazyHost() {
+    return (
+      <HostBoundary>
+        <Lazy />
+      </HostBoundary>
+    );
+  };
 }
 
 /**
