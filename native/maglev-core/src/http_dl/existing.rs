@@ -50,6 +50,12 @@ pub struct TrackFact {
     pub unit: TrackUnit,
 }
 
+/// Bytes a found part holds, from the tracks that count bytes. A stream track counts whole segments, which are not
+/// bytes: adding them in would show a few bytes held, no progress and too much space needed.
+pub fn held_bytes(e: &Existing) -> u64 {
+    e.tracks.iter().filter(|t| t.unit == TrackUnit::Bytes).map(|t| t.done).sum()
+}
+
 /// What the download waits on: the app asks the user (Keep file / Download again, or Continue / Start over).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Existing {
@@ -232,6 +238,16 @@ mod tests {
         assert_eq!(old.unit, TrackUnit::Bytes);
         let s = TrackFact { role: "video".into(), done: 212, total: 530, unit: TrackUnit::Parts };
         assert!(serde_json::to_string(&s).unwrap().contains(r#""unit":"parts""#));
+    }
+
+    #[test]
+    fn held_bytes_skip_tracks_that_count_parts() {
+        let fact = |done, unit| TrackFact { role: "main".into(), done, total: 1_000_000, unit };
+        let found = |tracks| Existing { kind: Kind::Part, own: true, checked: true, size: None, height: None, duration_secs: None, tracks };
+        assert_eq!(held_bytes(&found(vec![fact(40_000, TrackUnit::Bytes), fact(60_000, TrackUnit::Bytes)])), 100_000);
+        // 212 finished segments are not 212 bytes.
+        assert_eq!(held_bytes(&found(vec![fact(212, TrackUnit::Parts), fact(90, TrackUnit::Parts)])), 0);
+        assert_eq!(held_bytes(&found(vec![fact(212, TrackUnit::Parts), fact(5_000, TrackUnit::Bytes)])), 5_000);
     }
 
     fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {

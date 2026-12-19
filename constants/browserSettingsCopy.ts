@@ -149,7 +149,7 @@ export const browserSettingsCopy = {
     hideSmall: 'Hide small files in Find videos',
     hideSmallSubtitle: 'Hides video and audio under 1 MB and images under 50 KB in the list of found files.',
     namePage: 'Name found files after the page',
-    namePageSubtitle: "A file saved from the browser takes the page's title as its name. You can still change it before you download.",
+    namePageSubtitle: "When a site gives a file a meaningless name, use the page's title instead.",
   },
   sites: {
     search: 'Search sites',

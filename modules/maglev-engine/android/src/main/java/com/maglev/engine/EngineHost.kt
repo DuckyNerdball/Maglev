@@ -788,7 +788,9 @@ object EngineHost {
             if (userStop) {
                 com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: pausing every download so they stay stopped on reopen")
                 // Rust resumes what was running when the engine starts again, so the stop has to leave them paused.
-                if (initialized) pauseAll()
+                // After a process death the notification's tap arrives with no engine: start it just to pause, or the
+                // persisted running set would come back on the next open.
+                if (engineReadyForAction("stop")) pauseAll()
                 c?.let { AutoRetry.cancelAll(it) }
             }
             shutdownEngine()
@@ -3093,6 +3095,12 @@ object EngineHost {
         val epoch = shutdownEpoch.get()
         scope.launch {
             val c = ctx ?: return@launch
+            // A feed check that ran after Stop Maglev must not start the engine again: the matches stay queued until the
+            // user opens the app or starts something.
+            if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) {
+                stopService()
+                return@launch
+            }
             if (!initialized) {
                 val res = ensureStartedSince(epoch)
                 if (!isOk(res)) {

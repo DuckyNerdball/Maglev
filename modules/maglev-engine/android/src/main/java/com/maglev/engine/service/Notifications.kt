@@ -251,15 +251,17 @@ object Notifications {
             b.setRequestPromotedOngoing(true)
             n.chip?.let { b.setShortCriticalText(it) }
         }
-        // Pause all only when something runs, Resume all only when the user paused something. There is no stop button:
-        // that lives in Settings, because this notification is the foreground service's and a stray tap must not stop it.
+        // Pause all only when something runs, Resume all only when the user paused something. Tapping the notification
+        // already opens the app, so there is no Open button. Stop Maglev is last and always there: Android shows three
+        // actions at most, and Pause all, Resume all and Stop Boost mode together would push it out, so Stop Boost mode
+        // is the one that gives way. The action goes to the service, so it works with the app process gone.
         if (n.pauseAll) b.addAction(0, DownloadNoticeText.PAUSE_ALL, serviceAction(context, MaglevTorrentService.ACTION_PAUSE_ALL, 1))
         if (n.resumeAll) b.addAction(0, DownloadNoticeText.RESUME_ALL, serviceAction(context, MaglevTorrentService.ACTION_RESUME_ALL, 2))
         // At most three actions: Stop boost only fits when Pause all and Resume all are not both showing.
         if (n.boostStoppable && !(n.pauseAll && n.resumeAll)) {
             b.addAction(0, DownloadNoticeText.STOP_BOOST, serviceAction(context, MaglevTorrentService.ACTION_STOP_BOOST, 4))
         }
-        b.addAction(0, n.openLabel, contentIntent(context))
+        b.addAction(0, DownloadNoticeText.STOP_MAGLEV, serviceAction(context, MaglevTorrentService.ACTION_SHUTDOWN, 3))
         return b.build()
     }
 

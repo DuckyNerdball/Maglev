@@ -10,6 +10,7 @@ import com.maglev.engine.browser.LocalHost
 import com.maglev.engine.videosites.AudioAdd
 import com.maglev.engine.videosites.AudioLadder
 import com.maglev.engine.videosites.PlaylistQueue
+import com.maglev.engine.videosites.ReadTiming
 import com.maglev.engine.videosites.VideoHosts
 import com.maglev.engine.videosites.VideoJobs
 import com.maglev.engine.videosites.VideoSiteInfo
@@ -479,6 +480,7 @@ class QuickVideoFlow(
         readId = id
         holder = h
         readStartedAt = System.currentTimeMillis()
+        val arrived = ReadTiming.now()
         phase = Phase.READING
         errCode = null
         errSite = null
@@ -497,6 +499,7 @@ class QuickVideoFlow(
             val result = try {
                 // The first read after an install unpacks Python. The clocks start once that's done.
                 VideoSites.prepare(app)
+                ReadTiming.mark("card$id", VideoHosts.hostOf(link), "card_prepared", arrived)
                 ui.post { if (id == readId) { preparing = false; clocks(true); host.render() } }
                 if (list) playlistResult(VideoSites.readPlaylist(app, link, 1, h, mode).json)
                 else videoResult(VideoSites.read(app, link, h, fresh, null, mode), q)
@@ -507,7 +510,11 @@ class QuickVideoFlow(
                 Log.w(TAG, "read failed: ${t.javaClass.simpleName}")
                 Result.Failed(VideoSites.FAILED)
             }
-            ui.post { onAnswer(id, result) }
+            ReadTiming.mark("card$id", VideoHosts.hostOf(link), "card_answer", arrived)
+            ui.post {
+                onAnswer(id, result)
+                ReadTiming.mark("card$id", VideoHosts.hostOf(link), "card_shown", arrived)
+            }
         }
     }
 
@@ -516,7 +523,9 @@ class QuickVideoFlow(
         val json = answer.json
         val trimmed = JSONObject(json)
         if (trimmed.optString("_type") == "playlist") return Result.Failed(PLAYLIST)
+        val buildBegan = ReadTiming.now()
         val info = VideoSiteInfo.build(trimmed, phoneLanguage) { VideoHosts.siteOf(VideoHosts.all(app), it) != null }
+        ReadTiming.mark("card", VideoHosts.hostOf(url), "info_build", buildBegan)
         // A page no site-specific reader knows: no formats at all is just a page, not a video Maglev can't save.
         if (via == "page" && (trimmed.optJSONArray("formats")?.length() ?: 0) == 0 && info.photos.isEmpty()) return Result.Failed(VideoSites.NOT_SUPPORTED)
         if (info.options.isEmpty() && info.photos.isEmpty()) return Result.Failed("SITE_NO_FORMAT")

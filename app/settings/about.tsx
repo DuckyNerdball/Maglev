@@ -5,7 +5,7 @@ import Constants from 'expo-constants';
 import { maglevEngine } from 'maglev-engine';
 import { ThemeColors, spacing, touch, type } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
-import { Button, Dialog, ListRow, PressableScale } from '../../components/ui';
+import { Button, ButtonPair, Dialog, ListRow, PressableScale } from '../../components/ui';
 import { useEngineActions } from '../../context/EngineContext';
 import { Card, Section, SettingsPage } from '../../components/settings/SettingsParts';
 import { Wordmark } from '../../components/settings/Wordmark';
@@ -192,7 +192,7 @@ export default function AboutSettings() {
         onClose={() => setLogWarning(false)}
         title={aboutExtrasCopy.debugLog.dialogTitle}
         actions={
-          <>
+          <ButtonPair>
             <Button label={aboutExtrasCopy.debugLog.share} fullWidth loading={sharing} onPress={() => void shareLog()} />
             <Button
               label={aboutExtrasCopy.debugLog.cancel}
@@ -200,7 +200,7 @@ export default function AboutSettings() {
               fullWidth
               onPress={() => setLogWarning(false)}
             />
-          </>
+          </ButtonPair>
         }
       >
         <Text style={s.dialogBody}>{aboutExtrasCopy.debugLog.dialogBody}</Text>
