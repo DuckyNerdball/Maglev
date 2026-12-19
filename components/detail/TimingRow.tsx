@@ -5,7 +5,7 @@
  * are left out.
  */
 import React, { useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { fmtSize, timingView, type TimingInput } from '../../utils/stats/format';
@@ -18,26 +18,30 @@ import { PressableScale, Sheet } from '../ui';
  */
 export function TimingRow({ timing, onOpen }: { timing: TimingInput; onOpen?: () => void }) {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  // Android stores 1.3 as a float32 (1.2999999), so the comparison leaves a little room below 1.3.
+  const stack = fontScale >= 1.29;
   const s = useMemo(() => makeStyles(colors), [colors]);
   const [open, setOpen] = useState(false);
   const ref = useRef<any>(null);
   const v = timingView(timing, Date.now());
-  const cells = (
+  const cellItems = (
     <>
-      <View style={s.cellBox}>
+      <View style={stack ? s.cellBoxStacked : s.cellBox}>
         <Text style={s.k}>{v.tookLabel}</Text>
-        <Text style={s.v} numberOfLines={1}>
+        <Text style={s.v} numberOfLines={stack ? undefined : 1}>
           {v.took ?? '—'}
         </Text>
       </View>
-      <View style={s.cellBox}>
+      <View style={stack ? s.cellBoxStacked : s.cellBox}>
         <Text style={s.k}>Avg download</Text>
-        <Text style={s.v} numberOfLines={1}>
+        <Text style={s.v} numberOfLines={stack ? undefined : 1}>
           {v.avg ?? '—'}
         </Text>
       </View>
     </>
   );
+  const cells = stack ? <View style={s.cellsStacked}>{cellItems}</View> : cellItems;
   const label = `Timing: ${v.tookLabel.toLowerCase()} ${v.took ?? 'unknown'}, average download ${v.avg ?? 'unknown'}`;
   if (!v.known) {
     return (
@@ -147,6 +151,8 @@ const makeStyles = (c: ThemeColors) =>
     box: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: radius.md },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 56, paddingVertical: spacing.md, paddingHorizontal: spacing.md },
     cellBox: { flex: 1, minWidth: 0 },
+    cellsStacked: { flex: 1, minWidth: 0, gap: spacing.sm },
+    cellBoxStacked: { minWidth: 0 },
     chev: { width: 20 },
     k: { ...type.body, fontSize: type.size.xs, color: c.textMuted, marginBottom: 2 },
     v: { ...type.monoBold, fontSize: type.size.md, color: c.text },
