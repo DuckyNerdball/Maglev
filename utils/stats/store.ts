@@ -142,6 +142,8 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
     tz: number | undefined;
     /** Effective offset (minutes east of UTC) at the time the cache was built/updated. */
     tzOffset: number;
+    /** Resolved IANA timezone ID when `tz === undefined` (null if explicit `tz` or unavailable). */
+    tzId: string | null;
     /** Keys currently known to be stamped in stats_milestones. */
     stamped: Set<string>;
     /** Cumulative downloaded bytes across stats_daily. */
@@ -156,15 +158,32 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
 
   let milestoneCache: MilestoneCache | null = null;
   const effectiveTz = (nowMs: number, tz?: number): number => (typeof tz === 'number' ? tz : -new Date(nowMs).getTimezoneOffset());
-  const tzMatches = (cache: MilestoneCache, nowMs: number, tz?: number): boolean => cache.tz === tz && cache.tzOffset === effectiveTz(nowMs, tz);
+  const resolveTzId = (tz?: number): string | null => {
+    if (tz !== undefined) return null;
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+    } catch {
+      return null;
+    }
+  };
+  const tzMatches = (cache: MilestoneCache, nowMs: number, tz?: number): boolean => {
+    if (cache.tz !== tz) return false;
+    if (cache.tzOffset !== effectiveTz(nowMs, tz)) return false;
+    if (tz === undefined) {
+      const currentTzId = resolveTzId(tz);
+      if (currentTzId === null || cache.tzId !== currentTzId) return false;
+    }
+    return true;
+  };
 
   /** Cold-start check: reads only what unstamped milestones need, using ordered/aggregated queries, and returns the cache snapshot to commit after tx succeeds. */
   async function stampMilestonesIn(t: StatsDb, nowSec: number, tz?: number): Promise<{ count: number; nextCache: MilestoneCache }> {
     const tzOffset = effectiveTz(nowSec * 1000, tz);
+    const tzId = resolveTzId(tz);
     const stamped = new Set((await t.all<{ key: string }>('SELECT key FROM stats_milestones')).map((r) => String(r.key)));
     const todo = MILESTONE_KEYS.filter((k) => !stamped.has(k));
     if (todo.length === 0) {
-      return { count: 0, nextCache: { tz, tzOffset, stamped, downloaded: 0, finished: 0, nightCount: 0, maxNightAt: -Infinity } };
+      return { count: 0, nextCache: { tz, tzOffset, tzId, stamped, downloaded: 0, finished: 0, nightCount: 0, maxNightAt: -Infinity } };
     }
     const has = (...ks: MilestoneKey[]) => ks.some((k) => todo.includes(k));
     const needDaily = has('gb100', 'dl1000', 'tb1', 'dl5000');
@@ -187,13 +206,23 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
     }
 
     const rows: { finishedAt: number; format: string | null; via: string | null }[] = [];
-    if (need4k) {
+    if (need4k && needDebrid) {
+      const aggRows = await t.all<{ format: string | null; via: string | null; finished_at: number }>(
+        "SELECT format, via, MIN(finished_at) AS finished_at FROM stats WHERE format IS NOT NULL OR via = 'debrid' GROUP BY format, via",
+      );
+      for (const r of aggRows) {
+        rows.push({
+          finishedAt: Number(r.finished_at),
+          format: r.format == null ? null : String(r.format),
+          via: r.via == null ? null : String(r.via),
+        });
+      }
+    } else if (need4k) {
       const fmtRows = await t.all<{ format: string; finished_at: number }>(
         'SELECT format, MIN(finished_at) AS finished_at FROM stats WHERE format IS NOT NULL GROUP BY format',
       );
       for (const r of fmtRows) rows.push({ finishedAt: Number(r.finished_at), format: String(r.format), via: null });
-    }
-    if (needDebrid) {
+    } else if (needDebrid) {
       const debRows = await t.all<{ finished_at: number | null }>("SELECT MIN(finished_at) AS finished_at FROM stats WHERE via = 'debrid'");
       if (debRows[0]?.finished_at != null) rows.push({ finishedAt: Number(debRows[0].finished_at), format: null, via: 'debrid' });
     }
@@ -215,24 +244,29 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
 
     let nightCount = 0;
     let maxNightAt = -Infinity;
+    let night50At: number | null = null;
     if (needNight) {
       for (const p of parts) {
         if (p.dim === 'wkhr' && Number(p.key) % 24 <= NIGHT_LAST_HOUR) nightCount += p.count;
       }
+      if (nightCount >= NIGHT_TARGET) night50At = nowSec;
       for (const at of finishes) {
         if (localParts(at * 1000, tz).hour <= NIGHT_LAST_HOUR) {
           nightCount++;
+          if (night50At === null && nightCount >= NIGHT_TARGET) night50At = at;
           if (at > maxNightAt) maxNightAt = at;
         }
       }
     }
 
-    const hits = checkMilestones({ daily, rows, finishes, parts }, stamped, nowSec, tz);
+    const checkStamped = needNight ? new Set([...stamped, 'night50']) : stamped;
+    const hits = checkMilestones({ daily, rows, finishes: [], parts }, checkStamped, nowSec, tz);
+    if (night50At !== null) hits.push({ key: 'night50', at: night50At });
     for (const h of hits) {
       await t.run('INSERT OR IGNORE INTO stats_milestones (key, at, seen) VALUES (?, ?, 0)', [h.key, h.at]);
       stamped.add(h.key);
     }
-    return { count: hits.length, nextCache: { tz, tzOffset, stamped, downloaded, finished, nightCount, maxNightAt } };
+    return { count: hits.length, nextCache: { tz, tzOffset, tzId, stamped, downloaded, finished, nightCount, maxNightAt } };
   }
 
   /**
@@ -255,9 +289,10 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
     let nightCount = cache.nightCount;
     let maxNightAt = cache.maxNightAt;
     const tzOffset = cache.tzOffset;
+    const tzId = cache.tzId;
 
     if (MILESTONE_KEYS.every((k) => stamped.has(k))) {
-      return { count: 0, nextCache: { tz, tzOffset, stamped, downloaded, finished, nightCount, maxNightAt } };
+      return { count: 0, nextCache: { tz, tzOffset, tzId, stamped, downloaded, finished, nightCount, maxNightAt } };
     }
 
     const hits: { key: MilestoneKey; at: number }[] = [];
@@ -337,7 +372,7 @@ export function createStatsStore(db: StatsDb, _prefs: () => StatsPrefs) {
       await t.run('INSERT OR IGNORE INTO stats_milestones (key, at, seen) VALUES (?, ?, 0)', [h.key, h.at]);
       stamped.add(h.key);
     }
-    return { count: hits.length, nextCache: { tz, tzOffset, stamped, downloaded, finished, nightCount, maxNightAt } };
+    return { count: hits.length, nextCache: { tz, tzOffset, tzId, stamped, downloaded, finished, nightCount, maxNightAt } };
   }
 
   /* ---------------------------------------------------------------- rollup */

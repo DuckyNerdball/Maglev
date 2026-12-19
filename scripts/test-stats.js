@@ -931,13 +931,14 @@ async function main() {
       clear();
       await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: [row('b-cold', at(2026, 11, 25, 12), { format: '1080p', via: 'link' })], days: [{ day: '2026-11-25', counts: { downloaded: 100 } }], baseline: {} });
       const tCold = performance.now() - tCold0;
-      const fmtQuery = queries.find((q) => q.sql.includes('GROUP BY format'));
-      const debQuery = queries.find((q) => q.sql.includes("via = 'debrid'"));
+      const aggQuery = queries.find((q) => q.sql.includes('GROUP BY format, via'));
+      const fmtOnlyQuery = queries.find((q) => q.sql.includes('GROUP BY format') && !q.sql.includes('GROUP BY format, via'));
+      const debOnlyQuery = queries.find((q) => q.sql.includes("WHERE via = 'debrid'"));
       const nightQuery = queries.find((q) => q.sql.includes('ORDER BY finished_at'));
       check(
-        'milestone cold start: aggregated first4k/firstDebrid and ordered night query',
-        fmtQuery && fmtQuery.count === 3 && debQuery && debQuery.count === 1 && nightQuery && nightQuery.count === 19_901,
-        JSON.stringify({ fmt: fmtQuery?.count, deb: debQuery?.count, night: nightQuery?.count }),
+        'milestone cold start: single collapsed format/via query and ordered night query',
+        aggQuery && aggQuery.count === 3 && !fmtOnlyQuery && !debOnlyQuery && nightQuery && nightQuery.count === 19_901,
+        JSON.stringify({ agg: aggQuery?.count, fmtOnly: fmtOnlyQuery?.count, debOnly: debOnlyQuery?.count, night: nightQuery?.count }),
       );
 
       clear();
@@ -956,6 +957,221 @@ async function main() {
       );
       check('milestone warm commitPlan: zero stats/daily/parts/milestones scans across 50 commits on ~20k rows', scans.length === 0, JSON.stringify(scans.slice(0, 5)));
       console.log(`  bench 20k unstamped milestones: cold=${tCold.toFixed(2)}ms, warm avg=${(tWarm / warmRuns).toFixed(2)}ms/commit (${warmRuns} commits)`);
+    }
+
+    // tz: undefined (default production path): same-offset IANA zone switch, unavailable tzId, and DST offset change invalidate cache
+    {
+      const { s: st, queries, clear } = await countedDb();
+      const origDTF = Intl.DateTimeFormat;
+      const origGetOffset = Date.prototype.getTimezoneOffset;
+      let fakeZone = 'America/Los_Angeles';
+      let fakeOffset = 420; // UTC-7 (PDT)
+      let throwZone = false;
+      try {
+        Date.prototype.getTimezoneOffset = () => fakeOffset;
+        Intl.DateTimeFormat = function (...args) {
+          if (throwZone) throw new Error('Intl unavailable');
+          const inst = new origDTF(...args);
+          return new Proxy(inst, {
+            get(target, prop) {
+              if (prop === 'resolvedOptions') {
+                return () => ({ ...target.resolvedOptions(), timeZone: fakeZone });
+              }
+              const v = target[prop];
+              return typeof v === 'function' ? v.bind(target) : v;
+            },
+          });
+        };
+        Intl.DateTimeFormat.supportedLocalesOf = origDTF.supportedLocalesOf;
+
+        // Cold build under America/Los_Angeles (UTC-7)
+        await st.commitPlan({ gen: st.gen(), now: NOW, finished: [row('tzdef-0', at(2026, 11, 1, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+        // Same zone + same offset -> warm hit
+        clear();
+        await st.commitPlan({ gen: st.gen(), now: NOW, finished: [row('tzdef-1', at(2026, 11, 2, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+        const warmHit = !queries.some((q) => q.sql.includes('FROM stats_milestones'));
+
+        // Same offset (420), DIFFERENT IANA zone (America/Phoenix) -> must invalidate cache
+        fakeZone = 'America/Phoenix';
+        clear();
+        await st.commitPlan({ gen: st.gen(), now: NOW, finished: [row('tzdef-2', at(2026, 11, 3, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+        const sameOffsetInvalidated = queries.some((q) => q.sql.includes('FROM stats_milestones'));
+
+        // Same zone (America/Phoenix), DST offset shift (420 -> 480) -> must invalidate cache
+        fakeOffset = 480;
+        clear();
+        await st.commitPlan({ gen: st.gen(), now: NOW, finished: [row('tzdef-3', at(2026, 11, 4, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+        const dstInvalidated = queries.some((q) => q.sql.includes('FROM stats_milestones'));
+
+        // Intl unavailable -> must skip warm cache safely
+        throwZone = true;
+        clear();
+        await st.commitPlan({ gen: st.gen(), now: NOW, finished: [row('tzdef-4', at(2026, 11, 5, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+        const noIntlInvalidated = queries.some((q) => q.sql.includes('FROM stats_milestones'));
+
+        check(
+          'milestone cache: tz undefined tracks IANA zone id, DST offset, and missing Intl',
+          warmHit && sameOffsetInvalidated && dstInvalidated && noIntlInvalidated,
+          JSON.stringify({ warmHit, sameOffsetInvalidated, dstInvalidated, noIntlInvalidated }),
+        );
+      } finally {
+        Intl.DateTimeFormat = origDTF;
+        Date.prototype.getTimezoneOffset = origGetOffset;
+      }
+    }
+
+    // Non-empty stats_monthly_part (format, via, wkhr): cold start + warm out-of-order night50 fallback
+    {
+      const { d, s: st } = await countedDb();
+      await d.run("INSERT INTO stats_monthly_part (month, dim, key, count, bytes, secs) VALUES ('2025-01', 'format', '2160p', 1, 100, 10)");
+      await d.run("INSERT INTO stats_monthly_part (month, dim, key, count, bytes, secs) VALUES ('2025-01', 'via', 'debrid', 1, 100, 10)");
+      await d.run("INSERT INTO stats_monthly_part (month, dim, key, count, bytes, secs) VALUES ('2025-01', 'wkhr', '3', 50, 100, 10)");
+      await st.checkMilestones(NOW, 0);
+      const msCold = Object.fromEntries((await st.listMilestones()).map((m) => [m.key, m.at]));
+      check(
+        'milestone cold start: non-empty stats_monthly_part stamps first4k, firstDebrid, night50 at nowSec',
+        msCold.first4k === S(NOW) && msCold.firstDebrid === S(NOW) && msCold.night50 === S(NOW),
+        JSON.stringify(msCold),
+      );
+
+      // Warm out-of-order night50 fallback with non-empty wkhr part (20 folded + 30 detail rows)
+      const { d: d2, s: st2, queries: q2, clear: c2 } = await countedDb();
+      await d2.run("INSERT INTO stats_monthly_part (month, dim, key, count, bytes, secs) VALUES ('2025-01', 'wkhr', '2', 20, 100, 10)");
+      const prior29 = Array.from({ length: 29 }, (_, i) => row('wp' + i, nightAt(i + 5), { format: '1080p', via: 'link' }));
+      const maxPrior29 = Math.max(...prior29.map((r) => r.finishedAt));
+      await st2.commitPlan({ gen: st2.gen(), tz: 0, now: NOW, finished: prior29, days: [], baseline: {} });
+      c2();
+      const early30 = nightAt(0);
+      await st2.commitPlan({ gen: st2.gen(), tz: 0, now: NOW, finished: [row('wp-30', early30, { format: '1080p', via: 'link' })], days: [], baseline: {} });
+      const fellBack = q2.some((q) => q.sql.includes('ORDER BY finished_at')) && q2.some((q) => q.sql.includes("dim = 'wkhr'"));
+      const msWarm = Object.fromEntries((await st2.listMilestones()).map((m) => [m.key, m.at]));
+      const expected = Ms.checkMilestones(
+        { daily: [], rows: [], finishes: [...prior29.map((r) => r.finishedAt), early30], parts: [{ dim: 'wkhr', key: '2', count: 20 }] },
+        new Set(),
+        S(NOW),
+        0,
+      );
+      check(
+        'milestone cache: warm out-of-order night50 fallback includes stats_monthly_part wkhr',
+        fellBack && msWarm.night50 === maxPrior29 && msWarm.night50 === expected.find((h) => h.key === 'night50')?.at,
+        JSON.stringify({ fellBack, got: msWarm.night50, maxPrior29, expected }),
+      );
+    }
+
+    // first4k with multiple distinct >=2160p formats (4320p earlier, 2160p later) out of insertion order
+    {
+      const { s: st } = await countedDb();
+      const early8k = at(2026, 11, 2, 12);
+      const late4k = at(2026, 11, 10, 12);
+      await st.recordFinished(row('f4k-late', late4k, { format: '2160p', via: 'link' }), 0);
+      await st.recordFinished(row('f8k-early', early8k, { format: '4320p', via: 'video' }), 0);
+      await st.recordFinished(row('f1080', at(2026, 11, 1, 12), { format: '1080p', via: 'link' }), 0);
+      await st.checkMilestones(NOW, 0);
+      const ms = Object.fromEntries((await st.listMilestones()).map((m) => [m.key, m.at]));
+      check('milestone cold start: first4k picks earliest >=2160p across distinct formats out of insertion order', ms.first4k === early8k, JSON.stringify(ms));
+    }
+
+    // commitPlan after importSection() and checkMilestones() both run warm
+    {
+      const { s: st, queries, clear } = await countedDb();
+      await st.importSection(
+        { v: 2, records: [], daily: [{ day: '2026-10-09', downloaded: 120 * 1024 ** 3, uploaded: 0, mobile: 0, wifi: 0, finished: 1010, failed: 0, cancelled: 0 }], monthly: [], parts: [], best: [], milestones: [], meta: { blocked_since: null } },
+        { now: NOW, tz: 0 },
+      );
+      clear();
+      await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: [row('after-imp', at(2026, 11, 18, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+      const warmAfterImport = !queries.some((q) => q.sql.includes('FROM stats_milestones'));
+
+      await st.forget(null);
+      await st.checkMilestones(NOW, 0);
+      clear();
+      await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: [row('after-chk', at(2026, 11, 19, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+      const warmAfterCheck = !queries.some((q) => q.sql.includes('FROM stats_milestones'));
+      check('milestone cache: importSection and checkMilestones warm the cache', warmAfterImport && warmAfterCheck, JSON.stringify({ warmAfterImport, warmAfterCheck }));
+    }
+
+    // In-order multi-row batch crossing night50 where NIGHT_TARGET - prevCount - 1 > 0, plus tie newNights[0] === prevMax
+    {
+      const { s: st, queries, clear } = await countedDb();
+      const first47 = Array.from({ length: 47 }, (_, i) => row('ib' + i, nightAt(i), { format: '1080p', via: 'link' }));
+      const prevMax = Math.max(...first47.map((r) => r.finishedAt));
+      await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: first47, days: [], baseline: {} });
+      clear();
+      // Pass 5 night rows out of order within the batch, starting with a tie to prevMax; index 50 - 47 - 1 = 2 -> prevMax + 2
+      const batch = [
+        row('ib-4', prevMax + 4, { format: '1080p', via: 'link' }),
+        row('ib-2', prevMax + 2, { format: '1080p', via: 'link' }),
+        row('ib-0', prevMax, { format: '1080p', via: 'link' }),
+        row('ib-3', prevMax + 3, { format: '1080p', via: 'link' }),
+        row('ib-1', prevMax + 1, { format: '1080p', via: 'link' }),
+      ];
+      await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: batch, days: [], baseline: {} });
+      const scanned = queries.some((q) => q.sql.includes('ORDER BY finished_at'));
+      const ms = Object.fromEntries((await st.listMilestones()).map((m) => [m.key, m.at]));
+      check(
+        'milestone cache: in-order multi-row batch crossing night50 (with prevMax tie) picks exact index without scan',
+        !scanned && ms.night50 === prevMax + 2,
+        JSON.stringify({ scanned, got: ms.night50, want: prevMax + 2 }),
+      );
+    }
+
+    // Automatic foldCore (> ROW_CAP) inside commitPlan invalidates milestoneCache
+    {
+      const { d, s: st, queries, clear } = await countedDb();
+      d.raw.exec('BEGIN');
+      const ins = d.raw.prepare("INSERT INTO stats (id, kind, finished_at, added_at, session_bytes, active_secs, format, via) VALUES (?, 'link', ?, 0, 1, 0, '1080p', 'link')");
+      for (let i = 0; i < 100; i++) ins.run('fc-old-' + i, at(2026, 9, 5) + i);
+      for (let i = 0; i < 19_900; i++) ins.run('fc-new-' + i, at(2026, 11, 5, 12) + i);
+      d.raw.exec('COMMIT');
+      await st.checkMilestones(NOW, 0); // warm at 20,000 rows
+      await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: [row('fc-over', at(2026, 11, 20, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+      const folded = (await st.listMonthly()).some((m) => m.month === '2026-09');
+      clear();
+      await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: [row('fc-after', at(2026, 11, 21, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+      const invalidated = queries.some((q) => q.sql.includes('FROM stats_milestones'));
+      check('milestone cache: automatic foldCore inside commitPlan invalidates cache', folded && invalidated, JSON.stringify({ folded, invalidated }));
+    }
+
+    // recordFinished replay (false) leaves cache valid; all-milestones-stamped early return does no scans
+    {
+      const { d, s: st, queries, clear } = await countedDb();
+      const firstRow = row('rf-orig', at(2026, 11, 10, 12), { format: '1080p', via: 'link' });
+      await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: [firstRow], days: [], baseline: {} });
+      const replayFresh = await st.recordFinished(firstRow, 0);
+      clear();
+      await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: [row('rf-next', at(2026, 11, 11, 12), { format: '1080p', via: 'link' })], days: [], baseline: {} });
+      const keptCache = !replayFresh && !queries.some((q) => q.sql.includes('FROM stats_milestones'));
+
+      // Stamp all 7 milestones and verify warm commitPlan hits early return with zero scans
+      await d.run("INSERT INTO stats_monthly_part (month, dim, key, count, bytes, secs) VALUES ('2025-01', 'wkhr', '1', 50, 100, 10)");
+      await st.addDaily('2026-10-01', { downloaded: 2000 * 1024 ** 3, finished: 5000 });
+      await st.recordFinished(row('rf-4k', at(2026, 11, 12, 12), { format: '2160p', via: 'debrid' }), 0);
+      await st.checkMilestones(NOW, 0);
+      const allStamped = (await st.listMilestones()).length === Ms.MILESTONE_KEYS.length;
+      clear();
+      await st.commitPlan({ gen: st.gen(), tz: 0, now: NOW, finished: [row('rf-done', at(2026, 11, 13, 12), { format: '2160p', via: 'debrid' })], days: [{ day: '2026-11-13', counts: { downloaded: 100 } }], baseline: {} });
+      const allScans = queries.filter(
+        (q) =>
+          (q.sql.includes('FROM stats') && !q.sql.startsWith('SELECT COUNT(*) AS n FROM stats')) ||
+          q.sql.includes('FROM stats_daily') ||
+          q.sql.includes('FROM stats_monthly_part') ||
+          q.sql.includes('FROM stats_milestones'),
+      );
+      check('milestone cache: recordFinished replay keeps cache valid and all-stamped hits zero-scan early return', keptCache && allStamped && allScans.length === 0, JSON.stringify({ keptCache, allStamped, allScans }));
+    }
+
+    // sortedFinishes with NaN and checkMilestones ignoring NaN
+    {
+      const nights50 = Array.from({ length: 50 }, (_, i) => nightAt(i));
+      const withNan50 = [nights50[49], Number.NaN, ...nights50.slice(0, 49).reverse(), Number.NaN];
+      const hit50 = Ms.checkMilestones({ daily: [], rows: [], finishes: withNan50, parts: [] }, new Set(), 999, 0);
+      const withNan49 = [Number.NaN, ...nights50.slice(0, 49), Number.NaN, Number.NaN];
+      const hit49 = Ms.checkMilestones({ daily: [], rows: [], finishes: withNan49, parts: [] }, new Set(), 999, 0);
+      check(
+        'checkMilestones: sortedFinishes sorts around NaN and night loop ignores NaN',
+        hit50.length === 1 && hit50[0].key === 'night50' && hit50[0].at === nights50[49] && hit49.length === 0,
+        JSON.stringify({ hit50, hit49 }),
+      );
     }
   }
 

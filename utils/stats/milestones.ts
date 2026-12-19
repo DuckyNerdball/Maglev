@@ -55,8 +55,13 @@ function sortedDaily(daily: MilestoneInput['daily']): MilestoneInput['daily'] {
 /** Returns `finishes` without copying when already non-decreasing. */
 function sortedFinishes(finishes: readonly number[]): readonly number[] {
   for (let i = 1; i < finishes.length; i++) {
-    if (finishes[i] < finishes[i - 1]) {
-      return [...finishes].sort((a, b) => a - b);
+    if (!(finishes[i] >= finishes[i - 1])) {
+      return [...finishes].sort((a, b) => {
+        const aNan = Number.isNaN(a);
+        const bNan = Number.isNaN(b);
+        if (aNan || bNan) return aNan === bNan ? 0 : aNan ? 1 : -1;
+        return a - b;
+      });
     }
   }
   return finishes;
@@ -110,7 +115,7 @@ export function checkMilestones(input: MilestoneInput, stamped: ReadonlySet<stri
     else {
       let n = base;
       for (const at of sortedFinishes(input.finishes)) {
-        if (localParts(at * 1000, tz).hour > NIGHT_LAST_HOUR) continue;
+        if (!(localParts(at * 1000, tz).hour <= NIGHT_LAST_HOUR)) continue;
         if (++n >= NIGHT_TARGET) {
           hit('night50', at);
           break;
