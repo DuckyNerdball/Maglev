@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lint settings that need a message match, used by the app's lint block (plugins/withNewApiLint.js). -->
+<lint>
+    <issue id="NewApi">
+        <!-- expo-splash-screen writes this into values/styles.xml for Android 12+. A style item with an attribute the
+             running Android does not know is skipped when the theme loads, so on Android 7 to 11 it does nothing and
+             cannot crash. Lint can't see that, and the file is regenerated on every prebuild, so it can't be moved to
+             values-v33 by hand. -->
+        <ignore regexp="android:windowSplashScreenBehavior"/>
+    </issue>
+</lint>
