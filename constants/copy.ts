@@ -773,6 +773,9 @@ export const addMenu = {
   multipleHint: 'Paste a list or import a .txt file',
 } as const;
 
+/** The refusal shown inside the in-app browser, where "open the page in Maglev's browser" would send people in a circle. */
+export const BROWSER_LINK_REFUSED = 'The site refused this download. Play the video for a moment, then try again, or paste a fresh link.';
+
 /** Add multiple links: the Add a link field's count, the review screen, and what Add says. */
 export const linkBatchCopy = {
   title: 'Review links',

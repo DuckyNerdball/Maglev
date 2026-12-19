@@ -62,11 +62,17 @@ object Json {
         else -> value
     }
 
+    /**
+     * A key that starts with a capital is a header name (`Referer`, `Origin`, `RetryOrigin`, `Cookies`): Rust reads
+     * those exactly as written, so they are never split. Every setting key starts lower-case.
+     */
+    private fun snakeKey(k: String): String = if (k.isNotEmpty() && k[0].isUpperCase()) k else camelToSnake(k)
+
     /** Recursively renames camelCase keys to snake_case, for input going to Rust. */
     fun snakeify(value: Any?): Any? = when (value) {
         is Map<*, *> -> {
             val out = LinkedHashMap<String, Any?>(value.size)
-            for ((k, v) in value) out[camelToSnake(k.toString())] = snakeify(v)
+            for ((k, v) in value) out[snakeKey(k.toString())] = snakeify(v)
             out
         }
         is List<*> -> value.map { snakeify(it) }
