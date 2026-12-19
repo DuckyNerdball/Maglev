@@ -675,6 +675,23 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('card: a kept pause whose expired link found no new one says Link expired, and Paused again once a read worked',
     DC.downloadStatus(expiredFailed).lead === 'Link expired · Update' && (RK.noteRefreshWorked(expiredFailed.id), DC.downloadStatus(expiredFailed).lead === 'Paused'));
   check('card: a wait without a kept pause offers no Resume', !labels(dl({})).includes('Resume'));
+  // A failed read changes no snapshot, so the screens subscribe; a download that left its wait forgets its failed read.
+  {
+    let told = 0;
+    const off = RK.subscribeRefreshMarks(() => told++);
+    const v0 = RK.refreshMarksVersion();
+    const left = kept('LINK_REFUSED', 'kept-left');
+    RK.noteRefreshFailed(left);
+    RK.noteRefreshFailed(left);
+    const toldOnce = told === 1 && RK.refreshMarksVersion() === v0 + 1;
+    RK.forgetLeftWaits([{ id: 'kept-left', state: 'needs_link' }]);
+    const keptWhileWaiting = RK.refreshFailed('kept-left');
+    const toldBefore = told;
+    RK.forgetLeftWaits([{ id: 'kept-left', state: 'queued' }]);
+    off();
+    check('card: a failed read tells the screens once, and is forgotten when the download leaves its wait',
+      toldOnce && keptWhileWaiting && !RK.refreshFailed('kept-left') && told === toldBefore + 1 && DC.downloadStatus(left).lead === 'Paused');
+  }
 
   // ---- TikTok (issue 689): links signed for the read's cookies, a restart, and a pasted page
   // TikTok signs each video link for the `tt_chain_token` cookie its page set; fetched without it, the link gets 403.

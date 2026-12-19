@@ -199,43 +199,36 @@ impl Downloads {
     }
 
     pub fn pause(self: &Arc<Self>, id: &str) -> Result<(), EngineError> {
-        let s = self.state_of(id).ok_or_else(EngineError::not_found)?;
-        // A probing download, and one that governance paused, can be held by the user too (Pause all).
-        let can = match s {
-            State::Downloading | State::Queued | State::Resolving => true,
-            State::Paused(r) => r != PauseReason::User,
+        self.state_of(id).ok_or_else(EngineError::not_found)?;
+        let mut marked = false;
+        // What it is now and what the pause does to it are decided in one lock, so a link taken meanwhile can't leave a
+        // wait unmarked and the download running behind an Ok.
+        self.dispatch_if(id, None, None, |r, _| match r.state {
+            // Nothing runs while it waits for its link, so the pause is a saved mark (`resume_paused`): the link it
+            // takes next leaves it paused, as for one you paused before a restart. Pause all and Stop Maglev reach the
+            // rows waiting for their link this way, whose page the app reads again as soon as it opens.
             State::NeedsLink => {
-                // Nothing runs while it waits for its link, so the pause is a saved mark (`resume_paused`): the link it
-                // takes next leaves it paused, as for one you paused before a restart. Pause all and Stop Maglev reach
-                // the rows waiting for their link this way, whose page the app reads again as soon as it opens.
-                match self.update(id, |r, _| (r.state == State::NeedsLink).then(|| !std::mem::replace(&mut r.resume_paused, true))) {
-                    Some(Some(marked)) => {
-                        if marked {
-                            self.save();
-                        }
-                        return Ok(());
-                    }
-                    // A link was taken between the read above and this lock, so there is no wait to mark any more: the
-                    // download is queued, running or paused now and is paused like any other, or Pause all would answer
-                    // Ok and leave it running.
-                    _ => match self.state_of(id) {
-                        Some(State::Downloading | State::Queued | State::Resolving) => true,
-                        Some(State::Paused(r)) => r != PauseReason::User,
-                        _ => false,
-                    },
-                }
+                marked = !std::mem::replace(&mut r.resume_paused, true);
+                None
             }
-            _ => false,
-        };
-        if can {
-            // The hold ends and the pause begins in one lock, so nothing can find it queued in between.
-            self.dispatch_if(id, None, None, |r, _| {
-                r.start_paused = false;
-                r.allowed_anyway = false;
-                Some(Event::UserPause)
-            });
+            // A probing download, and one that governance paused, can be held by the user too (Pause all). The hold
+            // ends and the pause begins in the same lock, so nothing can find it queued in between.
+            State::Downloading | State::Queued | State::Resolving => Some(Self::user_pause(r)),
+            State::Paused(p) if p != PauseReason::User => Some(Self::user_pause(r)),
+            _ => None,
+        });
+        if marked {
+            self.save();
         }
         Ok(())
+    }
+
+    /// The user's pause of a download that runs, waits in the queue or is held by a rule: it ends a held start and an
+    /// earlier Resume anyway.
+    fn user_pause(r: &mut DlRecord) -> Event {
+        r.start_paused = false;
+        r.allowed_anyway = false;
+        Event::UserPause
     }
 
     /// "Resume anyway": exempt the download from the rule tags, then resume it.

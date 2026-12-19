@@ -120,18 +120,60 @@ const gaveUp = new Set<string>();
 const readFailed = new Set<string>();
 
 /**
+ * The card and the download's page read these sets while they draw, but a failed read changes no snapshot, so nothing
+ * would draw them again: every change bumps `marksVersion` and tells the screens that subscribed.
+ */
+let marksVersion = 0;
+const marksListeners = new Set<() => void>();
+
+function marksChanged(): void {
+  marksVersion++;
+  for (const l of [...marksListeners]) l();
+}
+
+/** For `useSyncExternalStore`: called whenever `refreshFailed` or `offersFreshLink` may answer differently. */
+export function subscribeRefreshMarks(listener: () => void): () => void {
+  marksListeners.add(listener);
+  return () => {
+    marksListeners.delete(listener);
+  };
+}
+
+/** For `useSyncExternalStore`: changes whenever a read's outcome was noted. */
+export function refreshMarksVersion(): number {
+  return marksVersion;
+}
+
+/**
  * Remembers that reading the page again did not give a usable link. Every download counts for `refreshFailed`; only a
  * marked download on an unlisted site gives up on Update.
  */
 export function noteRefreshFailed(d: Pick<DownloadSnapshot, 'id' | 'pageUrl'>): void {
+  const before = readFailed.size + gaveUp.size;
   readFailed.add(d.id);
   if (d.pageUrl && !isVideoSiteUrl(d.pageUrl)) gaveUp.add(d.id);
+  if (readFailed.size + gaveUp.size !== before) marksChanged();
 }
 
 /** The refresh worked, so the next expiry may try again. */
 export function noteRefreshWorked(id: string): void {
-  readFailed.delete(id);
-  gaveUp.delete(id);
+  const had = readFailed.delete(id);
+  if (gaveUp.delete(id) || had) marksChanged();
+}
+
+/**
+ * Forgets the failed read of every download that no longer waits for its link (a pasted file link, Start over, a
+ * removal), so a later wait says Paused again until its own read fails.
+ */
+export function forgetLeftWaits(downloads: readonly Pick<DownloadSnapshot, 'id' | 'state'>[]): void {
+  // An empty list is the engine not answering yet, not every download gone.
+  if (readFailed.size === 0 || downloads.length === 0) return;
+  const waiting = new Set(downloads.filter((d) => d.state === 'needs_link').map((d) => d.id));
+  let changed = false;
+  for (const id of [...readFailed]) {
+    if (!waiting.has(id)) changed = readFailed.delete(id) || changed;
+  }
+  if (changed) marksChanged();
 }
 
 /** True once a read of this download's page failed this session (and none has worked since). */
