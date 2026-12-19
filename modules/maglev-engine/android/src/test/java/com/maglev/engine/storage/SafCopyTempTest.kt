@@ -645,4 +645,30 @@ class SafCopyTempTest {
         assertTrue(diffObj.has("b.mkv"))
         assertEquals(2, checked)
     }
+
+    @Test
+    fun `an empty listing is used once and never kept`() {
+        val cache = SafTreeCache<FakeNode>()
+        var lists = 0
+        repeat(2) {
+            assertNull(
+                cache.findChildIgnoreCase(
+                    dirKey = "videos",
+                    name = "movie.mkv",
+                    listChildren = { lists++; emptyArray() },
+                    nameOf = { it.name },
+                    fallback = { error("an empty answer is not a failed one") },
+                ),
+            )
+            assertFalse(cache.hasListing("videos"))
+        }
+        // The folder is listed again each time, so a file that shows up later is found.
+        assertEquals(2, lists)
+        val late = FakeNode("movie.mkv")
+        assertSame(
+            late,
+            cache.findChildIgnoreCase("videos", "movie.mkv", { lists++; arrayOf(late) }, { it.name }, { null })?.node,
+        )
+        assertTrue(cache.hasListing("videos"))
+    }
 }

@@ -419,9 +419,6 @@ object SafStorageManager {
                     cache?.putDir(parentKey, name, existing.node, existing.name)
                         ?: SafTreeCache.DirEntry(existing.node, existing.name, SafTreeCache.childKey(parentKey, existing.name))
                 existing == null -> {
-                    // The folder may be there and only the listing failed: making it now would leave two folders
-                    // (`Videos` and `Videos (1)`), so a level that can't be listed is not made.
-                    if (listChildrenOrNull(context, parent) == null) return@synchronized null
                     val created = parent.createDirectory(name)?.takeIf { it.isDirectory && it.canWrite() }
                         ?: return@synchronized null
                     val actualName = created.name ?: name
@@ -589,16 +586,36 @@ object SafStorageManager {
         record: (String) -> Unit,
         cache: SafDocumentCache? = null,
     ): FileCopy {
-        if (!source.exists()) return FileCopy("Missing file: $relativePath", null)
-        val root = cache?.root(context, treeUri) ?: DocumentFile.fromTreeUri(context, treeUri) ?: return FileCopy(FOLDER_GONE, null)
+        val (first, createFailed) = copyTorrentFileOnce(context, treeUri, relativePath, source, earlier, record, cache)
+        if (!createFailed || cache == null) return first
+        // A folder renamed or deleted in a file manager during the copy leaves the cached handle pointing at nothing,
+        // so every later file in it would fail to be created. Forget what the cache knows and walk the path once more.
+        cache.invalidateDir("")
+        return copyTorrentFileOnce(context, treeUri, relativePath, source, earlier, record, cache).first
+    }
+
+    /** One walk and copy for [copyTorrentFileIntoTree]; the flag is true when the file couldn't be created in its folder. */
+    private fun copyTorrentFileOnce(
+        context: Context,
+        treeUri: Uri,
+        relativePath: String,
+        source: File,
+        earlier: String?,
+        record: (String) -> Unit,
+        cache: SafDocumentCache?,
+    ): Pair<FileCopy, Boolean> {
+        fun done(c: FileCopy) = c to false
+        if (!source.exists()) return done(FileCopy("Missing file: $relativePath", null))
+        val root = cache?.root(context, treeUri) ?: DocumentFile.fromTreeUri(context, treeUri) ?: return done(FileCopy(FOLDER_GONE, null))
         val parts = relativePath.split('/').filter { it.isNotEmpty() }
-        if (parts.isEmpty()) return FileCopy(null, null)
+        if (parts.isEmpty()) return done(FileCopy(null, null))
         var dir: DocumentFile = root
         var dirKey = ""
         val dirNames = ArrayList<String>()
         for (seg in parts.dropLast(1)) {
             val next = findOrCreateSubdir(context, treeUri, dir, seg, cache, dirKey)
-                ?: return FileCopy("Could not create folder $seg", null)
+                // A cached parent folder that is gone fails here too, so it gets the same second walk.
+                ?: return FileCopy("Could not create folder $seg", null) to true
             dir = next.node
             dirKey = next.canonicalKey
             dirNames.add(next.actualName)
@@ -613,7 +630,7 @@ object SafStorageManager {
             else findChildIgnoreCase(context, dir, it)?.let { doc -> SafTreeCache.Entry(doc, doc.name ?: it) }
         }?.takeIf { it.node.isFile }
         if (ownEntry != null && sameBytes(context, ownEntry.node, source)) {
-            return FileCopy(null, relOf(ownEntry.name))
+            return done(FileCopy(null, relOf(ownEntry.name)))
         }
         // A file already there with the very same bytes (read in before the download, or put there by the user) needs
         // no second copy. Equal size alone proves nothing, so a different file keeps its name and this one gets a free name.
@@ -624,7 +641,7 @@ object SafStorageManager {
             findChildIgnoreCase(context, dir, targetLeaf)?.let { doc -> SafTreeCache.Entry(doc, doc.name ?: targetLeaf) }
         })?.takeIf { it.node.isFile && it.name != ownEntry?.name }
         if (sameEntry != null && sameBytes(context, sameEntry.node, source)) {
-            return FileCopy(null, relOf(sameEntry.name))
+            return done(FileCopy(null, relOf(sameEntry.name)))
         }
         val out = placeCopy(
             context, dir, targetLeaf, source, replaceExisting = false, pendingKey = null,
@@ -633,7 +650,7 @@ object SafStorageManager {
             cache = cache,
             dirKey = dirKey,
         )
-        return if (out.error != null) FileCopy(out.error, null) else FileCopy(null, relOf(out.name ?: targetLeaf))
+        return if (out.error != null) (FileCopy(out.error, null) to out.createFailed) else done(FileCopy(null, relOf(out.name ?: targetLeaf)))
     }
 
     /** What [copyNewFileIntoTree] did. [error] is null on success; [uri] and [name] name the document it created. */
@@ -643,6 +660,8 @@ object SafStorageManager {
         val name: String?,
         val fellBackToRoot: Boolean = false,
         val resolvedSubfolder: String? = null,
+        /** The document couldn't be created at all: the folder handle may be gone. */
+        val createFailed: Boolean = false,
     )
 
     /** Resolves `<tree>/<subfolder>` when writable, or returns `"" to true` (fall back to tree root) if blocked. */
@@ -736,7 +755,7 @@ object SafStorageManager {
         cache: SafDocumentCache? = null,
         dirKey: String = "",
     ): CopyOutcome {
-        val target = dir.createFile(mimeFor(name), name) ?: return CopyOutcome("Couldn't create $name in your folder.", null, null)
+        val target = dir.createFile(mimeFor(name), name) ?: return CopyOutcome("Couldn't create $name in your folder.", null, null, createFailed = true)
         val actualName = target.name ?: name
         cache?.putChild(dirKey, actualName, target)
         val err = writeVerified(context, target, source, name)
@@ -799,7 +818,7 @@ object SafStorageManager {
         val tag = java.util.UUID.randomUUID().toString().take(8)
         val tmpName = SafCopyTemp.tempName(first, tag)
         val tmp = dir.createFile(mimeFor(first), tmpName)
-            ?: return CopyOutcome("Couldn't create $first in your folder.", null, null)
+            ?: return CopyOutcome("Couldn't create $first in your folder.", null, null, createFailed = true)
         val actualTmpName = tmp.name ?: tmpName
         cache?.putChild(dirKey, actualTmpName, tmp)
         val tmpKey = tmp.uri.toString()
