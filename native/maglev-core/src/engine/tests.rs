@@ -2067,3 +2067,71 @@ fn new_folder_after_multi_file_takeover_mismatch_preserves_skipped_files_and_use
     let _ = engine.shutdown();
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn torrent_snapshots_expose_boost_mobile_bytes_separately_from_regular_mobile() {
+    let (engine, base) = debrid_test_engine("boost-snap");
+    let id = "1111111111111111111111111111111111111111";
+    let mut m = TorrentMeta {
+        added_at: now_secs(),
+        timing: Timing::new(),
+        ..Default::default()
+    };
+    // Simulate torrent tick accounting: 20_000 verified bytes, 6_000 from Boost mobile peers on Wi-Fi, plus 2_000 on cellular.
+    let mut seen = (0u64, 0u64);
+    let boosted = crate::timing::mobile_share(&mut seen, 6_000, 20_000);
+    m.timing.add_down(20_000 - boosted, false);
+    m.timing.add_boost_down(boosted);
+    m.timing.add_down(2_000, true);
+    assert_eq!(m.timing.session_bytes, 22_000);
+    assert_eq!(m.timing.bytes_wifi, 14_000);
+    assert_eq!(m.timing.bytes_mobile, 8_000);
+    assert_eq!(m.timing.boost_mobile_bytes, 6_000);
+
+    let pending = PendingAdd {
+        source: String::new(),
+        name: Some("boosted.bin".into()),
+        only_files: None,
+        output_folder: None,
+        sequential: false,
+        file_priorities: None,
+        error: None,
+        sort: None,
+        category: None,
+        sort_folders: None,
+        folder_exact: false,
+        total_bytes: 22_000,
+        foreign_left: vec![],
+    };
+    let psnap = engine.pending_snapshot(id, &m, &pending);
+    assert_eq!(psnap.boost_mobile_bytes, 6_000);
+    assert_eq!(psnap.bytes_mobile, 8_000);
+    let json = serde_json::to_value(&psnap).unwrap();
+    assert_eq!(json["boost_mobile_bytes"].as_u64(), Some(6_000));
+    assert_eq!(json["bytes_mobile"].as_u64(), Some(8_000));
+
+    let moving = MoveEntry {
+        name: "boosted.bin".into(),
+        folder: base.to_string_lossy().into_owned(),
+        progress_bytes: 22_000,
+        total_bytes: 22_000,
+        finished: true,
+        progress: Arc::new(MoveProgress::new(22_000)),
+    };
+    let msnap = engine.moving_snapshot(id, &m, &moving);
+    assert_eq!(msnap.boost_mobile_bytes, 6_000);
+
+    // Non-boosted cellular torrent keeps boost_mobile_bytes at 0.
+    let mut plain = TorrentMeta {
+        added_at: now_secs(),
+        timing: Timing::new(),
+        ..Default::default()
+    };
+    plain.timing.add_down(10_000, true);
+    let plain_snap = engine.pending_snapshot(id, &plain, &pending);
+    assert_eq!(plain_snap.bytes_mobile, 10_000);
+    assert_eq!(plain_snap.boost_mobile_bytes, 0);
+
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
