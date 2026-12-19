@@ -76,6 +76,10 @@ pub struct DownloadOptions {
     /// `nativeRefreshDownloadUrl` only: "Start over with this link" on a paused download. The old bytes are deleted
     /// and the download starts from 0 on the new link, whatever file it points at.
     pub restart: bool,
+    /// `nativeRefreshDownloadUrl` only, set by Kotlin alone: the link was added again as a plain download
+    /// (`giveWaitingLink`), which is you starting it. A download you had paused before the restart that lost its link
+    /// (`resume_paused`) then runs instead of pausing again. The app's own page read and a pasted link leave it out.
+    pub start: bool,
     /// Download a single file, or one HLS/DASH track, and keep it in `verifying` with `mux_needed` so Kotlin copies its audio track out. Not with `parts`.
     pub extract_audio: bool,
     /// The link is a secret handed out by a debrid service. It lives in memory only: the saved record keeps the host

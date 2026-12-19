@@ -261,6 +261,8 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
   ok('Pause all counts a refused pause as failed, but not a Not started row it paused (a stop left for the next start would never end)',
     /if \(!isOk\(call \{ NativeCore\.nativePause\(id\) \}\)\) \{\s*failed\+\+\s*\} else if \(!NotStarted\.waits\(marks, key, t\)\)/.test(pauseAllSrc) &&
     /if \(!isOk\(call \{ NativeCore\.nativePauseDownload\(id\) \}\)\) \{\s*failed\+\+\s*\} else if \(!NotStarted\.waits\(marks, key, d\)\)/.test(pauseAllSrc));
+  ok('the pause a stop left for the next start also marks every download waiting for its link (a refusal counts as failed)',
+    /if \(!byYou\) \{\s*for \(d in Json\.list\(list\["downloads"\]\)\) \{\s*if \(d\["state"\] != "needs_link"\) continue[\s\S]{0,120}if \(!isOk\(call \{ NativeCore\.nativePauseDownload\(id\) \}\)\) failed\+\+/.test(pauseAllSrc));
   const stopTap = fnBody(host, 'fun shutdownFromNotification(');
   const resumeTap = fnBody(host, 'fun resumeAllFromNotification(');
   ok('a second Stop Maglev tap, while the stop runs or once stopped, does nothing; one while Resume all starts the engine is a new stop',

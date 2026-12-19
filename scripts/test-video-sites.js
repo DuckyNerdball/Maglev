@@ -657,6 +657,9 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   check('card: says Video sites need an update for a refused video-site download', DC.downloadStatus(dl({})).lead === 'Video sites need an update');
   check('card: the button is Update, then Paste new link', DC.downloadActions(dl({})).map((a) => a.label).join() === 'Update,Paste new link');
   check('card: other sites keep Paste new link', DC.downloadActions(dl({ pageUrl: 'https://example.com/a' })).map((a) => a.label).join() === 'Paste new link');
+  // One you paused before the restart keeps that pause: the read's link leaves it paused, so it never flashes the error.
+  check('card: a wait that keeps your pause says Paused while the page is read again, and keeps its buttons',
+    DC.downloadStatus(dl({ keepsPause: true })).lead === 'Paused' && DC.downloadActions(dl({ keepsPause: true })).map((a) => a.label).join() === 'Update,Paste new link');
 
   // ---- TikTok (issue 689): links signed for the read's cookies, a restart, and a pasted page
   // TikTok signs each video link for the `tt_chain_token` cookie its page set; fetched without it, the link gets 403.
@@ -668,7 +671,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   const readCookies = read(ENGINE_KT2 + 'videosites/ReadCookies.kt');
   const engineHostSrc = read(ENGINE_KT2 + 'EngineHost.kt');
   const addBody = engineHostSrc.slice(engineHostSrc.indexOf('fun addDownload('), engineHostSrc.indexOf('fun pauseDownload('));
-  const refreshBody = engineHostSrc.slice(engineHostSrc.indexOf('fun refreshDownloadUrl('), engineHostSrc.indexOf('fun refreshDownloadUrl(') + 700);
+  const refreshBody = engineHostSrc.slice(engineHostSrc.indexOf('fun refreshDownloadUrl('), engineHostSrc.indexOf('fun refreshDownloadUrl(') + 900);
   check('tiktok: every add and every new link gets the cookies the read set for that link, before Rust sees the options',
     /ReadCookies\.addTo\(opts, url\)\s*\n(\s*\/\/[^\n]*\n)*\s*val pausesBefore = pauseAlls\.get\(\)\s*\n\s*val optsJson = Json\.toJson\(opts\)\s*\n\s*val added = NotStarted\.held \{\s*\n\s*val added = call \{ NativeCore\.nativeAddDownload\(url, optsJson\)/.test(addBody)
     // The same link given to a download that waits for it gets the same options, cookies included.

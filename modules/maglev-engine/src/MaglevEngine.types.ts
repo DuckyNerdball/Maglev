@@ -926,6 +926,11 @@ export interface DownloadSnapshot {
    * from 0 on that link. Only then does the engine take it. Absent means false.
    */
   unprovenWhole?: boolean;
+  /**
+   * A `needs_link` download you had paused before the restart that lost its link (`resume_paused`): the link it takes
+   * leaves it paused, so while the app reads its page again the row says Paused, not Link expired. Absent means false.
+   */
+  keepsPause?: boolean;
   /** Boost did not use mobile data for this download (the site refused it, or it is skipped: debrid, signed-in, YouTube). Absent means false. */
   boostOff?: boolean;
   /** This download's own speed limit in bytes per second. 0 = no limit. Saved, so it survives a restart. */

@@ -16,6 +16,21 @@ export type DownloadParts = (typeof PART_CHOICES)[number];
  */
 export const DEFAULT_DOWNLOAD_PARTS: DownloadParts = 8;
 
+/**
+ * Why a file gets one connection whatever the Parts value is, or null when the person's choice still counts.
+ * Mirrors the first checks of split_count in native/maglev-core/src/http_dl/driver/segments.rs: no known size, a server
+ * that can't resume, and a size under MIN_SPLIT_BYTES (8 MiB) are never split. The engine also needs a 206 range probe
+ * and a validator, which the TS probe doesn't carry, so those cases keep the normal row.
+ */
+export const MIN_SPLIT_BYTES = 8 * 1024 * 1024;
+export type PartsDecided = 'sizeUnknown' | 'oneServer' | 'small';
+export function partsDecidedByFile(probe: { size: number | null; resumable: boolean }): PartsDecided | null {
+  if (probe.size == null) return 'sizeUnknown';
+  if (!probe.resumable) return 'oneServer';
+  if (probe.size < MIN_SPLIT_BYTES) return 'small';
+  return null;
+}
+
 /** More chunks at once can be faster on a fast connection; each one is held in memory until it is written. */
 export const STREAM_CHUNK_CHOICES = [3, 6, 9, 12] as const;
 export type StreamChunks = (typeof STREAM_CHUNK_CHOICES)[number];

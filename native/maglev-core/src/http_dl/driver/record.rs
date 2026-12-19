@@ -102,8 +102,9 @@ pub struct DlRecord {
     /// The debrid job that owns this download, and the file of the torrent it holds.
     pub debrid_job_id: Option<String>,
     pub file_key: Option<String>,
-    /// The user had paused a secret-link download when the app stopped. It waits for a fresh link like any other, then
-    /// goes back to paused instead of starting by itself.
+    /// The user had paused this download (by hand, or with Stop Maglev) when the app stopped, and the restart lost its
+    /// link. It waits for a fresh link like any other, then goes back to paused instead of starting by itself. Saved,
+    /// so a second restart before the link comes keeps it; cleared when the download leaves the wait any other way.
     pub resume_paused: bool,
     /// Unsorted root folder captured when sort-by-type is waiting on first probe (or sorted).
     pub base_folder: Option<String>,

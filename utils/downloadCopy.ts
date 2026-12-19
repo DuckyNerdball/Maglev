@@ -357,6 +357,9 @@ export function downloadStatus(
     case 'needs_link':
       // A debrid link is renewed by its job, so there is never a link to paste: the job's own words, or the job's stop.
       if (d.debridJobId) return held(opts.debrid?.stoppedTitle || debridRowCopy.freshLink(opts.debrid?.service ?? null), opts.debrid?.stoppedTitle ? 'danger' : 'muted');
+      // Paused by you before the restart that lost its link: the app reads its page again and the link it finds leaves
+      // it paused, so the row says Paused instead of flashing Link expired while the read runs.
+      if (offersFreshLink(d) && d.keepsPause === true) return held('Paused', 'muted');
       if (offersFreshLink(d)) return held(d.error?.code === 'LINK_REFUSED' ? VIDEO_SITES_UPDATE_LEAD : 'Link expired · Update', 'danger');
       return held(
         d.error?.code === 'AUTH_REQUIRED'
