@@ -3,7 +3,7 @@ import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimension
 import * as Clipboard from 'expo-clipboard';
 import type { FoundItem } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useEngineActions } from '../../context/EngineContext';
+import { useEngineActions, useEngineTelemetry } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { banners, empty, foundTray, notices } from '../../constants/copy';
@@ -14,6 +14,7 @@ import { useFoundSize } from './useFoundSize';
 import { stripSiteSuffix } from './defaultName';
 import { BATCH_CAP, allSelected, canSelect, selectAllIds, toggleSelected } from './foundBatch';
 import { FILTER_LABEL, chosenFilter, countByKind, defaultFilter, effectiveFilter, foundDetail, foundSizeLabel, isInstaller, pageKeyOf, sortFound, sourceLabel, splitSmall, streamHostLabel, visibleFilters, type FoundFilter } from './foundFilter';
+import { matchTransfers } from './foundTransfers';
 
 const KIND_ICON: Record<FoundItem['kind'], PixelIconName> = {
   video: 'file-video',
@@ -133,8 +134,6 @@ export interface FoundTrayProps {
   onScanAgain: () => void;
   /** The picked rows go to the batch sheet. */
   onDownloadSelected: (items: FoundItem[]) => void;
-  /** Found item id to the id of the download that already has its link (foundTransfers.matchTransfers). */
-  transfers?: ReadonlyMap<string, string>;
   /** A row tagged "In Transfers" was tapped. */
   onOpenTransfer?: (downloadId: string) => void;
   /** Set for 5 seconds after Remove or Clear. Shows a one-line Undo row. */
@@ -144,8 +143,72 @@ export interface FoundTrayProps {
   userAgent?: string;
 }
 
+interface FoundListProps {
+  items: readonly FoundItem[];
+  shown: readonly FoundItem[];
+  picked: ReadonlySet<string> | null;
+  setPicked: React.Dispatch<React.SetStateAction<ReadonlySet<string> | null>>;
+  selecting: boolean;
+  userAgent: string;
+  maxHeight: number;
+  onOpenTransfer?: (downloadId: string) => void;
+  onPickStream: (item: FoundItem) => void;
+  onPick: (item: FoundItem) => void;
+  onRemove: (item: FoundItem) => void;
+}
+
+/** The rows. Mounted only while the tray is open, so a closed tray reads no downloads. */
+function FoundList({
+  items,
+  shown,
+  picked,
+  setPicked,
+  selecting,
+  userAgent,
+  maxHeight,
+  onOpenTransfer,
+  onPickStream,
+  onPick,
+  onRemove,
+}: FoundListProps) {
+  const { downloads } = useEngineTelemetry();
+  const transfers = useMemo(() => matchTransfers(items, downloads), [items, downloads]);
+  const extraData = useMemo(() => ({ picked, transfers }), [picked, transfers]);
+  return (
+    <FlatList
+      data={shown}
+      extraData={extraData}
+      keyExtractor={(i) => i.id}
+      style={{ maxHeight }}
+      renderItem={({ item }) => (
+        <Row
+          item={item}
+          userAgent={userAgent}
+          inTransfers={transfers.has(item.id)}
+          selecting={selecting}
+          checked={picked?.has(item.id) ?? false}
+          onPress={() => {
+            if (picked) {
+              if (canSelect(item)) setPicked(toggleSelected(picked, item.id));
+              return;
+            }
+            const dl = transfers.get(item.id);
+            if (dl && onOpenTransfer) onOpenTransfer(dl);
+            else if (item.stream) onPickStream(item);
+            else onPick(item);
+          }}
+          onLongPress={() => {
+            if (!picked && canSelect(item)) setPicked(new Set([item.id]));
+          }}
+          onRemove={() => onRemove(item)}
+        />
+      )}
+    />
+  );
+}
+
 /** The files the page loaded or links to, filtered by kind. Tap a row to download it. */
-export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRemove, onClear, onScanAgain, onDownloadSelected, undo = null, onUndo, transfers, onOpenTransfer, userAgent = '' }: FoundTrayProps) {
+export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRemove, onClear, onScanAgain, onDownloadSelected, undo = null, onUndo, onOpenTransfer, userAgent = '' }: FoundTrayProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { showNotice } = useEngineActions();
@@ -284,34 +347,18 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
               </PressableScale>
             ) : null}
           </View>
-          <FlatList
-            data={shown}
-            extraData={picked}
-            keyExtractor={(i) => i.id}
-            style={{ maxHeight: height * 0.55 }}
-            renderItem={({ item }) => (
-              <Row
-                item={item}
-                userAgent={userAgent}
-                inTransfers={transfers?.has(item.id) ?? false}
-                selecting={selecting}
-                checked={picked?.has(item.id) ?? false}
-                onPress={() => {
-                  if (picked) {
-                    if (canSelect(item)) setPicked(toggleSelected(picked, item.id));
-                    return;
-                  }
-                  const dl = transfers?.get(item.id);
-                  if (dl && onOpenTransfer) onOpenTransfer(dl);
-                  else if (item.stream) onPickStream(item);
-                  else onPick(item);
-                }}
-                onLongPress={() => {
-                  if (!picked && canSelect(item)) setPicked(new Set([item.id]));
-                }}
-                onRemove={() => onRemove(item)}
-              />
-            )}
+          <FoundList
+            items={items}
+            shown={shown}
+            picked={picked}
+            setPicked={setPicked}
+            selecting={selecting}
+            userAgent={userAgent}
+            maxHeight={height * 0.55}
+            onOpenTransfer={onOpenTransfer}
+            onPickStream={onPickStream}
+            onPick={onPick}
+            onRemove={onRemove}
           />
           <PressableScale
             onPress={onScanAgain}

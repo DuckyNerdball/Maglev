@@ -21,13 +21,14 @@ import {
   useWebViewAvailable,
 } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
-import { useMaglevEngine } from '../context/EngineContext';
+import { useEngineActions } from '../context/EngineContext';
 import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { bookmarkCopy } from '../constants/bookmarkCopy';
 import { addressCopy, banners, browserTabs, empty, findCopy, foundTray, historyCopy, notices, pageMenuCopy, RELINK, siteSheetCopy, torrentLinkCopy } from '../constants/copy';
 import { PixelIcon } from '../components/PixelIcon';
 import { Banner, Button, ButtonPair, Dialog, EmptyBlock, IconActionRow, IconButton, ListRow, PressableScale, ProgressBar, Sheet, TextField, type TextFieldRef, Toggle } from '../components/ui';
+import { ActiveDownloadChip } from '../components/browser/ActiveDownloadChip';
 import { FoundTray } from '../components/browser/FoundTray';
 import { PageSlot, TabWebView, type PageSlotName, type TabHandlers } from '../components/browser/TabWebView';
 import { TabPlaceholder } from '../components/browser/TabPlaceholder';
@@ -57,14 +58,13 @@ import { isSameUrl, playlistKind } from '../components/browser/defaultName';
 import { isTorrentDownload } from '../components/browser/torrentLink';
 import { fetchTorrentToCache, removeCachedTorrent } from '../components/browser/torrentFile';
 import { FoundDownloadSheet, downloadHeaders, type DownloadTarget } from '../components/browser/FoundDownload';
-import { useRelinkHandOff } from '../components/browser/useRelinkHandOff';
+import { RelinkDownloadsWatcher, useRelinkHandOff } from '../components/browser/useRelinkHandOff';
 import { BatchSheet } from '../components/browser/BatchSheet';
 import { runBatch } from '../components/browser/foundBatch';
 import { startFound } from '../components/browser/startFound';
 import { noteBlockedTotal } from '../utils/stats/blocker';
 import { browserTag, statsOption } from '../utils/stats/tag';
 import { fillPageTitle, isInstaller, isNewDocument, mergeFound, pruneToPage } from '../components/browser/foundFilter';
-import { activeLabel, activeSummary, matchTransfers } from '../components/browser/foundTransfers';
 import { dismissAllVisible, dismissIds, restoreIds, visibleFound } from '../components/browser/foundDismiss';
 import { getBrowserPrefs, updateBrowserPrefs, useBrowserPrefs } from '../utils/prefs/browser';
 import { tabStore } from '../utils/browser/tabStore';
@@ -186,7 +186,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const params = useLocalSearchParams<{ url?: string; open?: string; newTab?: string; source?: string; signInFor?: string; signInRead?: string; relink?: string; relinkResume?: string }>();
-  const { showNotice, downloads, probeUrl, startDownload, resumeDownload } = useMaglevEngine();
+  const { showNotice, probeUrl, startDownload, resumeDownload } = useEngineActions();
   const [prefs] = useBrowserPrefs();
   const tabs = useTabs();
   const tabsState = tabs.state;
@@ -546,8 +546,6 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     [tabs, patch, view],
   );
 
-  const transfers = useMemo(() => matchTransfers(found, downloads), [found, downloads]);
-  const active = useMemo(() => activeSummary(downloads), [downloads]);
   const openTransfers = useCallback(() => router.push('/'), [router]);
   const openTransfer = useCallback(
     (id: string) => {
@@ -650,7 +648,6 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     open: params.open,
     relinkId: params.relink,
     relinkResume: params.relinkResume,
-    downloads,
     tabIds: tabsState ? tabsState.tabs.map((t) => t.id) : [],
     focused,
     resumeDownload,
@@ -1618,6 +1615,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       </View>
       <View style={styles.progress} {...behindSwitcher}>{loading ? <ProgressBar progress={(page?.progress ?? 0) / 100} indeterminate={!page || page.progress <= 0} /> : null}</View>
 
+      {relink.handOff ? <RelinkDownloadsWatcher key={relink.handOff.open} id={relink.handOff.id} downloadRef={relink.downloadRef} onDownload={relink.onDownload} /> : null}
       {/* "Get a new link from the page": says what to tap, and Cancel puts the download back as it was. It sits above the
           page in the column, not over it: a page's own heading would draw on top of an overlay. */}
       {relink.target ? (
@@ -1747,21 +1745,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         ) : null}
         {hasPage ? (
           <View style={styles.overlay} pointerEvents="box-none">
-            {active ? (
-              <PressableScale
-                onPress={() => {
-                  haptic('select');
-                  openTransfers();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={foundTray.downloadingLabel(activeLabel(active))}
-                style={styles.activeChip}
-              >
-                <Text style={styles.activeText} numberOfLines={1}>
-                  {activeLabel(active)}
-                </Text>
-              </PressableScale>
-            ) : null}
+            <ActiveDownloadChip onPress={openTransfers} />
             <Button
               label={`Files · ${found.length}`}
               icon="file"
@@ -1818,7 +1802,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       {isOwner && activeSignInSite ? <SignInBar privateOn={prefs.privateBrowsing} busy={signInBusy} onDone={() => void finishSignIn(activeSignInSite)} /> : null}
       </View>
 
-      <FoundTray visible={trayOpen} items={found} userAgent={page?.userAgent ?? ''} onRemove={removeOne} onClear={clearAll} transfers={transfers} onOpenTransfer={openTransfer} onScanAgain={scanAgain} onDownloadSelected={(items) => { setTrayOpen(false); setBatchItems(items); }} undo={undo} onUndo={undoDismiss} onClose={() => setTrayOpen(false)} onPick={pickFile} onPickStream={(item) => { setTrayOpen(false); setStreamItem(item); }} />
+      <FoundTray visible={trayOpen} items={found} userAgent={page?.userAgent ?? ''} onRemove={removeOne} onClear={clearAll} onOpenTransfer={openTransfer} onScanAgain={scanAgain} onDownloadSelected={(items) => { setTrayOpen(false); setBatchItems(items); }} undo={undo} onUndo={undoDismiss} onClose={() => setTrayOpen(false)} onPick={pickFile} onPickStream={(item) => { setTrayOpen(false); setStreamItem(item); }} />
       <BatchSheet items={batchItems} onClose={() => setBatchItems(null)} onStart={(items) => void runBatchFor(items)} />
       <FoundDownloadSheet target={target} onClose={() => setTarget(null)} onStream={(t, kind) => { setTarget(null); openStreamFor(t.url, kind, { pageUrl: t.pageUrl, pageTitle: t.pageTitle ?? '', referer: t.referer, noReferer: t.noReferer, userAgent: t.userAgent }); }} onView={openTransfer} relink={relink.target} onRelinkDone={relink.end} />
 
@@ -2125,17 +2109,6 @@ const makeStyles = (c: ThemeColors) =>
       justifyContent: 'flex-end',
       gap: spacing.sm,
     },
-    activeChip: {
-      minHeight: touch.min,
-      paddingHorizontal: spacing.md,
-      justifyContent: 'center',
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: c.download,
-      backgroundColor: c.surface,
-      flexShrink: 1,
-    },
-    activeText: { ...type.mono, fontSize: type.size.sm, color: c.download },
     // A one-line note above the Files button, bottom-right: 12 px edge + 44 px button + 8 px gap.
     hint: {
       position: 'absolute',
