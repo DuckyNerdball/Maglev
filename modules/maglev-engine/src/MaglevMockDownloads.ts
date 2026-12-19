@@ -222,6 +222,7 @@ export class MockDownloads {
       name: options?.name ? sanitizeFileName(options.name) : nameFromUrl(check.url),
       size: mockSizeFor(check.url),
       resumable: !check.url.toLowerCase().includes('noresume'),
+      splittable: !/noresume|noetag/.test(check.url.toLowerCase()),
       urlDisplay: check.display,
       contentType: null,
     };
