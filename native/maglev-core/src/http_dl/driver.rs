@@ -220,6 +220,11 @@ struct Live {
     /// Memory only: the host signs it and the signature runs out, so it is read again after a restart, a refusal,
     /// Retry and Change link (`specs/cloud-share-links`). `None` for any other link.
     direct: Option<Resolved>,
+    /// Counts the events this download has stepped. A transfer's periodic sidecar write is flushed to the disk with
+    /// the list unlocked, then put in place under the lock only while this count is the one it read before taking its
+    /// snapshot: a pause, removal or restart in between has written or deleted the sidecar itself, and an older
+    /// snapshot landing after it would undo that.
+    side_epoch: u64,
 }
 
 /// The address a request for bytes goes to: the share link's file address when one was found, else the link itself.

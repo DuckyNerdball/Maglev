@@ -241,6 +241,14 @@ impl MetaStore {
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    stage_atomic(path, bytes)?.commit()
+}
+
+/// The first half of `write_atomic`: the bytes are in a temp file next to `path` and flushed to the disk, but `path` is
+/// untouched until `commit`. The flush is the slow part (it waits for the flash storage), so a caller that must decide
+/// under a lock whether the file may still be written stages first, with no lock held, and only renames under it.
+/// Dropped without a commit, the temp file is removed.
+pub fn stage_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<Staged> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -249,13 +257,44 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}.{n}.tmp", std::process::id()));
-    let tmp = PathBuf::from(tmp);
+    let staged = Staged { tmp: Some(PathBuf::from(tmp)), path: path.to_path_buf() };
     {
-        let mut f = std::fs::File::create(&tmp)?;
+        let tmp = staged.tmp.as_deref().unwrap_or(path);
+        let mut f = std::fs::File::create(tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
     }
-    std::fs::rename(&tmp, path)
+    Ok(staged)
+}
+
+/// A file written and flushed under a temp name by `stage_atomic`, waiting for its rename.
+pub struct Staged {
+    tmp: Option<PathBuf>,
+    path: PathBuf,
+}
+
+impl Staged {
+    /// Puts the staged bytes in place. A rename only, so it is quick enough to do under a lock.
+    pub fn commit(mut self) -> std::io::Result<()> {
+        match self.tmp.take() {
+            Some(tmp) => {
+                let renamed = std::fs::rename(&tmp, &self.path);
+                if renamed.is_err() {
+                    let _ = std::fs::remove_file(&tmp);
+                }
+                renamed
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if let Some(tmp) = self.tmp.take() {
+            let _ = std::fs::remove_file(tmp);
+        }
+    }
 }
 
 /// A kill between the temp write and the rename of `write_atomic` leaves `maglev*.json.tmp` behind. Deletes those in
@@ -396,6 +435,21 @@ mod tests {
         assert_eq!(m.resolving_since_ms, Some(1_700_000_000_000));
         // The stall clock is not saved: a reload starts a fresh window.
         assert_eq!(m.stalled_since_ms, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_staged_write_reaches_its_path_only_on_commit_and_leaves_no_temp_file() {
+        let dir = temp_dir("staged");
+        let path = dir.join("a.bin.maglev-dl.json");
+        std::fs::write(&path, b"old").unwrap();
+        // Dropped without a commit: the file keeps its bytes and the temp file goes.
+        drop(stage_atomic(&path, b"stale").unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        stage_atomic(&path, b"new").unwrap().commit().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

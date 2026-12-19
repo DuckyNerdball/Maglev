@@ -518,6 +518,12 @@ impl Downloads {
     }
 
     fn flush_stream_side(&self, c: &StreamCtx<'_>, runs: &[TrackRun]) {
+        // Skipped when the download was removed meanwhile.
+        let Some((ticket, origin)) =
+            self.side_ticket(c.id, |r| r.video.as_ref().and_then(|v| v.sidecar_origin()))
+        else {
+            return;
+        };
         tokio::task::block_in_place(|| {
             for r in runs {
                 let _ = r.file.sync_data();
@@ -530,12 +536,8 @@ impl Downloads {
                     .map(|(r, t)| TrackSide { done: r.done, bytes: r.bytes, total: t.items.len(), last_len: Some(r.last_len).filter(|n| *n > 0) })
                     .collect(),
             });
-            // Skipped when the download was removed meanwhile.
-            let guard = self.inner.lock();
-            sc.origin = guard.records.get(c.id).and_then(|r| r.video.as_ref()).and_then(|v| v.sidecar_origin());
-            if guard.records.contains_key(c.id) {
-                let _ = sc.save(&sidecar_path(c.folder, c.name));
-            }
+            sc.origin = origin;
+            self.save_side(c.id, ticket, &sc, &sidecar_path(c.folder, c.name));
         });
     }
 

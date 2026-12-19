@@ -219,6 +219,7 @@ impl Downloads {
         let rec = inner.records.get_mut(id)?;
         let live = inner.live.entry(id.to_string()).or_default();
         let ev = prepare(rec, live)?;
+        live.side_epoch = live.side_epoch.wrapping_add(1);
         let before = rec.state;
         let (next, effects) = step(before, ev);
         rec.state = next;
@@ -364,6 +365,27 @@ impl Downloads {
 
     pub(super) fn state_of(&self, id: &str) -> Option<State> {
         self.inner.lock().records.get(id).map(|r| r.state)
+    }
+
+    /// Starts a sidecar write that runs with the list unlocked: the download's event count (`Live::side_epoch`), read
+    /// with what the write needs from the record. Taken before the snapshot of the positions. None once it is gone.
+    pub(super) fn side_ticket<R>(&self, id: &str, read: impl FnOnce(&DlRecord) -> R) -> Option<(u64, R)> {
+        let guard = self.inner.lock();
+        let rec = guard.records.get(id)?;
+        Some((guard.live.get(id).map_or(0, |l| l.side_epoch), read(rec)))
+    }
+
+    /// Writes a running download's sidecar. The write and its flush to the disk, which can take a long while on a busy
+    /// phone, happen with no lock held, so snapshots, the governance pass and the other transfers never wait for the
+    /// disk. Only the rename runs under the list lock, and only when the download is still there and no event has run
+    /// for it since `ticket`: a pause has written its own sidecar, a removal has deleted it, and neither may be undone
+    /// by an older snapshot. A write that loses is dropped with its temp file; the next one comes 2 s later.
+    /// Blocking file IO.
+    pub(super) fn save_side(&self, id: &str, ticket: u64, side: &Sidecar, path: &Path) -> bool {
+        let Ok(staged) = side.stage(path) else { return false };
+        let guard = self.inner.lock();
+        let current = guard.records.contains_key(id) && guard.live.get(id).map_or(0, |l| l.side_epoch) == ticket;
+        current && staged.commit().is_ok()
     }
 }
 

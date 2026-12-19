@@ -459,9 +459,8 @@ impl Downloads {
                 }
                 // Not splitting (any more): one connection continues from the bytes that are all there.
                 s.collapse_to_prefix();
-                let guard = self.inner.lock();
-                if guard.records.contains_key(id) {
-                    let _ = s.save(&side_path);
+                if let Some((ticket, ())) = self.side_ticket(id, |_| ()) {
+                    self.save_side(id, ticket, &s, &side_path);
                 }
                 return Parts::Single;
             }
@@ -945,13 +944,13 @@ impl Downloads {
         if alive.is_none() {
             return PartsEnd::Stop;
         }
+        let Some((ticket, ())) = self.side_ticket(id, |_| ()) else { return PartsEnd::Stop };
         tokio::task::block_in_place(|| {
             let _ = shared.file.sync_data();
             side.segments = vec![Segment { start: 0, end: shared.total.saturating_sub(1), pos: prefix }];
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
-                let _ = side.save(side_path);
-            }
+            // Skipped when an event ran meanwhile: a split layout left on disk is collapsed to the same prefix at the
+            // next start, since `split_off` (or this run's fallback) means no split is reused.
+            self.save_side(id, ticket, side, side_path);
         });
         // The flag is saved, so a restart does not try to split again.
         if for_good {
@@ -961,15 +960,13 @@ impl Downloads {
     }
 
     fn flush_parts(&self, id: &str, shared: &PartsShared, side: &mut Sidecar, path: &Path) {
+        let Some((ticket, ())) = self.side_ticket(id, |_| ()) else { return };
         tokio::task::block_in_place(|| {
             // Snapshot first, then sync: a position only advances after its bytes are written, so every byte the
             // snapshot claims is on disk once sync_data returns. Syncing first could record bytes written after it.
             side.segments = shared.snapshot();
             let _ = shared.file.sync_data();
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
-                let _ = side.save(path);
-            }
+            self.save_side(id, ticket, side, path);
         });
     }
 

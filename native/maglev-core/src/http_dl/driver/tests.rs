@@ -1701,3 +1701,47 @@ fn a_record_with_no_id_takes_a_short_link_of_its_own_site_and_learns_the_id() {
     assert_eq!(site_of("vm.tiktok.com"), "tiktok.com");
     assert_eq!(site_of("www.bbc.co.uk"), "bbc.co.uk");
 }
+
+// A transfer's sidecar write is flushed to the disk with the list unlocked, and put in place only when no event ran for
+// the download since it read its ticket: the sidecar a pause wrote meanwhile, or the one a removal deleted, is never
+// undone by the older snapshot. No temp file is left behind either way.
+#[test]
+fn a_sidecar_write_from_before_a_pause_or_a_removal_never_lands() {
+    let (rt, dir) = (rt(), tmp("side_ticket"));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_a", State::Downloading, |r| {
+        r.name = "a.bin".into();
+        r.resumable = true;
+        r.validator = Some("\"v\"".into());
+        r.size = Some(1000);
+        r.held = 600;
+    });
+    let path = sidecar_path(&d.default_dir, "a.bin");
+    let at = |pos| {
+        let mut s = Sidecar::new("https://x.test/a.bin", "a.bin", Some(1000), Some("\"v\"".into()));
+        s.set_single_pos(pos);
+        s
+    };
+    // Nothing in between: the write lands.
+    let (t, ()) = d.side_ticket("dl_a", |_| ()).unwrap();
+    assert!(d.save_side("dl_a", t, &at(100), &path));
+    assert_eq!(Sidecar::load(&path).unwrap().resume_offset(), 100);
+    // A pause after the ticket writes what the download holds; the older write is dropped.
+    let (t, ()) = d.side_ticket("dl_a", |_| ()).unwrap();
+    d.pause("dl_a").unwrap();
+    assert!(!d.save_side("dl_a", t, &at(50), &path));
+    assert_eq!(Sidecar::load(&path).unwrap().resume_offset(), 600);
+    // A removal after the ticket deletes the sidecar, and the older write does not bring it back.
+    let (t, ()) = d.side_ticket("dl_a", |_| ()).unwrap();
+    d.remove("dl_a", false).unwrap();
+    assert!(d.side_ticket("dl_a", |_| ()).is_none());
+    assert!(!d.save_side("dl_a", t, &at(700), &path));
+    assert!(!path.exists());
+    let temps: Vec<_> = std::fs::read_dir(&d.default_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(temps.is_empty(), "{temps:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

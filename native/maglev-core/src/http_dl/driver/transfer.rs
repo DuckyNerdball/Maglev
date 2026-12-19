@@ -1049,13 +1049,11 @@ impl Downloads {
         if !resumable {
             return;
         }
+        let Some((ticket, ())) = self.side_ticket(id, |_| ()) else { return };
         tokio::task::block_in_place(|| {
             let _ = file.sync_data();
             side.set_single_pos(pos);
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
-                let _ = side.save(path);
-            }
+            self.save_side(id, ticket, side, path);
         });
     }
 

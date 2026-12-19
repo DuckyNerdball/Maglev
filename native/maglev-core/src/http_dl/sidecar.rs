@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::meta::write_atomic;
+use crate::meta::{stage_atomic, write_atomic, Staged};
 
 pub const SIDECAR_SUFFIX: &str = ".maglev-dl.json";
 pub const PART_SUFFIX: &str = ".part";
@@ -149,6 +149,12 @@ impl Sidecar {
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let bytes = serde_json::to_vec(self).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
         write_atomic(path, &bytes)
+    }
+
+    /// `save` up to the rename: written and flushed under a temp name, put in place by `Staged::commit`.
+    pub fn stage(&self, path: &Path) -> std::io::Result<Staged> {
+        let bytes = serde_json::to_vec(self).map_err(std::io::Error::other)?;
+        stage_atomic(path, &bytes)
     }
 
     /// `None` when the file is missing, unreadable, from another version or not a valid record.
