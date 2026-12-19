@@ -26,8 +26,9 @@ use reqwest::header::{
     HeaderMap, HeaderValue, ACCEPT_ENCODING, CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, LOCATION, RETRY_AFTER, SET_COOKIE, USER_AGENT,
 };
 
+use super::client::Client;
 use super::redirect::CookiePicker;
-use reqwest::{Client, Url};
+use reqwest::Url;
 
 /// Hops one read may take, redirects and pages together.
 const MAX_HOPS: usize = 12;
@@ -858,7 +859,7 @@ async fn resolve_from(
         if let Some(c) = hop_cookie(given, link, &jar, &url) {
             b = b.header(COOKIE, c);
         }
-        let mut resp = b.send().await.map_err(ResolveFail::Send)?;
+        let mut resp = client.execute(b.build().map_err(ResolveFail::Send)?).await.map_err(ResolveFail::Send)?;
         jar.take(&url, resp.headers());
         let status = resp.status().as_u16();
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
