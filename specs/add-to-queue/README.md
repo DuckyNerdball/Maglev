@@ -55,10 +55,10 @@ stateDiagram-v2
 
 | Design | What it did | Result |
 |---|---|---|
-| `AddToQueue.cfg` | All six fixes, one link download and one torrent, rules and free space fixed. | Every rule holds in all 440,426 reachable states. |
-| `OneLink.cfg` | The same on one link download, with rules and free space coming and going. | Every rule holds (14,336 states). |
-| `OneTorrent.cfg` | The same on one torrent. | Every rule holds (10,432 states). |
-| `TorrentsToday.cfg` | The code as it is (no fixes), on one torrent. | `NeverStartsByItself` and `LostMarkStaysPaused` hold (453,328 states): a torrent has no link check to go wrong. |
+| `AddToQueue.cfg` | All six fixes, one link download and one torrent, rules and free space fixed. | Every rule holds in all 830,419 reachable states. |
+| `OneLink.cfg` | The same on one link download, with rules and free space coming and going. | Every rule holds (18,072 states). |
+| `OneTorrent.cfg` | The same on one torrent. | Every rule holds (15,824 states). |
+| `TorrentsToday.cfg` | The code as it is (no fixes), on one torrent. | `NeverStartsByItself` and `LostMarkStaysPaused` hold (1,558,208 states): a torrent has no link check to go wrong. |
 | `ZeroBytes.cfg` | Rejected: no mark; a row paused by you with no bytes counts as Not started. | `NotStartedIsTrue` breaks in 4 steps: you add a link the normal way and pause it during its check; it shows under Not started. |
 | `StoragePause.cfg` | Rejected: a queued add's first check also checks the room and pauses for storage. | `NeverStartsByItself` breaks in 6 steps: the phone is full when the check ends, so it is held as Storage full; room comes back and it downloads by itself. |
 | `ResumeAllTakesAll.cfg` | Rejected: Resume all starts everything paused by you. | `ResumeAllSkipsMarked` breaks in 4 steps. |
@@ -91,7 +91,7 @@ One step in the model is one lock or one write in the code. "Matches" means the 
 
 | Action | Code | Atomicity |
 |---|---|---|
-| `AddNative` | `EngineHost.addTorrent` / `addDownload` (`takeQueued` turns `queued` into `paused`) → `nativeAddTorrent` (`engine/add.rs` `add_torrent`) / `nativeAddDownload` (`http_dl/driver/actions.rs` `add`: `start_paused = opts.paused && block.is_none()`, then `save`, then `run_probe`). Called from `app/add-torrent.tsx`, `app/add-download.tsx`, `app/download-options.tsx`, the browser sheets and `QuickShareAdd.kt`. Runs on `ioScope` (`MaglevEngineModule.kt` `io(...)`), not on `maglev-control`. | Matches: `addTorrent` / `addDownload` hold `NotStarted.held` over `AddNative` and `AddMark`. |
+| `AddNative` | `EngineHost.addTorrent` / `addDownload` (`takeQueued` turns `queued` into `paused`) → `nativeAddTorrent` (`engine/add.rs` `add_torrent`) / `nativeAddDownload` (`http_dl/driver/actions.rs` `add`: `start_paused = opts.paused && block.is_none()`, then `save`, then `run_probe`). Called from `app/add-torrent.tsx`, `app/add-download.tsx`, `app/download-options.tsx`, the browser sheets and `QuickShareAdd.kt`. Runs on `ioScope` (`MaglevEngineModule.kt` `io(...)`), not on `maglev-control`. | Matches: `addTorrent` / `addDownload` hold `NotStarted.held` over `AddNative` and `AddMark`, and over nothing that reads the network: a .torrent at a web address is fetched before it (`localizeSource`), and a link that a `needs_link` download waits for is given to it after it (`giveWaitingLink`). |
 | `AddMark` | `NotStarted.onAdded`, inside the add's `NotStarted.held`. | Matches (`NotStarted.lock`). |
 | `MarksWritten` | `NotStarted.save`: `apply()` writes SharedPreferences a moment later. | Matches. |
 | `YouRemove`, `RemoveGoesOn` | `EngineHost.removeDownload` / `deleteTorrent` → `clearedFirst`: `NotStarted.clearNow` (`commit()`), then `nativeRemoveDownload` / `nativeDelete`, both under `NotStarted.held`; then `dropPausedByAll`. | Matches. |
@@ -103,7 +103,7 @@ One step in the model is one lock or one write in the code. "Matches" means the 
 | `BytesArrive`, `ListSaved` | The transfer task counting `timing.session_bytes`; `manager.rs` `save` writes the whole list on any change and on the timing save. | Matches. |
 | `ResumeNative` | `actions.rs` `resume`: during the check, only `start_paused = false` under `start_lock`; else `UserResume`, or Storage full without room. Torrents: `engine/control.rs` `resume`. | Matches. |
 | `YouStart`, `StartGoesOn` | `EngineContext.tsx` `resumeTorrent` (`sendTap`) / `resumeDownload` → `EngineHost.resumeTorrent` / `resumeDownload` → `clearedFirst`: `NotStarted.clearNow` (`commit()`), then Rust's resume, under `NotStarted.held`, on `maglev-control`; then `dropPausedByAll`. | Matches. |
-| `YouStartAll`, `StartAllGoesOn` | `NotStartedHeader.tsx` → `app/(tabs)/index.tsx` → `EngineContext.tsx` `startQueued` → `MaglevNativeBridge.ts` `startQueued` → `EngineHost.startQueued`: one call on `maglev-control`, one row at a time, stops when `pauseAlls` changed since the tap, and skips a row in `EngineHost.leaving`. | Matches. |
+| `YouStartAll`, `StartAllGoesOn` | `NotStartedHeader.tsx` → `app/(tabs)/index.tsx` → `EngineContext.tsx` `startQueued` → `MaglevNativeBridge.ts` `startQueued` → `EngineHost.startQueued`: one call on `maglev-control`, one row at a time, stops when `pauseAlls` changed since the tap, and skips a row in `EngineHost.leaving` (named in `skipped`, so the screen stops showing it as starting). An engine found stopped ends the call with `NOT_INITIALIZED`; the bridge restarts it and calls again, and the row it stopped at keeps its mark. | Matches. |
 | `HideRow` | `EngineContext.tsx` `removeTransfers` / `deleteTorrent` → `maglevEngine.setLeaving` → `EngineHost.setLeaving`; cleared by `undoRemove`, or when the engine delete ends. | Matches. |
 | `YouRetry`, `RetryGoesOn` | `EngineHost.retryDownload` → `clearedFirst`: `NotStarted.clearNow`, then `nativeRetryDownload`, then `nativeResumeDownload` when it was marked and not `held`, all under `NotStarted.held`. Rust: `actions.rs` `retry` (`UserRetryBlocked` for a rule or no room, else `UserRetry` → `run_probe`); a held item gets `UserRetryBlocked(User)` through `dispatch_blocked`, except a tap on Try again without room: that one is held as Storage full (`retry`, `auto` false), so it starts when room is back, as `RetryNative` has it; Maglev's own retry (`retry_auto`) leaves it paused by you. | Matches. |
 | `AutoRetry` | `AutoRetryWorker.kt` → `EngineHost.autoRetryDownload` (on `maglev-control`, skips while a rule blocks; starts the engine in a fresh process if needed) → `nativeRetryDownload`. | Matches. |
@@ -117,7 +117,7 @@ One step in the model is one lock or one write in the code. "Matches" means the 
 
 ## What the model leaves out
 
-- Waiting for a new link (`needs_link`), the "file already in the folder" question, Continue from existing files and Resume anyway. Each ends in a tap, and each clears the mark when it lets the item go on.
+- Waiting for a new link (`needs_link`), the "file already in the folder" question, Continue from existing files and Resume anyway. Each ends in a tap, and each clears the mark when it lets the item go on. Adding the link a `needs_link` download waits for adds nothing: the download takes the link and goes on, losing its mark, and is paused again when it came from Add to queue or a Pause all was tapped meanwhile.
 - Pause all's own record of what it stopped (`pausedByAll`) and the notification's Resume all, which starts only that. Both skip marked items the same way.
 - A mark whose torrent exists but stays out of a non-empty list for 120 polls in a row. The code drops that mark; the model only drops marks of items that are gone.
 - Speeds, slots beyond one, and the subtitle and lyrics work an add starts.

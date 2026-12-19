@@ -186,7 +186,7 @@ impl Downloads {
         self.save();
         if block.is_some() {
             // Paused by governance: the probe runs when the transfer starts (`transfer` probes an unnamed record).
-            return Ok(AddedDownload { id });
+            return Ok(AddedDownload { id, refresh_link: false });
         }
         // Persist and Probe are the effects of the `Add` row.
         // The handle is stored while the list is locked, so a fast probe that starts the transfer can't have its
@@ -195,7 +195,7 @@ impl Downloads {
             let mut inner = self.inner.lock();
             self.start_task(inner.live.entry(id.clone()).or_default(), &id, true);
         }
-        Ok(AddedDownload { id })
+        Ok(AddedDownload { id, refresh_link: false })
     }
 
     pub fn pause(self: &Arc<Self>, id: &str) -> Result<(), EngineError> {

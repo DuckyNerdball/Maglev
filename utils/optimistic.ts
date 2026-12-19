@@ -92,6 +92,17 @@ export function failGroup(map: PendingMap, group: number): PendingMap {
   return next ?? map;
 }
 
+/** Drops the `kind` entries of `ids`: rows a tap no longer acts on (removed, or skipped by the engine). */
+export function dropIds(map: PendingMap, ids: readonly string[], kind: PendingKind): PendingMap {
+  let next: Record<string, PendingEntry> | null = null;
+  for (const id of ids) {
+    if (map[id]?.kind !== kind) continue;
+    next ??= { ...map };
+    delete next[id];
+  }
+  return next ?? map;
+}
+
 /** True when the engine row already shows what the tap asked for. `row` undefined = not in the engine list. */
 export function isSettled(
   row: Pick<OptimisticRow, 'state' | 'pausedBy'> | undefined,

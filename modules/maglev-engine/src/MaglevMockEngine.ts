@@ -1306,14 +1306,18 @@ export class MaglevMockEngine implements MaglevEngineApi {
     const pausesBefore = this.pauseAlls;
     let started = 0;
     let failed = 0;
+    const skipped: string[] = [];
     for (const row of rows) {
-      if (this.pauseAlls !== pausesBefore) return { ok: true, started, held: 0, heldForOthers: 0, failed, stopped: true };
-      if (this.leaving.has(`${row.kind === 'torrent' ? 't' : 'd'}:${row.id}`)) continue;
+      if (this.pauseAlls !== pausesBefore) return { ok: true, started, held: 0, heldForOthers: 0, failed, stopped: true, skipped };
+      if (this.leaving.has(`${row.kind === 'torrent' ? 't' : 'd'}:${row.id}`)) {
+        skipped.push(row.id);
+        continue;
+      }
       const res = row.kind === 'torrent' ? await this.resume(row.id) : await this.resumeDownload(row.id);
       if (res.ok) started++;
       else failed++;
     }
-    return { ok: true, started, held: 0, heldForOthers: 0, failed, stopped: false };
+    return { ok: true, started, held: 0, heldForOthers: 0, failed, stopped: false, skipped };
   }
   public async takeOverFiles(id: string, _treeUri: string | null): Promise<EngineResult<TakeOverStart>> {
     // The mock has no other app's files: there is nothing to take over.

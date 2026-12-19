@@ -35,6 +35,7 @@ import {
   beginPending,
   confirmGroup,
   failGroup as dropGroup,
+  dropIds,
   nextExpiry,
   settlePending,
   type PendingKind,
@@ -1083,6 +1084,9 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (held > 0 || failed > 0 || stopped) updatePending((m) => dropGroup(m, group));
         else endTap(group, true);
       }
+      // Removed while the rows before it started: the engine passed it over, and Undo must bring it back as it was.
+      const skipped = res.ok ? (res.skipped ?? []) : [];
+      if (skipped.length > 0) updatePending((m) => dropIds(m, skipped, 'resume'));
       // Pause all was tapped meanwhile: the rows left stay Not started, and the pause needs no notice from here.
       if (stopped) return;
       if (held === 0 && failed === 0) return;
@@ -1224,6 +1228,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const names = [...ids.map(nameOf), ...downloadIds.map((id) => downloadsRef.current.find((d) => d.id === id)?.name ?? 'download')];
       if (ids.length > 0) setRemoving((prev) => [...prev, ...ids]);
       if (downloadIds.length > 0) setRemovingDl((prev) => [...prev, ...downloadIds]);
+      // A row a running Start all still shows as starting is skipped now (below), so Undo brings it back as it is.
+      if (ids.length > 0) updatePending((m) => dropIds(m, ids, 'resume'));
       // The engine side needs it too: a Start all already walking its rows must skip these.
       void maglevEngine.setLeaving(leavingKeys(ids, downloadIds), true);
       const timer = setTimeout(flushRemoval, undoMs.current);
@@ -1238,7 +1244,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         null
       );
     },
-    [flushRemoval, nameOf, showNotice, undoRemove]
+    [flushRemoval, nameOf, showNotice, undoRemove, updatePending]
   );
   const removeTorrents = useCallback((ids: string[]) => removeTransfers(ids, []), [removeTransfers]);
 
