@@ -9,14 +9,15 @@ const CHECKS = ['NewApi', 'InlinedApi'];
 // node_modules are not ours to fix, so they are left alone.
 const PROJECTS = [':app', ':maglev-engine'];
 
+// withPlugin runs at once when the Android plugin is already applied (React Native's root build evaluates the
+// projects before this block, so afterEvaluate would be refused) and later when it is not.
 const lintBlock = () => `
 // ${MARKER}
 subprojects { sub ->
     if (${PROJECTS.map((p) => `sub.path == "${p}"`).join(' || ')}) {
-        sub.afterEvaluate {
-            def android = sub.extensions.findByName("android")
-            if (android != null) {
-                android.lint {
+        ["com.android.application", "com.android.library"].each { id ->
+            sub.pluginManager.withPlugin(id) {
+                sub.extensions.getByName("android").lint {
                     checkOnly ${CHECKS.map((c) => `"${c}"`).join(', ')}
                     fatal ${CHECKS.map((c) => `"${c}"`).join(', ')}
                     abortOnError true
