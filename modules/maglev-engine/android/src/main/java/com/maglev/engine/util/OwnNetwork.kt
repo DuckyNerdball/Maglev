@@ -46,7 +46,7 @@ object OwnNetwork {
      * separately, and on a backslash, an escape or look-alike digits they can settle on different hosts: the one judged
      * would not be the one reached. Look-alikes are folded to ASCII here, and what is still unclear is refused.
      */
-    private fun hostOf(url: URL): String {
+    fun hostOf(url: URL): String {
         val host = url.host.orEmpty()
         if (url.authority.orEmpty().any { it == '\\' || it <= ' ' }) throw MalformedURLException("unclear host")
         if (host.startsWith("[")) return host

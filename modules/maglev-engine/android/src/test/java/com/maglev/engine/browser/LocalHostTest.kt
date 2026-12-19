@@ -1,5 +1,6 @@
 package com.maglev.engine.browser
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,5 +53,18 @@ class LocalHostTest {
         assertTrue(lan("localhost."))
         assertFalse(lan(""))
         assertFalse(lan(null))
+    }
+
+    // The stream re-read judges its page with the same rule as feeds and torrent links, before any connection: an own-network
+    // address in any written form, or one two URL parsers could read as different hosts, is refused without a request.
+    @Test fun streamRefreshNeverReadsTheOwnNetwork() {
+        val pages = listOf(
+            "http://127.0.0.1/player", "http://localhost:8080/player", "http://[::1]/player", "http://2130706433/player",
+            "http://nas.local/player", "http://192.168.1.1/player", "http://example.com\\@127.0.0.1/player",
+        )
+        for (page in pages) {
+            val r = StreamLinkRefresh.resolve(page, "https://cdn.example.com/a/master.m3u8", "UA", "c=1", null, 1_000)
+            assertEquals(page, "INVALID_SOURCE", r["code"])
+        }
     }
 }

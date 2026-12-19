@@ -1,6 +1,7 @@
 package com.maglev.engine.browser
 
 import com.maglev.engine.util.Json
+import com.maglev.engine.util.OwnNetwork
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
@@ -115,8 +116,15 @@ object StreamLinkRefresh {
         for (hop in 0..MAX_REDIRECTS) {
             val u = URL(url)
             require(u.protocol == "http" || u.protocol == "https")
-            // A page address that points at the local network is never read.
-            require(!LocalHost.isLanHost(u.host))
+            // A page on the local network or on this phone is never read, whether its address says so or a public-looking
+            // name answers with such an address. Asked again on every hop, so a redirect cannot lead there either. An
+            // address two URL parsers could read as different hosts is refused: the host judged must be the one reached.
+            val host = try {
+                OwnNetwork.hostOf(u)
+            } catch (e: java.net.MalformedURLException) {
+                throw IllegalArgumentException("unclear host", e)
+            }
+            require(!OwnNetwork.isOwn(host, resolve = true))
             val conn = u.openConnection() as HttpURLConnection
             try {
                 conn.connectTimeout = CONNECT_MS
