@@ -280,7 +280,7 @@ Notices are raised through the engine context (`showNotice`) and drawn by the on
 
 **A notice with one short action is one row: message, then the action on the right. Stack only when the text needs two lines.** `Banner` does this for you: with a title, one action and no body it lays them out in one row, and moves the button under the title only when the title would need more than two lines beside it. Do: "Tab closed." with Undo on the same line. Don't: a short message with its button on a row of its own. The same goes for a sheet or dialog that ends in two short actions such as Remove and Cancel: put them side by side with `ButtonPair`, not in a full-width stack.
 
-A sheet scrolls when its content is taller than the screen allows, and shows its scrollbar on Android. A sheet that puts its own `ScrollView` or `FlatList` inside passes `scroll={false}`, so one vertical scroller is never nested in another. Sheets close by dragging down, the backdrop, back, or their own buttons. Give a sheet a `title`, and pass `returnFocusRef` so a screen reader returns to the control that opened it. Keep one primary button in it.
+A sheet scrolls when its content is taller than the screen allows, and shows its scrollbar on Android. A sheet that puts its own `ScrollView` or `FlatList` inside passes `scroll={false}`, so one vertical scroller is never nested in another. Sheets close by dragging down, the backdrop, back, or their own buttons. Give a sheet a `title`. A sheet gives screen-reader focus back by itself to the shared control (`Button`, `IconButton`, `ListRow`, `Chip`) that was pressed just before it opened; pass `returnFocusRef` only when focus should go somewhere else, or the opener is not one of those. Keep one primary button in it.
 
 ### Save to
 

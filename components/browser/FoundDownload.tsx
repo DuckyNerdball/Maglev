@@ -338,20 +338,30 @@ export function FoundDownloadSheet({
         <NoSpaceBanner admission={space} leave={(go) => { dismiss(); afterSheetCloses(go); }} stay={relink != null} />
         {message ? <Banner tone="danger" title={message} /> : null}
         <View style={styles.actions}>
-          <Button label="Cancel" variant="ghost" onPress={dismiss} disabled={adding || relinking} />
-          {phase === 'error' ? (
-            <Button label="Try again" onPress={() => setTries((n) => n + 1)} />
-          ) : (
-            <>
-              {/* Not for a file that replaces a waiting download's link (that sheet is the one above). It downloads nothing, so a full phone still allows it. */}
-              <Button label={queueCopy.addToQueue} variant="secondary" loading={adding && queuedAdd} disabled={(phase !== 'ready' && !(adding && queuedAdd)) || save.blocked || relinking} onPress={() => void start(true)} />
+          <ButtonPair>
+            {phase === 'error' ? (
+              <Button label="Try again" fullWidth onPress={() => setTries((n) => n + 1)} />
+            ) : (
               <Button
                 label="Start"
+                fullWidth
                 loading={adding && !queuedAdd}
                 disabled={(phase !== 'ready' && !(adding && !queuedAdd)) || doesntFit || save.blocked || relinking}
                 onPress={() => void start()}
               />
-            </>
+            )}
+            <Button label="Cancel" variant="ghost" fullWidth onPress={dismiss} disabled={adding || relinking} />
+          </ButtonPair>
+          {/* Its own row: three buttons side by side would not fit at large text sizes. Not for a file that replaces a waiting download's link (that sheet is the one above). It downloads nothing, so a full phone still allows it. */}
+          {phase === 'error' ? null : (
+            <Button
+              label={queueCopy.addToQueue}
+              variant="secondary"
+              fullWidth
+              loading={adding && queuedAdd}
+              disabled={(phase !== 'ready' && !(adding && queuedAdd)) || save.blocked || relinking}
+              onPress={() => void start(true)}
+            />
           )}
         </View>
       </View>
@@ -363,5 +373,5 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     body: { gap: spacing.sm },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.md },
+    actions: { marginTop: spacing.md, gap: spacing.sm },
   });

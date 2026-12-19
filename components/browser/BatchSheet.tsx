@@ -10,7 +10,7 @@ import { banners, foundTray, mobileDataLine, queueCopy, sortByTypeCopy } from '.
 import { useDownloadAdmission } from '../../utils/useDownloadAdmission';
 import { NoSpaceBanner } from '../add/NoSpaceBanner';
 import { friendlySavePath, rootFolderLeaf } from '../../utils/sortDestination';
-import { Banner, Button } from '../ui';
+import { Banner, Button, ButtonPair } from '../ui';
 import { FloatingSheet, NoteRow, afterSheetCloses } from './FloatingSheet';
 import { batchTotals } from './foundBatch';
 import { isInstaller } from './foundFilter';
@@ -63,10 +63,12 @@ export function BatchSheet({ items, onClose, onStart }: { items: FoundItem[] | n
         {installers ? <Banner tone="warning" title={banners.browser.installer.title} body={banners.browser.installer.body} /> : null}
         <NoSpaceBanner admission={space} leave={(go) => { onClose(); afterSheetCloses(go); }} />
         <View style={styles.actions}>
-          <Button label="Cancel" variant="ghost" onPress={onClose} />
-          {/* It downloads nothing, so a full phone still allows it. */}
-          <Button label={queueCopy.addToQueue} variant="secondary" disabled={list.length === 0} onPress={() => start(true)} />
-          <Button label="Start" disabled={doesntFit || list.length === 0} onPress={() => start(false)} />
+          <ButtonPair>
+            <Button label="Start" fullWidth disabled={doesntFit || list.length === 0} onPress={() => start(false)} />
+            <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
+          </ButtonPair>
+          {/* Its own row: three buttons side by side would not fit at large text sizes. It downloads nothing, so a full phone still allows it. */}
+          <Button label={queueCopy.addToQueue} variant="secondary" fullWidth disabled={list.length === 0} onPress={() => start(true)} />
         </View>
       </View>
     </FloatingSheet>
@@ -77,5 +79,5 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     body: { gap: spacing.sm },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.md },
+    actions: { marginTop: spacing.md, gap: spacing.sm },
   });

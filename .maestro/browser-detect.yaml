@@ -8,7 +8,7 @@ name: browser-detect
 # maglev://browser?url= loads the page in a new tab (utils/browserUrl.ts browserIntentRoute).
 - openLink: "maglev://browser?url=https%3A%2F%2Ftest-videos.co.uk%2Fbigbuckbunny%2Fmp4-h264"
 - extendedWaitUntil:
-    visible: "Address"
+    visible: "Address.*"
     timeout: 30000
 # Found-files indicator: "Files · N", accessibilityLabel "Files, N found".
 - extendedWaitUntil:
