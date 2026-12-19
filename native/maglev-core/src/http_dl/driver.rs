@@ -105,6 +105,8 @@ mod transfer;
 mod files;
 /// Files already in the folder: the first look, and the user's answer.
 mod existing_run;
+mod conn_test;
+pub use conn_test::ConnTest;
 use existing_run::Inspect;
 
 pub use self::options::{AudioConvert, DownloadOptions, ExpectedHash, HeaderOptions, HostCookie};

@@ -68,6 +68,9 @@ dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.23"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
     implementation "androidx.core:core-ktx:1.17.0"
+    // The connection test of pull request builds (debug/ConnectionTest.kt). React Native already ships this OkHttp
+    // (react-native/gradle/libs.versions.toml), so the same version adds nothing to the app.
+    implementation "com.squareup.okhttp3:okhttp:4.9.2"
     implementation "androidx.documentfile:documentfile:1.0.1"
     // Browser view: pull to reload. https://developer.android.com/jetpack/androidx/releases/swiperefreshlayout
     implementation "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0"

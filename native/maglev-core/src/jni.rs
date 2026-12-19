@@ -795,6 +795,25 @@ pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeProbeStream(
     reply(&mut env, &out)
 }
 
+/// The connection test of pull request builds (`debug/ConnectionTest.kt`). The answer holds the request's header
+/// values for Kotlin to send the same request; Kotlin never passes them on.
+#[no_mangle]
+pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeTestConnection(
+    mut env: JNIEnv,
+    _class: JClass,
+    url: JString,
+    options_json: JString,
+    timeout_ms: jlong,
+) -> jstring {
+    let out = match (read_str(&mut env, &url), read_str(&mut env, &options_json)) {
+        (Some(u), Some(o)) => guarded(|| {
+            with_engine(|e| result_envelope(e.test_connection(&u, &o, timeout_ms as i64)))
+        }),
+        _ => bad_argument(),
+    };
+    reply(&mut env, &out)
+}
+
 /// `error_message` is an empty string when there is none.
 #[no_mangle]
 pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeFinishMux(
