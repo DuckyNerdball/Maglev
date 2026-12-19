@@ -69,7 +69,64 @@ export function breakable(name: string): string {
  * A Modal is its own native window on Android, outside the app's root gesture view, so the sheet
  * brings its own GestureHandlerRootView.
  */
-export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere, stableHeight, hideTitle, children, testID, returnFocusRef, scroll = true, onOpened }: SheetProps) {
+export function Sheet(props: SheetProps) {
+  const { visible, returnFocusRef } = props;
+  // The Modal stays mounted while the sheet slides out.
+  const [mounted, setMounted] = useState(visible);
+  if (visible && !mounted) setMounted(true);
+  // Every close ends this copy of the content. Opened again before that has rendered, the sheet would otherwise keep
+  // the old copy, parked off screen, and wait for a first layout that never comes.
+  const [epoch, setEpoch] = useState(0);
+
+  const returnRef = useRef(returnFocusRef);
+  returnRef.current = returnFocusRef;
+  const returnFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (visible && returnFocusTimer.current) {
+      clearTimeout(returnFocusTimer.current);
+      returnFocusTimer.current = null;
+    }
+  }, [visible]);
+
+  useEffect(() => () => {
+    if (returnFocusTimer.current) clearTimeout(returnFocusTimer.current);
+  }, []);
+
+  const handleUnmounted = useCallback(() => {
+    setMounted(false);
+    setEpoch((n) => n + 1);
+    // Hand TalkBack focus back to the opener once the sheet is gone.
+    if (returnFocusTimer.current) clearTimeout(returnFocusTimer.current);
+    const node = returnRef.current?.current;
+    if (node) {
+      returnFocusTimer.current = setTimeout(() => {
+        returnFocusTimer.current = null;
+        const tag = findNodeHandle(node as never);
+        if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
+      }, 100);
+    }
+  }, []);
+
+  if (!mounted) return null;
+
+  return <SheetContent key={epoch} {...props} onUnmounted={handleUnmounted} />;
+}
+
+function SheetContent({
+  visible,
+  onClose,
+  title,
+  subtitle,
+  subtitleBreakAnywhere,
+  stableHeight,
+  hideTitle,
+  children,
+  testID,
+  scroll = true,
+  onOpened,
+  onUnmounted,
+}: SheetProps & { onUnmounted: () => void }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
@@ -77,7 +134,7 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
   const m = useMotion();
   // Android with edge-to-edge does not resize the window for the keyboard, and KeyboardAvoidingView is unreliable
   // in a Modal: pad by how much the keyboard actually covers the sheet's window. iOS keeps KeyboardAvoidingView.
-  const { ref: kbRef, inset } = useKeyboardInset();
+  const { ref: kbRef, inset } = useKeyboardInset(Platform.OS === 'android');
   const kb = Platform.OS === 'android' ? inset : 0;
   // The keyboard event arrives once the keyboard is already up, so ease the padding in instead of jumping.
   const kbPad = useSharedValue(0);
@@ -88,8 +145,6 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
   const kbPadStyle = useAnimatedStyle(() => ({ paddingBottom: kbPad.value }));
   useOverlayTracking(visible, 'sheet', testID);
 
-  // The Modal stays mounted while the sheet slides out.
-  const [mounted, setMounted] = useState(visible);
   // Points below the resting place. Starts off screen; the first layout slides it in.
   const offset = useSharedValue(height);
   const sheetH = useSharedValue(0);
@@ -122,8 +177,6 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
     windowShown.current = true;
     sendOpened();
   }, [sendOpened]);
-  const returnRef = useRef(returnFocusRef);
-  returnRef.current = returnFocusRef;
 
   const focusNode = useCallback((node: unknown, delay: number) => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -160,23 +213,21 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
     windowShown.current = false;
     slideDone.current = false;
     openedSent.current = false;
-    setMounted(false);
-    // Hand TalkBack focus back to the opener once the sheet is gone.
-    if (returnRef.current?.current) focusNode(returnRef.current.current, 100);
-  }, [focusNode]);
+    onUnmounted();
+  }, [onUnmounted]);
 
   useEffect(() => {
     if (visible) {
-      if (!mounted) {
-        pendingOpen.current = true;
-        setMounted(true);
-      } else if (!pendingOpen.current) {
+      if (!pendingOpen.current) {
         // Opened again while sliding out.
         open();
       }
       return;
     }
-    if (!mounted) return;
+    if (focusTimer.current) {
+      clearTimeout(focusTimer.current);
+      focusTimer.current = null;
+    }
     if (snapBackTimer.current) {
       clearTimeout(snapBackTimer.current);
       snapBackTimer.current = null;
@@ -253,8 +304,6 @@ export function Sheet({ visible, onClose, title, subtitle, subtitleBreakAnywhere
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: sheetH.value > 0 ? backdropOpacity(offset.value, sheetH.value) : 0,
   }));
-
-  if (!mounted) return null;
 
   const maxSheetH = Math.min(height * 0.85, height - kb - insets.top - spacing.lg);
   const contentStyle = hideTitle ? [styles.content, styles.contentNoTitle] : styles.content;

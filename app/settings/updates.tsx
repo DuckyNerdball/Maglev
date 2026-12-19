@@ -534,7 +534,7 @@ const makeStyles = (c: ThemeColors) =>
     label: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     versionEnd: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     versionText: { ...type.body, fontSize: type.size.base, color: c.textMuted },
-    badge: { backgroundColor: c.accent, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 2 },
+    badge: { backgroundColor: c.accent, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
     badgeText: { ...type.bodyStrong, fontSize: type.size.sm, color: c.onAccent },
     cardBody: { gap: spacing.md },
     notes: { maxHeight: 200 },

@@ -444,7 +444,7 @@ impl MaglevEngine {
                         crate::timing::mobile_share(seen.entry(id.clone()).or_default(), now_mobile, got)
                     };
                     m.timing.add_down(got - boosted, metered);
-                    m.timing.add_down(boosted, true);
+                    m.timing.add_boost_down(boosted);
                     m.timing.add_up(uploaded.saturating_sub(prev_uploaded), metered);
                     if downloading
                         && !h.with_metadata(|md| md.info.info().private).unwrap_or(true)

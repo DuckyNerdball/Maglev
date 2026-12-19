@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
@@ -162,12 +162,34 @@ export function PageSlot({ slot, offset, pageWidth, pointerEvents, children }: P
  * ignores touches but stays mounted, so switching back is instant. A neighbour of the active tab is shown beside it
  * during a swipe, still paused (native `active` false) and without touches.
  */
-export function TabWebView({ id, url, urlSource, referrer, active, slot, offset, pageWidth, adBlock, allowAdsHosts, desktopMode, textZoom, privateMode, popupPolicy, popupAllowHosts, popupBlockHosts, redirectBlockHosts, redirectAllowPairs, pullToRefresh, blockThirdPartyCookies = true, httpsFirst = true, globalPrivacyControl = true, refreshColor, refreshBackground, appDark, darkPages, handlers: h, register }: TabWebViewProps) {
+export const TabWebView = React.memo(function TabWebView({ id, url, urlSource, referrer, active, slot, offset, pageWidth, adBlock, allowAdsHosts, desktopMode, textZoom, privateMode, popupPolicy, popupAllowHosts, popupBlockHosts, redirectBlockHosts, redirectAllowPairs, pullToRefresh, blockThirdPartyCookies = true, httpsFirst = true, globalPrivacyControl = true, refreshColor, refreshBackground, appDark, darkPages, handlers: h, register }: TabWebViewProps) {
   const ref = useRef<MaglevBrowserRef>(null);
   useEffect(() => {
     register(id, ref);
     return () => register(id, null);
   }, [id, register]);
+  const boundHandlers = useMemo(
+    () => ({
+      onPage: (e: BrowserPageEvent) => h.onPage(id, e),
+      onFound: (e: BrowserFoundEvent) => h.onFound(id, e),
+      onBlockedCount: (e: BrowserBlockedCountEvent) => h.onBlockedCount(id, e),
+      onDownloadRequest: (e: BrowserDownloadRequestEvent) => h.onDownloadRequest(id, e),
+      onMagnet: (e: BrowserMagnetEvent) => h.onMagnet(id, e),
+      onRefused: (e: BrowserRefusedEvent) => h.onRefused(id, e),
+      onCrashed: () => h.onCrashed(id),
+      onPageNote: (e: BrowserNoteEvent) => h.onPageNote(id, e),
+      onNewWindow: (e: BrowserNewWindowEvent) => h.onNewWindow(id, e),
+      onPopupRequest: (e: BrowserPopupRequestEvent) => h.onPopupRequest(id, e),
+      onPopupBlocked: (e: BrowserPopupBlockedEvent) => h.onPopupBlocked(id, e),
+      onLongPress: (e: BrowserLongPressEvent) => h.onLongPress(id, e),
+      onFindResult: (e: BrowserFindResultEvent) => h.onFindResult(id, e),
+      onMediaHit: (e: BrowserMediaHitEvent) => h.onMediaHit(id, e),
+      onBlockedPage: (e: BrowserBlockedPageEvent) => h.onBlockedPage(id, e),
+      onLoadError: (e: BrowserLoadErrorEvent) => h.onLoadError(id, e),
+      onReloadState: (e: BrowserReloadStateEvent) => h.onReloadState(id, e),
+    }),
+    [id, h],
+  );
   return (
     <PageSlot slot={slot} offset={offset} pageWidth={pageWidth} pointerEvents={active ? 'auto' : 'none'}>
     <MaglevBrowser
@@ -197,27 +219,11 @@ export function TabWebView({ id, url, urlSource, referrer, active, slot, offset,
       darkPages={darkPages}
       mediaHitScript={MEDIA_HIT_SCRIPT}
       style={styles.fill}
-      onPage={(e) => h.onPage(id, e)}
-      onFound={(e) => h.onFound(id, e)}
-      onBlockedCount={(e) => h.onBlockedCount(id, e)}
-      onDownloadRequest={(e) => h.onDownloadRequest(id, e)}
-      onMagnet={(e) => h.onMagnet(id, e)}
-      onRefused={(e) => h.onRefused(id, e)}
-      onCrashed={() => h.onCrashed(id)}
-      onPageNote={(e) => h.onPageNote(id, e)}
-      onNewWindow={(e) => h.onNewWindow(id, e)}
-      onPopupRequest={(e) => h.onPopupRequest(id, e)}
-      onPopupBlocked={(e) => h.onPopupBlocked(id, e)}
-      onLongPress={(e) => h.onLongPress(id, e)}
-      onFindResult={(e) => h.onFindResult(id, e)}
-      onMediaHit={(e) => h.onMediaHit(id, e)}
-      onBlockedPage={(e) => h.onBlockedPage(id, e)}
-      onLoadError={(e) => h.onLoadError(id, e)}
-      onReloadState={(e) => h.onReloadState(id, e)}
+      {...boundHandlers}
     />
     </PageSlot>
   );
-}
+});
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

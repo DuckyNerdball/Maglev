@@ -120,6 +120,8 @@ pub struct Snapshot {
     pub bytes_wifi: u64,
     /// The same on a metered link.
     pub bytes_mobile: u64,
+    /// Downloaded payload bytes fetched over mobile data by Boost (a subset of `bytes_mobile`).
+    pub boost_mobile_bytes: u64,
     /// Type folder segment chosen for this torrent, or None when unsorted.
     pub sorted_into: Option<String>,
     /// True when Maglev fell back to the root download folder because the type folder wasn't writable.
