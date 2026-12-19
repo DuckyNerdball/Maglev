@@ -7,7 +7,7 @@ import { useEngineActions, useEngineState } from '../context/EngineContext';
 import { useSettings } from '../context/SettingsContext';
 import { ThemeColors, radius, spacing, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
-import { audioCopy, empty, mobileDataLine, notices, photoCopy, videoReadErrorTitle } from '../constants/copy';
+import { audioCopy, empty, mobileDataLine, notices, photoCopy, queueCopy, videoReadErrorTitle } from '../constants/copy';
 import { hostOf } from '../utils/browserUrl';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Banner, Button, EmptyBlock, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
@@ -30,6 +30,7 @@ import { NextTimeQuestion, SignInErrorBlock, useNextTimeQuestion } from '../comp
 import { isSignInCode, openSignInTab, startFailureText, takeSignedInBack } from '../utils/signIn';
 import { signInCopy } from '../constants/copy';
 import { duplicateNotice } from '../utils/duplicateNotice';
+import { queuedNotice } from '../utils/queueNotice';
 import {
   OPTIONS_COPY as C, activeModeOf, allQueueQuality, answerIsFresh, containerName, modeChoices, modeOptions, msLeftOfReadLimit, msUntilStale, mp3RowLabel, optionKey, splitSubtitles,
   subtitleSummary, youllGet, type DownloadMode,
@@ -163,6 +164,8 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [addStopped, setAddStopped] = useState(false);
+  /** The last tap was Add to queue: that button shows the wait, and "Start the engine" tries the same add again. */
+  const [queuedAdd, setQueuedAdd] = useState(false);
   // A read again behind the open form: `checking` while it runs, `updated` when Download asked for it and it landed.
   const [refresh, setRefresh] = useState<'checking' | null>(null);
   // Your account: what the last read said, whether the Your account row shows, and the person's pick for this screen.
@@ -183,6 +186,8 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   // Download was tapped while the answer was being checked again: it starts by itself when the new answer is in, so a
   // tap is never lost and never runs on links the check is about to replace.
   const startAfterReadRef = useRef(false);
+  // Whether the tap that waited for a fresh read was Add to queue, so the download that follows it is queued too.
+  const queuedAfterReadRef = useRef(false);
   const [startAfterRead, setStartAfterRead] = useState(false);
   const [startTick, setStartTick] = useState(0);
   // Read when an answer lands: a re-read must not undo what you typed or ignore your subtitle languages, and the
@@ -552,17 +557,20 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   };
 
   /** `YouDownloadFromOptions`: only from an answer less than 10 minutes old; an older one is read again first. */
-  const download = async () => {
+  const download = async (queued = false) => {
     if (!info || (!picked && !itemMode) || addingRef.current || needsLanguage) return;
     if (itemMode && itemCount === 0) return;
+    setQueuedAdd(queued);
     if (refreshingRef.current) {
       // The answer is being checked again: wait for it, then start (see the effect below).
+      queuedAfterReadRef.current = queued;
       startAfterReadRef.current = true;
       setStartAfterRead(true);
       return;
     }
     if (!answerIsFresh(readAt, Date.now())) {
       // The links may have expired: read again behind the form, then the download starts by itself.
+      queuedAfterReadRef.current = queued;
       startAfterReadRef.current = true;
       setStartAfterRead(true);
       void startRead(true, null, true, true);
@@ -607,6 +615,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
           }),
           name: `${sanitizeFileName(baseName.trim()) || 'Video'}.${outExt}`,
           ...(folderPath ? { folder: folderPath } : {}),
+          ...(queued ? { paused: true, queued: true } : {}),
           // A video Maglev joins (or rewraps from a stream) carries its title, channel, date, description, chapters and
           // thumbnail inside the file, with the subtitles asked for below, when the Video sites setting says so.
           ...(activeMode === 'video' && (joined || picked.stream) && videoPrefs.embedInVideo ? { videoTags: videoTagsOf(info) } : {}),
@@ -647,7 +656,8 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         haptic('commit');
         // The subtitles are fetched in the background and saved next to the video when it finishes.
         if (activeMode === 'video' && subsOn && subLangs.length > 0) void maglevEngine.videoSitesSubtitles(url, subLangs, res.id, accountModeRef.current === 'off' ? 'off' : 'auto');
-        await settleMorph();
+        if (queued) showNotice(queuedNotice());
+        else await settleMorph();
         if (leftRef.current) return;
         router.dismissTo('/');
         return;
@@ -670,7 +680,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   // The check a tap waited for is in: start the download it asked for, on the new answer.
   useEffect(() => {
     if (startTick === 0 || !startAfterReadRef.current || refreshingRef.current || addingRef.current || !info || (!picked && !itemMode)) return;
-    void download();
+    void download(queuedAfterReadRef.current);
     // Runs once per finished check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startTick, info]);
@@ -785,7 +795,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         title={empty.engineStopped.title}
         body={addError}
         actionLabel={START_ENGINE_LABEL}
-        onAction={() => void restartEngine().then((ok) => { if (ok) void download(); })}
+        onAction={() => void restartEngine().then((ok) => { if (ok) void download(queuedAdd); })}
         actionBeside
       />
     ) : (
@@ -1095,7 +1105,12 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
 
       <View style={styles.footer}>
         <Text style={styles.footerSize} accessibilityLiveRegion="polite">{`${C.youllGet} ${summary}`}</Text>
-        <MorphButton label={C.download} morphed={adding || startAfterRead} disabled={blocked} onPress={() => void download()} />
+        <MorphButton label={C.download} morphed={(adding || startAfterRead) && !queuedAdd} disabled={blocked || ((adding || startAfterRead) && queuedAdd)} onPress={() => void download()} />
+        {/* A batch of photos or a whole post goes through the playlist queue, which has its own list. A full phone still
+            allows this: it downloads nothing. */}
+        {itemMode ? null : (
+          <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={(adding || startAfterRead) && queuedAdd} disabled={((adding || startAfterRead) && !queuedAdd) || nameProblem !== null || needsLanguage} onPress={() => void download(true)} />
+        )}
       </View>
       </View>
 

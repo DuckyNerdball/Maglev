@@ -30,7 +30,7 @@ import { takePrefetchedMetadata } from '../components/search/metadataCache';
 import { buildDownloadHeaders } from '../components/browser/downloadHeaders';
 import { pageUrlOption } from '../components/browser/pageUrlOption';
 import { cachedTorrentSource, removeCachedTorrent } from '../components/browser/torrentFile';
-import { torrentLinkCopy, addMenu, addTorrentFilterCopy, banners, folderViewCopy, linkBatchCopy, empty, mobileDataLine, notices, recognisedCopy, watchCopy } from '../constants/copy';
+import { queueCopy, torrentLinkCopy, addMenu, addTorrentFilterCopy, banners, folderViewCopy, linkBatchCopy, empty, mobileDataLine, notices, recognisedCopy, watchCopy } from '../constants/copy';
 import { recognisedLink } from '../utils/linkRecognised';
 import { providerMap } from '../components/search/meta';
 import { getSearchPrefs } from '../utils/prefs/search';
@@ -39,6 +39,7 @@ import { riskyNotice } from '../utils/watch/logic';
 import { pickFolderForThisDownload } from '../utils/downloadFolder';
 import { buildSavePreview, categoryIdForFolder, largestSelectedFileName } from '../utils/sortDestination';
 import { sortByTypeCopy } from '../constants/copy';
+import { queuedNotice } from '../utils/queueNotice';
 import { useSettings } from '../context/SettingsContext';
 import { fileKind } from '../utils/fileKind';
 import { MAX_TEXT_BYTES, extractLinks } from '../utils/linkBatch';
@@ -110,11 +111,13 @@ export default function AddTorrentScreen() {
   const [addError, setAddError] = useState<string | null>(null);
   /** The add failed because the engine is stopped: the banner offers "Start engine" and retries `lastAdd`. */
   const [addStopped, setAddStopped] = useState(false);
+  /** The last add was Add to queue, so that button shows the wait and not Start download. */
+  const [queuedAdd, setQueuedAdd] = useState(false);
   // The engine could not open the file another app handed over (FILE_UNREADABLE), so Retry would fail the same way.
   const [fileUnreadable, setFileUnreadable] = useState(false);
   const lastAdd = useRef<(() => void) | null>(null);
   /** The newest doAdd and startNow, so a retry sends the folder and files on screen, not the ones of the failed try. */
-  const latestAdd = useRef<{ doAdd: (onlyAll: boolean, paused?: boolean) => Promise<void>; startNow: () => Promise<void> }>({ doAdd: async () => {}, startNow: async () => {} });
+  const latestAdd = useRef<{ doAdd: (onlyAll: boolean, queued?: boolean) => Promise<void>; startNow: () => Promise<void> }>({ doAdd: async () => {}, startNow: async () => {} });
   const [previewFolder, setPreviewFolder] = useState<string | null>(null);
   /** Files marked "Download first". Skip is an unchecked file. */
   const [firsts, setFirsts] = useState<Set<number>>(new Set());
@@ -719,10 +722,12 @@ export default function AddTorrentScreen() {
     }
   };
 
-  const doAdd = async (onlyAll: boolean, paused = false) => {
-    lastAdd.current = () => void latestAdd.current.doAdd(onlyAll, paused);
+  // `queued` adds the torrent paused ("Add to queue"): nothing downloads until it is started from Transfers.
+  const doAdd = async (onlyAll: boolean, queued = false) => {
+    lastAdd.current = () => void latestAdd.current.doAdd(onlyAll, queued);
     setAddError(null);
     setAddStopped(false);
+    setQueuedAdd(queued);
     setPhase('adding');
     const onlyFiles = !onlyAll && meta && selected.size < meta.files.length ? [...selected].sort((a, b) => a - b) : null;
     const filePriorities =
@@ -741,7 +746,8 @@ export default function AddTorrentScreen() {
       res = await addTorrent(sourceRef.current, {
         onlyFiles,
         filePriorities,
-        paused,
+        paused: queued,
+        queued,
         outputFolder: folder?.uri ?? null /* null: the default folder; a picked folder is this download only */,
         sort: !folder && settings.storage.sortByType.enabled,
         ...(categoryId ? { category: categoryId } : {}),
@@ -753,14 +759,22 @@ export default function AddTorrentScreen() {
       return;
     }
     if (res.ok) {
-      if (meta && subs.show && videoFiles.length > 0) {
+      // A queued torrent asks for subtitles when it is started, not now.
+      if (meta && subs.show && videoFiles.length > 0 && !queued) {
         const ask = buildAsk({ infoHash: meta.infoHash, name: meta.name, sizeBytes: meta.totalBytes, videoCount: videoFiles.length });
         // Settings auto is on and this screen's switch is off: "not this one", so automatic mode leaves it alone.
         if (subs.on) askSubtitles([ask], { auto: true });
         else if (subs.settingsOn) markNotThisOne([ask]);
       }
-      await settleMorph();
+      if (!queued) await settleMorph();
       if (leftRef.current) return;
+      if (queued) {
+        setPhase('added');
+        haptic('commit');
+        showNotice(queuedNotice());
+        router.replace('/');
+        return;
+      }
       finishAdded(res.id);
       return;
     }
@@ -1089,7 +1103,7 @@ export default function AddTorrentScreen() {
         />
         <View style={[styles.bar, { paddingBottom: kbInset > 0 ? spacing.md : barPadding }]}>
           <MorphButton
-            morphed={adding}
+            morphed={adding && !(queuedAdd && phase === 'adding')}
             label={
               selected.size === 0
                 ? 'Select a file to start'
@@ -1097,17 +1111,19 @@ export default function AddTorrentScreen() {
                   ? sizesKnown
                     ? debridCopy.startDownload(formatBytes(selectedBytes))
                     : debridCopy.download
-                  : doesntFit
-                    ? 'Add paused'
-                    : `Start download · ${formatBytes(selectedBytes)}`
+                  : `Start download · ${formatBytes(selectedBytes)}`
             }
-            disabled={selected.size === 0}
+            disabled={selected.size === 0 || (doesntFit && !debridOn) || (queuedAdd && phase === 'adding')}
             onPress={() =>
               debridOn && debridView
                 ? void sendDebrid(sourceRef.current, debridView.service, false, onlyFilesFor(meta, selected))
-                : doAdd(false, doesntFit)
+                : doAdd(false)
             }
           />
+          {/* Not for a debrid send. It downloads nothing, so it stays allowed when the files do not fit. */}
+          {debridOn ? null : (
+            <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={queuedAdd && phase === 'adding'} disabled={(adding && !(queuedAdd && phase === 'adding')) || selected.size === 0} onPress={() => doAdd(false, true)} />
+          )}
         </View>
         </View>
         <PrioritySheet

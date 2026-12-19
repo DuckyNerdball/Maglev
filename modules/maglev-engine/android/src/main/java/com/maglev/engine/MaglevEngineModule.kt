@@ -448,7 +448,19 @@ class MaglevEngineModule : Module() {
             io(promise) { EngineHost.call { NativeCore.nativeRecheck(id, true) } }
         }
         AsyncFunction("pauseAll") { promise: Promise ->
+            // Counted on this thread: queued on the engine thread it would wait behind a Start all that is still going.
+            EngineHost.pauseAllRequested()
             engine(promise) { EngineHost.pauseAll() }
+        }
+        // Start all on the Not started group, one call so a Pause all from anywhere stops it between two rows.
+        AsyncFunction("startQueued") { rows: List<Map<String, Any?>>, promise: Promise ->
+            val pausesBefore = EngineHost.pauseAllsSoFar()
+            engine(promise) { EngineHost.startQueued(rows, pausesBefore) }
+        }
+        // Not queued behind a running Start all: a removal made while it walks its rows must reach its next row.
+        AsyncFunction("setLeaving") { keys: List<String>, on: Boolean, promise: Promise ->
+            EngineHost.setLeaving(keys, on)
+            promise.resolve(null)
         }
         AsyncFunction("resumeAll") { promise: Promise ->
             engine(promise) { EngineHost.resumeAll() }

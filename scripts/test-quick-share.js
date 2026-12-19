@@ -346,9 +346,9 @@ async function main() {
     /!hasVideo\(\) && !hasAudio\(\) && hasPhoto\(\) -> setKind\(Kind\.PHOTO\)\s*isMixed\(\) -> setKind\(Kind\.ALL\)/.test(flow));
   check('video card: Photo and All are never "Ask each time"', /private val asks get\(\) = quality == "ask" && !audio && !photo && !all/.test(flow));
   check('video card: audio rows are not chips beside the switch', /filter \{ !hasSwitch\(\) \|\| !it\.value\.audioOnly \}/.test(flow));
-  check('video card: Download anyway passes anyway to the job, which saves it and skips its space check',
+  check('video card: Download anyway passes anyway to the job, which saves it and skips its space check, as a queued job does',
     /CardAction\.DOWNLOAD_ANYWAY -> v\.download\(anyway = true\)/.test(act)
-      && /if \(anyway\) j\.put\("anyway", true\)/.test(jobs) && /if \(!j\.optBoolean\("anyway"\)\) \(audio\?\.needBytes \?: option\?\.estBytes\)/.test(jobs));
+      && /if \(anyway\) j\.put\("anyway", true\)/.test(jobs) && /if \(!j\.optBoolean\("anyway"\) && !j\.optBoolean\("queued"\)\) \(audio\?\.needBytes \?: option\?\.estBytes\)/.test(jobs));
   check('video card: a JioSaavn album or list is a playlist on the card and in its job (Choose videos, not the first song)',
     /isPlaylistLink get\(\) = VideoHosts\.isPlaylist\(app, url\)/.test(flow) && /if \(VideoHosts\.isPlaylist\(c, url\)\) \{ playlist\(c, id\)/.test(jobs));
   const qtext = read(ENGINE_KT + 'share/QuickShareText.kt');

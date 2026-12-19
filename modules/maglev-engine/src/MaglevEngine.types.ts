@@ -82,6 +82,8 @@ export interface TorrentTelemetry {
   sequential?: boolean;
   seedDurationSeconds?: number;
   pausedBy?: PausedBy | null;
+  /** Added with Add to queue and never started. Set by Kotlin; absent means false. */
+  notStarted?: boolean;
   /** "Resume anyway" is active, so the Wi-Fi, battery, charging, schedule and seeding rules do not pause it. */
   allowedAnyway?: boolean;
   error?: { code: string; message: string } | null;
@@ -396,6 +398,27 @@ export type ResumeResult = EngineResult<{ held?: boolean; forOthers?: boolean }>
  */
 export type ResumeAllResult = EngineResult<{ count?: number; held?: number; heldForOthers?: number }>;
 
+/** One row Start all starts. */
+export interface StartQueuedRow {
+  kind: 'torrent' | 'download';
+  id: string;
+}
+
+/**
+ * Start all on the Not started group: `started` began, `held` were kept paused as Storage full for room (`heldForOthers`
+ * of those only because of the transfers already writing), `failed` could not be started. `stopped` is true when a Pause
+ * all, from anywhere, came in and the rows left were not started.
+ */
+export type StartQueuedResult = EngineResult<{
+  started: number;
+  held: number;
+  heldForOthers: number;
+  failed: number;
+  stopped: boolean;
+  /** Ids of rows passed over because they were removed (`setLeaving`) after the tap. */
+  skipped?: string[];
+}>;
+
 export type EngineResult<T = object> =
   | ({ ok: true } & T)
   | {
@@ -495,6 +518,8 @@ export interface Snapshot {
   name: string;
   state: TorrentState;
   pausedBy: PausedBy | null;
+  /** Added with Add to queue and never started. Kotlin sets it on list rows only; absent means false. */
+  notStarted?: boolean;
   /** True once every included piece is present. Completion edges key off this, not the state string. */
   finished: boolean;
   progressBytes: number;
@@ -692,6 +717,8 @@ export interface Detail {
 export interface AddTorrentOptions {
   onlyFiles?: number[] | null;
   paused?: boolean;
+  /** Add to queue: adds it paused and marks it `notStarted` until it is started. Kotlin reads it, Rust never sees it. */
+  queued?: boolean;
   outputFolder?: string | null;
   sequential?: boolean;
   /** When present, overrides `onlyFiles`. Covers every file. */
@@ -868,6 +895,8 @@ export interface DownloadSnapshot {
   state: DownloadState;
   /** Why a `paused` download is stopped: `user`, `storage_full`, or a governance tag. */
   pausedBy: string | null;
+  /** Added with Add to queue and never started. Kotlin sets it; absent means false. */
+  notStarted?: boolean;
   /** "Resume anyway" is active for this download. Absent means false. */
   allowedAnyway?: boolean;
   /** The page a browser download was found on, or null. Saved without the query keys that look like a secret. */
@@ -1132,6 +1161,8 @@ export interface DownloadOptions {
   name?: string | null;
   folder?: string | null;
   paused?: boolean;
+  /** Add to queue: adds it paused and marks it `notStarted` until it is started. Kotlin reads it, Rust never sees it. */
+  queued?: boolean;
   /** 1 to 32 connections. Left out, the engine uses the Parts setting Kotlin was last given (8 before the first push). */
   segments?: number;
   headers?: {
@@ -1390,6 +1421,16 @@ export interface MaglevEngineApi {
   recheck(id: string): Promise<EngineResult>;
   pauseAll(): Promise<EngineResult>;
   resumeAll(): Promise<ResumeAllResult>;
+  /**
+   * Start all on the rows under Not started: one call, so the engine side looks for a Pause all before each row and
+   * stops there, wherever that Pause all came from (the app, the notification or the tile).
+   */
+  startQueued(rows: readonly StartQueuedRow[]): Promise<StartQueuedResult>;
+  /**
+   * Keys ("t:<id>" or "d:<id>") of rows that are removed but hidden until Undo ends. A running Start all skips them,
+   * which the rows it already handed over cannot do on their own.
+   */
+  setLeaving(keys: readonly string[], on: boolean): Promise<void>;
   delete(id: string, deleteFiles: boolean): Promise<EngineResult>;
   setIncludedFiles(id: string, indices: number[]): Promise<EngineResult>;
   /** Covers every file. Unknown index or all `skip` returns INVALID_SOURCE. */

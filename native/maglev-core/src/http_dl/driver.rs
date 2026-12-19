@@ -1548,6 +1548,10 @@ pub struct ProbeResult {
 #[derive(Debug, Clone, Serialize)]
 pub struct AddedDownload {
     pub id: String,
+    /// Nothing was added: `id` waits for a new link and this is it. The caller gives it the link with
+    /// `refresh_download_url`, which reads the network, so it can do that outside any lock it holds over an add.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub refresh_link: bool,
 }
 
 #[derive(Debug)]

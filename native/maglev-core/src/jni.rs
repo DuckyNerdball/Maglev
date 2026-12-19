@@ -885,9 +885,10 @@ pub extern "system" fn Java_com_maglev_engine_NativeCore_nativeRetryDownload(
     mut env: JNIEnv,
     _class: JClass,
     id: JString,
+    auto: jboolean,
 ) -> jstring {
     let out = match read_str(&mut env, &id) {
-        Some(id) => guarded(|| with_engine(|e| result_envelope(e.retry_download(&id)))),
+        Some(id) => guarded(|| with_engine(|e| result_envelope(e.retry_download(&id, auto != 0)))),
         None => bad_argument(),
     };
     reply(&mut env, &out)

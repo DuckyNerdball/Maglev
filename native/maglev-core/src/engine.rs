@@ -1277,11 +1277,10 @@ impl MaglevEngine {
     pub fn add_download(&self, url: &str, options_json: &str) -> Result<AddedDownload, EngineError> {
         match self.downloads.add(url, options_json) {
             // The same link pasted again while that download waits for a new link (after a restart the saved link
-            // has no signed query): refresh it instead of adding a second one.
+            // has no signed query): nothing is added, and the caller gives that download the link (`refresh_download_url`).
+            // The refresh reads the network for up to a minute, so it is not done here, inside the caller's add.
             Err(e) if e.code == ErrorCode::Duplicate && e.id.as_deref().is_some_and(|id| self.downloads.is_needs_link(id)) => {
-                let id = e.id.clone().unwrap_or_default();
-                self.run(Duration::from_secs(60), self.downloads.refresh_url(&id, url, options_json))??;
-                Ok(AddedDownload { id })
+                Ok(AddedDownload { id: e.id.clone().unwrap_or_default(), refresh_link: true })
             }
             other => other,
         }
@@ -1326,8 +1325,9 @@ impl MaglevEngine {
         self.downloads.resume_anyway(id)
     }
 
-    pub fn retry_download(&self, id: &str) -> Result<control::Admitted, EngineError> {
-        self.downloads.retry(id)
+    /// `auto`: Maglev's own scheduled retry, not a tap on Try again.
+    pub fn retry_download(&self, id: &str, auto: bool) -> Result<control::Admitted, EngineError> {
+        if auto { self.downloads.retry_auto(id) } else { self.downloads.retry(id) }
     }
 
     pub fn remove_download(&self, id: &str, delete_files: bool) -> Result<(), EngineError> {

@@ -52,15 +52,21 @@ impl Downloads {
                     let slot_free = self.has_free_slot(&self.inner.lock());
                     let gov_allows = self.gov_allows_for(&id);
                     let ev = if start_paused {
-                        Event::ProbeOk { slot_free: false, gov_allows: true, space_ok }
+                        // It writes nothing yet, so room is checked when it is resumed. A storage pause here would end by
+                        // itself once there is room, and start a download the user asked to keep waiting.
+                        Event::ProbeOk { slot_free: false, gov_allows: true, space_ok: true }
                     } else {
                         Event::ProbeOk { slot_free, gov_allows, space_ok }
                     };
                     self.dispatch(&id, ev)
                 };
                 if start_paused && state == State::Queued {
-                    self.update(&id, |r, _| r.start_paused = false);
-                    self.dispatch(&id, Event::UserPause);
+                    // The hold ends and the pause by you begins in one lock: with a gap between, a check that ends
+                    // while you pause, or Android closing Maglev, leaves it queued.
+                    self.dispatch_if(&id, None, None, |r, _| {
+                        r.start_paused = false;
+                        Some(Event::UserPause)
+                    });
                 }
             }
             Err(ProbeFail::Auth(s)) | Err(ProbeFail::Refused(s)) => {
@@ -100,7 +106,12 @@ impl Downloads {
             Err(ProbeFail::Net) => {
                 if self.is_offline() {
                     // No network: wait for it instead of failing.
-                    self.dispatch_tagged(&id, Event::GovBlock(PauseReason::Offline), Some(OFFLINE_TAG));
+                    self.dispatch_blocked(
+                        &id,
+                        Event::GovBlock(PauseReason::Offline),
+                        Event::UserPause,
+                        Some(OFFLINE_TAG),
+                    );
                 } else {
                     self.dispatch(&id, Event::NetErr);
                 }
