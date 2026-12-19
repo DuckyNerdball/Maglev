@@ -36,26 +36,31 @@ enum class StopAction {
      */
     PauseOnNextStart,
 
-    /** A stop is already running, or Maglev is already stopped: a second tap must not bring the service back. */
+    /** Maglev is already stopped by you and not started since: a second tap must not bring the service back. */
     Ignore,
 }
 
 /** Pure decisions for Stop Maglev and what it holds back afterwards. No android.* imports. */
 object StopPolicy {
-    fun onStopTap(engineRunning: Boolean, stopping: Boolean, userShutdown: Boolean): StopAction = when {
-        stopping -> StopAction.Ignore
+    /**
+     * Decided under the lifecycle lock, after the tap was let through (a tap while another stop runs never gets here).
+     * [userShutdown] is cleared by everything that starts Maglev again (opening it, Resume all, a feed match's notice),
+     * so a tap on a Maglev that is starting is never taken for one on a stopped Maglev.
+     */
+    fun onStopTap(engineRunning: Boolean, userShutdown: Boolean): StopAction = when {
         engineRunning -> StopAction.PauseNow
         userShutdown -> StopAction.Ignore
         else -> StopAction.PauseOnNextStart
     }
 
     /**
-     * Whether a feed drain leaves its matches queued (with their "Tap to download" notice) instead of starting the engine.
-     * Only Stop Maglev holds them, and only while no engine runs: Pause all, the schedule and the rules hold transfers,
-     * not new matches, and a running engine simply takes the add. A tap on the notice is the user starting Maglev again.
+     * Whether a feed drain leaves its matches queued (with their "Tap to download" notice) instead of adding them. Only
+     * Stop Maglev holds them: while it runs, even with the engine still up (a match added between its pause and its
+     * shutdown would be saved as running and start on the next open), and after it while no engine runs. Pause all, the
+     * schedule and the rules hold transfers, not new matches. A tap on the notice is the user starting Maglev again.
      */
     fun holdsFeedMatches(engineRunning: Boolean, stopping: Boolean, userShutdown: Boolean, byUser: Boolean): Boolean =
-        !byUser && !engineRunning && (stopping || userShutdown)
+        !byUser && (stopping || (!engineRunning && userShutdown))
 }
 
 object RestartPolicy {

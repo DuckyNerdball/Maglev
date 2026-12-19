@@ -430,8 +430,12 @@ object PlaylistQueue {
         EngineHost.pollNow()
     }
 
-    /** Starts the runner thread when it isn't running. */
-    fun kick(c: Context) {
+    /**
+     * Starts the runner thread when it isn't running. [byUser]: you started or changed a queue, which is you starting
+     * Maglev again, so the video work a Stop Maglev held carries on too.
+     */
+    fun kick(c: Context, byUser: Boolean = true) {
+        if (byUser) EngineHost.releaseVideoHold(c)
         if (!running.compareAndSet(false, true)) return
         Thread({
             // True only when the loop left because no queue was running. A runner that quit for another reason must not
@@ -447,7 +451,7 @@ object PlaylistQueue {
             }
             // A queue saved just as the loop saw none had its `kick` refused, because this thread still counted as running.
             // Looking again after the flag is cleared closes that gap: either this sees the queue or its kick sees the flag clear.
-            if (drained && nextRunning(c) != null) kick(c)
+            if (drained && nextRunning(c) != null) kick(c, byUser = false)
         }, "maglev-queue").start()
     }
 
@@ -723,8 +727,13 @@ object PlaylistQueue {
         true
     }
 
-    /** Runs queues until none is running. True when it left for that reason, false when the engine didn't start. */
+    /**
+     * Runs queues until none is running. True when it left for that reason; false when the engine didn't start, or Stop
+     * Maglev holds video work (the queues stay as they are on disk and carry on once you start Maglev again).
+     */
     private fun loop(c: Context): Boolean {
+        // Never start the engine again after Stop Maglev.
+        if (EngineHost.videoHeld(c)) return false
         if (!QuickShareAdd.startEngine(c)) {
             Log.w(TAG, "engine didn't start; the queue waits for the next start")
             return false
@@ -732,6 +741,7 @@ object PlaylistQueue {
         // A batch that waited for Wi-Fi before Android closed Maglev carries on when Wi-Fi is there now.
         if (!EngineHost.wifiOnlyBlocked()) wakeWaiting(c)
         while (true) {
+            if (EngineHost.videoHeld(c)) return false
             val q = nextRunning(c) ?: return true
             val qid = q.getString("id")
             if (q.optString("state") == "undoing") {
@@ -741,7 +751,7 @@ object PlaylistQueue {
                     undoRetryAt.remove(qid)
                 } else {
                     undoRetryAt[qid] = System.currentTimeMillis() + UNDO_RETRY_MS
-                    timer.schedule({ kick(c) }, UNDO_RETRY_MS, TimeUnit.MILLISECONDS)
+                    timer.schedule({ kick(c, byUser = false) }, UNDO_RETRY_MS, TimeUnit.MILLISECONDS)
                 }
                 continue
             }
@@ -816,9 +826,11 @@ object PlaylistQueue {
 
     /** Wi-Fi is back: the batches that waited for it carry on. Called by the transfer rules' network watch. */
     fun networkBack(c: Context) {
+        // Stop Maglev holds them: the runner wakes them itself once you start Maglev again.
+        if (EngineHost.videoHeld(c)) return
         if (!wakeWaiting(c)) return
         BackgroundStart.start(c, MaglevTorrentService.ACTION_START)
-        kick(c)
+        kick(c, byUser = false)
     }
 
     /** The Audio settings a queue was started with, or the current ones for a queue saved without them. */

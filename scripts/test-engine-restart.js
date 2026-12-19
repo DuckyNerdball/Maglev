@@ -246,19 +246,30 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     onStart.indexOf('ACTION_SHUTDOWN') >= 0 && onStart.indexOf('ACTION_SHUTDOWN') < onStart.indexOf('enterForeground()'));
   const exit = fnBody(host, 'private fun shutdownAndExit(');
   const start = fnBody(host, 'private fun startEngine(');
-  ok('Stop Maglev never starts the engine: with none it saves the stop, and the next start pauses before the startup hold lifts',
+  const pending = fnBody(host, 'private fun runPendingStop(');
+  ok('Stop Maglev never starts the engine: with none it saves the stop, and the next start pauses (twice if need be) before the startup hold lifts, which stays until that pause works',
     !/engineReadyForAction\("stop"\)/.test(host) &&
-    /synchronized\(lifecycleLock\)\s*\{\s*if \(initialized\)[\s\S]*?pauseAll\(\)[\s\S]*?putBoolean\(KEY_STOP_PENDING, true\)[\s\S]*?shutdownEngineLocked\(\)/.test(exit) &&
-    start.indexOf('KEY_STOP_PENDING') > 0 && start.indexOf('KEY_STOP_PENDING') < start.indexOf('REASON_STARTUP)') &&
-    /KEY_STOP_PENDING, false\) && isOk\(pauseAll\(\)\)/.test(start));
+    /synchronized\(feedAddGate\) \{\}[\s\S]*?synchronized\(lifecycleLock\)[\s\S]*?StopPolicy\.onStopTap\(initialized, shut\)[\s\S]*?pauseAll\(\)[\s\S]*?putBoolean\(KEY_STOP_PENDING, true\)[\s\S]*?shutdownEngineLocked\(\)/.test(exit) &&
+    start.indexOf('runPendingStop(c)') > 0 && start.indexOf('runPendingStop(c)') < start.indexOf('REASON_STARTUP)') &&
+    /if \(startupHeldForStop\)[\s\S]{0,120}else call \{ NativeCore\.nativeSetTransfersAllowed\(true, REASON_STARTUP\) \}/.test(start) &&
+    /repeat\(2\)[\s\S]*?res\["failed"\][\s\S]*?remove\(KEY_STOP_PENDING\)/.test(pending));
   const stopTap = fnBody(host, 'fun shutdownFromNotification(');
-  ok('a second Stop Maglev tap, while the stop runs or once stopped, does nothing',
-    /StopPolicy\.onStopTap\(initialized, stopping\.get\(\), shut\) == StopAction\.Ignore \|\| !stopping\.compareAndSet\(false, true\)/.test(stopTap) &&
-    /finally \{\s*if \(userStop\) stopping\.set\(false\)/.test(exit));
+  const resumeTap = fnBody(host, 'fun resumeAllFromNotification(');
+  ok('a second Stop Maglev tap, while the stop runs or once stopped, does nothing; one while Resume all starts the engine is a new stop',
+    /if \(!stopping\.compareAndSet\(false, true\)\) return/.test(stopTap) &&
+    /finally \{\s*if \(userStop\) stopping\.set\(false\)/.test(exit) &&
+    resumeTap.indexOf('putBoolean(KEY_USER_SHUTDOWN, false)') > 0 && resumeTap.indexOf('putBoolean(KEY_USER_SHUTDOWN, false)') < resumeTap.indexOf('scope.launch') &&
+    /synchronized\(lifecycleLock\) \{\s*if \(shutdownEpoch\.get\(\) != epoch\)/.test(resumeTap));
   const drain = fnBody(host, 'fun drainFeedAdds(');
-  ok('only Stop Maglev with no engine holds feed matches, and they keep their Tap to download notice',
+  ok('only Stop Maglev holds feed matches (also while it runs with the engine up, judged again for each add under the gate the stop passes), and they keep their Tap to download notice',
     /StopPolicy\.holdsFeedMatches\(initialized,/.test(drain) && /Notifications\.notifyFeedMatches\(c, FeedStore\.pending\(c\)\)/.test(drain) &&
+    /synchronized\(feedAddGate\) \{\s*\/\/[\s\S]*?StopPolicy\.holdsFeedMatches\(initialized, stopping\.get\(\)/.test(drain) &&
     !/RestartPolicy\.decide/.test(drain));
+  const videoWorkSrc = fs.readFileSync(path.join(dir, 'videosites/VideoWork.kt'), 'utf8');
+  ok('Stop Maglev holds playlist queues and video jobs until Resume all or new video work',
+    /putBoolean\(KEY_VIDEO_HELD, true\)/.test(exit) &&
+    /fun resume\(c: Context\) \{\s*if \(com\.maglev\.engine\.EngineHost\.videoHeld\(c\)\) return/.test(videoWorkSrc) &&
+    /releaseVideoHold\(it\)/.test(fnBody(host, 'fun resumeAll(')));
   ok('tapping Tap to download starts Maglev again after Stop Maglev',
     /serviceStart\(context, MaglevTorrentService\.ACTION_DRAIN_FEED_ADDS, 11, byUser = true\)/.test(notif) &&
     /drainFeedAdds\(byUser = intent\.getBooleanExtra\(EXTRA_BY_USER, false\)\)/.test(svcSrc) &&

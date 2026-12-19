@@ -139,7 +139,7 @@ class MaglevTorrentService : Service() {
      * would keep an ongoing notification for nothing: nobody polls, so nobody would stop it.
      */
     private val idleWatchdog = Runnable {
-        val idle = !EngineHost.isRunning() && !com.maglev.engine.videosites.VideoWork.busy(applicationContext)
+        val idle = !EngineHost.isRunning() && !EngineHost.videoBusy(applicationContext)
         com.maglev.engine.debug.PrDebugHooks.stopLog(this, "watchdog: engine running=${EngineHost.isRunning()}, idle=$idle")
         if (idle) stopNow()
     }

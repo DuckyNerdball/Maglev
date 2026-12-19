@@ -108,9 +108,13 @@ object VideoWork {
         url.take(40)
     }
 
-    /** Starts the runners for whatever is on disk. Safe to call any number of times. */
+    /**
+     * Starts the runners for whatever is on disk, unless Stop Maglev holds them (EngineHost.videoHeld): then they wait
+     * until you start Maglev again. Safe to call any number of times.
+     */
     fun resume(c: Context) {
-        PlaylistQueue.kick(c.applicationContext)
+        if (com.maglev.engine.EngineHost.videoHeld(c)) return
+        PlaylistQueue.kick(c.applicationContext, byUser = false)
         VideoJobs.resume(c.applicationContext)
     }
 

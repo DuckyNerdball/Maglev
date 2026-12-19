@@ -204,7 +204,7 @@ object VideoJobs {
         val ids = synchronized(VideoWork.lock) {
             VideoWork.all(c).filter { it.optString("kind") == "job" && it.optString("state") in BUSY }.map { it.optString("id") }
         }
-        ids.forEach { kick(c, it) }
+        ids.forEach { kick(c, it, byUser = false) }
     }
 
     /** The notification's Try again: a failed job reads again (past the read cache). */
@@ -225,8 +225,12 @@ object VideoJobs {
 
     private val BUSY = setOf("waiting", "reading", "adding")
 
-    /** One runner thread per job; a job already running here isn't started twice. */
-    private fun kick(c: Context, id: String) {
+    /**
+     * One runner thread per job; a job already running here isn't started twice. [byUser]: you started the job or tapped
+     * Try again, which is you starting Maglev again, so the video work a Stop Maglev held carries on too.
+     */
+    private fun kick(c: Context, id: String, byUser: Boolean = true) {
+        if (byUser) com.maglev.engine.EngineHost.releaseVideoHold(c)
         if (!running.add(id)) return
         Thread({
             var clean = false
@@ -246,16 +250,21 @@ object VideoJobs {
             // A Try again that landed while this thread was leaving had its `kick` refused (the id still counted as
             // running). Looking again after the id is released closes that gap. Only after a clean run, so a failure
             // that could not be saved can't loop.
-            if (clean && synchronized(VideoWork.lock) { (VideoWork.load(c, id)?.optString("state") ?: "") in BUSY }) kick(c, id)
+            if (clean && !com.maglev.engine.EngineHost.videoHeld(c) && synchronized(VideoWork.lock) { (VideoWork.load(c, id)?.optString("state") ?: "") in BUSY }) {
+                kick(c, id, byUser = false)
+            }
         }, "maglev-job").start()
     }
 
     private fun run(c: Context, id: String) {
+        // Stop Maglev holds video work: the job stays as it is on disk, and the engine is never started again for it.
+        if (com.maglev.engine.EngineHost.videoHeld(c)) return
         if (!QuickShareAdd.startEngine(c)) {
             fail(c, id, "ENGINE_UNAVAILABLE")
             return
         }
         while (true) {
+            if (com.maglev.engine.EngineHost.videoHeld(c)) return
             val j = synchronized(VideoWork.lock) { VideoWork.load(c, id) } ?: return
             val cutOff = j.optString("proc") != PROC
             when (j.optString("state")) {
