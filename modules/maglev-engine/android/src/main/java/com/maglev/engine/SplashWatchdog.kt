@@ -12,7 +12,6 @@ import android.view.ViewTreeObserver
 import android.window.SplashScreenView
 import androidx.annotation.RequiresApi
 import expo.modules.core.interfaces.ReactActivityLifecycleListener
-import expo.modules.splashscreen.SplashScreenManager
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,7 +27,9 @@ import org.json.JSONObject
  * set, and SplashScreenManager.hide() clears the flag. On Android 12 and later the system then hands its splash over as a
  * SplashScreenView in the decor view, which the exit listener fades out and removes.
  *
- * So once the activity has been in front for [STALL_MS] without drawing once, this clears the flag itself. And if a
+ * So once the activity has been in front for [STALL_MS] without drawing once, this clears the flag itself. expo-splash-screen
+ * comes to the app as a prebuilt library that this module can't compile against, so hide() is reached by name (kept by
+ * consumer-rules.pro). And if a
  * SplashScreenView is still in the window then (a hand-off nobody removed), it removes it. Each case is written to
  * [SplashNotes], which JS moves into the crash log (utils/crashLog.ts), so the crash report shows it.
  *
@@ -88,14 +89,23 @@ class SplashWatchdog : ReactActivityLifecycleListener {
         if (activity.isFinishing || activity.isDestroyed) return
         var note: String? = null
         if (!drawn) {
-            SplashScreenManager.hide()
+            val hidden = hideSplash()
             activity.window?.decorView?.invalidate()
-            note = "Splash still up after ${STALL_MS / 1000} s"
+            note = if (hidden) "Splash still up after ${STALL_MS / 1000} s" else "Splash still up after ${STALL_MS / 1000} s, and it couldn't be hidden"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && removeLeftSplash(activity)) {
             note = note ?: "Splash left over the app after ${STALL_MS / 1000} s"
         }
         note?.let { SplashNotes.add(activity.applicationContext, it) }
+    }
+
+    /** expo.modules.splashscreen.SplashScreenManager.hide(): clears the flag that holds the splash. False when it can't be reached. */
+    private fun hideSplash(): Boolean = try {
+        val manager = Class.forName("expo.modules.splashscreen.SplashScreenManager")
+        manager.getMethod("hide").invoke(manager.getField("INSTANCE").get(null))
+        true
+    } catch (e: Exception) {
+        false
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
