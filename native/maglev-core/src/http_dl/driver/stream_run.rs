@@ -207,14 +207,22 @@ impl Downloads {
 
     /// The plan of a stream download. A `parts` download has no playlist: its two links are in
     /// memory only, so after a restart it asks for a new link (404/410 handling, `LINK_EXPIRED`).
-    async fn resolve_stream(&self, id: &str, ctx: &ReqCtx, url: &str, spec: &StreamSpec) -> Result<Resolved, ResolveFail> {
+    async fn resolve_stream(
+        &self,
+        id: &str,
+        ctx: &ReqCtx,
+        url: &str,
+        spec: &StreamSpec,
+        new_parts: Option<&PartsSpec>,
+    ) -> Result<Resolved, ResolveFail> {
         if spec.kind != StreamKind::Parts {
             let resolved = stream::resolve(ctx, url, spec).await?;
             // An audio save (`.m4a`, or `.mp3` made from it) takes only the sound of the stream.
             let audio = self.update(id, |r, _| r.extract_audio).unwrap_or(false);
             return Ok(if audio { resolved.audio_only() } else { resolved });
         }
-        match self.update(id, |_, l| l.two_files.clone()).flatten() {
+        // A relink brings its own two links, which are stored only once the link is accepted.
+        match new_parts.cloned().or_else(|| self.update(id, |_, l| l.two_files.clone()).flatten()) {
             Some(p) => Ok(stream::parts_resolved(url, &p)),
             None => Err(ResolveFail::Fetch(FetchFail::Status(410, None))),
         }
@@ -231,7 +239,7 @@ impl Downloads {
         }
         let ctx = self.req_ctx(id)?;
         let host = host_of(&url);
-        let resolved = self.resolve_stream(id, &ctx, &url, &st.spec()).await.map_err(|e| probe_fail_of(e, &host))?;
+        let resolved = self.resolve_stream(id, &ctx, &url, &st.spec(), None).await.map_err(|e| probe_fail_of(e, &host))?;
         let base = plan::base_name(requested.as_deref(), &url);
         // An audio save is named for what it ends as: `.mp3` when converted, else `.m4a` (the sound copied out of the
         // stream without re-encoding, with or without tags). Left as `.ts` it would not play as a sound file in most apps.
@@ -448,12 +456,11 @@ impl Downloads {
             auth: auth.clone(),
             origin_host: host.clone(),
         };
-        if let Some(p) = opts.parts.clone() {
+        if let Some(p) = opts.parts.as_ref() {
             parse_http_url(&p.audio.url)?;
-            self.update(id, |_, l| l.two_files = Some(p));
         }
         let resolved = self
-            .resolve_stream(id, &ctx, clean.as_str(), &spec)
+            .resolve_stream(id, &ctx, clean.as_str(), &spec, opts.parts.as_ref())
             .await
             .map_err(|e| probe_error(with_link_login(probe_fail_of(e, &host), auth.is_some())))?;
         let same = known_total == 0 || resolved.total_items() == known_total;
@@ -469,6 +476,11 @@ impl Downloads {
             }
             // Add to queue keeps the hold; a plain Download of the link takes a leftover one away in the same locked
             // step as the link.
+            // The separate audio link is stored here, with the video link and not before: a relink that loses the race
+            // must leave the winner's audio in place, or the video could be joined with the wrong sound.
+            if let Some(p) = opts.parts.clone() {
+                live.two_files = Some(p);
+            }
             rec.start_paused = opts.paused;
             if !same {
                 delete_partial(rec);
@@ -644,7 +656,7 @@ impl Downloads {
             if self.state_of(&id) != Some(State::Downloading) {
                 return;
             }
-            match self.resolve_stream(&id, &ctx, &url, &spec).await {
+            match self.resolve_stream(&id, &ctx, &url, &spec, None).await {
                 Ok(r) => break r,
                 Err(e) => match probe_fail_of(e, &typed_host) {
                     ProbeFail::Net => {
