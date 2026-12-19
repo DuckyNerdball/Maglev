@@ -1052,10 +1052,11 @@ fn paused_link_fit(
     }
 }
 
-/// Can a download be continued from a position, with `Range`? Normally the probe says so (`resumable`: a range
-/// answer, a size and a validator for `If-Range`). A record that keeps bytes with no validator (a link that has no
-/// ETag or date, accepted only because slices of it equal the bytes on disk) has `resumable` with no validator: its
-/// size is then what it is checked against, see `bare_resume_holds` and `Downloads::recheck_bare`.
+/// Can a download be continued from a position, with `Range`? The probe says so (`resumable`): a range answer and a
+/// size, with a validator for `If-Range` or without one. A record with no validator (a link that has no ETag or date:
+/// its first probe got a 206 with a total, or a new link was accepted because slices of it equal the bytes on disk)
+/// resumes with a plain `Range`: its size is then what it is checked against, see `bare_resume_holds` and
+/// `Downloads::recheck_bare`.
 fn can_resume(resumable: bool, validator: Option<&str>, size: Option<u64>) -> bool {
     resumable && (validator.is_some() || size.is_some())
 }

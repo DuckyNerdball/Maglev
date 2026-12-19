@@ -488,7 +488,8 @@ impl Downloads {
                                     rec.size = Some(size.unwrap_or(pos));
                                     rec.held = pos;
                                 });
-                                self.finish_checked(&id, &client, &file).await;
+                                // Only bytes stitched from more than one answer need the final look.
+                                self.finish_checked(&id, &client, &file, offset > 0).await;
                                 return;
                             }
                             if chunked && pos > offset {
@@ -1073,15 +1074,15 @@ impl Downloads {
     }
 
     /// `finish` after the last look at a link with no ETag or date. Resuming such a link was only ever vouched for by
-    /// slices of it, so once every byte is in the same spread of slices is read again and compared with the whole
-    /// file: a difference means the server's file changed while it downloaded, and the part is kept and reported as
+    /// slices of it, so once every byte is in, when they came from more than one answer (`stitched`), the same spread
+    /// of slices is read again and compared with the whole file: a difference means the server's file changed while it downloaded, and the part is kept and reported as
     /// such instead of being renamed to a finished file. A link that is unreachable is retried like any other request.
     ///
     /// A share link is looked at through its file's own address, read first when there is none. That address is signed
     /// and runs out, often during a long download, so a refusal or a page there says nothing about the file: the share
     /// link is read again once at once, and a refusal after that waits and retries like an unreachable link. Only
     /// other bytes or another size are "changed".
-    pub(super) async fn finish_checked(self: &Arc<Self>, id: &str, client: &Client, file: &File) {
+    pub(super) async fn finish_checked(self: &Arc<Self>, id: &str, client: &Client, file: &File, stitched: bool) {
         let share = share_link::is_share_link(&self.update(id, |r, _| r.url.clone()).unwrap_or_default());
         // The share link was read again after a refusal and not yet looked at through the new address.
         let mut read_again = false;
@@ -1089,8 +1090,11 @@ impl Downloads {
             if self.state_of(id) != Some(State::Downloading) {
                 return;
             }
+            // `stitched`: the bytes came from more than one answer (a resume, a reconnect, a range after a range, the
+            // parts of a split). A file sent whole by one answer from byte 0 is that answer's own file, as it was before
+            // bare records could resume, so it needs no look: a link that ran out by the end must not fail it.
             let bare = self
-                .update(id, |r, _| (r.resumable && r.validator.is_none() && r.stream.is_none()).then_some(r.size).flatten())
+                .update(id, |r, _| (stitched && r.resumable && r.validator.is_none() && r.stream.is_none()).then_some(r.size).flatten())
                 .flatten();
             let Some(total) = bare else { break };
             let _ = tokio::task::block_in_place(|| file.sync_all());

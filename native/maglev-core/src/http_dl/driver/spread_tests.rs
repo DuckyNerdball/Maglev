@@ -16,6 +16,8 @@ struct Server {
     change_at: AtomicUsize,
     flip_on_start: AtomicUsize,
     flip_to: usize,
+    /// The next request with no Range stops after this many bytes (a dropped connection), then this is `NONE` again.
+    cut: AtomicUsize,
     asked: std::sync::Mutex<Vec<String>>,
 }
 
@@ -75,6 +77,10 @@ async fn answer(mut sock: TcpStream, srv: Arc<Server>) -> std::io::Result<()> {
         ),
     };
     sock.write_all(head.as_bytes()).await?;
+    let to = match srv.cut.load(SeqCst) {
+        c if asked.is_none() && c != NONE => srv.cut.swap(NONE, SeqCst).min(to),
+        _ => to,
+    };
     let mut at = from;
     while at < to {
         let next = (at + 64 * 1024).min(to);
@@ -92,6 +98,7 @@ async fn serve(total: usize, flip_on_start: usize, flip_to: usize) -> (u16, Arc<
         change_at: AtomicUsize::new(NONE),
         flip_on_start: AtomicUsize::new(flip_on_start),
         flip_to,
+        cut: AtomicUsize::new(NONE),
         asked: std::sync::Mutex::new(Vec::new()),
     });
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -263,5 +270,56 @@ async fn a_split_download_keeps_every_complete_segment_on_a_link_with_no_etag() 
     d.resume("dl_a").unwrap();
     wait_for(&d, State::Finished).await;
     assert_eq!(std::fs::read(final_path(&dir, "a.bin")).unwrap(), content(0, total, NONE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Waits until download `id` is in `want`.
+async fn wait_id(d: &Arc<Downloads>, id: &str, want: State) -> DlRecord {
+    let t0 = Instant::now();
+    loop {
+        let r = d.inner.lock().records.get(id).cloned().unwrap();
+        if r.state == want {
+            return r;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(30), "timed out in {:?}", r.state);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_download_from_a_server_with_no_etag_resumes_after_a_drop_and_is_looked_at_once_finished() {
+    // The server answers the probe with a 206 and the total, and sends no ETag or date (issue #930).
+    let total = 9 * 1024 * 1024;
+    let (dir, (port, srv)) = (tmp("first-bare"), serve(total, NONE, NONE).await);
+    srv.cut.store(3_000_000, SeqCst);
+    let d = build(&dir);
+    // Four connections asked for: with no If-Range a new download still uses one.
+    let id = d.add(&format!("http://127.0.0.1:{port}/bare.bin"), r#"{"segments":4}"#).unwrap().id;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert_eq!(r.validator, None);
+    assert!(r.resumable);
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, total, NONE));
+    let asked = srv.asked.lock().unwrap().clone();
+    // It went on from the byte where the connection dropped, not from 0.
+    let resumed = asked.iter().position(|a| a == "bytes=3000000-").unwrap_or_else(|| panic!("{asked:?}"));
+    // One connection: no part of a split (a closed range longer than a 64 KiB slice) was ever asked for.
+    let closed = |a: &String| a.strip_prefix("bytes=").and_then(|r| r.split_once('-')).and_then(|(s, e)| Some((s.parse::<u64>().ok()?, e.parse::<u64>().ok()?)));
+    assert!(!asked.iter().filter_map(closed).any(|(s, e)| e - s + 1 > 64 * 1024), "split: {asked:?}");
+    // The bytes came from two answers, so slices were read again once every byte was in.
+    assert!(asked[resumed + 1..].iter().any(|a| closed(a).is_some()), "no final look: {asked:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_download_with_no_etag_sent_whole_by_one_answer_needs_no_final_look() {
+    let total = 1_000_000;
+    let (dir, (port, srv)) = (tmp("first-bare-whole"), serve(total, NONE, NONE).await);
+    let d = build(&dir);
+    let id = d.add(&format!("http://127.0.0.1:{port}/bare.bin"), r#"{"segments":1}"#).unwrap().id;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert!(r.resumable);
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, total, NONE));
+    // Only the probe asked for a range: one answer sent every byte, so there was nothing to stitch or look at.
+    assert_eq!(*srv.asked.lock().unwrap(), vec!["bytes=0-0".to_string()]);
     let _ = std::fs::remove_dir_all(&dir);
 }
