@@ -267,7 +267,7 @@ object EngineHost {
     private var net: NetworkGovernanceManager? = null
     /** True while a [restartEngine] runs. A second call fails with INVALID_STATE. */
     private val restarting = AtomicBoolean(false)
-    /** A Stop Maglev is running: a second tap, a feed drain or an app open must not act on half-stopped state. */
+    /** A Stop Maglev is running (set at its tap): a second tap, a feed drain, a Start all or an app open must not act on half-stopped state. */
     private val stopping = AtomicBoolean(false)
     /**
      * Each feed add judges the hold and adds under this, and Stop Maglev passes it before it pauses: an add that was
@@ -479,6 +479,7 @@ object EngineHost {
         emit("onStorageStatus", st)
         // A playlist queue or a background video job left on disk carries on now that the engine runs, unless Stop
         // Maglev holds them (VideoWork.resume asks).
+        dropStaleVideoHolds(c)
         com.maglev.engine.videosites.VideoWork.resume(c)
         resumeTakeOvers(c)
         return LinkedHashMap(res).apply { put("storage", st) }
@@ -632,7 +633,7 @@ object EngineHost {
         repeat(2) { attempt ->
             // A short wait before the second try: a pause the engine refused is often one it is still setting up.
             if (attempt > 0) Thread.sleep(PENDING_STOP_RETRY_MS)
-            val res = pauseAll()
+            val res = pauseAll(byYou = false)
             if (isOk(res) && (res["failed"] as? Int ?: 0) == 0) {
                 p.edit().remove(KEY_STOP_PENDING).apply()
                 return true
@@ -675,6 +676,23 @@ object EngineHost {
         e.commit()
     }
 
+    /**
+     * Engine start: drops held ids that name no saved queue or job. PlaylistQueue.start writes a new queue's hold before
+     * its file, so a kill or a failed save between the two leaves an id with no file, and VideoWork.busy can't use its
+     * cache while the held set isn't empty.
+     */
+    private fun dropStaleVideoHolds(c: Context) {
+        try {
+            synchronized(com.maglev.engine.videosites.VideoWork.lock) {
+                val held = videoHeldIds(c)
+                val kept = held.filterTo(HashSet()) { com.maglev.engine.videosites.VideoWork.exists(c, it) }
+                if (kept.size != held.size) saveVideoHeld(c, kept)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "held video ids not checked: ${t.javaClass.simpleName}")
+        }
+    }
+
     /** Stop Maglev: every queue and job with work left is held. Queues and jobs are no transfers pauseAll can pause. */
     private fun holdVideoWork(c: Context) {
         synchronized(com.maglev.engine.videosites.VideoWork.lock) {
@@ -694,6 +712,19 @@ object EngineHost {
         val held = videoHeldIds(c)
         if (id in held) return true
         if (!stopping.get()) return false
+        saveVideoHeld(c, held + id)
+        return true
+    }
+
+    /**
+     * PlaylistQueue.start writes new queue [id] under VideoWork.lock and asks this in the same section; true means it is
+     * written held. A job whose post has photos hands them to a new queue ([parent] is that job) after its own check
+     * at the add, in a later lock section, so a stop can run in between: it held the job, or still runs, and the queue
+     * must not download after it. Held while a stop runs, or when the job it came from is held.
+     */
+    fun holdNewVideo(c: Context, id: String, parent: String?): Boolean {
+        val held = videoHeldIds(c)
+        if (!stopping.get() && (parent == null || parent !in held)) return false
         saveVideoHeld(c, held + id)
         return true
     }
@@ -939,6 +970,9 @@ object EngineHost {
                                 com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: no engine, the next start pauses first")
                                 // Starting the engine just to pause would first resume everything saved as running. Saved
                                 // with commit: the app's tasks close right after, and the next start must find it.
+                                // Counted here as a Pause all, since the pause at that start is not: a Start all that
+                                // restarts the engine after this stop still ends at its next row.
+                                pauseAllRequested()
                                 c?.let {
                                     prefs(it).edit().putBoolean(KEY_STOP_PENDING, true).putBoolean(KEY_USER_PAUSED_ALL, true).commit()
                                 }
@@ -1904,8 +1938,13 @@ object EngineHost {
 
     // region bulk actions
 
-    fun pauseAll(): Map<String, Any?> {
-        pauseAlls.incrementAndGet()
+    /**
+     * [byYou] false: the pause a Stop Maglev left for the next start ([runPendingStop]), which Maglev runs by itself. It is
+     * not counted in [pauseAlls]: a Start all you tapped after Resume all or opening Maglev must not end at its next row
+     * for it, and an add made meanwhile is new work. The stop itself is counted when you tap it.
+     */
+    fun pauseAll(byYou: Boolean = true): Map<String, Any?> {
+        if (byYou) pauseAlls.incrementAndGet()
         ctx?.let {
             setWanted(it, false)
             prefs(it).edit().putBoolean(KEY_USER_PAUSED_ALL, true).apply()
@@ -2052,7 +2091,11 @@ object EngineHost {
         var heldForOthers = 0
         var stopped = false
         for (row in rows) {
-            if (pauseAlls.get() != pauseAllsBefore) {
+            // Stop Maglev sets `stopping` at its tap, on the tapper's thread, but runs its pause and shutdown on
+            // maglev-control, queued behind this call, and counts in pauseAlls only then. Looking at `stopping` ends the
+            // loop at the tap instead of starting rows the stop pauses right after. A row already starting can't race
+            // the stop: the stop's run waits for this call, and its pause covers that row.
+            if (stopping.get() || pauseAlls.get() != pauseAllsBefore) {
                 stopped = true
                 break
             }

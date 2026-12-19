@@ -60,17 +60,25 @@ object VideoWork {
         null
     }
 
+    /** True when item [id] has a saved file. */
+    fun exists(c: Context, id: String): Boolean = safeId(id) && File(dir(c), "$id.json").isFile
+
     /** Every saved item, oldest first. */
     fun all(c: Context): List<JSONObject> = (dir(c).listFiles() ?: emptyArray())
         .filter { it.isFile && it.name.endsWith(".json") }
         .mapNotNull { f -> try { JSONObject(f.readText()) } catch (t: Throwable) { null } }
         .sortedBy { it.optLong("createdAt") }
 
+    /**
+     * Forgets item [id]. Call under [lock]. Its id leaves the set Stop Maglev holds (a held job cancelled or taken back,
+     * a held queue undone): an id left there would name nothing, and [busy] reads every file while the set isn't empty.
+     */
     fun delete(c: Context, id: String) {
         if (!safeId(id)) return
         File(dir(c), "$id.json").delete()
         busyCache = null
         readingCache = null
+        com.maglev.engine.EngineHost.unholdVideo(c, id)
     }
 
     /** A queue that runs or a job that waits: the foreground service keeps running and a restart picks it up. */
