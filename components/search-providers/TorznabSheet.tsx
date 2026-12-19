@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
-import { Button, Sheet, TextField } from '../ui';
+import { Button, ButtonPair, Sheet, TextField } from '../ui';
 import { notices } from '../../constants/copy';
 
 export interface TorznabDraft {
@@ -83,10 +83,10 @@ export function TorznabSheet({
           {error}
         </Text>
       ) : null}
-      <View style={styles.actions}>
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
-        <Button label="Add" onPress={submit} disabled={!ready} loading={busy} />
-      </View>
+      <ButtonPair>
+        <Button label="Add" fullWidth onPress={submit} disabled={!ready} loading={busy} />
+        <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
+      </ButtonPair>
     </Sheet>
   );
 }
@@ -95,5 +95,4 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     group: { gap: spacing.xs, marginBottom: spacing.md },
     error: { ...type.body, fontSize: type.size.sm, color: c.danger, marginBottom: spacing.sm },
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   });
