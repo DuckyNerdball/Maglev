@@ -148,34 +148,45 @@ object KeptLinkStore {
     /** Downloads a restart left waiting for their kept link, as Rust last said (`waiting` in `nativeKeptLinks`). */
     private var waiting: Set<String> = emptySet()
 
-    /** Waiting downloads whose stored link was already given back once in this process. */
+    /** Waiting downloads whose stored link was given back in this process, and not to be given again. */
     private val givenBack = mutableSetOf<String>()
 
-    /**
-     * Giving a link back that failed (the Keystore, or a refresh with no network yet at boot, or Wi-Fi only on mobile
-     * data) waits before the next try, doubling from 5 s up to 5 minutes. Copying Rust's set into the store never waits.
-     */
-    private var failures = 0
-    private var nextTryAt = 0L
+    /** A wait that doubles from 5 s up to 5 minutes with each failure in a row, and clears on a success. */
+    private class Backoff {
+        private var failures = 0
+        private var nextAt = 0L
+        fun due(now: Long) = now >= nextAt
+        fun failed(now: Long) {
+            failures = (failures + 1).coerceAtMost(16)
+            nextAt = now + (FIRST_WAIT_MS shl (failures - 1)).coerceAtMost(LONGEST_WAIT_MS)
+        }
+    }
+
     private const val FIRST_WAIT_MS = 5_000L
     private const val LONGEST_WAIT_MS = 5 * 60_000L
 
-    private fun failed() {
-        failures = (failures + 1).coerceAtMost(16)
-        nextTryAt = SystemClock.elapsedRealtime() + (FIRST_WAIT_MS shl (failures - 1)).coerceAtMost(LONGEST_WAIT_MS)
-    }
+    /** The Keystore failed while opening stored links: one failure per pass, however many links it held. */
+    private var keystore = Backoff()
+
+    /** A give-back that failed for now, per download: one link that keeps failing never holds up another. */
+    private val retry = mutableMapOf<String, Backoff>()
+
+    /** A failed copy into the store waits about 5 s before the next one, instead of retrying on every poll. */
+    private var copyNextAt = 0L
+    private const val COPY_WAIT_MS = 5_000L
 
     /**
-     * Copies Rust's set of whole links into the store when it changed since [since] (`nativeKeptLinks`), on every poll
-     * that finds it changed, then gives a waiting download its stored link once it opens ([giveBack] runs
-     * `refreshDownloadUrl` with `kept_link` off this thread and reports with [afterGiveBack]), after the backoff.
-     * Returns the mark to pass next time: [since] again when nothing could be read or written, so the next poll tries again.
+     * Copies Rust's set of whole links into the store when it changed since [since] (`nativeKeptLinks`), then gives a
+     * waiting download its stored link once it opens ([giveBack] runs `refreshDownloadUrl` with `kept_link` off this
+     * thread and reports with [afterGiveBack]). Returns the mark to pass next time: [since] again when the copy failed
+     * or waits, so a later poll copies the set again.
      */
     fun sync(c: Context, since: Long, giveBack: (id: String, link: String) -> Unit): Long = synchronized(lock) {
         if (!NativeCore.loaded) return since
         val reply = try { JSONObject(NativeCore.nativeKeptLinks(since)) } catch (_: Throwable) { return since }
         if (!reply.optBoolean("ok")) return since
         var mark = reply.optLong("gen", since)
+        val now = SystemClock.elapsedRealtime()
         val links = reply.optJSONObject("links")
         if (links != null) {
             val want = linkedMapOf<String, String>()
@@ -183,41 +194,53 @@ object KeptLinkStore {
             val wait = reply.optJSONArray("waiting")
             waiting = (0 until (wait?.length() ?: 0)).mapNotNull { wait?.optString(it)?.takeIf { s -> s.isNotEmpty() } }.toSet()
             givenBack.retainAll(waiting)
-            if (!replaceAll(c, want, waiting)) mark = since
+            retry.keys.retainAll(waiting)
+            if (now < copyNextAt) {
+                mark = since
+            } else if (!replaceAll(c, want, waiting)) {
+                copyNextAt = now + COPY_WAIT_MS
+                mark = since
+            }
         }
-        if (SystemClock.elapsedRealtime() >= nextTryAt) giveBackWaiting(c, giveBack)
+        if (keystore.due(now)) giveBackWaiting(c, now, giveBack)
         mark
     }
 
     /**
-     * How a give-back ended ([code]: the engine's error code, null when it went through). An answer that settles it
-     * stays settled: the download no longer waits for that link (`INVALID_STATE`, `NOT_FOUND`), or the link itself
-     * answered that it is for another file or has run out, so the download waits for a link you paste. Any other failure
-     * (no network yet, Wi-Fi only on mobile data, a timeout) is given again after the backoff.
+     * How a give-back ended ([code]: the engine's error code, null when it went through; [httpStatus] with
+     * `HTTP_STATUS`). Only a failure that may pass is given again, after this download's backoff: no network yet,
+     * Wi-Fi only on mobile data, a busy server. Any other answer settles it, so a link that ran out or was refused is
+     * never sent again: the download waits for a link you paste, and the store drops the link once it stops waiting.
      */
-    fun afterGiveBack(id: String, code: String?) {
+    fun afterGiveBack(id: String, code: String?, httpStatus: Int?) {
         synchronized(lock) {
-            if (code == null) {
-                failures = 0
-            } else if (code !in SETTLED) {
+            if (code != null && retryable(code, httpStatus)) {
                 givenBack -= id
-                failed()
+                retry.getOrPut(id) { Backoff() }.failed(SystemClock.elapsedRealtime())
+            } else {
+                retry -= id
             }
         }
     }
 
-    private val SETTLED = setOf("INVALID_STATE", "NOT_FOUND", "FILE_CHANGED", "LINK_EXPIRED", "AUTH_REQUIRED")
+    /** The failures of a give-back that may pass. Everything else is settled. */
+    internal val RETRYABLE = setOf("NETWORK", "BLOCKED", "TIMEOUT", "INTERNAL", "ENGINE_UNAVAILABLE", "NOT_INITIALIZED")
+    internal val RETRYABLE_HTTP = setOf(429, 503)
+
+    private fun retryable(code: String, httpStatus: Int?) =
+        code in RETRYABLE || (code == "HTTP_STATUS" && httpStatus in RETRYABLE_HTTP)
 
     /**
      * A download the restart left waiting whose link is still stored: the Keystore failed for a moment at the start, so
-     * Rust never got it. Gives it once it opens; a link that can never open is deleted. A Keystore that fails again
-     * waits for the backoff.
+     * Rust never got it. Gives it once it opens and its own backoff is over; a link that can never open is deleted. A
+     * Keystore that fails again counts once for the pass.
      */
-    private fun giveBackWaiting(c: Context, giveBack: (id: String, link: String) -> Unit) {
+    private fun giveBackWaiting(c: Context, now: Long, giveBack: (id: String, link: String) -> Unit) {
         val p = prefs(c)
-        val due = waiting.filter { it !in givenBack && p.contains(LINK_PREFIX + it) }
+        val due = waiting.filter { it !in givenBack && p.contains(LINK_PREFIX + it) && retry[it]?.due(now) != false }
         if (due.isEmpty()) return
-        val key = try { secretKey() } catch (_: Exception) { return failed() }
+        val key = try { secretKey() } catch (_: Exception) { return keystore.failed(now) }
+        var later = false
         for (id in due) {
             val packed = p.getString(LINK_PREFIX + id, null) ?: continue
             when (val o = decrypt(key, packed)) {
@@ -226,9 +249,10 @@ object KeptLinkStore {
                     giveBack(id, o.plain)
                 }
                 Open.Dead -> p.edit().remove(LINK_PREFIX + id).commit()
-                Open.Later -> failed()
+                Open.Later -> later = true
             }
         }
+        if (later) keystore.failed(now) else keystore = Backoff()
     }
 
     /**
@@ -252,12 +276,17 @@ object KeptLinkStore {
                 if (!links.containsKey(id) && id !in keep) edit.remove(name)
             }
             // commit, not apply: the poll runs off the main thread, and a link written late is a download that waits.
-            if (!edit.commit()) return false
+            if (!edit.commit()) {
+                written = emptyMap()
+                return false
+            }
             written = links.toMap()
             warned = false
             return true
         } catch (_: Throwable) {
-            // Tried again at every poll that changes the set, so said once until a copy works.
+            // Known as nothing written, so the next try encrypts again instead of reading the store (and its 300 ms
+            // second try) while the Keystore keeps failing. Said once until a copy works.
+            written = emptyMap()
             if (!warned) Log.w(TAG, "could not save the kept links")
             warned = true
             return false
