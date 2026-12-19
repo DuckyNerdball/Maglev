@@ -261,22 +261,43 @@ class BlocklistTest {
 
     // ---- non-blocking cache, short-circuit Pending, prefetch, bounded eviction ----
 
-    @Test fun cnameTargetsForReturnsEmptyOnMissDeduplicatesAndPopulatesAsync() {
+    @Test fun cnameTargetsForMissWaitsOffMainThreadSoATrackerIsBlocked() {
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        try {
+            val started = ArrayList<String>()
+            val cache = CnameCache(missWaitMs = 150L, canWaitOnMiss = { true }) { key, pending ->
+                synchronized(started) { started.add(key) }
+                val delayMs = if (key.startsWith("slow.")) 400L else 20L
+                executor.schedule({ pending.answer(true, CnameAnswer(listOf("edge.example.com", "a.tracker.net"), 600)) }, delayMs, TimeUnit.MILLISECONDS)
+            }
+
+            // Answered within the wait: the first request already sees the tracker.
+            assertEquals(listOf("a.tracker.net"), cache.targetsFor("Metrics.Example.COM."))
+            assertEquals(listOf("a.tracker.net"), cache.targetsFor("metrics.example.com"))
+            assertEquals(listOf("metrics.example.com"), synchronized(started) { started.toList() })
+
+            // Slower than the wait: empty after the wait, then the cached answer once it lands.
+            val t0 = System.nanoTime()
+            assertEquals(emptyList<String>(), cache.targetsFor("slow.example.com"))
+            assertTrue((System.nanoTime() - t0) / 1_000_000 >= 140)
+            Thread.sleep(400)
+            assertEquals(listOf("a.tracker.net"), cache.targetsFor("slow.example.com"))
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun cnameTargetsForMissOnMainThreadReturnsEmptyAndPopulatesAsync() {
         val started = ArrayList<String>()
         val pendingByKey = HashMap<String, Pending>()
-        val now = 1_000_000L
-        val cache = CnameCache(nowMs = { now }) { key, pending ->
+        val cache = CnameCache(missWaitMs = 150L, canWaitOnMiss = { false }) { key, pending ->
             started.add(key)
             pendingByKey[key] = pending
         }
 
-        assertEquals(emptyList<String>(), cache.targetsFor("Metrics.Example.COM."))
         assertEquals(emptyList<String>(), cache.targetsFor("metrics.example.com"))
-        assertEquals(listOf("metrics.example.com"), started)
         assertEquals(1, cache.inFlightSize())
-
-        pendingByKey["metrics.example.com"]!!.answer(true, CnameAnswer(listOf("edge.example.com", "a.tracker.net"), 600))
-        assertEquals(0, cache.inFlightSize())
+        pendingByKey["metrics.example.com"]!!.answer(true, CnameAnswer(listOf("a.tracker.net"), 600))
         assertEquals(listOf("a.tracker.net"), cache.targetsFor("metrics.example.com"))
         assertEquals(listOf("metrics.example.com"), started)
     }
@@ -340,7 +361,11 @@ class BlocklistTest {
     @Test fun cnameTargetsForReplacesStaleInFlightEntry() {
         var now = 1_000_000L
         val pendingList = ArrayList<Pending>()
-        val cache = CnameCache(nowMs = { now }) { _, pending -> pendingList.add(pending) }
+        val cancelled = AtomicInteger(0)
+        val cache = CnameCache(nowMs = { now }) { _, pending ->
+            pendingList.add(pending)
+            pending.setCancel(true) { cancelled.incrementAndGet() }
+        }
 
         assertEquals(emptyList<String>(), cache.targetsFor("stalled.example.com"))
         assertEquals(1, pendingList.size)
@@ -355,12 +380,18 @@ class BlocklistTest {
         assertEquals(2, pendingList.size)
         assertEquals(1, cache.inFlightSize())
 
-        // A late callback from the replaced lookup must not remove the newer in-flight entry.
+        // The replaced lookup was cancelled, and its late callbacks neither remove the newer entry nor write the cache.
+        assertEquals(1, cancelled.get())
         pendingList[0].fail()
         assertEquals(1, cache.inFlightSize())
 
         pendingList[1].answer(true, CnameAnswer(listOf("new.tracker.net"), 300))
         assertEquals(0, cache.inFlightSize())
+        assertEquals(listOf("new.tracker.net"), cache.targetsFor("stalled.example.com"))
+
+        // A late NOERROR-empty answer from the replaced lookup cannot overwrite the newer chain.
+        pendingList[0].answer(true, CnameAnswer(emptyList(), 0))
+        pendingList[0].answer(false, CnameAnswer(emptyList(), 0))
         assertEquals(listOf("new.tracker.net"), cache.targetsFor("stalled.example.com"))
     }
 

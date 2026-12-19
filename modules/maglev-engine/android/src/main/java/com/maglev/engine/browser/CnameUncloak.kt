@@ -6,12 +6,14 @@ import android.net.DnsResolver
 import android.net.Network
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Looper
 import androidx.annotation.RequiresApi
 import java.util.PriorityQueue
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -21,12 +23,14 @@ class CnameAnswer(val chain: List<String>, val ttlSeconds: Long)
 /**
  * A tracker can hide behind a site's own subdomain (`metrics.example.com` is a CNAME for `example.com.tracker.net`);
  * the lists block the target but the page only names the subdomain. This finds the targets so the lists can be asked
- * about them too. The lookup goes through the phone's own resolver (so Private DNS applies) and never blocks a request:
- * [targetsFor] reads the cache immediately (serving stale entries while revalidating) and starts a deduplicated
- * background lookup on a miss or expired entry, so the first cold request loads and later requests see the cached
- * answer. Any failure means "no targets" (the request loads as before).
+ * about them too. The lookup goes through the phone's own resolver (so Private DNS applies). [targetsFor] serves an
+ * expired entry at once while it refreshes in the background; on a name with no answer yet it waits up to [WAIT_MS] off
+ * the main thread (never on it), so a cloaked tracker is still blocked after a restart. Any failure means "no targets"
+ * (the request loads as before).
  */
 object CnameUncloak {
+    // How long a request off the main thread waits for a name that has no answer yet (the WebView request threads).
+    const val WAIT_MS = 150L
     const val MAX_CHAIN = 8
     const val MAX_HOSTS = 2000
     const val MIN_TTL_S = 5 * 60L
@@ -48,6 +52,9 @@ object CnameUncloak {
         maxHosts = MAX_HOSTS,
         maxSites = MAX_SITES,
         maxHostsPerSite = MAX_HOSTS_PER_SITE,
+        missWaitMs = WAIT_MS,
+        // Never hold the main thread; the WebView's request threads may wait, so a cloaked tracker is blocked on a miss.
+        canWaitOnMiss = { Looper.myLooper() != Looper.getMainLooper() },
     ) { key, pending ->
         val cm = connectivity
         val network = try { cm?.activeNetwork } catch (_: Throwable) { null }
@@ -77,8 +84,9 @@ object CnameUncloak {
 
     /**
      * The cached CNAME targets of [host] that are on another site than [host] itself (an internal CDN name is not a
-     * disguise), in chain order. Never blocks: on a cache miss it starts a deduplicated background lookup and returns
-     * empty immediately; on an expired entry it returns the previous targets while refreshing in the background.
+     * disguise), in chain order. On a cache miss it starts a deduplicated background lookup and, off the main thread,
+     * waits up to [WAIT_MS] for it (on the main thread it returns empty at once); on an expired entry it returns the
+     * previous targets while refreshing in the background.
      * Always empty on Android before 10. Safe from any thread.
      */
     fun targetsFor(host: String): List<String> {
@@ -259,6 +267,8 @@ internal class CnameCache(
     private val maxSites: Int = CnameUncloak.MAX_SITES,
     private val maxHostsPerSite: Int = CnameUncloak.MAX_HOSTS_PER_SITE,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val missWaitMs: Long = 0L,
+    private val canWaitOnMiss: () -> Boolean = { false },
     private val startQuery: (key: String, pending: Pending) -> Unit,
 ) {
     private companion object {
@@ -267,7 +277,9 @@ internal class CnameCache(
 
     private class Entry(val chain: List<String>, val expiresAt: Long, @Volatile var lastUsed: Long)
     private class SiteEntry(val hosts: LinkedHashSet<String> = LinkedHashSet(), @Volatile var lastUsed: Long = 0L)
-    private data class InFlight(val future: CompletableFuture<List<String>?>, val startedAtMs: Long)
+    private class InFlight(val future: CompletableFuture<List<String>?>, val startedAtMs: Long) {
+        @Volatile var pending: Pending? = null
+    }
     private class Candidate(val key: String, val entry: Entry, val seq: Long)
 
     private val clock = AtomicLong(0L)
@@ -287,8 +299,17 @@ internal class CnameCache(
             if (hit.expiresAt <= now) lookup(key)
             return CnameUncloak.foreignTargets(key, hit.chain)
         }
-        lookup(key)
-        return emptyList()
+        val future = lookup(key)
+        if (missWaitMs <= 0L || !canWaitOnMiss()) return emptyList()
+        val chain = try {
+            future.get(missWaitMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
+        } catch (_: Throwable) {
+            null
+        }
+        return if (chain == null) emptyList() else CnameUncloak.foreignTargets(key, chain)
     }
 
     fun noteHost(host: String, page: String?) {
@@ -384,7 +405,8 @@ internal class CnameCache(
                     return existing.future
                 }
                 // Replace only this stale entry so a dropped OS DNS callback cannot wedge the host permanently.
-                inFlight.remove(key, existing)
+                // Cancel it too: its late answer must not overwrite what the newer lookup finds.
+                if (inFlight.remove(key, existing)) existing.pending?.fail()
             }
             // putIfAbsent, then start: a lookup that finishes at once must not remove its entry before it is added.
             val fresh = InFlight(CompletableFuture(), now)
@@ -400,13 +422,16 @@ internal class CnameCache(
     // deadline so the map stays bounded by the hosts really in flight.
     private fun sweepInFlight(now: Long) {
         for (e in inFlight.entries) {
-            if (now - e.value.startedAtMs >= CnameUncloak.IN_FLIGHT_DEADLINE_MS) inFlight.remove(e.key, e.value)
+            val stale = e.value
+            if (now - stale.startedAtMs >= CnameUncloak.IN_FLIGHT_DEADLINE_MS && inFlight.remove(e.key, stale)) stale.pending?.fail()
         }
     }
 
     private fun startLookup(key: String, entry: InFlight) {
         entry.future.whenComplete { _, _ -> inFlight.remove(key, entry) }
-        val pending = Pending(key, entry.future) { chain, ttl -> remember(key, chain, ttl) }
+        // Only the lookup still registered for the key may write the cache; a replaced one is ignored.
+        val pending = Pending(key, entry.future) { chain, ttl -> if (inFlight[key] === entry) remember(key, chain, ttl) }
+        entry.pending = pending
         try {
             startQuery(key, pending)
         } catch (_: Throwable) {
