@@ -129,7 +129,7 @@ export function FoundDownloadSheet({
     setPhase('probing');
     setProbe(null);
     setMessage(null);
-    setName(preferredFoundFileName({ pageTitle: target.pageTitle, itemName: target.name, pageUrl: target.pageUrl, mime: target.mime, video: target.video }));
+    setName(preferredFoundFileName({ pageTitle: target.pageTitle, itemName: target.name, pageUrl: target.pageUrl, mime: target.mime, video: target.video, titleFirst: getBrowserPrefs().nameFilesAfterPage }));
     setSub(null);
     setChoice(null);
     void (async () => {
@@ -146,6 +146,7 @@ export function FoundDownloadSheet({
             pageUrl: target.pageUrl,
             mime: res.contentType || target.mime,
             video: target.video,
+            titleFirst: getBrowserPrefs().nameFilesAfterPage,
           });
           if (nextName) setName(nextName);
         }
