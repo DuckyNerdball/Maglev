@@ -166,9 +166,10 @@ object StorageManager {
     fun freeStagedFiles(context: Context, outputFolder: String, relPaths: List<String>, copyName: (String) -> String?): Long {
         val tree = customUri(context)?.let { android.net.Uri.parse(it) } ?: return 0L
         if (!isStagingPath(context, outputFolder)) return 0L
+        val cache = SafStorageManager.SafDocumentCache()
         return StagingCleanup.free(stagingDir(context), File(outputFolder), relPaths) { rel, f ->
             val destRel = copyName(rel)
-            destRel != null && SafStorageManager.copyMatches(context, tree, destRel, f)
+            destRel != null && SafStorageManager.copyMatches(context, tree, destRel, f, cache)
         }
     }
 
@@ -276,7 +277,7 @@ object StorageManager {
     fun forgetTemp(context: Context, uri: String) = synchronized(tempLock) {
         val p = prefs(context)
         val next = HashSet(p.getStringSet(KEY_TEMPS, emptySet()) ?: emptySet())
-        if (next.remove(uri)) p.edit().putStringSet(KEY_TEMPS, next).commit()
+        if (next.remove(uri)) p.edit().putStringSet(KEY_TEMPS, next).apply()
         Unit
     }
 
@@ -356,20 +357,46 @@ object StorageManager {
     }
 
     /**
+     * Parses [raw] at most once and returns the updated JSON string to persist, or null when [rel] already maps to
+     * [actualRel] for [tree]. Drops an existing record when it belongs to another folder. Pure for JVM testing.
+     */
+    internal fun updateCopiedFilesJson(
+        raw: String?,
+        recordedTree: String?,
+        tree: String,
+        rel: String,
+        actualRel: String,
+        wasCopiedInTree: () -> Boolean,
+    ): String? {
+        val parsed = if (raw != null) {
+            try { org.json.JSONObject(raw) } catch (_: Exception) { null }
+        } else {
+            null
+        }
+        val same = parsed == null || (if (recordedTree != null) recordedTree == tree else wasCopiedInTree())
+        val o = if (same && parsed != null) parsed else org.json.JSONObject()
+        if (same && o.optString(rel, "") == actualRel) return null
+        o.put(rel, actualRel)
+        return o.toString()
+    }
+
+    /**
      * Records that [rel] is saved (or about to be, right before the rename) at [actualRel] in [tree]. Durable. A record
      * made for another folder is dropped first, so its paths are never read against this one; what it left in the old
      * folder stays there.
      */
     fun recordCopiedFile(context: Context, id: String, rel: String, actualRel: String, tree: String) = synchronized(copiedFilesLock) {
         val p = prefs(context)
-        val recordedTree = copiedFilesTree(context, id)
-        val same = copiedFiles(context, id) == null || (if (recordedTree != null) recordedTree == tree else wasCopiedIn(context, id, tree))
-        val o = if (same) {
-            try { org.json.JSONObject(p.getString(KEY_COPIED_FILES + id, null) ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
-        } else org.json.JSONObject()
-        if (!same || o.optString(rel, "") != actualRel) {
-            o.put(rel, actualRel)
-            p.edit().putString(KEY_COPIED_FILES + id, o.toString()).putString(KEY_COPIED_FILES_TREE + id, tree).commit()
+        val updated = updateCopiedFilesJson(
+            raw = p.getString(KEY_COPIED_FILES + id, null),
+            recordedTree = p.getString(KEY_COPIED_FILES_TREE + id, null),
+            tree = tree,
+            rel = rel,
+            actualRel = actualRel,
+            wasCopiedInTree = { wasCopiedIn(context, id, tree) },
+        )
+        if (updated != null) {
+            p.edit().putString(KEY_COPIED_FILES + id, updated).putString(KEY_COPIED_FILES_TREE + id, tree).commit()
         }
         Unit
     }

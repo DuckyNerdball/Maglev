@@ -20,12 +20,30 @@ import java.io.File
 object DownloadFileCheck {
     enum class Seen { PRESENT, ABSENT, UNKNOWN }
 
+    /**
+     * Per-pass cache for SAF tree permission and root document existence checks, so checking many finished downloads in
+     * the same tree verifies the tree once. Create one per pass and discard it afterwards.
+     */
+    class TreeCheckCache {
+        private val readableTrees = HashMap<String, Boolean>()
+
+        /** Returns the cached readability of [treeKey], invoking [check] at most once per unique tree URI per pass. */
+        fun isTreeReadable(treeKey: String, check: () -> Boolean): Boolean =
+            readableTrees.getOrPut(treeKey, check)
+    }
+
     /** Blocking (a content query for a copied file), call from IO. */
-    fun look(context: Context, folder: String, name: String, copyUri: String?): Seen {
+    fun look(
+        context: Context,
+        folder: String,
+        name: String,
+        copyUri: String?,
+        treeCache: TreeCheckCache? = null,
+    ): Seen {
         if (name.isEmpty()) return Seen.UNKNOWN
         val dir = File(folder)
         if (File(dir, name).isFile) return Seen.PRESENT
-        if (copyUri != null) return lookDocument(context, Uri.parse(copyUri))
+        if (copyUri != null) return lookDocument(context, Uri.parse(copyUri), treeCache)
         return if (folderReadable(dir)) Seen.ABSENT else Seen.UNKNOWN
     }
 
@@ -49,28 +67,52 @@ object DownloadFileCheck {
         }
     }
 
+    /** Pure helper for [lookDocument] so per-pass tree caching is unit-tested on the JVM. */
+    internal fun checkDocumentWithCache(
+        treeKey: String,
+        treeCache: TreeCheckCache?,
+        checkTreeAccessible: () -> Boolean,
+        checkDocExists: () -> Boolean?,
+    ): Seen {
+        val treeOk = if (treeCache != null) {
+            treeCache.isTreeReadable(treeKey, checkTreeAccessible)
+        } else {
+            checkTreeAccessible()
+        }
+        if (!treeOk) return Seen.UNKNOWN
+        return when (checkDocExists()) {
+            true -> Seen.PRESENT
+            false -> Seen.ABSENT
+            null -> Seen.UNKNOWN
+        }
+    }
+
     /**
      * The document Maglev's copy created in the user's folder. Its folder must still be granted and readable first:
      * the documents provider answers "no such document" for a whole volume that is gone, too.
      */
-    private fun lookDocument(context: Context, doc: Uri): Seen {
+    private fun lookDocument(context: Context, doc: Uri, treeCache: TreeCheckCache? = null): Seen {
         val tree = try {
             DocumentsContract.buildTreeDocumentUri(doc.authority, DocumentsContract.getTreeDocumentId(doc))
         } catch (_: Exception) {
             return Seen.UNKNOWN
         }
-        if (!SafStorageManager.hasPersistedPermission(context, tree)) return Seen.UNKNOWN
+        return checkDocumentWithCache(
+            treeKey = tree.toString(),
+            treeCache = treeCache,
+            checkTreeAccessible = { isTreeAccessible(context, tree) },
+            checkDocExists = { exists(context, doc) },
+        )
+    }
+
+    private fun isTreeAccessible(context: Context, tree: Uri): Boolean {
+        if (!SafStorageManager.hasPersistedPermission(context, tree)) return false
         val root = try {
             DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         } catch (_: Exception) {
-            return Seen.UNKNOWN
+            return false
         }
-        if (exists(context, root) != true) return Seen.UNKNOWN
-        return when (exists(context, doc)) {
-            true -> Seen.PRESENT
-            false -> Seen.ABSENT
-            null -> Seen.UNKNOWN
-        }
+        return exists(context, root) == true
     }
 
     /**
