@@ -171,24 +171,69 @@ export function foundStreamItemName(item: { stream?: string | null; name: string
   return usablePageTitle(item.pageTitle, item.pageUrl) || hostOf(item.pageUrl) || item.name;
 }
 
-// A page title can be a whole sentence. Long names break on file managers and fail on some storage, so the stem is cut.
-const TITLE_STEM_MAX = 120;
+// A page title can be a whole sentence. File systems limit a name to 255 bytes, and a title in another script takes up
+// to four bytes a character, so the stem is cut by bytes, leaving room for the extension and the " (n)" the engine adds.
+const TITLE_STEM_MAX_BYTES = 200;
+
+// Endings that are really two extensions. Splitting at the last dot would call `foo.tar.gz` a file named `foo.tar`, and
+// swapping the stem would lose the volume number of `movie.part2.rar`.
+const COMPOUND_EXT = /^(.+?)(\.tar\.(?:gz|bz2|xz|zst|lz|lz4)|\.part\d+\.rar|\.user\.js)$/i;
+
+// Names that a server or player uses for whatever it serves, so they say nothing about the file.
+const GENERIC_STEMS = new Set([
+  'videoplayback', 'video', 'file', 'download', 'index', 'master', 'playlist', 'manifest', 'media', 'stream', 'chunk',
+  'get', 'view', 'watch', 'untitled',
+]);
+
+function splitCompound(name: string): { stem: string; ext: string } {
+  const m = COMPOUND_EXT.exec(name);
+  return m ? { stem: m[1], ext: m[2] } : splitExtension(name);
+}
 
 /**
- * "Name found files after the page": the page's title, cleaned of its site tail and cut to a safe length, with the
+ * True when a server's file name says nothing about the file: empty, only digits, no letters at all, a generic word
+ * such as `videoplayback` or `master`, or a long random token. Only these give way to the page's title. A name with
+ * words in it, a version, a volume number or a release name is real and is kept.
+ */
+export function isMeaninglessFileName(name?: string | null): boolean {
+  const stem = splitCompound((name ?? '').trim()).stem.trim();
+  if (!stem) return true;
+  if (isPlaceholderFileName(name)) return true;
+  const lower = stem.toLowerCase();
+  if (/^\d+$/.test(stem) || !/\p{L}/u.test(stem)) return true;
+  if (GENERIC_STEMS.has(lower.replace(/[\s_-]*\(?\d*\)?$/, ''))) return true;
+  if (/^[0-9a-f]{12,}$/.test(lower)) return true;
+  // base64-like: one long run of letters and digits, mixed, with no word breaks
+  return /^[A-Za-z0-9_-]{20,}$/.test(stem) && /\d/.test(stem) && /[A-Za-z]/.test(stem) && !/[_-]\w*[_-]/.test(stem);
+}
+
+/** The text cut to at most `max` UTF-8 bytes, never in the middle of a character. */
+function cutToBytes(text: string, max: number): string {
+  let bytes = 0;
+  let out = '';
+  for (const ch of text) {
+    const n = ch.codePointAt(0)! < 0x80 ? 1 : ch.codePointAt(0)! < 0x800 ? 2 : ch.codePointAt(0)! < 0x10000 ? 3 : 4;
+    if (bytes + n > max) break;
+    bytes += n;
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * "Name found files after the page", for a file whose own name is meaningless: the page's title, cleaned of its site tail and cut to a safe length, with the
  * file's own extension (or the one its type gives). Empty when there is no usable title or no extension to give it, so
  * the caller keeps the server's name rather than save a file with no type.
  */
 function titledFileName(args: { pageTitle?: string | null; pageUrl?: string | null; mime?: string | null }, rawName: string): string {
   const title = stripSiteSuffix(usablePageTitle(args.pageTitle, args.pageUrl), args.pageUrl);
   if (!title) return '';
-  let ext = splitExtension(rawName).ext;
+  let ext = splitCompound(rawName).ext;
   if (/^\.\d+$/.test(ext) || SCRIPT_EXTS.has(ext.slice(1).toLowerCase())) ext = '';
   if (!ext) ext = mimeExt(args.mime);
   if (!ext) return '';
   let stem = title.toLowerCase().endsWith(ext.toLowerCase()) ? title.slice(0, -ext.length).trim() : title;
-  const chars = Array.from(stem);
-  if (chars.length > TITLE_STEM_MAX) stem = chars.slice(0, TITLE_STEM_MAX).join('').trim();
+  stem = cutToBytes(stem, TITLE_STEM_MAX_BYTES).trim();
   return stem ? `${stem}${ext}` : '';
 }
 
@@ -206,11 +251,11 @@ export function preferredFoundFileName(args: {
   mime?: string | null;
   /** The file is a video found playing on the page (its type may be missing or generic). */
   video?: boolean;
-  /** "Name found files after the page" is on: a usable title names the file even when its own name is a real one. */
+  /** "Name found files after the page" is on: a usable title names the file when its own name is meaningless. */
   titleFirst?: boolean;
 }): string {
   const rawName = (args.probeName || args.itemName || '').trim();
-  if (args.titleFirst) {
+  if (args.titleFirst && isMeaninglessFileName(rawName)) {
     const titled = titledFileName(args, rawName);
     if (titled) return titled;
   }
