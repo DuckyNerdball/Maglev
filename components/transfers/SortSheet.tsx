@@ -10,14 +10,16 @@ export interface SortSheetProps {
   sort: TransferSort;
   onChange: (next: TransferSort) => void;
   onClose: () => void;
+  /** The header button that opened the sheet, so screen reader focus returns to it on close. */
+  returnFocusRef?: React.RefObject<any>;
   /** When more than 0, a Clear finished row shows under the sort choices, so it works from every filter. */
   finishedCount?: number;
   onClearFinished?: () => void;
 }
 
-export function SortSheet({ visible, sort, onChange, onClose, finishedCount = 0, onClearFinished }: SortSheetProps) {
+export function SortSheet({ visible, sort, onChange, onClose, returnFocusRef, finishedCount = 0, onClearFinished }: SortSheetProps) {
   return (
-    <Sheet visible={visible} onClose={onClose} title="Sort by">
+    <Sheet visible={visible} onClose={onClose} title="Sort by" returnFocusRef={returnFocusRef}>
       <View style={styles.dir}>
         <SegmentedControl<SortDir>
           value={sort.dir}

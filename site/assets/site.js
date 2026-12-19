@@ -45,4 +45,20 @@
   });
   window.addEventListener('hashchange', openTarget);
   openTarget();
+
+  // Browsers don't scroll to a focused control that is already on screen, even when the sticky header covers it,
+  // which happens on Shift+Tab back up the page. Scroll it clear of the header. Only for keyboard focus, so a tap
+  // never moves the page. The page's own scroll-behavior decides smooth or instant, so reduce motion is respected.
+  var header = document.querySelector('header.top');
+  if (header) {
+    document.addEventListener('focusin', function (e) {
+      var el = e.target;
+      if (!el || !el.getBoundingClientRect || header.contains(el) || (el.closest && el.closest('dialog'))) return;
+      try { if (!el.matches(':focus-visible')) return; } catch (_) { return; }
+      var clear = Math.ceil(header.getBoundingClientRect().height) + 16;
+      var top = el.getBoundingClientRect().top;
+      if (top >= clear) return;
+      window.scrollTo({ top: Math.max(0, Math.round(window.scrollY + top - clear)) });
+    });
+  }
 })();

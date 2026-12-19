@@ -192,7 +192,7 @@ const makeStyles = (c: ThemeColors) =>
     },
     rail: { width: 24, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
     body: { flex: 1, gap: spacing.sm, justifyContent: 'space-between' },
-    actionAnchor: { position: 'absolute', right: spacing.sm, top: '50%', marginTop: -22, width: touch.min, height: touch.min },
+    actionAnchor: { position: 'absolute', right: spacing.sm, top: '50%', marginTop: -touch.min / 2, width: touch.min, height: touch.min },
     cardSelected: { borderColor: c.accent, backgroundColor: alpha(c.accent, 0.08) },
     name: { ...type.mono, fontSize: type.size.md, lineHeight: NAME_LINE, color: c.text, flex: 1 },
   });

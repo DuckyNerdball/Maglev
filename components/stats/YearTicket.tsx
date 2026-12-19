@@ -8,7 +8,7 @@ import { findNodeHandle, StyleSheet, Text, useWindowDimensions, View, type Layou
 import Svg, { Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { maglevEngine } from 'maglev-engine';
 import { useEngineActions } from '../../context/EngineContext';
-import { ThemeColors, alpha, shareCardColors as K, shareCardType as F, spacing, type } from '../../constants/theme';
+import { ThemeColors, alpha, shareCardColors as K, shareCardType as F, spacing, touch, type } from '../../constants/theme';
 import { notices, statsCopy as C } from '../../constants/copy';
 import { Button, Sheet } from '../ui';
 import { PressableScale } from '../ui/PressableScale';
@@ -455,7 +455,7 @@ const styles = StyleSheet.create({
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     preview: { alignItems: 'center', gap: spacing.sm },
-    opt: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 44 },
+    opt: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: touch.min },
     optText: { ...type.body, fontSize: type.size.base, flex: 1, color: c.text },
   });
 

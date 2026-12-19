@@ -71,6 +71,7 @@ export const notices = {
     clipboardNoLink: "What you copied isn't a link.",
     startDownloadFailed: "Couldn't start this download.",
     folderPickerFailed: "Couldn't open the folder picker. Try again.",
+    defaultFolderFailed: "Couldn't reset the download folder. Try again.",
     folderNotDirect: "Maglev can't save straight into that folder. Pick another one.",
     storageRefused: 'Storage access was refused. Files are saved in app storage instead.',
     readFileFailed: "Couldn't read that file. Pick another one.",
@@ -178,6 +179,10 @@ export const notices = {
     openFolderFailed: "Couldn't open the folder.",
     stateFailed: "Couldn't change the torrent state.",
     resumedToStream: 'Resumed to stream.',
+  },
+  storage: {
+    folderUpdated: 'Download folder updated.',
+    defaultFolderRestored: 'Using the default download folder.',
   },
 } as const;
 

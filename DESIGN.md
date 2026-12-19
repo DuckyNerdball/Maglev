@@ -384,10 +384,12 @@ Words to avoid on screen: pipeline jargon, "Save configuration" buttons (setting
 - `fontFamily: 'monospace'` appears anywhere, or `fontWeight` or a `shadow*` or `elevation` key appears in `app/` or `components/`,
 - an animation `duration:` is a bare number in `app/` or `components/` (no `// design-exception:`), or a file animates without reading reduce motion,
 - a module-level `StyleSheet.create` or object in `app/` or `components/` reads `type.*` (it would freeze the font style from app start),
+- a sheet or dialog ends in two `Button`s stacked, or in a hand-rolled right-aligned row, instead of a `ButtonPair` (a real exception says `// design-exception:`),
 - a raw `<TextInput` appears in `app/` or `components/` outside `components/ui/` (use `TextField`),
 - a raw `<Pressable` appears in `components/` outside `components/ui/`, `components/brand/` or `components/ErrorScreen.tsx` without a `// design-exception:` comment on the line (use `PressableScale`),
 - a numeric `fontSize: <number>` appears in `app/` or `components/` without a `// design-exception:` comment on the same line (use `type.size.*`),
 - another icon library is imported,
+- a `minHeight`, `minWidth`, `height` or `width` of 44 is written as a number in `app/` or `components/` instead of `touch.min` (a drawing that is 44 wide says `// design-exception:`),
 - this file names a `colors.<role>`, `spacing.<key>`, `radius.<key>` or `type.<slot>` that is not in `constants/theme.ts`, prints a spacing, radius or OLED colour value that differs from the code, or leaves out a colour role, a spacing or radius key, a type slot, or an export of `components/ui/index.ts`.
 
 Related checks: `scripts/test-copy-voice.js` (copy), `scripts/test-accents.js` (accent contrast), `scripts/test-haptics.js` (haptics) and `scripts/test-settings-coverage.js` (searchable settings).

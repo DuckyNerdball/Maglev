@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Linking, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { AppState, BackHandler, Linking, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -154,6 +154,10 @@ export default function TransfersScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
+  // With a large font, or a smaller one on a narrow phone, "Clear finished" no longer fits beside the count: the count
+  // goes above and the button takes the whole width. Android stores 1.3 as 1.2999999, so the test leaves room below it.
+  const { fontScale, width: windowW } = useWindowDimensions();
+  const stackClearRow = fontScale >= 1.29 || (windowW < 360 && fontScale >= 1.15);
   const router = useRouter();
   const { settings } = useSettings();
   const [searchPrefs] = useSearchPrefs();
@@ -220,6 +224,7 @@ export default function TransfersScreen() {
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
+  const sortRef = useRef<any>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<any>(null);
   const [stopOpen, setStopOpen] = useState(false);
@@ -869,7 +874,7 @@ export default function TransfersScreen() {
         }
         actions={
           <>
-            <IconButton icon="sort" accessibilityLabel="Sort transfers" onPress={() => setSortOpen(true)} />
+            <IconButton icon="sort" accessibilityLabel="Sort transfers" pressableRef={sortRef} onPress={() => setSortOpen(true)} />
             <IconButton
               icon="search"
               accessibilityLabel={searchOpen ? 'Close filter' : 'Filter transfers by name'}
@@ -920,9 +925,9 @@ export default function TransfersScreen() {
         <ProgressMotionContext.Provider value={progressMotion}>
           <FilterPills value={filter} counts={counts} onChange={setFilter} />
           {filter === 'done' && finishedCount > 0 && !selectionMode ? (
-            <View style={styles.clearRow}>
+            <View style={[styles.clearRow, stackClearRow && styles.clearRowStacked]}>
               <Text style={styles.clearCount}>{transfersMenuCopy.finishedCount(finishedCount)}</Text>
-              <Button label="Clear finished" icon="trash" variant="secondary" onPress={() => setClearOpen(true)} />
+              <Button label="Clear finished" icon="trash" variant="secondary" fullWidth={stackClearRow} onPress={() => setClearOpen(true)} />
             </View>
           ) : null}
           {visible.length === 0 && shownDownloads.length === 0 && shownDebrid.length === 0 && workRows.length === 0 ? (
@@ -1038,6 +1043,7 @@ export default function TransfersScreen() {
         sort={sort}
         onChange={changeSort}
         onClose={() => setSortOpen(false)}
+        returnFocusRef={sortRef}
         finishedCount={finishedCount}
         onClearFinished={() => {
           setSortOpen(false);
@@ -1066,6 +1072,7 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: c.bg },
     clearRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+    clearRowStacked: { flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', gap: spacing.sm },
     clearCount: { ...type.body, flexShrink: 1, fontSize: type.size.md, color: c.textMuted },
     searchWrap: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
     noMatch: { flex: 1, justifyContent: 'center' },
