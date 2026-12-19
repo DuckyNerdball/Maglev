@@ -38,6 +38,13 @@
    A download already waiting as an expired link keeps that reason across a restart: the
    link is what failed, not a sign-in the restart lost.
 
+   A download you paused (by hand, or with Stop Maglev, which pauses everything the same
+   way) that a restart sends to wait for its link keeps the pause as a saved mark
+   (`pausedBefore`, `resume_paused`): the app reads a video-site page again as soon as it
+   opens, and the fresh link must not start it. The link is taken with its bytes and the
+   download is paused again under the same lock, and any other way out of the wait ends
+   the mark.
+
    A resume answered with the file sent whole and nothing to prove it is the same file
    (a 200 with no length, ETag or date) waits as an expired link with its bytes, marked
    `unproven`. The same link would answer the same way every time, so two ways out drop
@@ -96,13 +103,15 @@ VARIABLES
   code,         \* saved: why a needs_link download waits: "expired", "refused", "auth" (a sign-in), or "none"
   why,          \* ghost: what sent it to needs_link: "transfer" (the server's answer), "restart" (the secrets were lost), or "none"
   unproven,     \* saved: a needs_link wait whose resume got the file sent whole with nothing to prove it (`unproven_whole`)
-  deadDrop      \* ghost: Start over on the card dropped bytes for a link that can't be shown to answer
+  deadDrop,     \* ghost: Start over on the card dropped bytes for a link that can't be shown to answer
+  pausedBefore, \* saved: you had paused this download when a restart sent it to wait for its link (`resume_paused`)
+  keptPause     \* ghost: you had paused the download when Maglev opened again, and haven't started it since
 
 vars == <<app, state, heldBy, rule, link, secret, progress, part, named, probed, known, bare, tasks,
           check, probe, checkSecret, restart, half, ask, askSecret, field, resumeAfter, browser,
-          lost, okNoOp, legacy, lastNeeds, fromRead, code, why, unproven, deadDrop>>
+          lost, okNoOp, legacy, lastNeeds, fromRead, code, why, unproven, deadDrop, pausedBefore, keptPause>>
 
-NoNeeds == [matched |-> FALSE, to |-> "none", kept |-> TRUE, sameUnproven |-> FALSE]
+NoNeeds == [matched |-> FALSE, to |-> "none", kept |-> TRUE, sameUnproven |-> FALSE, held |-> FALSE]
 
 TypeOK ==
   /\ app \in {"front", "closed"}
@@ -123,11 +132,12 @@ TypeOK ==
   /\ field \in Links \cup {"none"}
   /\ resumeAfter \in BOOLEAN /\ browser \in BOOLEAN
   /\ lost \in BOOLEAN /\ okNoOp \in BOOLEAN /\ legacy \in BOOLEAN
-  /\ lastNeeds \in [matched : BOOLEAN, to : {"none", "running", "paused", "changed"}, kept : BOOLEAN, sameUnproven : BOOLEAN]
+  /\ lastNeeds \in [matched : BOOLEAN, to : {"none", "running", "paused", "changed"}, kept : BOOLEAN, sameUnproven : BOOLEAN, held : BOOLEAN]
   /\ fromRead \in BOOLEAN
   /\ code \in {"none", "expired", "refused", "auth"}
   /\ why \in {"none", "transfer", "restart"}
   /\ unproven \in BOOLEAN /\ deadDrop \in BOOLEAN
+  /\ pausedBefore \in BOOLEAN /\ keptPause \in BOOLEAN
 
 \* A server may or may not send a size and an ETag or date, so `known` starts either way.
 Init ==
@@ -140,12 +150,15 @@ Init ==
   /\ resumeAfter = FALSE /\ browser = FALSE
   /\ lost = FALSE /\ okNoOp = FALSE /\ legacy = FALSE /\ lastNeeds = NoNeeds
   /\ fromRead \in BOOLEAN /\ code = "none" /\ why = "none" /\ unproven = FALSE /\ deadDrop = FALSE
+  /\ pausedBefore = FALSE /\ keptPause = FALSE
 
 Ui == <<check, probe, checkSecret, restart, half, ask, askSecret, field, resumeAfter, browser>>
 Rec == <<state, heldBy, link, secret, progress, part, named, probed, known, bare>>
-Ghosts == <<lost, okNoOp, legacy, lastNeeds, deadDrop>>
+Ghosts == <<lost, okNoOp, legacy, lastNeeds, deadDrop, keptPause>>
+\* The ghosts but `keptPause`, for the actions that are you starting the download, and for opening Maglev.
+NotYou == <<lost, okNoOp, legacy, lastNeeds, deadDrop>>
 \* Why a download waits for a link. Only the actions that move it into or out of needs_link touch these.
-Wait == <<fromRead, code, why, unproven>>
+Wait == <<fromRead, code, why, unproven, pausedBefore>>
 
 \* A rule that holds keeps the download paused for it; otherwise it runs.
 RunOrHold == /\ state' = IF rule THEN "paused" ELSE "running"
@@ -186,7 +199,7 @@ ResumeWrite ==
 LinkExpires ==
   /\ state = "running" /\ tasks >= 1
   /\ state' = "needsLink" /\ tasks' = 0
-  /\ code' \in {"expired", "refused", "auth"} /\ why' = "transfer" /\ UNCHANGED fromRead
+  /\ code' \in {"expired", "refused", "auth"} /\ why' = "transfer" /\ UNCHANGED <<fromRead, pausedBefore>>
   /\ unproven' \in (IF code' = "expired" /\ progress = 1 THEN BOOLEAN ELSE {FALSE})
   /\ UNCHANGED <<app, heldBy, rule, link, secret, progress, part, named, probed, known, bare>> /\ UNCHANGED Ui /\ UNCHANGED Ghosts
 
@@ -210,6 +223,7 @@ RuleClears ==
 
 \* ---- you ----
 
+\* Stop Maglev pauses every running download this same way before Maglev stops (specs/service-restart).
 YouPause ==
   /\ app = "front" /\ state = "running"
   /\ state' = "paused" /\ heldBy' = "user" /\ tasks' = 0
@@ -221,8 +235,9 @@ YouResume ==
   /\ app = "front" /\ state = "paused" /\ heldBy = "user"
   /\ RunOrHold
   /\ ask' = "none" /\ resumeAfter' = FALSE
+  /\ keptPause' = FALSE
   /\ UNCHANGED <<app, rule, link, secret, progress, part, named, probed, known, bare>>
-  /\ UNCHANGED <<check, probe, checkSecret, restart, half, askSecret, field, browser>> /\ UNCHANGED Ghosts
+  /\ UNCHANGED <<check, probe, checkSecret, restart, half, askSecret, field, browser>> /\ UNCHANGED NotYou
 
 \* Update link on a running download pauses it first and remembers to run it again.
 YouTapUpdateOnRunning ==
@@ -330,18 +345,21 @@ CheckEnds ==
             \* Resuming would only meet the same answer and wait again: it starts over on that link, one step.
             /\ WipeAndBind(rule)
             /\ RunOrHold
-            /\ lastNeeds' = [matched |-> TRUE, to |-> IF rule THEN "paused" ELSE "running", kept |-> FALSE, sameUnproven |-> TRUE]
-            /\ UNCHANGED <<app, rule, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, legacy, deadDrop>>
+            /\ lastNeeds' = [matched |-> TRUE, to |-> IF rule THEN "paused" ELSE "running", kept |-> FALSE, sameUnproven |-> TRUE, held |-> FALSE]
+            /\ UNCHANGED <<app, rule, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, legacy, deadDrop, keptPause>>
        [] ~restart /\ state = "needsLink" /\ ~SameUnproven /\ NeedsLinkMatches ->
+            \* The same file queues with its bytes. One you paused before the restart (`pausedBefore`) is paused
+            \* again in the same lock (`start_lock`), so the queue never starts it. The rejected "forgetsPause" runs it.
             /\ link' = check /\ secret' = checkSecret
-            /\ state' = "running" /\ tasks' = 1
+            /\ state' = IF pausedBefore THEN "paused" ELSE "running"
+            /\ tasks' = IF pausedBefore THEN 0 ELSE 1
             /\ legacy' = (legacy \/ (~Same /\ progress > 0))
-            /\ lastNeeds' = [matched |-> TRUE, to |-> "running", kept |-> TRUE, sameUnproven |-> FALSE]
-            /\ UNCHANGED <<app, heldBy, rule, progress, part, named, probed, known, bare, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, deadDrop>>
+            /\ lastNeeds' = [matched |-> TRUE, to |-> state', kept |-> TRUE, sameUnproven |-> FALSE, held |-> pausedBefore]
+            /\ UNCHANGED <<app, heldBy, rule, progress, part, named, probed, known, bare, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, deadDrop, keptPause>>
        [] ~restart /\ state = "needsLink" /\ ~NeedsLinkMatches ->
             /\ state' = "changed"
-            /\ lastNeeds' = [matched |-> FALSE, to |-> "changed", kept |-> TRUE, sameUnproven |-> FALSE]
-            /\ UNCHANGED <<app, heldBy, rule, link, secret, progress, part, named, probed, known, bare, tasks, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, legacy, deadDrop>>
+            /\ lastNeeds' = [matched |-> FALSE, to |-> "changed", kept |-> TRUE, sameUnproven |-> FALSE, held |-> pausedBefore]
+            /\ UNCHANGED <<app, heldBy, rule, link, secret, progress, part, named, probed, known, bare, tasks, half, ask, askSecret, field, resumeAfter, browser, lost, okNoOp, legacy, deadDrop, keptPause>>
        [] ~restart /\ (state = "paused" \/ (DESIGN = "noPauseFirst" /\ state = "running")) /\ KeepsProgress ->
             \* The same file: new link, same bytes, back to what it was doing.
             /\ link' = check /\ secret' = checkSecret
@@ -353,7 +371,7 @@ CheckEnds ==
             \* Rejected: drop the bytes before asking, as FILE_CHANGED does.
             /\ progress' = 0 /\ part' = "none" /\ lost' = (progress > 0)
             /\ ask' = check /\ askSecret' = checkSecret
-            /\ UNCHANGED <<app, state, heldBy, rule, link, secret, named, probed, known, bare, tasks, half, field, resumeAfter, browser, okNoOp, legacy, lastNeeds, deadDrop>>
+            /\ UNCHANGED <<app, state, heldBy, rule, link, secret, named, probed, known, bare, tasks, half, field, resumeAfter, browser, okNoOp, legacy, lastNeeds, deadDrop, keptPause>>
        [] ~restart /\ (state = "paused" \/ (DESIGN = "noPauseFirst" /\ state = "running")) /\ ~KeepsProgress ->
             \* Another file, or one that can't continue: nothing changes; you choose.
             /\ ask' = check /\ askSecret' = checkSecret
@@ -366,6 +384,7 @@ CheckEnds ==
   /\ code' = IF state' = "needsLink" THEN code ELSE "none"
   /\ why' = IF state' = "needsLink" THEN why ELSE "none"
   /\ unproven' = IF state' = "needsLink" THEN unproven ELSE FALSE
+  /\ pausedBefore' = IF state' = "needsLink" THEN pausedBefore ELSE FALSE
 
 \* The rejected "twoLocks" second half: the transition, a no-op when you resumed in between.
 StartOverMovesOn ==
@@ -379,7 +398,7 @@ StartOverMovesOn ==
        ELSE /\ okNoOp' = TRUE
             /\ UNCHANGED <<state, heldBy, tasks>>
   /\ UNCHANGED <<app, rule, link, secret, progress, part, named, probed, known, bare>>
-  /\ UNCHANGED <<check, probe, checkSecret, restart, ask, askSecret, field, resumeAfter, browser, lost, legacy, lastNeeds, deadDrop>>
+  /\ UNCHANGED <<check, probe, checkSecret, restart, ask, askSecret, field, resumeAfter, browser, lost, legacy, lastNeeds, deadDrop, keptPause>>
 
 YouKeepOld ==
   /\ app = "front" /\ ask # "none"
@@ -393,7 +412,8 @@ YouKeepOld ==
 YouStartOver ==
   /\ app = "front" /\ ask # "none" /\ check = "none" /\ ~half
   /\ check' = ask /\ probe' = "none" /\ checkSecret' = askSecret /\ restart' = TRUE /\ ask' = "none"
-  /\ UNCHANGED Rec /\ UNCHANGED <<app, rule, tasks, half, askSecret, field, resumeAfter, browser>> /\ UNCHANGED Ghosts
+  /\ keptPause' = FALSE
+  /\ UNCHANGED Rec /\ UNCHANGED <<app, rule, tasks, half, askSecret, field, resumeAfter, browser>> /\ UNCHANGED NotYou
 
 \* Start over on the card of a download waiting for a new link (Retry from needs_link): the bytes go and the link it
 \* has is probed from 0, in one step, or it pauses while a rule holds it. Lean: only for a wait whose link sent the
@@ -406,7 +426,8 @@ YouStartOverWaiting ==
   /\ progress' = 0 /\ part' = "none" /\ named' = FALSE /\ probed' = FALSE /\ known' = FALSE /\ bare' = FALSE
   /\ RunOrHold
   /\ deadDrop' = (deadDrop \/ ~unproven \/ secret \/ fromRead)
-  /\ unproven' = FALSE /\ code' = "none" /\ why' = "none" /\ UNCHANGED fromRead
+  /\ unproven' = FALSE /\ code' = "none" /\ why' = "none" /\ pausedBefore' = FALSE /\ UNCHANGED fromRead
+  /\ keptPause' = FALSE
   /\ UNCHANGED <<app, rule, link, secret>> /\ UNCHANGED Ui /\ UNCHANGED <<lost, okNoOp, legacy, lastNeeds>>
 
 \* Restart on the FILE_CHANGED error, as before.
@@ -414,7 +435,8 @@ YouRestart ==
   /\ app = "front" /\ state = "changed"
   /\ state' = "running" /\ tasks' = 1 /\ progress' = 0 /\ part' = "none"
   /\ bare' = FALSE
-  /\ UNCHANGED <<app, heldBy, rule, link, secret, named, probed, known>> /\ UNCHANGED Ui /\ UNCHANGED Ghosts
+  /\ keptPause' = FALSE
+  /\ UNCHANGED <<app, heldBy, rule, link, secret, named, probed, known>> /\ UNCHANGED Ui /\ UNCHANGED NotYou
 
 \* ---- Android ----
 
@@ -433,6 +455,8 @@ AndroidKillsMaglev ==
 \* The reason is a sign-in, except for a link from a video-site read, which has expired: the app reads its page
 \* again. One already waiting gets the same reason again, except one waiting as an expired link, which keeps it (and
 \* its `unproven` mark): the link failed, not a sign-in. The rejected "readLostAsSignIn" calls both a sign-in.
+\* One you paused keeps the pause as a saved mark while it waits (`pausedBefore`, `resume_paused` in restore). The
+\* rejected "forgetsPause" keeps it only for a debrid link (none here), as the code did before.
 YouOpenMaglev ==
   /\ app = "closed"
   /\ app' = "front"
@@ -441,10 +465,12 @@ YouOpenMaglev ==
        THEN /\ state' = "needsLink" /\ tasks' = 0
             /\ code' = IF fromRead /\ DESIGN # "readLostAsSignIn" THEN "expired" ELSE "auth"
             /\ why' = "restart"
+            /\ pausedBefore' = (pausedBefore \/ (state = "paused" /\ heldBy = "user" /\ DESIGN # "forgetsPause"))
        ELSE /\ tasks' = IF state = "running" THEN 1 ELSE 0
-            /\ UNCHANGED <<state, code, why>>
+            /\ UNCHANGED <<state, code, why, pausedBefore>>
+  /\ keptPause' = (keptPause \/ (state = "paused" /\ heldBy = "user"))
   /\ UNCHANGED fromRead
-  /\ UNCHANGED <<heldBy, rule, link, secret, progress, part, named, probed, known, bare>> /\ UNCHANGED Ui /\ UNCHANGED Ghosts
+  /\ UNCHANGED <<heldBy, rule, link, secret, progress, part, named, probed, known, bare>> /\ UNCHANGED Ui /\ UNCHANGED NotYou
 
 \* The actions that never move a download into or out of needs_link leave its reason alone.
 KeepsWait ==
@@ -502,9 +528,10 @@ ExpiredReadLinkIsRead ==
 
 \* needs_link behaves as it did: the same file queues with its bytes, another file is FILE_CHANGED with its bytes.
 \* The one exception: the same link pasted again on a wait whose link sent the file whole with nothing to prove it
-\* starts over (to a probe, or a pause for a rule) and drops the bytes.
+\* starts over (to a probe, or a pause for a rule) and drops the bytes. A download you paused before the restart
+\* takes the same file's link with its bytes and stays paused.
 NeedsLinkUnchanged ==
-  /\ (lastNeeds.matched /\ lastNeeds.kept) => lastNeeds.to = "running"
+  /\ (lastNeeds.matched /\ lastNeeds.kept) => lastNeeds.to = IF lastNeeds.held THEN "paused" ELSE "running"
   /\ (lastNeeds.to # "none" /\ ~lastNeeds.matched) => lastNeeds.to = "changed"
   /\ ~lastNeeds.kept => lastNeeds.sameUnproven
 
@@ -514,4 +541,11 @@ UnprovenWaitsWithBytes == unproven => (state = "needsLink" /\ code = "expired" /
 \* Start over on the card never drops bytes for a link that can't be shown to answer: a wait that is not `unproven`
 \* (a page, a 404, a sign-in), a browser link with cookies, a video-site read's link.
 StartOverNeedsAWorkingLink == ~deadDrop
+
+\* A download you had paused (Stop Maglev pauses the same way) when Maglev opens again runs only when you start it:
+\* not when the app reads its page again for the link the restart lost.
+PausedByYouStaysPaused == keptPause => state # "running"
+
+\* The mark that keeps your pause lives only while the download waits for its link.
+PauseMarkOnlyWhileWaiting == pausedBefore => state = "needsLink"
 =============================================================================
