@@ -819,6 +819,7 @@ impl Downloads {
                     "session_bytes": r.timing.session_bytes,
                     "bytes_wifi": r.timing.bytes_wifi,
                     "bytes_mobile": r.timing.bytes_mobile,
+                    "boost_mobile_bytes": r.timing.boost_mobile_bytes,
                     "segments_mobile": if r.state == State::Downloading {
                         inner.live.get(&r.id).map(|l| l.parts.as_ref().map(|p| p.mobile_active()).unwrap_or(l.stream_mobile)).unwrap_or(0)
                     } else {

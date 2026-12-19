@@ -77,6 +77,7 @@ export function snapshotToTelemetry(s: Snapshot): TorrentTelemetry {
     sessionBytes: s.sessionBytes ?? 0,
     bytesWifi: s.bytesWifi ?? 0,
     bytesMobile: s.bytesMobile ?? 0,
+    boostMobileBytes: s.boostMobileBytes ?? 0,
     stalledSecs: s.stalledSecs ?? null,
     sortedInto: s.sortedInto ?? null,
     sortFallback: s.sortFallback === true,

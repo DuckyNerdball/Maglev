@@ -274,7 +274,7 @@ fn add_down_split(rec: &mut DlRecord, live: &Live, got: u64, metered: bool) {
     }
     rec.timing.add_down(got - m, metered);
     if m > 0 {
-        rec.timing.add_down(m, true);
+        rec.timing.add_boost_down(m);
     }
 }
 
