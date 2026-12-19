@@ -1,4 +1,4 @@
-import type { MutableRefObject } from 'react';
+import type { MutableRefObject, RefObject } from 'react';
 import { AccessibilityInfo, findNodeHandle } from 'react-native';
 
 /** How long after a press a sheet that opens still counts as opened by it. */
@@ -30,6 +30,11 @@ const RETURN_FOCUS_DELAYS = [120, 450];
 let lastOverlay = 0;
 /** Overlays (sheets, dialogs, cards) whose window is up, by the order they opened in. */
 const openOverlays = new Set<number>();
+/**
+ * For an overlay that opened while an older one was handing focus back: the control that older one gave up on. When the
+ * newer overlay closes and its own opener is gone (a menu row that opened it went with its menu), focus goes here.
+ */
+const fallbacks = new Map<number, unknown>();
 
 /**
  * Notes that an overlay opened and returns its number. Hand the number to returnFocusTo when it closes: focus then goes
@@ -43,16 +48,40 @@ export function overlayOpened(): number {
 }
 
 /**
+ * Where an overlay hands focus back. An explicit null means nowhere: the overlay opened by itself (a prompt, a page's
+ * pop-up), or its button left the screen, so focus must not jump to whatever was last pressed. Otherwise the explicit
+ * ref, then the control pressed just before it opened.
+ */
+export function focusTarget(explicit: RefObject<any> | null | undefined, opener: RefObject<any> | null): unknown {
+  if (explicit === null) return null;
+  return explicit?.current ?? opener?.current ?? null;
+}
+
+/**
  * Gives TalkBack focus to a control after an overlay closed. Deliberately module-level: a screen that mounts its overlay
  * only while it is open unmounts it on close, and anything the overlay's own effects own would be cancelled with it.
+ * Pass the overlay's number from overlayOpened; with no node it still marks the overlay closed.
  */
 export function returnFocusTo(node: unknown, overlay?: number | null): void {
-  if (overlay != null) openOverlays.delete(overlay);
-  if (!node) return;
+  let target = node;
+  if (overlay != null) {
+    openOverlays.delete(overlay);
+    if (!target) target = fallbacks.get(overlay) ?? null;
+    fallbacks.delete(overlay);
+  }
+  if (!target) return;
   for (const delay of RETURN_FOCUS_DELAYS) {
     setTimeout(() => {
-      if (overlay != null) for (const o of openOverlays) if (o > overlay) return;
-      const tag = findNodeHandle(node as never);
+      if (overlay != null) {
+        let newer = false;
+        for (const o of openOverlays) {
+          if (o <= overlay) continue;
+          newer = true;
+          if (!fallbacks.has(o)) fallbacks.set(o, target);
+        }
+        if (newer) return;
+      }
+      const tag = findNodeHandle(target as never);
       if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
     }, delay);
   }

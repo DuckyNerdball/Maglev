@@ -10,7 +10,7 @@ import { useMotion } from './useMotion';
 import { useKeyboardInset } from '../assistant/useKeyboardInset';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
-import { overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
+import { focusTarget, overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
 
 export interface SheetProps {
   visible: boolean;
@@ -34,9 +34,10 @@ export interface SheetProps {
   testID?: string;
   /**
    * The control that opened the sheet. TalkBack focus goes back to it after the sheet closes. Optional: without it focus
-   * returns to the shared control that was pressed just before the sheet opened.
+   * returns to the shared control that was pressed just before the sheet opened. Pass null for a sheet that opens by itself
+   * (not from a press), or whose opener leaves the screen: focus then goes nowhere in particular.
    */
-  returnFocusRef?: React.RefObject<any>;
+  returnFocusRef?: React.RefObject<any> | null;
   /**
    * Wrap the content in a vertical ScrollView so a tall sheet can be scrolled to its last row (default true).
    * A sheet whose content fits looks the same. Pass false when the content has its own ScrollView or FlatList,
@@ -177,7 +178,7 @@ function SheetContent({
     if (focusTimer.current) clearTimeout(focusTimer.current);
     if (snapBackTimer.current) clearTimeout(snapBackTimer.current);
     // The owner removed the sheet while its window was up (no slide-out ran): hand focus back now.
-    if (windowUp.current) returnFocusTo(returnRef.current?.current ?? openerRef.current?.current, overlayRef.current);
+    if (windowUp.current) returnFocusTo(focusTarget(returnRef.current, openerRef.current), overlayRef.current);
   }, []);
 
   const open = useCallback(() => {
@@ -205,7 +206,7 @@ function SheetContent({
     openedSent.current = false;
     // Hand TalkBack focus back to the opener once the sheet is gone.
     windowUp.current = false;
-    returnFocusTo(returnRef.current?.current ?? openerRef.current?.current, overlayRef.current);
+    returnFocusTo(focusTarget(returnRef.current, openerRef.current), overlayRef.current);
     overlayRef.current = null;
     onUnmounted();
   }, [onUnmounted]);

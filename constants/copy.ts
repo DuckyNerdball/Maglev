@@ -594,7 +594,7 @@ export const browserTabs = {
     ungroup: 'Ungroup',
     deleteGroup: 'Delete group',
     menuLabel: 'Group options',
-    tabMenuLabel: (title: string) => `Options for ${title}`,
+    tabMenuLabel: (title: string, at: number, of: number) => `Options for ${title}, ${at} of ${of}`,
     moveUp: 'Move up',
     moveDown: 'Move down',
     deleted: (name: string) => (name ? `Deleted ${name}.` : 'Deleted group.'),

@@ -64,7 +64,7 @@ export function StarPrompt() {
   };
 
   return (
-    <FloatingSheet visible={visible} onClose={notNow} title={starCopy.title} subtitle={starCopy.body} testID="star-prompt">
+    <FloatingSheet visible={visible} onClose={notNow} title={starCopy.title} subtitle={starCopy.body} testID="star-prompt" returnFocusRef={null}>
       <View style={styles.actions}>
         <Button label={starCopy.star} icon="github" onPress={star} />
         <ButtonPair>

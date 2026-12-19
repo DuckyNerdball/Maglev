@@ -10,7 +10,7 @@ import { useMotion } from './useMotion';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
 import { dialogMaxHeight } from '../../utils/dialogLayout';
-import { overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
+import { focusTarget, overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
 
 export interface DialogProps {
   visible: boolean;
@@ -38,9 +38,10 @@ export interface DialogProps {
   onExited?: () => void;
   /**
    * The control that opened the dialog. TalkBack focus goes back to it once the dialog is gone. Optional: without it
-   * focus returns to the shared control that was pressed just before the dialog opened.
+   * focus returns to the shared control that was pressed just before the dialog opened. Pass null for a dialog that opens by itself
+   * (not from a press), or whose opener leaves the screen: focus then goes nowhere in particular.
    */
-  returnFocusRef?: React.RefObject<any>;
+  returnFocusRef?: React.RefObject<any> | null;
 }
 
 export interface DialogIntro {
@@ -116,7 +117,7 @@ function DialogContent({
   const windowUp = useRef(true);
   const giveFocusBack = useCallback(() => {
     windowUp.current = false;
-    returnFocusTo(returnRef.current?.current ?? openerRef.current?.current, overlayRef.current);
+    returnFocusTo(focusTarget(returnRef.current, openerRef.current), overlayRef.current);
     overlayRef.current = null;
   }, []);
 

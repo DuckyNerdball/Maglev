@@ -157,6 +157,8 @@ function Body({ highlight, version, open, onExited, onTry, onNotNow, onNotes }: 
       title={highlight.title}
       titleStyle={titleIn}
       testID="highlight-sheet"
+      // Opens by itself after an update, so there is no control to give focus back to.
+      returnFocusRef={null}
       hero={
         <>
           <Station version={version} clock={clock} cq={cq} />

@@ -11,7 +11,7 @@ import { useReduceMotion } from '../motion/useReduceMotion';
 import { noWebView } from '../../constants/copy';
 import { clearanceValue, hostOf, isCheckPageTitle, solveVerdict } from '../../utils/search/challenge';
 import { setClearance } from '../../utils/search/clearance';
-import { overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
+import { overlayOpened, returnFocusTo } from '../../utils/lastPressed';
 
 /** The WebView gives up after this long. */
 const SOLVE_TIMEOUT_MS = 60_000;
@@ -61,28 +61,33 @@ export function CloudflareSolverSheet({
   // No working WebView on this phone: the check can't be shown, so the sheet says why instead of mounting one.
   const hasWebView = useWebViewAvailable();
 
-  // TalkBack focus goes to the title once the window is up, and back to the control that opened the check once it closes.
+  // TalkBack focus goes to the title once the window is up, and again when the check moves on to the next source, so
+  // the new "Check <name>" is read. The screen that shows the check gives focus back itself when it closes (to its Fix
+  // button), so this only marks the window open and closed: an older sheet's late hand-back then leaves it alone.
   const titleRef = useRef<any>(null);
-  const opener = useRef<React.RefObject<any> | null>(null);
-  const overlay = useRef<number | null>(null);
-  useEffect(() => {
-    if (visible) {
-      opener.current = recentlyPressed() ?? opener.current;
-      if (overlay.current === null) overlay.current = overlayOpened();
-      return;
-    }
-    if (overlay.current === null) return;
-    returnFocusTo(opener.current?.current, overlay.current);
-    overlay.current = null;
-  }, [visible]);
-  useEffect(() => () => {
-    if (overlay.current !== null) returnFocusTo(opener.current?.current, overlay.current);
-  }, []);
+  const shown = useRef(false);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusTitle = useCallback(() => {
-    setTimeout(() => {
+    shown.current = true;
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    focusTimer.current = setTimeout(() => {
       const tag = titleRef.current ? findNodeHandle(titleRef.current) : null;
       if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
     }, 100);
+  }, []);
+  useEffect(() => {
+    if (!visible) {
+      shown.current = false;
+      return;
+    }
+    const overlay = overlayOpened();
+    return () => returnFocusTo(null, overlay);
+  }, [visible]);
+  useEffect(() => {
+    if (visible && shown.current) focusTitle();
+  }, [providerName, visible, focusTitle]);
+  useEffect(() => () => {
+    if (focusTimer.current) clearTimeout(focusTimer.current);
   }, []);
 
   const check = useCallback(

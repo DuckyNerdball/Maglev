@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, BackHandler, FlatList, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, FlatList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
@@ -105,7 +105,8 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   }, [page, initialGroup]);
 
   const menuTab = tabMenu ? getTab(state, tabMenu) : undefined;
-  // On a group page the menu also moves the tab one place, the same as a drag or the screen reader's actions.
+  // On a group page the menu also moves the tab one place, the same as a drag or the screen reader's actions. Focus then
+  // goes back to the row's ⋮ button, whose label says the new position, so nothing is announced over it.
   const pageTabs = pageGroup ? groupTabs(state, pageGroup.id) : [];
   const menuAt = menuTab ? pageTabs.findIndex((t) => t.id === menuTab.id) : -1;
   const moveMenuTab = (to: number) => {
@@ -113,7 +114,6 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
     setTabMenu(null);
     if (!tab) return;
     groups.moveInGroup(tab.id, to);
-    AccessibilityInfo.announceForAccessibility(`${titleOf(tab)}, ${to + 1} of ${pageTabs.length}`);
   };
   const pickerTab = picker ? getTab(state, picker) : undefined;
   const editGroup = sheet?.mode === 'edit' ? getGroup(state, sheet.groupId) : undefined;

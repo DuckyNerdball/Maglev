@@ -10,7 +10,7 @@ import { useMotion } from '../ui/useMotion';
 import { useKeyboardInset } from '../assistant/useKeyboardInset';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
-import { overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
+import { focusTarget, overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
 
 export interface FloatingSheetProps {
   visible: boolean;
@@ -21,9 +21,10 @@ export interface FloatingSheetProps {
   testID?: string;
   /**
    * The control that opened the card. TalkBack focus goes back to it once the card is gone. Optional: without it focus
-   * returns to the shared control that was pressed just before the card opened.
+   * returns to the shared control that was pressed just before the card opened. Pass null for a card that opens by itself
+   * (not from a press), or whose opener leaves the screen: focus then goes nowhere in particular.
    */
-  returnFocusRef?: React.RefObject<any>;
+  returnFocusRef?: React.RefObject<any> | null;
 }
 
 /** Points the card travels while it fades in and out. */
@@ -95,7 +96,7 @@ function FloatingSheetContent({
   const windowUp = useRef(true);
   const giveFocusBack = useCallback(() => {
     windowUp.current = false;
-    returnFocusTo(returnRef.current?.current ?? openerRef.current?.current, overlayRef.current);
+    returnFocusTo(focusTarget(returnRef.current, openerRef.current), overlayRef.current);
     overlayRef.current = null;
   }, []);
   // Hand TalkBack focus back to the opener once the card is gone.

@@ -76,10 +76,12 @@ check('SegmentedControl keeps the ring inside its clipped segment', /focusRingOf
 {
   // Focus goes back to the opener after every kind of overlay, and a late hand-back never takes focus from a newer one.
   const lp = read('utils/lastPressed.ts');
-  check('the shared focus hand-back skips while a newer overlay is up', /export function overlayOpened\(\)/.test(lp) && /export function returnFocusTo\(node: unknown, overlay\?: number \| null\)/.test(lp) && /if \(o > overlay\) return;/.test(lp));
-  check('Sheet uses the shared hand-back with its overlay number', /returnFocusTo\(returnRef\.current\?\.current \?\? openerRef\.current\?\.current, overlayRef\.current\)/.test(sheet) && !/function returnFocusTo/.test(sheet));
+  check('the shared focus hand-back skips while a newer overlay is up, and that overlay falls back to its control', /export function overlayOpened\(\)/.test(lp) && /export function returnFocusTo\(node: unknown, overlay\?: number \| null\)/.test(lp) && /if \(!fallbacks\.has\(o\)\) fallbacks\.set\(o, target\)/.test(lp) && /if \(!target\) target = fallbacks\.get\(overlay\)/.test(lp));
+  check('an explicit null returnFocusRef gives no focus back', /if \(explicit === null\) return null;/.test(lp));
+  check('Show Feeds tab gives no focus back to the screen it leaves', /returnFocusRef=\{leaving \? null : undefined\}/.test(read('components/tabs/useOpenFeeds.tsx')));
+  check('Sheet uses the shared hand-back with its overlay number', /returnFocusTo\(focusTarget\(returnRef\.current, openerRef\.current\), overlayRef\.current\)/.test(sheet) && !/function returnFocusTo/.test(sheet));
   const cf = read('components/search/CloudflareSolverSheet.tsx');
-  check('the Cloudflare check focuses its title on show and gives focus back on close', /onShow=\{focusTitle\}/.test(cf) && /ref=\{titleRef\}/.test(cf) && /recentlyPressed\(\)/.test(cf) && /returnFocusTo\(opener\.current\?\.current, overlay\.current\)/.test(cf));
+  check('the Cloudflare check focuses its title on show and again for the next source', /onShow=\{focusTitle\}/.test(cf) && /ref=\{titleRef\}/.test(cf) && /if \(visible && shown\.current\) focusTitle\(\);\s*\}, \[providerName, visible, focusTitle\]\)/.test(cf) && /return \(\) => returnFocusTo\(null, overlay\)/.test(cf));
   const bar = read('components/transfers/MessageBar.tsx');
   check('an open message that a swipe hides also has a Hide button', /\{canHide \? <Button label=\{copy\.hide\} variant="ghost" accessibilityLabel=\{copy\.hideOne\} onPress=\{hideByButton\} \/> : null\}/.test(bar));
 }

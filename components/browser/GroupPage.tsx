@@ -205,7 +205,7 @@ function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOve
           ) : null}
         </PressableScale>
         {/* The hold and drag are shortcuts: this opens the same menu, with Move up and Move down, for one tap or a keyboard. */}
-        <IconButton icon="more" accessibilityLabel={G.tabMenuLabel(title)} onPress={() => onTabMenu(tab.id)} />
+        <IconButton icon="more" accessibilityLabel={G.tabMenuLabel(title, index + 1, count)} onPress={() => onTabMenu(tab.id)} />
         <IconButton
           icon="close"
           accessibilityLabel={browserTabs.switcher.closeTabLabel(title)}
