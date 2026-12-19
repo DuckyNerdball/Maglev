@@ -84,7 +84,7 @@ export const mypornclub: SearchProvider = {
   canPage: true,
   async search(q, category, page, ctx) {
     if (ctx.hideAdult) return [];
-    const text = await httpText(searchUrl(ctx.baseUrl, q, page), { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(searchUrl(ctx.baseUrl, q, page), { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
   async resolveMagnet(result, signal) {

@@ -47,7 +47,7 @@ export default function AutoDownloadSettings() {
   useEffect(() => {
     let alive = true;
     for (const f of feeds) {
-      fetchFeed(f.url)
+      fetchFeed(f.url, { allowOwnStart: true })
         .then((p) => {
           if (alive) setItemsByFeed((prev) => ({ ...prev, [f.id]: p.items.map((i) => ({ ...i, feedId: f.id })) }));
         })

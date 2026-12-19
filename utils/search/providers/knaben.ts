@@ -79,7 +79,7 @@ export const knaben: SearchProvider = {
     const ids = CATEGORY_IDS[category];
     if (ids) body.categories = ids;
     const text = await httpText(joinUrl(ctx.baseUrl, '/v1'), {
-      signal: ctx.signal,
+      signal: ctx.signal, allowOwnStart: ctx.userBase,
       accept: 'application/json',
       method: 'POST',
       contentType: 'application/json',

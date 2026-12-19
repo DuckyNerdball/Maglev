@@ -69,11 +69,11 @@ export const anilibria: SearchProvider = {
     if (page > 1) return [];
     const base = ctx.baseUrl.replace(/\/+$/, '');
     const pc: ParseContext = { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit };
-    const releases = parseReleases(await httpText(`${base}/api/v1/app/search/releases?query=${encodeURIComponent(q)}`, { signal: ctx.signal, accept: 'application/json' })).slice(0, MAX_RELEASES);
+    const releases = parseReleases(await httpText(`${base}/api/v1/app/search/releases?query=${encodeURIComponent(q)}`, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' })).slice(0, MAX_RELEASES);
     const lists = await Promise.all(
       releases.map(async (r) => {
         try {
-          return parse(await httpText(`${base}/api/v1/anime/torrents/release/${r.id}`, { signal: ctx.signal, accept: 'application/json' }), pc, r);
+          return parse(await httpText(`${base}/api/v1/anime/torrents/release/${r.id}`, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' }), pc, r);
         } catch (e) {
           if (ctx.signal.aborted) throw e;
           return [];

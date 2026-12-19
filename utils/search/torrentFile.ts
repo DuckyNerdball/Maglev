@@ -1,4 +1,5 @@
 import { ProviderError } from './http.ts';
+import { guardedFetch } from '../guardedFetch.ts';
 
 /** SHA-1 of the bytes as lowercase hex (Hermes has no crypto.subtle, so this is plain arithmetic). */
 export function sha1Hex(data: Uint8Array): string {
@@ -90,7 +91,7 @@ export function infoHashFromTorrent(bytes: Uint8Array): string {
 export async function fetchTorrentBytes(url: string, signal: AbortSignal, userAgent: string, maxBytes = 8 * 1024 * 1024): Promise<Uint8Array> {
   let res: Response;
   try {
-    res = await fetch(url, { signal, headers: { 'User-Agent': userAgent, Accept: 'application/x-bittorrent' }, credentials: 'omit' });
+    res = await guardedFetch(url, { signal, headers: { 'User-Agent': userAgent, Accept: 'application/x-bittorrent' }, credentials: 'omit' });
   } catch (e) {
     if (signal.aborted) throw new ProviderError('cancelled', 'Canceled');
     throw new ProviderError('network', e instanceof Error ? e.message : 'Network error');

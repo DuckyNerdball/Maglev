@@ -84,7 +84,7 @@ export const distrowatch: SearchProvider = {
     const hit = cache.get(ctx.baseUrl);
     let rows = hit && Date.now() - hit.at < CACHE_MS ? hit.rows : undefined;
     if (!rows) {
-      const text = await httpText(joinUrl(ctx.baseUrl, LIST_PATH), { signal: ctx.signal, accept: 'text/html' });
+      const text = await httpText(joinUrl(ctx.baseUrl, LIST_PATH), { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
       rows = parseList(text, ctx.baseUrl);
       cache.set(ctx.baseUrl, { at: Date.now(), rows });
     }

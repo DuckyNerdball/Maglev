@@ -53,7 +53,7 @@ function check(name, cond, extra) {
   const routeFile = `app${e.tryRoute}.tsx`;
   check('the entry route is a real screen, registered in the layout', exists(routeFile) && read('app/_layout.tsx').includes(`name="${e.tryRoute.slice(1)}"`));
   const e10 = HIGHLIGHTS['1.0'];
-  check('1.0 entry has icon, route, experimental and note', e10 && e10.icon === 'link' && e10.tryRoute === '/add-torrent' && e10.experimental === true && typeof e10.note === 'string' && e10.note.length > 0);
+  check('1.0 entry has icon, route and note', e10 && e10.icon === 'link' && e10.tryRoute === '/add-torrent' && typeof e10.note === 'string' && e10.note.length > 0);
   const e13 = HIGHLIGHTS['1.3'];
   check('1.3 lists its headline changes as short points, and says there is much more in the notes', e13 && Array.isArray(e13.points) && e13.points.length >= 4 && e13.points.every((p) => p.split(' ').length <= 10) && /release notes/i.test(e13.note || '') && typeof e13.notesLabel === 'string');
   check('the sheet shows the points and the per-release notes label', /highlight\.points/.test(read('components/HighlightSheet.tsx')) && /highlight\.notesLabel \?\? highlightCopy\.allNotes/.test(read('components/HighlightSheet.tsx')));

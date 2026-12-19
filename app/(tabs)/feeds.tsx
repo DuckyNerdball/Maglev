@@ -84,7 +84,8 @@ export default function FeedsScreen() {
   const loadOne = useCallback(async (feed: Feed) => {
     setStates((p) => ({ ...p, [feed.id]: { status: 'loading', items: p[feed.id]?.items ?? [] } }));
     try {
-      const parsed = await fetchFeed(feed.url);
+      // A feed in the list is one the user follows: it may be on their own network.
+      const parsed = await fetchFeed(feed.url, { allowOwnStart: true });
       const items: FeedItem[] = parsed.items.map((i) => ({ ...i, feedId: feed.id }));
       setStates((p) => ({ ...p, [feed.id]: { status: 'ok', items } }));
       // First successful load of a feed seeds "seen" so a new feed does not report everything as new.
@@ -155,7 +156,7 @@ export default function FeedsScreen() {
       if (!url) return 'Enter a web address that starts with http:// or https://.';
       if (feeds.some((f) => f.url === url)) return 'You already follow this feed.';
       try {
-        const parsed = await fetchFeed(url);
+        const parsed = await fetchFeed(url, { allowOwnStart: true });
         const feed: Feed = {
           id: `feed_${Date.now().toString(36)}`,
           name: parsed.title.trim() || hostOf(url),

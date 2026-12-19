@@ -61,7 +61,7 @@ export const yts: SearchProvider = {
     const url =
       `${joinUrl(ctx.baseUrl, '/api/v2/list_movies.json')}?query_term=${encodeURIComponent(q)}` +
       `&limit=${Math.min(ctx.limit, 50)}&page=${page}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/json' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };
