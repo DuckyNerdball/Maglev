@@ -207,7 +207,7 @@ export function shouldFlush(lastFlushAt: number, now: number, hasEvents: boolean
 }
 
 export interface RecorderDeps {
-  store: Pick<StatsStore, 'commitPlan' | 'getBaseline' | 'setBaseline' | 'gen'> & Partial<Pick<StatsStore, 'bumpGen' | 'forget'>>;
+  store: Pick<StatsStore, 'commitPlan' | 'getBaseline' | 'setBaseline' | 'gen'> & Partial<Pick<StatsStore, 'bumpGen' | 'forget' | 'isBaselineResumed'>>;
   prefs: () => StatsPrefs;
   origin: PlanContext['origin'];
   now: () => number;
@@ -302,7 +302,11 @@ export function createRecorder(deps: RecorderDeps) {
       emit();
       return;
     }
-    if (baseline === undefined) baseline = await deps.store.getBaseline();
+    if (baseline === undefined) {
+      baseline = await deps.store.getBaseline();
+      // An empty baseline left on purpose (forgotten before the lists were seen, or Keep stats off) survives a restart.
+      if (baseline === null && (await deps.store.isBaselineResumed?.())) wasOff = true;
+    }
     const now = deps.now();
     const tz = deps.tz?.();
     const items = toItems(torrents, downloads);
