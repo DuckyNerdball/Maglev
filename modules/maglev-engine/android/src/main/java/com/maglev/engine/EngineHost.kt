@@ -1321,11 +1321,12 @@ object EngineHost {
             try {
                 var changed = false
                 val finished = HashSet<String>()
+                val treeCache = DownloadFileCheck.TreeCheckCache()
                 for (d in downloads) {
                     if (d["state"] != "finished") continue
                     val id = d["id"] as? String ?: continue
                     finished.add(id)
-                    when (lookAtDownload(c, id, d)) {
+                    when (lookAtDownload(c, id, d, treeCache)) {
                         DownloadFileCheck.Seen.PRESENT -> if (missingDownloads.remove(id)) changed = true
                         DownloadFileCheck.Seen.ABSENT -> if (missingDownloads.add(id)) {
                             changed = true
@@ -1349,10 +1350,15 @@ object EngineHost {
         }
     }
 
-    private fun lookAtDownload(c: Context, id: String, d: Map<String, Any?>): DownloadFileCheck.Seen {
+    private fun lookAtDownload(
+        c: Context,
+        id: String,
+        d: Map<String, Any?>,
+        treeCache: DownloadFileCheck.TreeCheckCache? = null,
+    ): DownloadFileCheck.Seen {
         val folder = d["folder"] as? String ?: return DownloadFileCheck.Seen.UNKNOWN
         val name = d["name"] as? String ?: return DownloadFileCheck.Seen.UNKNOWN
-        return DownloadFileCheck.look(c, folder, name, StorageManager.copiedUri(c, DL_PREFIX + id))
+        return DownloadFileCheck.look(c, folder, name, StorageManager.copiedUri(c, DL_PREFIX + id), treeCache)
     }
 
     private fun isFinished(t: Map<String, Any?>): Boolean {
@@ -2404,11 +2410,12 @@ object EngineHost {
             val sortedInto = (snap?.get("sorted_into") as? String)?.takeIf { it.isNotBlank() }
             var read = 0
             if (isOk(detail) && folder != null && StorageManager.isStagingPath(c, folder)) {
+                val cache = SafStorageManager.SafDocumentCache()
                 for (f in Json.list(detail["files"])) {
                     val rel = f["path"] as? String ?: continue
                     if (f["included"] == false) continue
                     val treeRel = if (sortedInto != null) "$sortedInto/$rel" else rel
-                    if (SafStorageManager.readIntoStaging(c, tree, treeRel, File(folder, rel), Json.long(f["length"]))) read++
+                    if (SafStorageManager.readIntoStaging(c, tree, treeRel, File(folder, rel), Json.long(f["length"]), cache)) read++
                 }
             }
             // Maglev's own check, not the user's: it must not let a torrent held for missing files go.
@@ -2435,8 +2442,9 @@ object EngineHost {
             if (copies != null && c != null) {
                 val (tree, rels) = copies
                 ioScope.launch {
+                    val cache = SafStorageManager.SafDocumentCache()
                     for (rel in rels) {
-                        try { SafStorageManager.deleteFromTree(c, tree, rel) } catch (t: Throwable) { Log.w(TAG, "could not delete the copy", t) }
+                        try { SafStorageManager.deleteFromTree(c, tree, rel, cache) } catch (t: Throwable) { Log.w(TAG, "could not delete the copy", t) }
                     }
                 }
             }
@@ -2567,11 +2575,12 @@ object EngineHost {
                 val recorded = StorageManager.copiedFilesIn(c, id, treeStr)
                 // Never copied into this folder: nothing of Maglev's is in it, and a file there with the same name is the user's.
                 val copied = recorded != null || StorageManager.wasCopiedIn(c, id, treeStr)
+                val cache = SafStorageManager.SafDocumentCache()
                 for (rel in if (copied) rels else emptyList()) {
                     val candidates = if (recorded != null) listOfNotNull(recorded[rel]) else safRelCandidates(c, id, rel, sortedInto)
-                    val target = candidates.firstOrNull { SafStorageManager.findInTree(c, tree, it) != null }
+                    val target = candidates.firstOrNull { SafStorageManager.findInTree(c, tree, it, cache) != null }
                         ?: if (recorded != null) continue else rel
-                    if (!SafStorageManager.deleteFromTree(c, tree, target)) {
+                    if (!SafStorageManager.deleteFromTree(c, tree, target, cache)) {
                         Log.w(TAG, "could not delete the copy of $target from the chosen folder")
                         lastCopyError = "Couldn't delete a file from your chosen folder"
                     }
@@ -4149,9 +4158,10 @@ object EngineHost {
         val treeUri = StorageManager.customUri(c)?.let { android.net.Uri.parse(it) }
         val rootDir = File(rootPath)
         // If the root folder itself is broken or read-only, don't blame any individual type folder.
-        if (treeUri != null) {
-            if (!SafStorageManager.isRootWritable(c, treeUri)) return emptyList()
-        } else if (!rootDir.exists() || !rootDir.isDirectory || !rootDir.canWrite()) {
+        if (treeUri == null && (!rootDir.exists() || !rootDir.isDirectory || !rootDir.canWrite())) {
+            return emptyList()
+        }
+        if (treeUri != null && !SafStorageManager.isRootWritable(c, treeUri)) {
             return emptyList()
         }
         val defaults = listOf(
@@ -4169,11 +4179,18 @@ object EngineHost {
         } else {
             null
         }
+        val resolved = defaults.map { (id, def) ->
+            id to ((configured?.get(id) as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: def)
+        }
+        val safUsable = if (treeUri != null) {
+            SafStorageManager.probeTypeFoldersUsable(c, treeUri, resolved.map { it.second }) ?: return emptyList()
+        } else {
+            null
+        }
         val posixChildren = if (treeUri == null) rootDir.listFiles() else null
-        return defaults.map { (id, def) ->
-            val name = (configured?.get(id) as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: def
-            val usable = if (treeUri != null) {
-                SafStorageManager.isTypeFolderUsable(c, treeUri, name)
+        return resolved.map { (id, name) ->
+            val usable = if (safUsable != null) {
+                safUsable[name] ?: true
             } else {
                 val sub = posixChildren?.firstOrNull { it.name.equals(name, ignoreCase = true) }
                     ?: File(rootDir, name)
@@ -4259,29 +4276,39 @@ object EngineHost {
     private fun copyOne(c: Context, tree: android.net.Uri, id: String, folder: String, sortedInto: String? = null) {
         val detail = call { NativeCore.nativeGetDetail(id) }
         if (!isOk(detail)) return
-        val (prefix, fellBack) = SafStorageManager.prepareSubfolderInTree(c, tree, sortedInto)
+        val cache = SafStorageManager.SafDocumentCache()
+        val treeStr = tree.toString()
+        val (prefix, fellBack) = SafStorageManager.prepareSubfolderInTree(c, tree, sortedInto, cache)
         var error: String? = null
         val copiedRels = ArrayList<String>()
         // Where an earlier run of this copy saved each file. Only those files may be skipped or replaced.
         // A record made for another folder is not used here: a same-named file in this folder is the user's.
-        val earlier = StorageManager.copiedFilesIn(c, id, tree.toString()) ?: emptyMap()
+        val earlier = StorageManager.copiedFilesIn(c, id, treeStr) ?: emptyMap()
         for (f in Json.list(detail["files"])) {
             val rel = f["path"] as? String ?: continue
             if (f["included"] == false) continue
             if (Json.long(f["progress_bytes"]) < Json.long(f["length"])) { error = "Not all files are complete yet"; break }
             val destRel = if (prefix.isNotEmpty()) "$prefix/$rel" else rel
             // A file of the user's in the way gets a free name; the path written is recorded for every later reader.
-            val r = SafStorageManager.copyTorrentFileIntoTree(c, tree, destRel, File(folder, rel), earlier[rel]) {
-                StorageManager.recordCopiedFile(c, id, rel, it, tree.toString())
-            }
+            var recordedTarget: String? = null
+            val r = SafStorageManager.copyTorrentFileIntoTree(
+                c, tree, destRel, File(folder, rel), earlier[rel],
+                record = {
+                    recordedTarget = it
+                    StorageManager.recordCopiedFile(c, id, rel, it, treeStr)
+                },
+                cache = cache,
+            )
             if (r.error != null) { error = r.error; break }
             val written = r.writtenRel ?: destRel
-            StorageManager.recordCopiedFile(c, id, rel, written, tree.toString())
+            if (recordedTarget != written) {
+                StorageManager.recordCopiedFile(c, id, rel, written, treeStr)
+            }
             copiedRels.add(written)
         }
         if (cancelledCopies.remove(id)) return // deleted while copying
         if (error == null) {
-            StorageManager.markCopied(c, id, folder, tree.toString())
+            StorageManager.markCopied(c, id, folder, treeStr)
             if (prefix.isNotEmpty()) StorageManager.markCopiedPrefix(c, id, prefix)
             if (fellBack) {
                 StorageManager.markSortFallback(c, id)
