@@ -324,7 +324,7 @@ export default function BrowserHistoryScreen() {
           return (
             <PressableScale
               onPress={() => toggleDay(section.day)}
-              accessibilityRole="button"
+              accessibilityRole="header"
               accessibilityLabel={`${section.title}, ${count}`}
               accessibilityState={{ expanded: !isCollapsed }}
               accessibilityHint={isCollapsed ? historyCopy.expandHint : historyCopy.collapseHint}
@@ -403,12 +403,14 @@ export default function BrowserHistoryScreen() {
           keyboardShouldPersistTaps="handled"
           style={styles.chipsScroll}
           contentContainerStyle={styles.chips}
+          accessibilityRole="radiogroup"
           accessibilityLabel={historyCopy.rangesLabel}
         >
           {RANGES.map((r) => (
             <Chip
               key={r}
               label={historyCopy.ranges[r]}
+              role="radio"
               selected={range === r}
               onPress={() => setRange((cur) => (cur === r ? null : r))}
             />
