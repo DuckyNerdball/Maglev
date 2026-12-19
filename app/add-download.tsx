@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChipGroup } from '../components/settings/SettingsParts';
 import { PartsRow } from '../components/add/PartsRow';
 import { DownloadParts, partsDecidedByFile, useLinkDownloadPrefs } from '../utils/prefs/linkDownloads';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { consumeTrustedShare, getLinkHeaders, maglevEngine, infoHashToMagnet, isDownloadLink, isShareOpen, isTorrentSource, normalizeIncoming, sanitizeFileName, type SignInMode, type SignInUse, type UrlProbe } from 'maglev-engine';
@@ -65,11 +65,16 @@ const PAGE_READ_MS = 20_000;
 /** The read failures that prove a video is on an unlisted page, so they show their own message instead of "no video here". */
 const PAGE_READ_KEEPS: ReadonlySet<string> = new Set(['SITE_NEEDS_LOGIN', 'SITE_PROTECTED', 'VIDEO_SITES_OUTDATED', 'SITE_STREAM_ONLY', 'STREAM_LIVE', 'SITE_UPCOMING']);
 
+/** Matches the compact font-scale threshold in components/transfers/speedHold.ts (Android reports 1.3 as 1.2999999). */
+const STACK_EXT_FONT_SCALE = 1.295;
+
 const INVALID_TEXT = "That isn't a link. Use a link that starts with http or https.";
 
 export default function AddDownloadScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { fontScale } = useWindowDimensions();
+  const stackExt = Number.isFinite(fontScale) && fontScale >= STACK_EXT_FONT_SCALE;
   const router = useRouter();
   const params = useLocalSearchParams<{ url?: string; source?: string; from?: string; private?: string }>();
   const { downloads, probeUrl, probeStream, startDownload, showNotice, onMeteredNetwork, restartEngine } = useMaglevEngine();
@@ -833,21 +838,25 @@ export default function AddDownloadScreen() {
     // A video shared from a playlist (`watch?v=…&list=…`): offer the whole list, from Choose videos.
     const fullPlaylistUrl = extractYouTubePlaylistUrl(urlRef.current);
     const mobileNote = mobileDataLine(onMeteredNetwork, settings.network.wifiOnly, picked.estBytes, picked.sizeExact);
+    const siteExt = picked.ext ? `.${picked.ext}` : '';
     return (
       <Screen title="Add a link" onBack={close} scroll contentStyle={styles.content}>
         {alreadyNote}
-        <TextField
-          value={baseName}
-          onChangeText={setBaseName}
-          editable={!adding}
-          mono
-          multiline
-          minLines={1}
-          size="lg"
-          trailing={<Text style={styles.ext}>{`.${picked.ext}`}</Text>}
-          error={nameError ?? undefined}
-          accessibilityLabel="File name"
-        />
+        <View style={styles.nameField}>
+          <TextField
+            value={baseName}
+            onChangeText={setBaseName}
+            editable={!adding}
+            mono
+            multiline
+            minLines={1}
+            size="lg"
+            trailing={!stackExt && siteExt ? <Text style={styles.ext}>{siteExt}</Text> : null}
+            error={nameError ?? undefined}
+            accessibilityLabel="File name"
+          />
+          {stackExt && siteExt ? <Text style={styles.extBelow}>{`File extension: ${siteExt}`}</Text> : null}
+        </View>
         {fullPlaylistUrl ? (
           <View style={styles.actions}>
             <Button
@@ -897,9 +906,8 @@ export default function AddDownloadScreen() {
             accessibilityRole="link"
             accessibilityLabel="Report a bug"
           >
-            <Text style={styles.captionLink}>report it</Text>
+            <Text style={styles.captionLink}>report it.</Text>
           </PressableScale>
-          <Text style={styles.caption}>.</Text>
         </View>
         <SaveToCard save={save} disabled={adding} />
         {mobileNote ? <Banner tone="info" title={mobileNote} /> : null}
@@ -932,21 +940,25 @@ export default function AddDownloadScreen() {
     const adding = phase === 'adding';
     const size = probe.size;
     const mobileNote = mobileDataLine(onMeteredNetwork, settings.network.wifiOnly, size);
+    const probeExt = splitName(probe.name).ext;
     return (
       <Screen title="Add a link" onBack={close} scroll contentStyle={styles.content}>
         {alreadyNote}
-        <TextField
-          value={baseName}
-          onChangeText={setBaseName}
-          editable={!adding}
-          mono
-          multiline
-          minLines={1}
-          size="lg"
-          trailing={splitName(probe.name).ext ? <Text style={styles.ext}>{splitName(probe.name).ext}</Text> : null}
-          error={nameError ?? undefined}
-          accessibilityLabel="File name"
-        />
+        <View style={styles.nameField}>
+          <TextField
+            value={baseName}
+            onChangeText={setBaseName}
+            editable={!adding}
+            mono
+            multiline
+            minLines={1}
+            size="lg"
+            trailing={!stackExt && probeExt ? <Text style={styles.ext}>{probeExt}</Text> : null}
+            error={nameError ?? undefined}
+            accessibilityLabel="File name"
+          />
+          {stackExt && probeExt ? <Text style={styles.extBelow}>{`File extension: ${probeExt}`}</Text> : null}
+        </View>
         <Text style={styles.meta}>{size != null ? formatBytes(size) : 'Size unknown'}</Text>
         <Text style={styles.meta} numberOfLines={2}>{probe.urlDisplay}</Text>
         <Text style={styles.meta}>
@@ -1018,9 +1030,10 @@ const makeStyles = (c: ThemeColors) =>
     gap: { marginTop: spacing.sm },
     cards: { gap: spacing.sm },
     labelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    captionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+    nameField: { gap: spacing.xs },
+    captionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.xs },
     caption: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
-    captionLink: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText, marginLeft: spacing.xs },
+    captionLink: { ...type.bodyStrong, fontSize: type.size.sm, color: c.accentText },
     centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, paddingHorizontal: spacing.xxxl },
     heading: { ...type.bodyStrong, fontSize: type.size.xl, color: c.text, textAlign: 'center' },
     loadingBar: { width: '70%' },
@@ -1029,5 +1042,6 @@ const makeStyles = (c: ThemeColors) =>
     peekTitle: { ...type.bodyStrong, fontSize: type.size.lg, color: c.text, textAlign: 'center' },
     peekChannel: { ...type.body, fontSize: type.size.sm, color: c.textMuted, textAlign: 'center' },
     ext: { ...type.mono, fontSize: type.size.lg, lineHeight: Math.round(type.size.lg * 1.4), color: c.textMuted },
+    extBelow: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
   });
