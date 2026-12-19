@@ -27,6 +27,8 @@ export function createAppToolRunner(): ToolRunner {
         extraProviders,
         signal: opts.signal,
         onUpdate: opts.onUpdate,
+        // The assistant's progress line reads only which sources answered.
+        streamResults: false,
       });
     },
     async browse(kind, order, period, opts) {
