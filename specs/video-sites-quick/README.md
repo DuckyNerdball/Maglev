@@ -82,7 +82,7 @@ stateDiagram-v2
   Undoing --> Undone: every download this batch added is removed (also across a restart)
 ```
 
-The queue's states for a batch are the same, plus "Waiting for Wi-Fi", "undoing" and "undone". Entries that aren't videos go first, then the videos. Before an entry is marked "adding" it is looked up in Transfers, in a playlist queue as in a batch: found, it is "already in Transfers" ("Already in Maglev" on Choose videos) and the queue never adds or removes it, so adding the same playlist again adds only the videos that are new.
+The queue's states for a batch are the same, plus "Waiting for Wi-Fi", "undoing" and "undone". Entries that aren't videos go first, then the videos. Before an entry is marked "adding" it is looked up in Transfers, in a playlist queue as in a batch: found, it is "already in Transfers" ("Already in Maglev" on Choose videos) and the queue never adds or removes it, so adding the same playlist again adds only the videos that are new. A download that failed (`error`) is not in Transfers for this look-up: adding the list again adds that video anew.
 
 ## Rules
 

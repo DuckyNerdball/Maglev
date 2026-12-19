@@ -171,18 +171,65 @@ object VideoWork {
      * comparison would miss it after a restart and the entry would be added twice. Builds before kept no query at all
      * then, so a saved link with no query matches too. Mirrors the engine's `is_secret_key` and `persisted_page_url`.
      */
-    fun pageLinkMatches(saved: String?, url: String): Boolean {
-        if (saved.isNullOrEmpty()) return false
-        if (saved == url) return true
-        val u = try { java.net.URI(url) } catch (t: Throwable) { return false }
-        val s = try { java.net.URI(saved) } catch (t: Throwable) { return false }
-        val host = u.host ?: return false
-        val login = !u.rawUserInfo.isNullOrEmpty()
-        if (!login && !hasSecretQuery(u.rawQuery)) return false
-        if (s.scheme != u.scheme || s.host != host || s.port != u.port || (s.rawPath ?: "") != (u.rawPath ?: "")) return false
-        val kept = pairsOf(u.rawQuery).filter { !isSecretKey(it.first) }
-        val savedPairs = pairsOf(s.rawQuery)
-        return savedPairs.isEmpty() || savedPairs == kept
+    fun pageLinkMatches(saved: String?, url: String): Boolean = PageLink(url).matches(saved)
+
+    /**
+     * One page link, parsed once, to compare against many saved ones ([pageLinkMatches]). Besides the engine's own
+     * rewrite it also matches two spellings of one page ([pageKey]): youtu.be and youtube.com, a share's ?si=, a
+     * SoundCloud track opened from a set (?in=), a trailing slash. Only for matching: the saved link is never changed.
+     */
+    class PageLink(val url: String) {
+        private val uri: java.net.URI? = try { java.net.URI(url) } catch (t: Throwable) { null }
+        private val key: String? = pageKey(url)
+
+        fun matches(saved: String?): Boolean {
+            if (saved.isNullOrEmpty()) return false
+            if (saved == url) return true
+            if (key != null && key == pageKey(saved)) return true
+            val u = uri ?: return false
+            val s = try { java.net.URI(saved) } catch (t: Throwable) { return false }
+            val host = u.host ?: return false
+            val login = !u.rawUserInfo.isNullOrEmpty()
+            if (!login && !hasSecretQuery(u.rawQuery)) return false
+            if (s.scheme != u.scheme || s.host != host || s.port != u.port || (s.rawPath ?: "") != (u.rawPath ?: "")) return false
+            val kept = pairsOf(u.rawQuery).filter { !isSecretKey(it.first) }
+            val savedPairs = pairsOf(s.rawQuery)
+            return savedPairs.isEmpty() || savedPairs == kept
+        }
+    }
+
+    /** Query keys that only say where a link was shared from, never which page it is (as the app's `linkKey`). */
+    private val TRACKING = Regex("^(utm_.*|si|s|t|feature|ref|ref_src|ref_url|fbclid|igsh|igshid|pp)$", RegexOption.IGNORE_CASE)
+
+    /**
+     * One key per page, for matching only: host without www, m or mobile (music.youtube.com and youtu.be are
+     * youtube.com, twitter.com is x.com), no trailing slash, no scheme, no tracking or secret-looking keys, the rest sorted.
+     * A YouTube watch or Shorts page is its `v`; a SoundCloud page is its path (`?in=` only names the set it was opened
+     * from). Null when the link has no host.
+     */
+    internal fun pageKey(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val u = try { java.net.URI(url.trim()) } catch (t: Throwable) { return null }
+        var host = u.host?.lowercase()?.replace(Regex("^(www|m|mobile)\\."), "") ?: return null
+        var path = (u.rawPath ?: "").trimEnd('/')
+        var pairs = pairsOf(u.rawQuery)
+        if (host == "music.youtube.com") host = "youtube.com"
+        if (host == "twitter.com") host = "x.com"
+        if (host == "youtu.be" && path.length > 1) {
+            pairs = listOf("v" to path.removePrefix("/")) + pairs
+            host = "youtube.com"
+            path = "/watch"
+        }
+        if (host == "youtube.com" && path.startsWith("/shorts/")) {
+            pairs = listOf("v" to path.removePrefix("/shorts/"))
+            path = "/watch"
+        }
+        pairs = when {
+            host == "youtube.com" && path == "/watch" -> pairs.filter { it.first == "v" }.take(1)
+            host == "soundcloud.com" -> emptyList()
+            else -> pairs.filter { !TRACKING.matches(it.first) && !isSecretKey(it.first) }.sortedBy { "${it.first}=${it.second}" }
+        }
+        return host + path + if (pairs.isEmpty()) "" else "?" + pairs.joinToString("&") { "${it.first}=${it.second}" }
     }
 
     /** A query's pairs, decoded the way the engine's URL parser encodes them (`+` is a space). */

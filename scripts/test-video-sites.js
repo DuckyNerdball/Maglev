@@ -958,8 +958,13 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
       /synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return false/.test(fnBody(queueSrc, 'internal fun claimWithStore(')));
     // Adding the same playlist again once made "(1)" copies: the look-up in Transfers before `adding` ran for a batch only.
     const runVideoSrc = fnBody(queueSrc, 'private fun runVideo(');
-    check('queue: a playlist video already in Transfers (same page, same kind) is "Already in Maglev", never added again',
-      /val marked = claim\(\s*c,\s*qid,\s*eid,\s*there = \{ snap -> [^\n]*pageLinkMatches\(d\["page_url"\] as\? String, url\) && VideoJobs\.isSound\(d\) == wantsSound/.test(runVideoSrc) &&
+    check('queue: a playlist video already in Maglev (same page, however spelled, same kind, not failed) or on its way in a Quick card job is "Already in Maglev", never added again',
+      /val marked = claim\(\s*c,\s*qid,\s*eid,[^\n]*\n[^\n]*\n\s*there = \{ snap -> copyInMaglev\(Json\.list\(snap\["downloads"\]\), link, wantsSound\) \|\| VideoJobs\.liveJobFor\(c, link, wantsSound\) \}/.test(runVideoSrc) &&
+      // A failed (or removed) download is not "in Maglev": adding the playlist again gets that video back.
+      /private val NOT_IN_MAGLEV = setOf\("error", "gone"\)/.test(queueSrc) && /d\["state"\] !in NOT_IN_MAGLEV && VideoJobs\.isSound\(d\) == sound && link\.matches/.test(queueSrc) &&
+      // A restart at `adding` finds the playlist's own add by its mark, and an older entry only by the same kind.
+      /"origin" to BatchRules\.mark\(qid, eid\)\) \+ playlistExtra\(q, e\)/.test(runVideoSrc) && /x\.put\("sound", wantsSound\)/.test(runVideoSrc) &&
+      /VideoJobs\.isSound\(d\) == sound\) && copyInMaglev\(listOf\(d\), link/.test(runVideoSrc) &&
       !/if \(batch\) snapshot\(\)/.test(runVideoSrc) && !/updateAdding\(/.test(runVideoSrc) &&
       /duplicate: 'Already in Maglev'/.test(copySrc));
     // ...and its results header counts only what the queue added, with what was already in Maglev said apart.
