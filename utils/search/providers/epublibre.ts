@@ -1,6 +1,6 @@
 // Ported from prajwalch/TorrentSearch (MIT), https://github.com/prajwalch/TorrentSearch/blob/main/app/src/main/kotlin/com/prajwalch/torrentsearch/providers/EpubLibre.kt
 import type { ParseContext, SearchProvider, SearchResult } from '../types.ts';
-import { httpText, parseJson, ProviderError } from '../http.ts';
+import { httpText, parseJson, ProviderError, onUserHost } from '../http.ts';
 import { stripTags } from '../text.ts';
 import { firstMagnet } from './nicheText.ts';
 
@@ -50,12 +50,12 @@ export const epublibre: SearchProvider = {
   async search(q, category, page, ctx) {
     if (page > 1) return [];
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/catalogo/index/0/nuevo/todos/sin/todos/${encodeURIComponent(q.trim())}/ajax`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/json', method: 'POST', body: '', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json', method: 'POST', body: '', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
-  async resolveMagnet(result, signal) {
+  async resolveMagnet(result, signal, userBase) {
     if (!result.detailUrl || !/^https?:\/\//i.test(result.detailUrl)) throw new ProviderError('parse', 'No page to read the magnet from');
-    const found = firstMagnet(await httpText(result.detailUrl, { signal, accept: 'text/html' }));
+    const found = firstMagnet(await httpText(result.detailUrl, { signal, allowOwnStart: onUserHost(result.detailUrl, userBase), accept: 'text/html' }));
     if (!found) throw new ProviderError('parse', 'No magnet link on the page');
     return found;
   },

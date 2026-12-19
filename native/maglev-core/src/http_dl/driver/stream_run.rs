@@ -207,14 +207,22 @@ impl Downloads {
 
     /// The plan of a stream download. A `parts` download has no playlist: its two links are in
     /// memory only, so after a restart it asks for a new link (404/410 handling, `LINK_EXPIRED`).
-    async fn resolve_stream(&self, id: &str, ctx: &ReqCtx, url: &str, spec: &StreamSpec) -> Result<Resolved, ResolveFail> {
+    async fn resolve_stream(
+        &self,
+        id: &str,
+        ctx: &ReqCtx,
+        url: &str,
+        spec: &StreamSpec,
+        new_parts: Option<&PartsSpec>,
+    ) -> Result<Resolved, ResolveFail> {
         if spec.kind != StreamKind::Parts {
             let resolved = stream::resolve(ctx, url, spec).await?;
             // An audio save (`.m4a`, or `.mp3` made from it) takes only the sound of the stream.
             let audio = self.update(id, |r, _| r.extract_audio).unwrap_or(false);
             return Ok(if audio { resolved.audio_only() } else { resolved });
         }
-        match self.update(id, |_, l| l.two_files.clone()).flatten() {
+        // A relink brings its own two links, which are stored only once the link is accepted.
+        match new_parts.cloned().or_else(|| self.update(id, |_, l| l.two_files.clone()).flatten()) {
             Some(p) => Ok(stream::parts_resolved(url, &p)),
             None => Err(ResolveFail::Fetch(FetchFail::Status(410, None))),
         }
@@ -231,7 +239,7 @@ impl Downloads {
         }
         let ctx = self.req_ctx(id)?;
         let host = host_of(&url);
-        let resolved = self.resolve_stream(id, &ctx, &url, &st.spec()).await.map_err(|e| probe_fail_of(e, &host))?;
+        let resolved = self.resolve_stream(id, &ctx, &url, &st.spec(), None).await.map_err(|e| probe_fail_of(e, &host))?;
         let base = plan::base_name(requested.as_deref(), &url);
         // An audio save is named for what it ends as: `.mp3` when converted, else `.m4a` (the sound copied out of the
         // stream without re-encoding, with or without tags). Left as `.ts` it would not play as a sound file in most apps.
@@ -448,17 +456,32 @@ impl Downloads {
             auth: auth.clone(),
             origin_host: host.clone(),
         };
-        if let Some(p) = opts.parts.clone() {
+        if let Some(p) = opts.parts.as_ref() {
             parse_http_url(&p.audio.url)?;
-            self.update(id, |_, l| l.two_files = Some(p));
         }
         let resolved = self
-            .resolve_stream(id, &ctx, clean.as_str(), &spec)
+            .resolve_stream(id, &ctx, clean.as_str(), &spec, opts.parts.as_ref())
             .await
             .map_err(|e| probe_error(with_link_login(probe_fail_of(e, &host), auth.is_some())))?;
         let same = known_total == 0 || resolved.total_items() == known_total;
         let needs_login = auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty() || has_secret_query(clean.as_str());
-        self.update(id, |rec, live| {
+        // Added again with Add to queue (`paused`): it takes the link and stays paused, as in `refresh_url`. The hold,
+        // the new link and the pause run under `start_lock`, so the queue can't start it in between.
+        let _start = self.start_lock.lock();
+        let applied = self.update_side(id, |rec, live| {
+            // Only while it still waits for a link (as in `refresh_url`): a concurrent Add to queue relink that already
+            // took the link and paused it must not be overwritten, in the hold or in the link.
+            if rec.state != State::NeedsLink {
+                return false;
+            }
+            // Add to queue keeps the hold; a plain Download of the link takes a leftover one away in the same locked
+            // step as the link.
+            // The separate audio link is stored here, with the video link and not before: a relink that loses the race
+            // must leave the winner's audio in place, or the video could be joined with the wrong sound.
+            if let Some(p) = opts.parts.clone() {
+                live.two_files = Some(p);
+            }
+            rec.start_paused = opts.paused;
             if !same {
                 delete_partial(rec);
                 rec.held = 0;
@@ -485,8 +508,18 @@ impl Downloads {
             live.host_cookies = host_cookies;
             live.attempts = 0;
             live.denied = 0;
+            true
         });
+        if applied != Some(true) {
+            return Err(if applied.is_none() {
+                EngineError::not_found()
+            } else {
+                EngineError::new(ErrorCode::InvalidState, CHANGED_MEANWHILE_MSG)
+            });
+        }
         self.dispatch(id, Event::NewLink { matches: true });
+        self.hold_after_link(id, opts.paused);
+        drop(_start);
         self.pump();
         Ok(())
     }
@@ -523,6 +556,12 @@ impl Downloads {
     }
 
     fn flush_stream_side(&self, c: &StreamCtx<'_>, runs: &[TrackRun]) {
+        // Skipped when the download was removed meanwhile.
+        let Some((ticket, origin)) =
+            self.side_ticket(c.id, |r| r.video.as_ref().and_then(|v| v.sidecar_origin()))
+        else {
+            return;
+        };
         tokio::task::block_in_place(|| {
             for r in runs {
                 let _ = r.file.sync_data();
@@ -535,12 +574,8 @@ impl Downloads {
                     .map(|(r, t)| TrackSide { done: r.done, bytes: r.bytes, total: t.items.len(), last_len: Some(r.last_len).filter(|n| *n > 0) })
                     .collect(),
             });
-            // Skipped when the download was removed meanwhile.
-            let guard = self.inner.lock();
-            sc.origin = guard.records.get(c.id).and_then(|r| r.video.as_ref()).and_then(|v| v.sidecar_origin());
-            if guard.records.contains_key(c.id) {
-                let _ = sc.save(&sidecar_path(c.folder, c.name));
-            }
+            sc.origin = origin;
+            self.save_side(c.id, ticket, &sc, &sidecar_path(c.folder, c.name));
         });
     }
 
@@ -621,7 +656,7 @@ impl Downloads {
             if self.state_of(&id) != Some(State::Downloading) {
                 return;
             }
-            match self.resolve_stream(&id, &ctx, &url, &spec).await {
+            match self.resolve_stream(&id, &ctx, &url, &spec, None).await {
                 Ok(r) => break r,
                 Err(e) => match probe_fail_of(e, &typed_host) {
                     ProbeFail::Net => {
@@ -1288,6 +1323,26 @@ mod tests {
                 chunks: 6,
             }),
             ..DlRecord::default()
+        }
+    }
+
+    // A stream's periodic write is flushed with the list unlocked: a pause, a removal or the shutdown in that gap wins,
+    // and the older track counts never land after it.
+    #[test]
+    fn a_stream_flush_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_stream");
+            let d2 = d.clone();
+            let folder = dir.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let Ok(ctx) = d2.req_ctx("dl_a") else { panic!("no request context") };
+                let tracks = [TrackPlan { role: crate::http_dl::stream::TrackRole::Main, items: vec![], fmp4: false }];
+                let c = StreamCtx { id: "dl_a", ctx: &ctx, folder: &folder, name: "a.bin", url: STALE_URL, est: Some(1000), tracks: &tracks };
+                let runs = [TrackRun { file: Arc::new(file), done: 3, bytes: 300, last_len: 100 }];
+                d2.flush_stream_side(&c, &runs);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 

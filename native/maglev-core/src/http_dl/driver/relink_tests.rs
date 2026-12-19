@@ -187,6 +187,30 @@ async fn a_server_that_cannot_continue_is_refused_like_another_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A download that waited for its link while it held `start_paused`, given its link again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_plain_re_add_clears_the_hold_and_does_not_pause_while_add_to_queue_keeps_it() {
+    let (dir, port) = (tmp("hold"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.start_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), "").await.unwrap();
+    let r = rec(&d);
+    assert!(!r.start_paused, "the hold is spent with the link");
+    assert_ne!(r.state, State::Paused(PauseReason::User));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let (dir, port) = (tmp("hold_queue"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.start_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"paused":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert!(!r.start_paused);
+    assert_eq!(r.state, State::Paused(PauseReason::User));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 async fn wait_for(d: &Arc<Downloads>, want: State) -> DlRecord {
     let t0 = Instant::now();
     loop {
@@ -1096,5 +1120,35 @@ async fn a_record_with_no_id_takes_the_short_link_of_its_own_video() {
     let r = rec(&d);
     assert!(r.url.ends_with("/lm-other.bin"));
     assert_eq!(r.video.as_ref().map(|v| v.origin.as_str()), Some("TikTok:1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_relink_keeps_the_audio_link_of_the_one_that_won() {
+    // The download left `needs_link` while the second relink was being read: it is refused, and its audio link must
+    // not replace the winner's, or the video would be joined with the wrong sound.
+    let (dir, port) = (tmp("refused-parts"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::Queued);
+    let won = PartsSpec {
+        video: crate::http_dl::stream::PartLink { url: format!("http://127.0.0.1:{port}/won-video.mp4"), size: Some(10) },
+        audio: crate::http_dl::stream::PartLink { url: format!("http://127.0.0.1:{port}/won-audio.m4a"), size: Some(5) },
+    };
+    {
+        let mut inner = d.inner.lock();
+        inner.records.get_mut("dl_a").unwrap().stream =
+            Some(StreamRec { kind: StreamKind::Parts, variant_id: "parts".into(), audio_id: None, segments_done: 0, segments_total: 0, chunks: 0 });
+        inner.live.get_mut("dl_a").unwrap().two_files = Some(won.clone());
+    }
+    let before = rec(&d);
+    let late = format!(r#"{{"parts":{{"video":{{"url":"http://127.0.0.1:{port}/late-video.mp4"}},"audio":{{"url":"http://127.0.0.1:{port}/late-audio.m4a"}}}}}}"#);
+    let opts = parse_options(&late).unwrap();
+    let (clean, auth) = parse_http_url(&format!("http://127.0.0.1:{port}/late-video.mp4")).unwrap();
+    let e = d.refresh_stream_url("dl_a", clean, auth, opts).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidState);
+    let after = rec(&d);
+    assert_eq!(after.url, before.url);
+    assert_eq!(after.state, before.state);
+    assert_eq!(d.inner.lock().live.get("dl_a").unwrap().two_files.as_ref(), Some(&won));
     let _ = std::fs::remove_dir_all(&dir);
 }

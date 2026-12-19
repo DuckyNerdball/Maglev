@@ -1,6 +1,6 @@
 // Ported from prajwalch/TorrentSearch (MIT), https://github.com/prajwalch/TorrentSearch/blob/main/app/src/main/kotlin/com/prajwalch/torrentsearch/providers/Ext.kt
 import type { Category, ParseContext, SearchProvider, SearchResult } from '../types.ts';
-import { httpText, parseJson, ProviderError } from '../http.ts';
+import { httpText, parseJson, ProviderError, onUserHost } from '../http.ts';
 import { infoHashFromMagnet } from '../magnet.ts';
 import { parseDayMonthYear } from '../dates.ts';
 import { sha256Hex } from '../sha256.ts';
@@ -119,15 +119,16 @@ export const ext: SearchProvider = {
   canPage: false,
   cloudflare: { solverUrl: 'https://ext.to/' },
   async search(q, category, _page, ctx) {
-    const text = await httpText(searchUrl(ctx.baseUrl, q, category), { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(searchUrl(ctx.baseUrl, q, category), { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
-  async resolveMagnet(result, signal) {
+  async resolveMagnet(result, signal, userBase) {
     if (!result.detailUrl || !/^https?:\/\//i.test(result.detailUrl)) throw new ProviderError('parse', 'No page to read the magnet from');
     const origin = new URL(result.detailUrl).origin;
-    const form = parseDetailPage(await httpText(result.detailUrl, { signal, accept: 'text/html' }));
+    const form = parseDetailPage(await httpText(result.detailUrl, { signal, allowOwnStart: onUserHost(result.detailUrl, userBase), accept: 'text/html' }));
     const answer = await httpText(`${origin}/ajax/getTorrentMagnet.php`, {
       signal,
+      allowOwnStart: onUserHost(origin, userBase),
       accept: 'application/json, text/javascript, */*',
       method: 'POST',
       contentType: 'application/x-www-form-urlencoded',

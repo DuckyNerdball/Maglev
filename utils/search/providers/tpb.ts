@@ -86,7 +86,7 @@ export const tpb: SearchProvider = {
     if (page > 1) return [];
     const cat = TPB_CODES[category] ?? 0;
     const url = `${joinUrl(ctx.baseUrl, '/q.php')}?q=${encodeURIComponent(q)}&cat=${cat}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/json' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit, trustedOnly: ctx.trustedOnly });
   },
 };

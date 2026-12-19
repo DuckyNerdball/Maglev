@@ -186,7 +186,7 @@ impl Downloads {
         self.save();
         if block.is_some() {
             // Paused by governance: the probe runs when the transfer starts (`transfer` probes an unnamed record).
-            return Ok(AddedDownload { id });
+            return Ok(AddedDownload { id, refresh_link: false });
         }
         // Persist and Probe are the effects of the `Add` row.
         // The handle is stored while the list is locked, so a fast probe that starts the transfer can't have its
@@ -195,7 +195,7 @@ impl Downloads {
             let mut inner = self.inner.lock();
             self.start_task(inner.live.entry(id.clone()).or_default(), &id, true);
         }
-        Ok(AddedDownload { id })
+        Ok(AddedDownload { id, refresh_link: false })
     }
 
     pub fn pause(self: &Arc<Self>, id: &str) -> Result<(), EngineError> {
@@ -207,11 +207,12 @@ impl Downloads {
             _ => false,
         };
         if can {
-            self.update(id, |r, _| {
+            // The hold ends and the pause begins in one lock, so nothing can find it queued in between.
+            self.dispatch_if(id, None, None, |r, _| {
                 r.start_paused = false;
                 r.allowed_anyway = false;
+                Some(Event::UserPause)
             });
-            self.dispatch(id, Event::UserPause);
         }
         Ok(())
     }
@@ -270,6 +271,19 @@ impl Downloads {
     /// Retry from an error. After `FILE_CHANGED` it is a restart: the old bytes belong to a different file. `held` when
     /// the resume admission held it as Storage full for room, so the app can say why it didn't start.
     pub fn retry(self: &Arc<Self>, id: &str) -> Result<Admitted, EngineError> {
+        self.retry_as(id, false)
+    }
+
+    /// The retry Maglev schedules itself, with nobody tapping. It is the same as `retry` except for a download added
+    /// to wait for you: without room that one stays paused by you, because no one asked it to start.
+    pub fn retry_auto(self: &Arc<Self>, id: &str) -> Result<Admitted, EngineError> {
+        self.retry_as(id, true)
+    }
+
+    /// A tap on Try again is the person's own start, so a queued add that has no room is held as Storage full and goes
+    /// by itself once the room is back (Kotlin has already cleared its Not started mark and won't resume it again
+    /// after a `held` answer). An automatic retry leaves it paused by you: it never started on its own.
+    fn retry_as(self: &Arc<Self>, id: &str, auto: bool) -> Result<Admitted, EngineError> {
         let s = self.state_of(id).ok_or_else(EngineError::not_found)?;
         if s == State::Finished {
             return self.redownload(id).map(|_| Admitted::GO);
@@ -290,7 +304,7 @@ impl Downloads {
         }
         if matches!(e, DlError::FileChanged | DlError::ChangedWhileDownloading | DlError::ChecksumMismatch) {
             let changed = e != DlError::ChecksumMismatch;
-            self.update(id, |rec, live| {
+            self.update_side(id, |rec, live| {
                 delete_partial(rec);
                 rec.held = 0;
                 // A different file: the time, finish and bytes counted so far belong to the old one.
@@ -308,7 +322,12 @@ impl Downloads {
         }
         // Wi-Fi-only, VPN-only, offline and the other reasons gate the request here too.
         if let Some(tag) = top_block(&self.blocked_for(id)).cloned() {
-            self.dispatch_tagged(id, Event::UserRetryBlocked(reason_for_tag(&tag)), Some(tag.as_str()));
+            self.dispatch_blocked(
+                id,
+                Event::UserRetryBlocked(reason_for_tag(&tag)),
+                Event::UserRetryBlocked(PauseReason::User),
+                Some(tag.as_str()),
+            );
             return Ok(Admitted::GO);
         }
         // A retry lets the download write again, so it is admitted like a resume, under the same lock, and held as
@@ -321,9 +340,10 @@ impl Downloads {
         }
         let room = self.resume_admission(id);
         if room.held {
-            self.dispatch_tagged(
+            self.dispatch_blocked(
                 id,
                 Event::UserRetryBlocked(PauseReason::Storage),
+                Event::UserRetryBlocked(if auto { PauseReason::User } else { PauseReason::Storage }),
                 Some(crate::scheduler::TAG_STORAGE_FULL),
             );
             return Ok(room);
@@ -343,7 +363,7 @@ impl Downloads {
         if present {
             return Err(EngineError::new(ErrorCode::InvalidState, "The file is still there"));
         }
-        self.update(id, |rec, live| {
+        self.update_side(id, |rec, live| {
             delete_partial(rec);
             rec.held = 0;
             rec.timing.reset();
@@ -528,6 +548,10 @@ impl Downloads {
             }
             // The link and the step under one lock, and only while it still waits: a Start over or a Remove that came
             // while the link was probed has moved it on, and this link must not re-point what runs now.
+            // The same link added again with Add to queue (`paused`) takes the link and stays paused: the hold goes on
+            // with the link and comes off with the pause (`hold_after_link`), both under `start_lock`, which the queue
+            // takes to start a download, so nothing starts it in between, and a list saved in between restores it paused.
+            let _start = self.start_lock.lock();
             let mut waited = false;
             self.dispatch_if(id, None, None, |rec, live| {
                 if rec.state != State::NeedsLink {
@@ -535,6 +559,9 @@ impl Downloads {
                 }
                 if same {
                     bind.apply(rec, live);
+                    // The hold is set to this add's own choice in the same locked step that gives the link and saves it:
+                    // Add to queue keeps it, a plain Download takes a leftover one away.
+                    rec.start_paused = opts.paused;
                 }
                 waited = true;
                 Some(Event::NewLink { matches: same })
@@ -547,7 +574,9 @@ impl Downloads {
                 });
             }
             if same {
+                self.hold_after_link(id, opts.paused);
                 self.pause_again_after_link(id);
+                drop(_start);
                 self.pump();
                 return Ok(());
             }
@@ -682,6 +711,25 @@ impl Downloads {
         if matches {
             self.pause_again_after_link(id);
         }
+    }
+
+    /// A download that took its new link while it holds `start_paused` (the link added again with Add to queue, or a
+    /// held add that waited for a link before its first check ended): the hold ends and the pause by you begins in one
+    /// lock, as at the end of a first check. The caller holds `start_lock` from the step that gave the link.
+    /// Only a link added with Add to queue (`paused`) keeps it: a plain Download of the same link already took the
+    /// hold away with the link, in the same step, and starts, so a row that waited for its link never ends up paused
+    /// with no Not started mark.
+    pub(super) fn hold_after_link(self: &Arc<Self>, id: &str, paused: bool) {
+        if !paused {
+            return;
+        }
+        self.dispatch_if(id, None, None, |r, _| {
+            if !(r.start_paused && r.state == State::Queued) {
+                return None;
+            }
+            r.start_paused = false;
+            Some(Event::UserPause)
+        });
     }
 
     /// A secret-link download the user had paused before a restart, now given its link: paused again.
@@ -823,7 +871,8 @@ impl Downloads {
             let working = matches!(self.state_of(&id), Some(State::Downloading));
             if working {
                 // The state stays `Downloading` on disk, and `Restore` turns it into `Queued` at the next start.
-                self.update(&id, |rec, live| {
+                // A periodic write the aborted task staged before this one is dropped, not put over it.
+                self.update_side(&id, |rec, live| {
                     if let Some(t) = live.task.take() {
                         t.abort();
                     }

@@ -86,7 +86,7 @@ export const dmhy: SearchProvider = {
     const base = ctx.baseUrl.replace(/\/+$/, '');
     const path = page > 1 ? `/topics/list/page/${page}` : '/topics/list';
     const url = `${base}${path}?keyword=${encodeURIComponent(q)}&sort_id=${SORT_IDS[category] ?? '0'}&team_id=0&order=date-desc`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

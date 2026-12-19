@@ -50,15 +50,16 @@ export const acgrip: SearchProvider = {
   async search(q, category, page, ctx) {
     const base = ctx.baseUrl.replace(/\/+$/, '');
     const url = `${base}/.xml?term=${encodeURIComponent(q)}${page > 1 ? `&page=${page}` : ''}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/rss+xml, application/xml, text/xml' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/rss+xml, application/xml, text/xml' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
-  async resolveMagnet(result, signal) {
-    // Only the numeric id comes from the feed; the host is always ACG.RIP over https, so a hostile feed
-    // can't point the add at another server.
+  async resolveMagnet(result, signal, userBase) {
+    // Only the numeric id comes from the feed; the host is the mirror the user set, else ACG.RIP over https, so a
+    // hostile feed can't point the add at another server.
     const id = result.detailUrl ? /\/t\/(\d+)$/.exec(result.detailUrl)?.[1] : undefined;
     if (!id) throw new ProviderError('parse', 'No torrent file for this result');
-    const bytes = await fetchTorrentBytes(`${acgrip.mirrors[0]}/t/${id}.torrent`, signal, USER_AGENT);
+    const base = (userBase || acgrip.mirrors[0]).replace(/\/+$/, '');
+    const bytes = await fetchTorrentBytes(`${base}/t/${id}.torrent`, signal, USER_AGENT, undefined, !!userBase);
     const hash = infoHashFromTorrent(bytes);
     return { magnet: buildMagnet(hash, result.name), infoHash: hash };
   },

@@ -84,16 +84,17 @@ export const distrowatch: SearchProvider = {
     const hit = cache.get(ctx.baseUrl);
     let rows = hit && Date.now() - hit.at < CACHE_MS ? hit.rows : undefined;
     if (!rows) {
-      const text = await httpText(joinUrl(ctx.baseUrl, LIST_PATH), { signal: ctx.signal, accept: 'text/html' });
+      const text = await httpText(joinUrl(ctx.baseUrl, LIST_PATH), { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
       rows = parseList(text, ctx.baseUrl);
       cache.set(ctx.baseUrl, { at: Date.now(), rows });
     }
     return filterList(rows, q, ctx.limit);
   },
-  async resolveMagnet(result, signal) {
+  async resolveMagnet(result, signal, userBase) {
     if (!result.infoHash.startsWith(PREFIX)) throw new ProviderError('parse', 'No torrent file for this result');
     const file = result.infoHash.slice(PREFIX.length);
-    const bytes = await fetchTorrentBytes(`${distrowatch.mirrors[0]}/dwres/torrents/${encodeURIComponent(file)}`, signal, 'Maglev/0.1.0 (Android)');
+    const base = (userBase || distrowatch.mirrors[0]).replace(/\/+$/, '');
+    const bytes = await fetchTorrentBytes(`${base}/dwres/torrents/${encodeURIComponent(file)}`, signal, 'Maglev/0.1.0 (Android)', undefined, !!userBase);
     const { infoHash, announce } = readTorrent(bytes);
     return { magnet: buildMagnet(infoHash, result.name, announce ? [announce] : []), infoHash };
   },

@@ -1,7 +1,8 @@
 --------------------------- MODULE ServiceRestart ---------------------------
 (* Models the background foreground service, EngineHost lifecycle and headless
    restart rules across process death:
-     - MaglevTorrentService.kt (START_STICKY, notification actions)
+     - MaglevTorrentService.kt (START_STICKY, notification actions, the feed drain)
+     - VideoWork.kt, PlaylistQueue.kt, VideoJobs.kt (video work a Stop Maglev holds)
      - MaglevTileService.kt (Quick Settings tile Pause all / Resume all)
      - EngineHost.kt (lifecycleLock, shutdownEpoch, driveService, headlessStart,
        engineReadyForAction, setWanted)
@@ -17,7 +18,8 @@
 
 CONSTANTS
   DESIGN  \* "fixed", "holdClearsPaused", "skipRulePaused", "skipParked", "noMountRecheck",
-          \* "noEpochGuard", "noIntentFlags", or "resumeHandPaused"
+          \* "noEpochGuard", "noIntentFlags", "resumeHandPaused", "drainIgnoresStopping",
+          \* "liftHoldOnFailedPause", "resumeKeepsShutdown" or "videoIgnoresStop"
 
 VARIABLES
   process,         \* "alive" or "dead"
@@ -41,12 +43,28 @@ VARIABLES
   sd,              \* persisted: one transfer on the SD card: "none", "active", "gone" (storage_unavailable,
                    \* counts as rule work), "user" (paused by you), "userGone" (paused by you, tag still set)
   polledStale,     \* ghost: the last poll ran with the card in and left the SD transfer tagged as gone
-  hasParked        \* persisted: a finished transfer parked (COMPLETED, no tag) because every seed slot is taken
+  hasParked,       \* persisted: a finished transfer parked (COMPLETED, no tag) because every seed slot is taken
+  stopPending,     \* persisted KEY_STOP_PENDING: Stop Maglev found no engine, so the next engine start pauses first
+  stopIntent,      \* ghost: you tapped Stop Maglev and have not started anything since
+  stoppedByYou,    \* ghost: you tapped Stop Maglev and have not started Maglev again (opened it, tapped a feed
+                   \* match's notice, Resume all)
+  stopping,        \* in-memory EngineHost.stopping: a Stop Maglev between its pause and its shutdown
+  startHeld,       \* in-memory EngineHost.startupHeldForStop: the engine runs but keeps Rust's startup hold, because
+                   \* the pause Stop Maglev left for this start failed twice
+  resumeTap,       \* a notification or tile Resume all whose engine start and resume have not run yet: "none",
+                   \* "fresh", or "stale" (Stop Maglev shut down since the tap)
+  hasVideo,        \* persisted: a playlist queue or a video job with work left (VideoWork.busy)
+  videoHeld,       \* persisted KEY_VIDEO_HELD (video_held_ids): Stop Maglev holds the video work until you resume it
+  videoAdding      \* a queue's or job's runner passed its hold check and is reading or adding (a read takes seconds)
 
 vars == <<process, app, engine, service, hasActive, hasRulePaused,
           hasUserPaused, hasSchedPaused, wanted, userShutdown,
           userPausedAll, scheduleHeld, holdForPaused, queuedHeadless,
-          pausedAllIntent, card, sd, polledStale, hasParked, hasHandPaused, handRunByAll>>
+          pausedAllIntent, card, sd, polledStale, hasParked, hasHandPaused, handRunByAll,
+          stopPending, stopIntent, stoppedByYou, stopping, startHeld, resumeTap, hasVideo, videoHeld, videoAdding>>
+
+\* The variables most actions leave alone.
+StopVars == <<stopping, startHeld, resumeTap, hasVideo, videoHeld, videoAdding>>
 
 TypeOK ==
   /\ process \in {"alive", "dead"}
@@ -70,6 +88,15 @@ TypeOK ==
   /\ sd \in {"none", "active", "gone", "user", "userGone"}
   /\ polledStale \in BOOLEAN
   /\ hasParked \in BOOLEAN
+  /\ stopPending \in BOOLEAN
+  /\ stopIntent \in BOOLEAN
+  /\ stoppedByYou \in BOOLEAN
+  /\ stopping \in BOOLEAN
+  /\ startHeld \in BOOLEAN
+  /\ resumeTap \in {"none", "fresh", "stale"}
+  /\ hasVideo \in BOOLEAN
+  /\ videoHeld \in BOOLEAN
+  /\ videoAdding \in BOOLEAN
 
 \* The SD transfer counts in summarize as busy ("active") or as rule work ("gone").
 SdWork == sd \in {"active", "gone"}
@@ -104,9 +131,58 @@ Init ==
   /\ sd = "none"
   /\ polledStale = FALSE
   /\ hasParked = FALSE
+  /\ stopPending = FALSE
+  /\ stopIntent = FALSE
+  /\ stoppedByYou = FALSE
+  /\ stopping = FALSE
+  /\ startHeld = FALSE
+  /\ resumeTap = "none"
+  /\ hasVideo = FALSE
+  /\ videoHeld = FALSE
+  /\ videoAdding = FALSE
+
+\* pauseAll's effect on what is saved: every running, rule-paused, schedule-paused or parked transfer becomes paused
+\* by you (its key goes in paused_by_all), user_paused_all is set and service_wanted cleared. Stop Maglev runs it
+\* with the engine up; with no engine, the next engine start runs it before the startup hold lifts.
+PauseEverything ==
+  LET skipRule == DESIGN = "skipRulePaused"
+      skipParked == DESIGN = "skipParked"
+  IN /\ hasActive' = FALSE
+     /\ hasRulePaused' = IF skipRule THEN hasRulePaused ELSE FALSE
+     /\ hasSchedPaused' = IF skipRule THEN hasSchedPaused ELSE FALSE
+     /\ hasParked' = IF skipParked THEN hasParked ELSE FALSE
+     /\ hasUserPaused' = (hasUserPaused \/ hasActive \/ sd = "active"
+                          \/ (~skipRule /\ (hasRulePaused \/ hasSchedPaused \/ sd = "gone"))
+                          \/ (~skipParked /\ hasParked))
+     /\ sd' = IF sd = "active" THEN "user"
+              ELSE IF sd = "gone" /\ ~skipRule THEN "userGone"
+              ELSE sd
+     /\ wanted' = FALSE
+     /\ userPausedAll' = TRUE
+
+\* The pause a Stop Maglev left for the next start (stop_pending) ran: tried twice in startEngine, and again when you
+\* open Maglev while the startup hold is kept. It worked: stop_pending is cleared and the startup hold lifts.
+PendingPauseWorks ==
+  /\ PauseEverything
+  /\ stopPending' = FALSE
+  /\ startHeld' = FALSE
+
+\* It failed twice (the list or a pause failed): stop_pending stays and Rust keeps its startup hold, so nothing it
+\* restored runs. The rejected "liftHoldOnFailedPause" design lifted the hold anyway.
+PendingPauseFails ==
+  /\ UNCHANGED <<hasActive, hasRulePaused, hasSchedPaused, hasUserPaused, sd, hasParked, wanted, userPausedAll,
+                 stopPending>>
+  /\ startHeld' = (DESIGN /= "liftHoldOnFailedPause")
+
+\* Video work runs while the engine does, unless Stop Maglev holds it. Its add to the engine is two steps:
+\* VideoStartsAdd (the runner passed its hold check and reads) and VideoAddLands (the add, judged again under the lock).
+VideoRuns == engine = "running" /\ hasVideo /\ ~videoHeld
 
 \* The user adds a transfer or resumes one in the app (setWanted(true) clears stop flags).
 YouAddWork ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stoppedByYou>>
+  /\ stopIntent' = FALSE
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ process = "alive"
   /\ app = "front"
@@ -125,6 +201,9 @@ YouAddWork ==
 
 \* The user adds a transfer that downloads to the SD card.
 YouAddSdWork ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stoppedByYou>>
+  /\ stopIntent' = FALSE
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ process = "alive"
   /\ app = "front"
@@ -145,6 +224,8 @@ YouAddSdWork ==
 \* The SD card is removed. With the service up, its media receiver tags the SD transfer
 \* storage_unavailable (StorageHealth.unmountTargets: any torrent on the volume with no health tag).
 CardRemoved ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ card = "in"
   /\ card' = "out"
@@ -159,6 +240,8 @@ CardRemoved ==
 \* The SD card comes back. Only a live receiver hears MEDIA_MOUNTED and clears the tag
 \* (StorageHealth.mountTargets); a broadcast that reaches no receiver is lost.
 CardReturns ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ card = "out"
   /\ card' = "in"
@@ -173,6 +256,8 @@ CardReturns ==
 \* A transfer finishes while every seed slot is taken: the planner parks it (COMPLETED, no tag).
 \* COMPLETED is not counted by summarize, so it is not work that keeps the service up.
 SeedGetsParked ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ process = "alive"
   /\ engine = "running"
@@ -186,6 +271,8 @@ SeedGetsParked ==
 \* A seed slot frees up (a seeder stopped) and the planner's queue loop resumes the parked torrent.
 \* While the schedule pauses transfers its gate pauses the parked torrent instead of starting it.
 ParkedTakesSlot ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ process = "alive"
   /\ engine = "running"
@@ -200,6 +287,8 @@ ParkedTakesSlot ==
 
 \* All active transfers finish while the engine is running.
 WorkFinishes ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ process = "alive"
   /\ engine = "running"
@@ -222,6 +311,8 @@ WorkFinishes ==
 \* A governance rule (Wi-Fi only, VPN, battery, offline) pauses active work.
 \* Rule-paused transfers still count as real work so the service stays up to auto-resume.
 RulePausesWork ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ UNCHANGED <<card, sd, polledStale, hasParked>>
   /\ process = "alive"
@@ -236,6 +327,8 @@ RulePausesWork ==
 
 \* The blocking governance rule clears and rule-paused work resumes.
 RuleClearsWork ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ UNCHANGED <<card, sd, polledStale, hasParked>>
   /\ process = "alive"
@@ -249,6 +342,8 @@ RuleClearsWork ==
 
 \* You pause one running transfer by hand in the app. It is not Pause all's, so Resume all leaves it.
 YouPauseOne ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<card, sd, polledStale, hasParked, handRunByAll>>
   /\ process = "alive"
   /\ app = "front"
@@ -263,6 +358,9 @@ YouPauseOne ==
 
 \* You resume it by hand: new work, like adding a transfer (the poll's setWanted(true) clears the stop flags).
 YouResumeOne ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stoppedByYou>>
+  /\ stopIntent' = FALSE
   /\ UNCHANGED <<card, sd, polledStale, hasParked, handRunByAll>>
   /\ process = "alive"
   /\ app = "front"
@@ -281,6 +379,8 @@ YouResumeOne ==
 
 \* The user leaves Maglev for the home screen or another app.
 YouGoHome ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ UNCHANGED <<card, sd, polledStale, hasParked>>
   /\ process = "alive"
@@ -291,21 +391,31 @@ YouGoHome ==
                  holdForPaused, queuedHeadless, pausedAllIntent>>
 
 \* The user opens Maglev: EngineHost.init starts the engine and onForeground drops holdForPaused.
-\* Opening the app does NOT clear user_shutdown (only setWanted(true) when real work exists does).
+\* Opening the app is you starting Maglev again, so onForeground clears user_shutdown; user_paused_all and
+\* service_wanted, which Stop Maglev also set, still keep a headless restart down. A pause Stop Maglev left for
+\* the next start (stopPending) runs in startEngine before the startup hold lifts, so nothing it held runs.
 YouOpenApp ==
+  \* init waits for lifecycleLock, which a running Stop Maglev holds from its pause to its shutdown.
+  /\ ~stopping
+  /\ UNCHANGED videoAdding
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
-  /\ UNCHANGED <<card, sd, polledStale, hasParked>>
+  /\ UNCHANGED <<card, polledStale, stopIntent, stopping, resumeTap, hasVideo, videoHeld>>
   /\ app \in {"back", "closed"}
   /\ process' = "alive"
   /\ app' = "front"
   /\ engine' = "running"
   /\ holdForPaused' = FALSE
-  /\ service' = IF RealWork THEN "foreground"
+  /\ userShutdown' = FALSE
+  /\ stoppedByYou' = FALSE
+  \* startEngine runs the pause a stop left; onForeground tries it again while the startup hold is kept for it.
+  /\ IF stopPending
+       THEN PendingPauseWorks \/ PendingPauseFails
+       ELSE UNCHANGED <<hasActive, hasRulePaused, hasSchedPaused, hasUserPaused, sd, hasParked,
+                        wanted, userPausedAll, stopPending, startHeld>>
+  /\ service' = IF RealWork' THEN "foreground"
                 ELSE IF queuedHeadless /= "none" THEN service
                 ELSE "stopped"
-  /\ UNCHANGED <<hasActive, hasRulePaused, hasUserPaused, hasSchedPaused,
-                 wanted, userShutdown, userPausedAll, scheduleHeld, queuedHeadless,
-                 pausedAllIntent>>
+  /\ UNCHANGED <<scheduleHeld, queuedHeadless, pausedAllIntent>>
 
 \* The user taps "Pause all" on the foreground notification or Quick Settings tile.
 \* The momentary sticky-restart placeholder (engine = "stopped") has no Pause all button;
@@ -317,6 +427,13 @@ YouOpenApp ==
 \* The Pause all button only shows while something runs (Notifications.showPauseAll, the tile and the
 \* in-app header); the fixed design also allows it with only held work, which covers more states.
 YouPauseAllFromNotification ==
+  /\ UNCHANGED <<stopIntent, stoppedByYou, stopping, resumeTap, hasVideo, videoHeld>>
+  /\ UNCHANGED videoAdding
+  \* After process death engineReadyForAction starts the engine, which runs a pause Stop Maglev left first.
+  /\ IF process = "dead" /\ stopPending
+       THEN \/ stopPending' = FALSE /\ startHeld' = FALSE
+            \/ stopPending' = TRUE /\ startHeld' = (DESIGN /= "liftHoldOnFailedPause")
+       ELSE UNCHANGED <<stopPending, startHeld>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ ((process = "alive" /\ service = "foreground" /\ engine = "running")
       \/ (process = "dead" /\ ~userShutdown))
@@ -343,46 +460,97 @@ YouPauseAllFromNotification ==
   /\ hasParked' = IF DESIGN = "skipParked" THEN hasParked ELSE FALSE
   /\ UNCHANGED <<userShutdown, scheduleHeld, queuedHeadless, card, polledStale>>
 
-\* The user taps "Resume all" on the foreground notification or Quick Settings tile.
-\* After process death, engineReadyForAction starts the engine first; poll then calls setWanted(true).
-YouResumeAllFromNotification ==
-  /\ ((process = "alive" /\ service = "foreground" /\ engine = "running")
-      \/ process = "dead")
-  /\ hasUserPaused
+\* The user taps "Resume all" on the foreground notification or Quick Settings tile (resumeAllFromNotification). The
+\* tap clears user_shutdown at once, so a Stop Maglev tapped while this Resume all starts the engine is not taken for a
+\* tap on an already stopped Maglev. The start and the resume run later, under lifecycleLock (RunResumeAll). The
+\* rejected "resumeKeepsShutdown" design left user_shutdown for the poll to clear after the resume.
+YouTapResumeAll ==
+  /\ UNCHANGED <<hasHandPaused, handRunByAll, stopping, startHeld, hasVideo, videoHeld, stopPending>>
+  /\ UNCHANGED videoAdding
+  /\ resumeTap = "none"
+  /\ ((process = "alive" /\ service = "foreground" /\ engine = "running") \/ engine = "stopped")
+  /\ hasUserPaused \/ stopPending
+  /\ resumeTap' = "fresh"
   /\ process' = "alive"
   /\ app' = IF process = "dead" THEN "closed" ELSE app
-  /\ engine' = "running"
-  /\ service' = "foreground"
-  /\ hasUserPaused' = FALSE
-  \* Only what Pause all stopped (paused_by_all) starts. The rejected "resumeHandPaused" design started every
-  \* transfer paused by you, including one you had paused by hand.
-  /\ hasHandPaused' = IF DESIGN = "resumeHandPaused" THEN FALSE ELSE hasHandPaused
-  /\ handRunByAll' = (handRunByAll \/ (DESIGN = "resumeHandPaused" /\ hasHandPaused))
-  \* Released torrents start, or a torrent whose SD card is still gone or whose disk is still full
-  \* goes back to its storage tag (nativeReleaseToHealth) and starts by itself once storage is back.
-  /\ \/ /\ hasActive' = TRUE
-        /\ UNCHANGED hasRulePaused
-     \/ /\ hasRulePaused' = TRUE
-        /\ UNCHANGED hasActive
-  /\ wanted' = TRUE
-  /\ userPausedAll' = FALSE
-  /\ userShutdown' = FALSE
-  /\ scheduleHeld' = FALSE
-  /\ holdForPaused' = FALSE
-  /\ pausedAllIntent' = FALSE
-  \* resumeAll resumes the SD transfer. One still tagged storage_unavailable is resumed when the card
-  \* is back (the tag is cleared first), and handed back to its tag by nativeReleaseToHealth if not.
-  \* The rejected "noMountRecheck" design always hands it back.
-  /\ sd' = IF sd = "user" THEN "active"
-           ELSE IF sd = "userGone"
-                THEN (IF card = "in" /\ DESIGN /= "noMountRecheck" THEN "active" ELSE "gone")
-           ELSE sd
-  /\ UNCHANGED <<hasSchedPaused, queuedHeadless, card, polledStale, hasParked>>
+  /\ userShutdown' = IF DESIGN = "resumeKeepsShutdown" THEN userShutdown ELSE FALSE
+  /\ stopIntent' = FALSE
+  /\ stoppedByYou' = FALSE
+  /\ UNCHANGED <<engine, service, hasActive, hasRulePaused, hasUserPaused, hasSchedPaused, wanted, userPausedAll,
+                 scheduleHeld, holdForPaused, queuedHeadless, pausedAllIntent, card, sd, polledStale, hasParked>>
+
+\* The tapped Resume all runs, under lifecycleLock: engineReadyForAction starts the engine when needed (which runs a
+\* pause Stop Maglev left first), then resumeAll(onlyPausedByAll = true). A Stop Maglev since the tap (a new
+\* shutdownEpoch) wins: the resume does nothing and a service started only for the tap stops.
+RunResumeAll ==
+  /\ UNCHANGED <<stopping, hasVideo>>
+  /\ UNCHANGED videoAdding
+  /\ process = "alive"
+  /\ resumeTap /= "none"
+  /\ ~stopping
+  /\ resumeTap' = "none"
+  /\ IF resumeTap = "stale" THEN
+       /\ service' = IF engine = "stopped" THEN "stopped" ELSE service
+       /\ UNCHANGED <<process, app, engine, hasActive, hasRulePaused, hasUserPaused, hasHandPaused, handRunByAll,
+                      hasSchedPaused, wanted, userShutdown, userPausedAll, scheduleHeld, holdForPaused,
+                      queuedHeadless, pausedAllIntent, card, sd, polledStale, hasParked, stopPending, stopIntent,
+                      stoppedByYou, startHeld, videoHeld>>
+     ELSE
+       \E ok \in BOOLEAN :
+       \* The pause a stop left runs first: at the engine's start, or (retryHeldStart) while the startup hold is kept
+       \* for it.
+       LET start == stopPending /\ (engine = "stopped" \/ startHeld)
+           p == start /\ ok
+           failed == start /\ ~ok
+       IN
+       /\ stopPending' = (stopPending /\ ~p)
+       /\ startHeld' = IF failed THEN DESIGN /= "liftHoldOnFailedPause" ELSE IF p THEN FALSE ELSE startHeld
+       /\ stopIntent' = FALSE
+       /\ stoppedByYou' = FALSE
+       \* resumeAll is you starting Maglev again: it releases the video work a stop held.
+       /\ videoHeld' = FALSE
+       /\ UNCHANGED <<process, app>>
+       /\ engine' = "running"
+       /\ service' = "foreground"
+       /\ hasUserPaused' = FALSE
+       \* Only what Pause all stopped (paused_by_all) starts. The rejected "resumeHandPaused" design started every
+       \* transfer paused by you, including one you had paused by hand.
+       /\ hasHandPaused' = IF DESIGN = "resumeHandPaused" THEN FALSE ELSE hasHandPaused
+       /\ handRunByAll' = (handRunByAll \/ (DESIGN = "resumeHandPaused" /\ hasHandPaused))
+       \* Released torrents start, or a torrent whose SD card is still gone or whose disk is still full
+       \* goes back to its storage tag (nativeReleaseToHealth) and starts by itself once storage is back.
+       /\ \/ /\ hasActive' = TRUE
+             /\ UNCHANGED hasRulePaused
+          \/ /\ hasRulePaused' = TRUE
+             /\ UNCHANGED hasActive
+       /\ wanted' = TRUE
+       /\ userPausedAll' = FALSE
+       /\ userShutdown' = FALSE
+       /\ scheduleHeld' = FALSE
+       /\ holdForPaused' = FALSE
+       /\ pausedAllIntent' = FALSE
+       \* resumeAll resumes the SD transfer. One still tagged storage_unavailable is resumed when the card
+       \* is back (the tag is cleared first), and handed back to its tag by nativeReleaseToHealth if not.
+       \* The rejected "noMountRecheck" design always hands it back.
+       \* After a Stop Maglev that found no engine, the start runs that stop's pause first, so this Resume all also
+       \* starts what the stop held: schedule-paused and parked transfers too.
+       /\ hasSchedPaused' = IF p THEN FALSE ELSE hasSchedPaused
+       /\ hasParked' = IF p THEN FALSE ELSE hasParked
+       /\ LET sdNow == IF p /\ sd = "active" THEN "user"
+                       ELSE IF p /\ sd = "gone" THEN "userGone"
+                       ELSE sd
+          IN sd' = IF sdNow = "user" THEN "active"
+                   ELSE IF sdNow = "userGone"
+                        THEN (IF card = "in" /\ DESIGN /= "noMountRecheck" THEN "active" ELSE "gone")
+                   ELSE sdNow
+       /\ UNCHANGED <<queuedHeadless, card, polledStale>>
 
 \* The 1 s telemetry poll calls EngineHost.driveService(summary).
 \* In the rejected "holdClearsPaused" design, holding the notification for a user
 \* Pause all counts as wanted = TRUE, which clears user_paused_all.
 PollAndDriveService ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ process = "alive"
   /\ engine = "running"
@@ -413,6 +581,8 @@ PollAndDriveService ==
 \* The schedule window closes and the 10 s grace expires: pause active work, persist scheduleHeld,
 \* and stop the service if no rule-paused work or notification hold keeps it up.
 SchedulePauses ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ ~SdWork
   /\ UNCHANGED <<card, sd, polledStale, hasParked>>
@@ -432,6 +602,8 @@ SchedulePauses ==
 
 \* The schedule alarm fires (ACTION_SCHEDULE_RESUME): clear scheduleHeld and queue headlessStart.
 ScheduleWindowOpens ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ UNCHANGED <<card, sd, polledStale, hasParked>>
   /\ hasSchedPaused
@@ -446,25 +618,88 @@ ScheduleWindowOpens ==
   /\ UNCHANGED <<engine, hasRulePaused, hasUserPaused, wanted, userShutdown,
                  userPausedAll, holdForPaused, pausedAllIntent>>
 
-\* The user taps "Stop Maglev" on the notification (or the Settings row; one path): bump shutdownEpoch, stop engine and service,
-\* close the app task (finishAppTasks), and persist user_shutdown.
-YouShutdown ==
+\* The user taps "Stop Maglev" on the notification (or the Settings row; one path). A tap while a stop runs does
+\* nothing (EngineHost.stopping). Otherwise the stop takes lifecycleLock and decides there (StopPolicy.onStopTap), so a
+\* Resume all that is starting the engine has finished first. With the engine up, pauseAll runs. With no engine (the
+\* process was dead, or only a sticky-restart placeholder was up) the tap never starts it: starting it would resume what
+\* was saved as running, maybe over mobile data, before the pause. It saves stop_pending, user_paused_all and
+\* service_wanted = false instead, and the next engine start pauses first. Either way it saves video_held, so no
+\* playlist queue or video job carries on until you start Maglev again (the rejected "videoIgnoresStop" design left
+\* them to VideoWork.resume at the next start). A tap once Maglev is already stopped changes nothing. The shutdown is
+\* StopShutdown: the code holds lifecycleLock from here to there, but a feed drain, a poll or an add in the app does
+\* not take that lock and can land in between.
+YouStopTap ==
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
-  /\ UNCHANGED <<card, sd, polledStale, hasParked>>
+  /\ UNCHANGED videoAdding
+  /\ UNCHANGED <<card, polledStale, startHeld, resumeTap, hasVideo, stoppedByYou>>
+  /\ UNCHANGED <<scheduleHeld, pausedAllIntent, queuedHeadless>>
+  /\ ~stopping
+  \* Ghost: you asked Maglev to stop. A tap the code takes for one on an already stopped Maglev counts too, unless
+  \* Maglev really was stopped by you and not started since (then there is nothing new to stop).
+  /\ stopIntent' = IF engine = "stopped" /\ userShutdown /\ stoppedByYou THEN stopIntent ELSE TRUE
+  /\ LET held == IF DESIGN = "videoIgnoresStop" THEN videoHeld ELSE TRUE
+     IN \/ /\ process = "alive"
+           /\ engine = "running"
+           /\ (service = "foreground" \/ app = "front")
+           \* pauseAll works, or the engine refuses a pause: that transfer is still saved as running, so the stop
+           \* saves stop_pending and the next start pauses first, as after a stop that found no engine.
+           /\ \/ /\ PauseEverything
+                 /\ UNCHANGED stopPending
+              \/ /\ wanted' = FALSE
+                 /\ userPausedAll' = TRUE
+                 /\ stopPending' = TRUE
+                 /\ UNCHANGED <<hasActive, hasRulePaused, hasSchedPaused, hasUserPaused, sd, hasParked>>
+           /\ videoHeld' = held
+           /\ stopping' = TRUE
+           /\ UNCHANGED <<process, app, engine, service, userShutdown, holdForPaused>>
+        \/ /\ engine = "stopped"
+           /\ ~userShutdown
+           /\ stopPending' = TRUE
+           /\ wanted' = FALSE
+           /\ userPausedAll' = TRUE
+           /\ videoHeld' = held
+           /\ stopping' = TRUE
+           /\ process' = "alive"
+           /\ app' = IF process = "dead" THEN "closed" ELSE app
+           /\ UNCHANGED <<hasActive, hasRulePaused, hasSchedPaused, hasUserPaused, sd, hasParked, engine, service,
+                          userShutdown, holdForPaused>>
+        \/ /\ engine = "stopped"
+           /\ userShutdown
+           /\ service' = "stopped"
+           /\ UNCHANGED <<hasActive, hasRulePaused, hasSchedPaused, hasUserPaused, sd, hasParked, wanted,
+                          userPausedAll, stopPending, videoHeld, stopping, process, app, engine, userShutdown,
+                          holdForPaused>>
+
+\* The stop's shutdown, still under the same lifecycleLock: shutdownEngineLocked bumps shutdownEpoch, stops engine and
+\* service, clears service_wanted and persists user_shutdown; finishAppTasks closes the app task.
+StopShutdown ==
+  /\ UNCHANGED <<hasHandPaused, handRunByAll>>
+  /\ UNCHANGED videoAdding
+  /\ UNCHANGED <<card, polledStale, hasVideo, videoHeld, stopIntent, stopPending>>
   /\ process = "alive"
-  /\ service = "foreground"
+  /\ stopping
+  /\ stopping' = FALSE
   /\ app' = "closed"
   /\ engine' = "stopped"
   /\ service' = "stopped"
   /\ wanted' = FALSE
   /\ userShutdown' = TRUE
   /\ holdForPaused' = FALSE
+  /\ startHeld' = FALSE
+  /\ stoppedByYou' = TRUE
   /\ queuedHeadless' = IF queuedHeadless = "fresh" THEN "stale" ELSE queuedHeadless
-  /\ UNCHANGED <<process, hasActive, hasRulePaused, hasUserPaused, hasSchedPaused,
-                 userPausedAll, scheduleHeld, pausedAllIntent>>
+  /\ resumeTap' = IF resumeTap = "fresh" THEN "stale" ELSE resumeTap
+  /\ UNCHANGED <<process, hasActive, hasRulePaused, hasUserPaused, hasSchedPaused, userPausedAll, scheduleHeld,
+                 pausedAllIntent, sd, hasParked>>
 
 \* Android kills the process while Maglev is not in front. All in-memory state is lost.
 AndroidKillsProcess ==
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou, hasVideo, videoHeld>>
+  \* A read or add on its way dies with the process; the item stays on disk and runs again at the next start.
+  /\ videoAdding' = FALSE
+  /\ stopping' = FALSE
+  /\ startHeld' = FALSE
+  /\ resumeTap' = "none"
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ UNCHANGED <<card, sd, polledStale, hasParked>>
   /\ process = "alive"
@@ -480,6 +715,8 @@ AndroidKillsProcess ==
 
 \* Android restarts the START_STICKY service with a null intent: enterForeground, then queue headlessStart.
 AndroidStickyRestart ==
+  /\ UNCHANGED StopVars
+  /\ UNCHANGED <<stopPending, stopIntent, stoppedByYou>>
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
   /\ UNCHANGED <<card, sd, polledStale, hasParked>>
   /\ process = "dead"
@@ -494,7 +731,10 @@ AndroidStickyRestart ==
 \* The queued EngineHost.headlessStartLocked coroutine acquires lifecycleLock and runs.
 RunQueuedHeadless ==
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
-  /\ UNCHANGED <<card, sd, polledStale, hasParked>>
+  /\ UNCHANGED videoAdding
+  /\ UNCHANGED <<card, polledStale, stopIntent, stoppedByYou, stopping, resumeTap, hasVideo, videoHeld>>
+  \* headlessStartLocked waits for lifecycleLock, which a running Stop Maglev holds.
+  /\ ~stopping
   /\ process = "alive"
   /\ queuedHeadless /= "none"
   /\ IF queuedHeadless = "stale" /\ DESIGN /= "noEpochGuard" THEN
@@ -503,7 +743,7 @@ RunQueuedHeadless ==
        /\ queuedHeadless' = "none"
        /\ UNCHANGED <<process, app, engine, hasActive, hasRulePaused, hasUserPaused,
                       hasSchedPaused, wanted, userShutdown, userPausedAll,
-                      scheduleHeld, holdForPaused, pausedAllIntent>>
+                      scheduleHeld, holdForPaused, pausedAllIntent, sd, hasParked, stopPending, startHeld>>
      ELSE IF queuedHeadless = "stale" /\ DESIGN = "noEpochGuard" THEN
        \* Rejected design: without the shutdownEpoch guard, the stale start brings the engine back.
        /\ engine' = "running"
@@ -511,7 +751,7 @@ RunQueuedHeadless ==
        /\ queuedHeadless' = "none"
        /\ UNCHANGED <<process, app, hasActive, hasRulePaused, hasUserPaused,
                       hasSchedPaused, wanted, userShutdown, userPausedAll,
-                      scheduleHeld, holdForPaused, pausedAllIntent>>
+                      scheduleHeld, holdForPaused, pausedAllIntent, sd, hasParked, stopPending, startHeld>>
      ELSE
        LET allow == IF DESIGN = "noIntentFlags"
                     THEN (hasActive \/ hasRulePaused \/ AnyUserPaused \/ hasSchedPaused)
@@ -522,7 +762,15 @@ RunQueuedHeadless ==
             /\ queuedHeadless' = "none"
             /\ UNCHANGED <<process, app, engine, hasActive, hasRulePaused, hasUserPaused,
                            hasSchedPaused, wanted, userShutdown, userPausedAll,
-                           scheduleHeld, holdForPaused, pausedAllIntent>>
+                           scheduleHeld, holdForPaused, pausedAllIntent, sd, hasParked, stopPending, startHeld>>
+          ELSE IF stopPending /\ engine = "stopped" THEN
+            \* startEngine runs the pause Stop Maglev left first; what is left to count decides the service. When it
+            \* fails twice the startup hold stays, and Rust's restored transfers count as held by a rule.
+            /\ engine' = "running"
+            /\ PendingPauseWorks \/ PendingPauseFails
+            /\ service' = IF RealWork' \/ hasSchedPaused' THEN "foreground" ELSE "stopped"
+            /\ queuedHeadless' = "none"
+            /\ UNCHANGED <<process, app, userShutdown, scheduleHeld, holdForPaused, pausedAllIntent>>
           ELSE
             \* Start the engine, then keep the service only if active, rule-paused, or schedule-paused work exists.
             /\ engine' = "running"
@@ -531,7 +779,149 @@ RunQueuedHeadless ==
             /\ queuedHeadless' = "none"
             /\ UNCHANGED <<process, app, hasActive, hasRulePaused, hasUserPaused,
                            hasSchedPaused, userShutdown, userPausedAll,
-                           scheduleHeld, holdForPaused, pausedAllIntent>>
+                           scheduleHeld, holdForPaused, pausedAllIntent, sd, hasParked, stopPending, startHeld>>
+
+\* FeedWorker queued feed matches and started the service with ACTION_DRAIN_FEED_ADDS; byUser is a tap on the
+\* matches' "Tap to download" notice (EngineHost.drainFeedAdds). A check on its own keeps its matches queued (the notice
+\* is posted, and the service stops when no engine runs) while a Stop Maglev runs, and after one until you start
+\* Maglev again: StopPolicy.holdsFeedMatches. The rejected "drainIgnoresStopping" design held them only while no engine
+\* ran, so a drain between the stop's pause and its shutdown added a match that ran on the next start. A tap is you
+\* starting something, so it clears user_shutdown first. Otherwise the engine starts (running a pause Stop Maglev left
+\* first) and the match is added: it runs, or waits for the schedule while the schedule holds. Each add re-checks the
+\* hold under feedAddGate, which a stop passes before it pauses, so the check and the add are one step.
+FeedDrain(byUser) ==
+  /\ UNCHANGED <<hasHandPaused, handRunByAll>>
+  /\ UNCHANGED videoAdding
+  /\ UNCHANGED <<card, polledStale, stopping, resumeTap, hasVideo, videoHeld>>
+  /\ ~hasActive
+  /\ LET holds == IF DESIGN = "drainIgnoresStopping"
+                  THEN ~byUser /\ engine = "stopped" /\ (stopping \/ userShutdown)
+                  ELSE ~byUser /\ (stopping \/ (engine = "stopped" /\ userShutdown))
+     IN
+     \* Starting the engine waits for lifecycleLock, which a running stop holds; its new shutdownEpoch then wins.
+     /\ holds \/ ~(stopping /\ engine = "stopped")
+     /\ process' = "alive"
+     /\ app' = IF process = "dead" THEN "closed" ELSE app
+     /\ IF holds THEN
+          /\ service' = IF engine = "stopped" THEN "stopped" ELSE service
+          /\ UNCHANGED <<engine, hasActive, hasRulePaused, hasUserPaused, hasSchedPaused, wanted,
+                         userShutdown, userPausedAll, scheduleHeld, holdForPaused, queuedHeadless,
+                         pausedAllIntent, sd, hasParked, stopPending, stopIntent, stoppedByYou, startHeld>>
+        ELSE
+          \E ok \in BOOLEAN :
+          LET start == engine = "stopped" /\ stopPending
+              p == start /\ ok
+              failed == start /\ ~ok
+              rule1 == IF p THEN FALSE ELSE hasRulePaused
+              sched1 == IF p THEN FALSE ELSE hasSchedPaused
+              parked1 == IF p THEN FALSE ELSE hasParked
+              sd1 == IF p /\ sd = "active" THEN "user"
+                     ELSE IF p /\ sd = "gone" THEN "userGone"
+                     ELSE sd
+              user1 == IF p THEN (hasUserPaused \/ hasRulePaused \/ hasSchedPaused \/ hasParked
+                                  \/ sd \in {"active", "gone"})
+                       ELSE hasUserPaused
+          IN /\ engine' = "running"
+             /\ hasActive' = ~scheduleHeld
+             /\ hasSchedPaused' = (sched1 \/ scheduleHeld)
+             /\ hasRulePaused' = rule1
+             /\ hasUserPaused' = user1
+             /\ hasParked' = parked1
+             /\ sd' = sd1
+             /\ wanted' = TRUE
+             /\ userShutdown' = FALSE
+             /\ userPausedAll' = FALSE
+             /\ pausedAllIntent' = FALSE
+             /\ stopPending' = (stopPending /\ ~p)
+             /\ startHeld' = IF failed THEN DESIGN /= "liftHoldOnFailedPause" ELSE IF p THEN FALSE ELSE startHeld
+             \* A match a check adds while a stop runs is not you starting anything.
+             /\ stopIntent' = IF byUser \/ ~stopping THEN FALSE ELSE stopIntent
+             /\ stoppedByYou' = IF byUser THEN FALSE ELSE stoppedByYou
+             /\ service' = IF ~scheduleHeld \/ rule1 \/ sd1 \in {"active", "gone"}
+                              \/ (holdForPaused /\ (user1 \/ hasHandPaused))
+                           THEN "foreground"
+                           ELSE IF queuedHeadless /= "none" THEN service
+                           ELSE "stopped"
+             /\ UNCHANGED <<scheduleHeld, holdForPaused, queuedHeadless>>
+
+\* You start a playlist queue or a video job (PlaylistQueue.start, VideoJobs.create, Try again). The model has one
+\* video item, so the new one is the item and it is not held; in the code a new item is never in the held set, and
+\* whatever a stop held stays held.
+YouStartVideo ==
+  /\ process = "alive"
+  /\ app = "front"
+  /\ ~hasVideo
+  /\ hasVideo' = TRUE
+  /\ videoHeld' = FALSE
+  /\ stopIntent' = FALSE
+  /\ UNCHANGED <<process, app, engine, service, hasActive, hasRulePaused, hasUserPaused, hasSchedPaused, wanted,
+                 userShutdown, userPausedAll, scheduleHeld, holdForPaused, queuedHeadless, pausedAllIntent, card, sd,
+                 polledStale, hasParked, hasHandPaused, handRunByAll, stopPending, stoppedByYou, stopping, startHeld,
+                 resumeTap, videoAdding>>
+
+\* You tap Resume on the row of a queue or job Stop Maglev held (videoWorkResume(id)): that one carries on. Other held
+\* items stay held; the model has one.
+YouResumeVideoRow ==
+  /\ process = "alive"
+  /\ app = "front"
+  /\ hasVideo
+  /\ videoHeld
+  /\ videoHeld' = FALSE
+  /\ stopIntent' = FALSE
+  /\ UNCHANGED <<process, app, engine, service, hasActive, hasRulePaused, hasUserPaused, hasSchedPaused, wanted,
+                 userShutdown, userPausedAll, scheduleHeld, holdForPaused, queuedHeadless, pausedAllIntent, card, sd,
+                 polledStale, hasParked, hasHandPaused, handRunByAll, stopPending, stoppedByYou, stopping, startHeld,
+                 resumeTap, hasVideo, videoAdding>>
+
+\* The runner passes its hold check (PlaylistQueue's nextRunning, VideoJobs.run) and reads the page with yt-dlp.
+VideoStartsAdd ==
+  /\ VideoRuns
+  /\ ~videoAdding
+  /\ videoAdding' = TRUE
+  /\ UNCHANGED <<process, app, engine, service, hasActive, hasRulePaused, hasUserPaused, hasSchedPaused, wanted,
+                 userShutdown, userPausedAll, scheduleHeld, holdForPaused, queuedHeadless, pausedAllIntent, card, sd,
+                 polledStale, hasParked, hasHandPaused, handRunByAll, stopPending, stopIntent, stoppedByYou, stopping,
+                 startHeld, resumeTap, hasVideo, videoHeld>>
+
+\* The read is done and the add runs, under VideoWork.lock, which Stop Maglev takes before its pause
+\* (EngineHost.videoAddHeld in PlaylistQueue.commit / addPhoto and VideoJobs.add). A stop that runs, or holds the item,
+\* holds the add: the item stays on disk at `adding` and joins the held ones. Otherwise the download is added and runs:
+\* work you asked for when you started the queue or job, as a feed match is. With no engine the add fails and the item
+\* ends failed. The rejected "videoIgnoresStop" design judged only video_held, which that design never set.
+VideoAddLands ==
+  /\ process = "alive"
+  /\ videoAdding
+  /\ videoAdding' = FALSE
+  /\ LET held == IF DESIGN = "videoIgnoresStop" THEN videoHeld ELSE (stopping \/ videoHeld)
+     IN IF held THEN
+          /\ videoHeld' = TRUE
+          /\ UNCHANGED <<engine, service, hasActive, hasSchedPaused, wanted, userShutdown, userPausedAll, pausedAllIntent,
+                         hasVideo>>
+        ELSE IF engine = "running" THEN
+          \* While the schedule holds transfers the new download waits for it, as a feed match does.
+          /\ hasActive' = (hasActive \/ ~scheduleHeld)
+          /\ hasSchedPaused' = (hasSchedPaused \/ scheduleHeld)
+          /\ service' = IF scheduleHeld THEN service ELSE "foreground"
+          /\ hasVideo' = FALSE
+          /\ pausedAllIntent' = FALSE
+          /\ UNCHANGED <<engine, wanted, userShutdown, userPausedAll, videoHeld>>
+        ELSE
+          /\ hasVideo' = FALSE
+          /\ UNCHANGED <<engine, service, hasActive, hasSchedPaused, wanted, userShutdown, userPausedAll, pausedAllIntent,
+                         videoHeld>>
+  /\ UNCHANGED <<process, app, hasRulePaused, hasUserPaused, scheduleHeld, holdForPaused,
+                 queuedHeadless, card, sd, polledStale, hasParked, hasHandPaused, handRunByAll, stopPending, stopIntent,
+                 stoppedByYou, stopping, startHeld, resumeTap>>
+
+\* The video work that runs finishes with nothing left to add (everything was already in Transfers).
+VideoFinishes ==
+  /\ VideoRuns
+  /\ ~videoAdding
+  /\ hasVideo' = FALSE
+  /\ UNCHANGED <<process, app, engine, service, hasActive, hasRulePaused, hasUserPaused, hasSchedPaused, wanted,
+                 userShutdown, userPausedAll, scheduleHeld, holdForPaused, queuedHeadless, pausedAllIntent, card, sd,
+                 polledStale, hasParked, hasHandPaused, handRunByAll, stopPending, stopIntent, stoppedByYou, stopping,
+                 startHeld, resumeTap, videoHeld, videoAdding>>
 
 Next ==
   \/ YouAddWork
@@ -548,14 +938,23 @@ Next ==
   \/ YouGoHome
   \/ YouOpenApp
   \/ YouPauseAllFromNotification
-  \/ YouResumeAllFromNotification
+  \/ YouTapResumeAll
+  \/ RunResumeAll
   \/ PollAndDriveService
   \/ SchedulePauses
   \/ ScheduleWindowOpens
-  \/ YouShutdown
+  \/ YouStopTap
+  \/ StopShutdown
   \/ AndroidKillsProcess
   \/ AndroidStickyRestart
   \/ RunQueuedHeadless
+  \/ FeedDrain(FALSE)
+  \/ FeedDrain(TRUE)
+  \/ YouStartVideo
+  \/ YouResumeVideoRow
+  \/ VideoStartsAdd
+  \/ VideoAddLands
+  \/ VideoFinishes
 
 Spec == Init /\ [][Next]_vars
 
@@ -565,10 +964,11 @@ Spec == Init /\ [][Next]_vars
 MemoryDiesWithProcess ==
   process = "dead" =>
     (app = "closed" /\ engine = "stopped" /\ service = "stopped"
-     /\ ~holdForPaused /\ queuedHeadless = "none")
+     /\ ~holdForPaused /\ queuedHeadless = "none"
+     /\ ~stopping /\ ~startHeld /\ resumeTap = "none" /\ ~videoAdding)
 
-\* After the user taps Shut down, nothing starts headlessly until the user starts work again
-\* (opening the app starts the engine in foreground without clearing user_shutdown).
+\* After the user taps Stop Maglev, nothing starts headlessly until the user starts Maglev again (opening the app,
+\* tapping a feed match's notice, or starting work).
 ShutdownStaysStopped ==
   (userShutdown /\ app = "closed") =>
     (engine = "stopped" /\ (queuedHeadless = "none" => service = "stopped"))
@@ -600,6 +1000,31 @@ ResumeAllKeepsHandPauses ==
 \* Resume refuses such a transfer and the banner only offers Move, so it would be stuck.
 StorageReturnNoticed ==
   ~polledStale
+
+\* After Stop Maglev the engine stays stopped until you start Maglev again: open it, tap a feed match's notice, or
+\* Resume all. A feed check on its own never starts it.
+StopStaysStopped ==
+  stoppedByYou => engine = "stopped"
+
+\* A pause that Stop Maglev left for the next start waits only while the engine is stopped, or while the engine keeps
+\* Rust's startup hold because that pause failed: every start runs it first, and the stop itself never starts the
+\* engine. A stop whose own pause the engine refused saves it too, between that pause and its shutdown.
+StopPendingOnlyWhileStopped ==
+  stopPending => (engine = "stopped" \/ startHeld \/ stopping)
+
+\* Rust's startup hold stays only while the pause Stop Maglev left is still owed: it lifts once that pause works.
+HoldOnlyWhileOwed ==
+  startHeld => (stopPending /\ engine = "running")
+
+\* After Stop Maglev nothing runs until you start something yourself (add or resume work, Resume all, start video
+\* work, or a feed match added once Maglev is started again), also when the tap found no engine and the pause had to
+\* wait, when that pause failed (the startup hold keeps what was restored), and when a feed check or a Resume all
+\* races the stop. Playlist queues and video jobs wait too: they are not transfers Pause all can pause, and an add one
+\* of them had on its way is held at the add. A transfer whose pause the engine refused runs only until the stop's
+\* shutdown, just after; the next start pauses it first (stop_pending).
+StopHoldsEverything ==
+  stopIntent => (~VideoRuns /\ (engine = "stopped" \/ startHeld \/ (~hasActive /\ sd /= "active")
+                                \/ (stopping /\ stopPending)))
 
 \* The foreground service never stays up with no running engine once any queued start has finished.
 NoOrphanService ==

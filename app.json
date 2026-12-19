@@ -7,7 +7,7 @@
     },
     "name": "Maglev",
     "slug": "maglev",
-    "version": "1.6",
+    "version": "1.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "maglev",
@@ -114,7 +114,7 @@
           ]
         }
       ],
-      "versionCode": 10600
+      "versionCode": 10700
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -217,6 +217,7 @@
         }
       ],
       "./plugins/withAbiSplits.js",
+      "./plugins/withNewApiLint.js",
       "./plugins/withSizeReduction.js",
       "./plugins/withShareIntents.js",
       "./plugins/withAppIcons.js",

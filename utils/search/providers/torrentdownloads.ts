@@ -1,6 +1,6 @@
 // Ported from prajwalch/TorrentSearch (MIT), https://github.com/prajwalch/TorrentSearch/blob/main/app/src/main/kotlin/com/prajwalch/torrentsearch/providers/TorrentDownloads.kt
 import type { Category, ParseContext, SearchProvider, SearchResult } from '../types.ts';
-import { httpText, ProviderError } from '../http.ts';
+import { httpText, ProviderError, onUserHost } from '../http.ts';
 import { infoHashFromMagnet } from '../magnet.ts';
 import { decodeEntities, parseSize, stripTags, toInt } from '../text.ts';
 
@@ -86,11 +86,11 @@ export const torrentdownloads: SearchProvider = {
   canPage: false,
   cloudflare: { solverUrl: 'https://torrentdownloads.pro/' },
   async search(q, category, _page, ctx) {
-    const text = await httpText(searchUrl(ctx.baseUrl, q, category), { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(searchUrl(ctx.baseUrl, q, category), { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
-  async resolveMagnet(result, signal) {
+  async resolveMagnet(result, signal, userBase) {
     if (!result.detailUrl || !/^https?:\/\//i.test(result.detailUrl)) throw new ProviderError('parse', 'No page to read the magnet from');
-    return parseMagnet(await httpText(result.detailUrl, { signal, accept: 'text/html' }));
+    return parseMagnet(await httpText(result.detailUrl, { signal, allowOwnStart: onUserHost(result.detailUrl, userBase), accept: 'text/html' }));
   },
 };

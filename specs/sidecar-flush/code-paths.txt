@@ -1,0 +1,13 @@
+# The code this model stands for (from README.md, "Actions and the code they stand for").
+# A pull request that changes one of these gets a warning naming this model: check the action table still holds.
+native/maglev-core/src/http_dl/driver.rs
+native/maglev-core/src/http_dl/driver/dispatch.rs
+native/maglev-core/src/http_dl/driver/actions.rs
+native/maglev-core/src/http_dl/driver/transfer.rs
+native/maglev-core/src/http_dl/driver/segments.rs
+native/maglev-core/src/http_dl/driver/stream_run.rs
+native/maglev-core/src/http_dl/driver/existing_run.rs
+native/maglev-core/src/http_dl/driver/manager.rs
+native/maglev-core/src/http_dl/driver/files.rs
+native/maglev-core/src/http_dl/sidecar.rs
+native/maglev-core/src/meta.rs

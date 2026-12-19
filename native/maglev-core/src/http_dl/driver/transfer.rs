@@ -52,15 +52,21 @@ impl Downloads {
                     let slot_free = self.has_free_slot(&self.inner.lock());
                     let gov_allows = self.gov_allows_for(&id);
                     let ev = if start_paused {
-                        Event::ProbeOk { slot_free: false, gov_allows: true, space_ok }
+                        // It writes nothing yet, so room is checked when it is resumed. A storage pause here would end by
+                        // itself once there is room, and start a download the user asked to keep waiting.
+                        Event::ProbeOk { slot_free: false, gov_allows: true, space_ok: true }
                     } else {
                         Event::ProbeOk { slot_free, gov_allows, space_ok }
                     };
                     self.dispatch(&id, ev)
                 };
                 if start_paused && state == State::Queued {
-                    self.update(&id, |r, _| r.start_paused = false);
-                    self.dispatch(&id, Event::UserPause);
+                    // The hold ends and the pause by you begins in one lock: with a gap between, a check that ends
+                    // while you pause, or Android closing Maglev, leaves it queued.
+                    self.dispatch_if(&id, None, None, |r, _| {
+                        r.start_paused = false;
+                        Some(Event::UserPause)
+                    });
                 }
             }
             Err(ProbeFail::Auth(s)) | Err(ProbeFail::Refused(s)) => {
@@ -100,7 +106,12 @@ impl Downloads {
             Err(ProbeFail::Net) => {
                 if self.is_offline() {
                     // No network: wait for it instead of failing.
-                    self.dispatch_tagged(&id, Event::GovBlock(PauseReason::Offline), Some(OFFLINE_TAG));
+                    self.dispatch_blocked(
+                        &id,
+                        Event::GovBlock(PauseReason::Offline),
+                        Event::UserPause,
+                        Some(OFFLINE_TAG),
+                    );
                 } else {
                     self.dispatch(&id, Event::NetErr);
                 }
@@ -519,7 +530,7 @@ impl Downloads {
                         // A page is never saved: drop the part file. Bytes of the file written before the page came
                         // stay, so a new link can go on from them, unless the record has no ETag, date or size to
                         // resume them by: then nothing could ever go on from them, and they would only fill the disk.
-                        self.update(&id, |rec, _| {
+                        self.update_side(&id, |rec, _| {
                             if held == 0 || (rec.validator.is_none() && rec.size.is_none()) {
                                 delete_partial(rec);
                             }
@@ -716,11 +727,9 @@ impl Downloads {
             let mut sc = Sidecar::new(&url, &name, total, validator).with_origin(origin);
             sc.set_single_pos(held);
             // Skipped when the download was removed meanwhile (see `flush_side`).
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
+            self.update_side(id, |_, _| {
                 let _ = sc.save(&side_path);
-            }
-            drop(guard);
+            });
         }
         self.update(id, |r, _| r.held = held);
         Ok((file, held))
@@ -1055,13 +1064,11 @@ impl Downloads {
         if !resumable {
             return;
         }
+        let Some((ticket, ())) = self.side_ticket(id, |_| ()) else { return };
         tokio::task::block_in_place(|| {
             let _ = file.sync_data();
             side.set_single_pos(pos);
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
-                let _ = side.save(path);
-            }
+            self.save_side(id, ticket, side, path);
         });
     }
 
@@ -1154,6 +1161,9 @@ impl Downloads {
             let Some(l) = stage_name(&folder, &name, &new) else { return };
             leftovers = l;
             rec.name = new;
+            if let Some(live) = inner.live.get_mut(id) {
+                live.sidecar_changed();
+            }
         }
         // The old names go only once the list on disk holds the new one; if the save failed, a later save writes it and
         // the extra links cost no space.

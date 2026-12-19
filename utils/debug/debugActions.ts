@@ -230,7 +230,7 @@ const addLinks: Handler = async (args, deps) => {
   return ok({ state: 'added', links: ticked });
 };
 
-const START_BUTTON = /^(Start download|Add paused)/;
+const START_BUTTON = /^Start download/;
 const ADD_ANYWAY = /^Add anyway/i;
 const ADD_TORRENT_ROUTE = '/add-torrent';
 

@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How old a staged sidecar's temp file must be before the start sweeps it (`sweep_sidecar_temps`).
+const SIDECAR_TMP_MIN_AGE: Duration = Duration::from_secs(5 * 60);
+
 impl Downloads {
     pub fn new(
         handle: Handle,
@@ -41,6 +44,8 @@ impl Downloads {
             boost_test: AtomicBool::new(false),
             #[cfg(test)]
             space_test: Mutex::new(None),
+            #[cfg(test)]
+            side_gap_test: Mutex::new(None),
             admission: Mutex::new(()),
             // Unknown until Kotlin's first figure. Unit tests have no Kotlin to send one, so they start as not staging.
             target_free: std::sync::atomic::AtomicI64::new(if cfg!(test) { TARGET_NOT_STAGING } else { TARGET_UNKNOWN }),
@@ -48,7 +53,26 @@ impl Downloads {
             retrying: Mutex::new(std::collections::HashSet::new()),
         });
         me.restore();
+        me.sweep_sidecar_temps();
         me
+    }
+
+    /// At start, before any transfer runs: the sidecar writes a kill cut short between their flush and their rename
+    /// left temp files next to the user's downloads, in the default folder or in a download's own one. Only ones older
+    /// than `SIDECAR_TMP_MIN_AGE` go; that is long past any write, and nothing of this process has written yet.
+    fn sweep_sidecar_temps(&self) {
+        let mut folders: std::collections::BTreeSet<PathBuf> = self
+            .inner
+            .lock()
+            .records
+            .values()
+            .filter(|r| !r.folder.is_empty())
+            .map(|r| PathBuf::from(&r.folder))
+            .collect();
+        folders.insert(self.default_dir.clone());
+        for f in folders {
+            super::super::sidecar::sweep_stale_sidecar_tmp(&f, SIDECAR_TMP_MIN_AGE);
+        }
     }
 
     fn store_path(&self) -> PathBuf {
@@ -105,7 +129,11 @@ impl Downloads {
                     rec.state = st;
                     rec.paused_tag = Some("user".to_string());
                 }
-                rec.start_paused = false;
+                // An item whose first check failed keeps the hold: its next check, from auto-retry or Try again, must
+                // still end paused.
+                if !matches!(rec.state, State::Error(_)) {
+                    rec.start_paused = false;
+                }
             }
             // Older builds saved the query of the final link.
             rec.final_url = rec.final_url.as_deref().map(safe_url);

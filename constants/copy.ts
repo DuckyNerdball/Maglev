@@ -122,13 +122,13 @@ export const notices = {
     linkCopied: 'Link copied.',
     linkCopyFailed: "Couldn't copy the link.",
     addedToTransfers: 'Added to Transfers.',
-    /** The summary after a batch. `duplicate` is files already in Transfers. */
-    batchDone: (added: string | number, duplicate: string | number, failed: string | number) => {
+    /** The summary after a batch. `duplicate` is files already in Transfers. `queued`: the batch was added with Add to queue. */
+    batchDone: (added: string | number, duplicate: string | number, failed: string | number, queued = false) => {
       const a = Number(added);
       const d = Number(duplicate);
       const f = Number(failed);
       if (a === 0 && d === 0) return `Couldn't add ${f} ${f === 1 ? 'file' : 'files'}.`;
-      return [a > 0 ? `Added ${a}.` : '', d > 0 ? `${d} already in Transfers.` : '', f > 0 ? `${f} failed.` : ''].filter(Boolean).join(' ');
+      return [a > 0 ? (queued ? `Added ${a} to queue.` : `Added ${a}.`) : '', d > 0 ? `${d} already in Transfers.` : '', f > 0 ? `${f} failed.` : ''].filter(Boolean).join(' ');
     },
     adsAllowed: (site: string | number) => `Blocking off on ${toName(site)}.`,
     adsBlocked: (site: string | number) => `Blocking on for ${toName(site)}.`,
@@ -654,14 +654,56 @@ export const foundTray = {
   cleared: (n: string | number) => `Cleared ${n} files.`,
 } as const;
 
-/** Labels for the one-download folder choice in the browser's download sheet. Short field names. */
-export const saveTo = {
+/**
+ * The "Save to" card on every add screen and the browser's download card (components/add/SaveToCard.tsx): the chips,
+ * the More sheet and the New folder sheet. A pick is for one download and never changes the default folder.
+ */
+export const saveToCard = {
   title: 'Save to',
+  chipDefault: 'Default',
+  /** The type chip while Maglev can't tell the type yet, and for a batch, where each file has its own. */
+  chipByType: 'By type',
+  chipMore: 'More',
+  noteDefault: 'Straight into your download folder',
+  noteOnlyThis: 'Only for this download',
+  noteBatchByType: 'Each file goes in its type folder',
+  sheetSubtitle: 'Only for this download.',
   defaultFolder: 'Default folder',
-  subfolder: 'Subfolder',
-  namePlaceholder: 'Folder name',
-  onlyThis: 'Only for this download.',
-  nameNeeded: 'Type a folder name to continue.',
+  typeFolders: 'Type folders',
+  yourFolders: 'Your folders',
+  newFolder: 'New folder',
+  newFolderHint: (root: string) => `Made inside ${root}`,
+  choosePhone: 'Choose from phone',
+  choosePhoneHint: "Opens Android's folder picker",
+  nameTitle: 'New folder',
+  nameHint: 'Maglev remembers it under Your folders.',
+  nameLabel: 'Folder name',
+  useFolder: 'Use folder',
+  cancel: 'Cancel',
+  missingTitle: (name: string) => `Maglev can't save to ${name}`,
+  missingBody: 'The folder was moved or deleted, or access was removed.',
+  /** A folder picked just now that was never saved: it did not stop working, it never worked. */
+  neverWorkedBody: 'Pick another one.',
+  pickAgain: 'Pick again',
+  /** Spoken for the radio group of chips. */
+  groupLabel: 'Choose where to save',
+} as const;
+
+/** Settings, Storage, Saved folders: the list of folders Maglev remembers from the Save to card. */
+export const savedFoldersCopy = {
+  title: 'Saved folders',
+  subtitle: 'Folders you picked for one download',
+  caption: 'Removing a folder only takes it off this list. Your files stay where they are.',
+  clearAll: 'Clear all',
+  clearTitle: 'Clear all saved folders?',
+  clearBody: 'Maglev forgets these folders. Your files stay where they are.',
+  keep: 'Keep them',
+  remove: (name: string) => `Remove ${name}`,
+  removed: (name: string) => `Removed ${name}.`,
+  cleared: (n: number) => (n === 1 ? 'Cleared 1 saved folder.' : `Cleared ${n} saved folders.`),
+  undo: 'Undo',
+  emptyTitle: 'No saved folders yet',
+  emptyBody: 'Pick a folder from More when you add a download. Maglev keeps your last ones here.',
 } as const;
 
 /** Labels on the browser's stream sheet. Not linted as notices; they are short field names. */
@@ -710,16 +752,6 @@ export const addMenu = {
   browseHint: 'Find a file or video on a web page',
   multipleTitle: 'Add multiple links',
   multipleHint: 'Paste a list or import a .txt file',
-} as const;
-
-/** The "Save to" row on the add screens (components/add/SaveToRow.tsx). */
-export const saveToRowCopy = {
-  title: 'Save to',
-  change: 'Change',
-  /** The wide label on the stacked row, where the button has a whole line to itself. */
-  changeFolder: 'Change folder',
-  /** Clears the folder picked for this add only. */
-  useDefault: 'Use default folder',
 } as const;
 
 /** Add multiple links: the Add a link field's count, the review screen, and what Add says. */
@@ -906,7 +938,9 @@ export const errorScreenCopy = {
   about: {
     title: 'Crash report',
     subtitle: 'Saved on this phone only. Nothing is sent.',
+    copySlowStart: 'Copy slow start report',
     clear: 'Clear crash log',
+    clearSlowStart: 'Clear slow start notes',
   },
 } as const;
 
@@ -1297,6 +1331,10 @@ export const quickShareCopy = {
   copyDetails: 'Copy details',
   detailsCopied: 'Copied. Paste it into your bug report.',
   alreadyIn: 'Already in Maglev',
+  /** Add to queue: the same add, paused. Mirrored in share/QuickShareText.kt. */
+  addToQueue: 'Add to queue',
+  addedToQueue: 'Added to queue',
+  addingToQueue: 'Adding to queue',
   added: 'Added to Maglev',
   addedServiceLater: 'Added to Maglev. It starts when you open the app.',
   couldNotAdd: "Couldn't add that. Try again.",
@@ -2417,6 +2455,25 @@ export const feedsTabOffCopy = {
   notNow: 'Not now',
 } as const;
 
+/**
+ * The queue: links added with "Add to queue" wait on Transfers, under "Not started", until Start all or their own
+ * Start. "Queued" already means waiting for a free slot, so it is never used for this. The share popup has its own
+ * words in `quickShareCopy`.
+ */
+export const queueCopy = {
+  addToQueue: 'Add to queue',
+  added: 'Added to queue',
+  view: 'View',
+  groupTitle: (n: number) => `Not started · ${n}`,
+  startAll: 'Start all',
+  startAllLabel: (n: number) => (n === 1 ? 'Start the 1 download that has not started' : `Start all ${n} downloads that have not started`),
+  /** Said when Start all could not start any row. */
+  startAllFailed: "Couldn't start those. Try again.",
+  /** Said when Start all left some rows: `held` ones wait for free space and start by themselves once there is room. */
+  startAllPartly: (started: number, held: number, failed: number) =>
+    [started > 0 ? `Started ${started}.` : '', held > 0 ? `${held} ${held === 1 ? 'waits' : 'wait'} for free space.` : '', failed > 0 ? `Couldn't start ${failed}.` : ''].filter(Boolean).join(' '),
+};
+
 /** The header menu on the Transfers tab. */
 export const transfersMenuCopy = {
   title: 'More',
@@ -2592,6 +2649,8 @@ export const messageBarCopy = {
 export const workRowCopy = {
   links: 'Links',
   remove: 'Remove',
+  paused: 'Paused',
+  resume: 'Resume',
   freeSpace: 'Free up space',
   update: 'Update',
   openHint: 'Opens the details.',
