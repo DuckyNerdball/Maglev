@@ -11,6 +11,7 @@ import { audioCopy, empty, mobileDataLine, notices, photoCopy, videoReadErrorTit
 import { hostOf } from '../utils/browserUrl';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
 import { Banner, Button, EmptyBlock, ExperimentalTag, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
+import { useKeyboardInset } from '../components/assistant/useKeyboardInset';
 import { Checkbox } from '../components/detail/Checkbox';
 import { ChipGroup } from '../components/settings/SettingsParts';
 import { pickFolderForThisDownload } from '../utils/downloadFolder';
@@ -118,6 +119,8 @@ export default function DownloadOptionsScreen() {
 
 function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fresh, privateOpen }: { url: string; holder: string | null; since: number | null; handoff: boolean; ticketSite: { current: string | null }; account: SignInMode | null; fresh: boolean; privateOpen: boolean }) {
   const { colors } = useTheme();
+  // Edge-to-edge Android does not resize for the keyboard, so lift the list and the Download button by what it covers.
+  const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const { defaultStoragePath, storageStatus, onMeteredNetwork } = useEngineState();
@@ -831,6 +834,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
     const meta = [siteName, single ? null : counted.filter(Boolean).join(', ')].filter(Boolean).join(' · ');
     return (
       <Screen title={C.title} onBack={close} edges={['top', 'left', 'right', 'bottom']}>
+        <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
         <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.head}>
             {headImage}
@@ -929,6 +933,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
             onPress={() => void download()}
           />
         </View>
+        </View>
       </Screen>
     );
   }
@@ -965,6 +970,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
   const blocked = adding || doesntFit || nameProblem !== null || needsLanguage;
   return (
     <Screen title={C.title} onBack={close} edges={['top', 'left', 'right', 'bottom']}>
+      <View ref={kbRef} style={[styles.fill, { paddingBottom: kbInset }]}>
       <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.head}>
           {headImage}
@@ -1092,6 +1098,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
       <View style={styles.footer}>
         <Text style={styles.footerSize} accessibilityLiveRegion="polite">{`${C.youllGet} ${summary}`}</Text>
         <MorphButton label={C.download} morphed={adding || startAfterRead} disabled={blocked} onPress={() => void download()} />
+      </View>
       </View>
 
       <Sheet visible={langOpen} onClose={() => setLangOpen(false)} title={C.soundLanguage}>
