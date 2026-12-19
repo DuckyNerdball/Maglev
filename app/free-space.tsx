@@ -7,8 +7,7 @@ import { useMaglevEngine } from '../context/EngineContext';
 import { ThemeColors, radius, spacing, type } from '../constants/theme';
 import { formatBytes } from '../constants/format';
 import { storageCopy } from '../constants/copy';
-import { Button, EmptyBlock, IconButton, Screen } from '../components/ui';
-import { Checkbox } from '../components/detail/Checkbox';
+import { Button, EmptyBlock, IconButton, Screen, SelectionRow } from '../components/ui';
 import { DeleteSheet } from '../components/transfers/DeleteSheet';
 import { buildFinishedRows, guardReserveOf, selectedBytes, usableFree, type FinishedRow } from '../components/transfers/freeSpace';
 
@@ -79,28 +78,33 @@ export default function FreeSpaceScreen() {
   const renderRow = useCallback(
     ({ item }: { item: FinishedRow }) => {
       const on = selected.has(item.id);
+      const sizeText = item.size === null ? storageCopy.unknown : formatBytes(item.size);
       return (
-        <View style={[styles.row, on && styles.rowOn]}>
-          <Checkbox checked={on} onChange={() => toggle(item.id)} accessibilityLabel={`Select ${item.name}`} />
-          <View style={styles.rowText}>
-            <Text style={styles.name} numberOfLines={2}>
-              {item.name}
-            </Text>
-            <Text style={styles.size}>{item.size === null ? storageCopy.unknown : formatBytes(item.size)}</Text>
-          </View>
-          {/* An icon, not the full label on every row: the long label squeezed the names. The label stays for screen readers. */}
-          <IconButton
-            icon="trash"
-            accessibilityLabel={`${storageCopy.removeAction}: ${item.name}`}
-            onPress={() => {
-              setSelected(new Set([item.id]));
-              setConfirmOpen(true);
-            }}
-          />
-        </View>
+        <SelectionRow
+          card
+          checked={on}
+          onChange={() => toggle(item.id)}
+          accessibilityLabel={`${item.name}, ${sizeText}`}
+          title={item.name}
+          titleMono
+          titleLines={2}
+          subtitle={sizeText}
+          subtitleMono
+          trailing={
+            /* An icon, not the full label on every row: the long label squeezed the names. The label stays for screen readers. */
+            <IconButton
+              icon="trash"
+              accessibilityLabel={`${storageCopy.removeAction}: ${item.name}`}
+              onPress={() => {
+                setSelected(new Set([item.id]));
+                setConfirmOpen(true);
+              }}
+            />
+          }
+        />
       );
     },
-    [selected, styles, toggle],
+    [selected, toggle],
   );
 
   return (
@@ -161,10 +165,5 @@ const makeStyles = (c: ThemeColors) =>
     listHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg },
     listTitle: { ...type.body, fontSize: type.size.sm, color: c.textMuted, flex: 1 },
     list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm },
-    row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: radius.lg, paddingRight: spacing.sm },
-    rowOn: { borderColor: c.accent },
-    rowText: { flex: 1, gap: spacing.xs },
-    name: { ...type.mono, fontSize: type.size.md, color: c.text },
-    size: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     bar: { padding: spacing.lg, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
   });

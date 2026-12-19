@@ -5,6 +5,7 @@ Theme-driven primitives. Import from `components/ui`. The full design guide is [
 ## Which one
 - Button: text actions (primary = one per screen, secondary, ghost, danger). IconButton: icon-only actions.
 - ListRow: settings and menu rows; trailing value + chevron, or an accessory such as Toggle.
+- SelectionRow: multi-select rows with full-row tap, selected accent tint, leading/trailing checkbox, and an independent trailing action slot.
 - Toggle: on/off. SegmentedControl: pick one of 2-5 (stacks into full-width rows when a label would wrap). Chip: filters and multi-select pills.
 - TextField: every text input (label, help, error, leading icon, clearable, `mono` for filenames and URLs). Never a bare `TextInput`.
 - Banner: inline status with an optional action (a title with one action and no body is one row; `actionBeside` keeps the button beside a body too). EmptyBlock: empty and error states.
