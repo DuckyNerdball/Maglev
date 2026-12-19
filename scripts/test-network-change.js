@@ -27,6 +27,7 @@ check('Downloads::network_changed restarts Downloading and Resolving tasks', /pu
 check('manager reports a switch only through the tracker', /tracker\.available\(network\)/.test(mgr) && /if \(switched\) onSwitched\(\)/.test(mgr));
 check('EngineHost wires onSwitched to nativeNetworkChanged', /onSwitched = \{[^\n]*nativeNetworkChanged\(\)/.test(host));
 check('no fake-unvalidated hold is left', !/SWITCH_HOLD_MS|endSwitch/.test(mgr));
+check('a hidden Wi-Fi name is matched as text (WifiManager.UNKNOWN_SSID needs API 30, minSdk is 24)', /ssid == "<unknown ssid>"/.test(mgr) && !/== WifiManager\.UNKNOWN_SSID/.test(mgr));
 
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

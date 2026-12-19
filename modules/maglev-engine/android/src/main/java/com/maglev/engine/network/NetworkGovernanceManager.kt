@@ -187,7 +187,9 @@ class NetworkGovernanceManager(
             val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
             val raw = wm.connectionInfo?.ssid ?: return null
             val ssid = raw.removeSurrounding("\"")
-            if (ssid.isEmpty() || ssid == WifiManager.UNKNOWN_SSID) null else ssid
+            // "<unknown ssid>" is WifiManager.UNKNOWN_SSID. That name needs API 30 (minSdk is 24), but Android 7 to 10
+            // give the same text for a hidden name, so the text is compared on every version.
+            if (ssid.isEmpty() || ssid == "<unknown ssid>") null else ssid
         } catch (_: Exception) {
             null
         }
