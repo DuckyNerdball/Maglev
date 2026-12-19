@@ -290,7 +290,7 @@ impl Downloads {
         }
         if matches!(e, DlError::FileChanged | DlError::ChangedWhileDownloading | DlError::ChecksumMismatch) {
             let changed = e != DlError::ChecksumMismatch;
-            self.update(id, |rec, live| {
+            self.update_side(id, |rec, live| {
                 delete_partial(rec);
                 rec.held = 0;
                 // A different file: the time, finish and bytes counted so far belong to the old one.
@@ -343,7 +343,7 @@ impl Downloads {
         if present {
             return Err(EngineError::new(ErrorCode::InvalidState, "The file is still there"));
         }
-        self.update(id, |rec, live| {
+        self.update_side(id, |rec, live| {
             delete_partial(rec);
             rec.held = 0;
             rec.timing.reset();
@@ -823,7 +823,8 @@ impl Downloads {
             let working = matches!(self.state_of(&id), Some(State::Downloading));
             if working {
                 // The state stays `Downloading` on disk, and `Restore` turns it into `Queued` at the next start.
-                self.update(&id, |rec, live| {
+                // A periodic write the aborted task staged before this one is dropped, not put over it.
+                self.update_side(&id, |rec, live| {
                     if let Some(t) = live.task.take() {
                         t.abort();
                     }
