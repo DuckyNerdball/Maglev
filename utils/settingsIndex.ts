@@ -3254,6 +3254,13 @@ const ALL_SETTINGS: SettingEntry[] = [
     ["crash", "error", "log", "report", "bug", "copy", "problem"],
   ),
   e(
+    "about-clear-slow-start-notes",
+    "Clear slow start notes",
+    "about",
+    "About",
+    ["slow", "start", "splash", "log", "clear", "notes"],
+  ),
+  e(
     "about-copy-slow-start-report",
     "Copy slow start report",
     "about",

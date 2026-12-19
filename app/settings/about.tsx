@@ -128,14 +128,25 @@ export default function AboutSettings() {
                   onPress={() => void copyCrashReport()}
                 />
               )}
-              <ListRow
-                title={crashCount > 0 ? errorScreenCopy.about.clear : errorScreenCopy.about.clearSlowStart}
-                icon="trash"
-                onPress={() => {
-                  clearCrashLog();
-                  setCrashLog([]);
-                }}
-              />
+              {crashCount > 0 ? (
+                <ListRow
+                  title={errorScreenCopy.about.clear}
+                  icon="trash"
+                  onPress={() => {
+                    clearCrashLog();
+                    setCrashLog([]);
+                  }}
+                />
+              ) : (
+                <ListRow
+                  title={errorScreenCopy.about.clearSlowStart}
+                  icon="trash"
+                  onPress={() => {
+                    clearCrashLog();
+                    setCrashLog([]);
+                  }}
+                />
+              )}
             </>
           ) : null}
         </Card>
