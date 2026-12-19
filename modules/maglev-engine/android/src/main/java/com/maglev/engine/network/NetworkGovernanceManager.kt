@@ -187,7 +187,10 @@ class NetworkGovernanceManager(
             val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
             val raw = wm.connectionInfo?.ssid ?: return null
             val ssid = raw.removeSurrounding("\"")
-            if (ssid.isEmpty() || ssid == WifiManager.UNKNOWN_SSID) null else ssid
+            // "<unknown ssid>" is WifiManager.UNKNOWN_SSID (API 30, minSdk is 24). It is compared by value so lint (NewApi,
+            // InlinedApi) does not flag a constant older Android lacks; the compiler copied the text in anyway, so the
+            // behaviour is the same on every version.
+            if (ssid.isEmpty() || ssid == "<unknown ssid>") null else ssid
         } catch (_: Exception) {
             null
         }
