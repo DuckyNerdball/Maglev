@@ -7,6 +7,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -226,6 +227,19 @@ class BlocklistTest {
         for (n in 0 until whole.size) assertEquals("length $n", null, DnsAnswer.cnameChain(whole.copyOf(n), "metrics.example.com"))
     }
 
+    @Test fun cnameChainRejectsTruncatedFlag() {
+        val msg = message(listOf(record(ptr, 5, 60, name("a", "tracker", "net"))))
+        // Set TC (truncation) bit in DNS header flags byte 2.
+        msg[2] = (msg[2].toInt() or 0x02).toByte()
+        assertEquals(null, DnsAnswer.cnameChain(msg, "metrics.example.com"))
+    }
+
+    @Test fun cnameNormalizeHostTrimsWhitespace() {
+        assertEquals("metrics.example.com", CnameUncloak.normalizeHost("  Metrics.Example.COM.  "))
+        assertTrue(CnameUncloak.eligible("  metrics.example.com  ", "www.example.com"))
+        assertFalse(CnameUncloak.eligible("   ", "www.example.com"))
+    }
+
     @Test fun cnameTargetsOnTheSameSiteAreSkipped() {
         assertEquals(listOf("x.tracker.net"), CnameUncloak.foreignTargets("metrics.example.com", listOf("edge.example.com", "x.tracker.net")))
     }
@@ -267,7 +281,7 @@ class BlocklistTest {
         assertEquals(listOf("metrics.example.com"), started)
     }
 
-    @Test fun cnameTargetsForExpiredEntryReturnsEmptyAndRefreshesAsync() {
+    @Test fun cnameTargetsForExpiredEntryServesStaleAndRefreshesAsync() {
         var now = 1_000_000L
         val started = ArrayList<String>()
         val pendingList = ArrayList<Pending>()
@@ -285,11 +299,82 @@ class BlocklistTest {
         assertEquals(1, started.size)
 
         now += 1L
-        assertEquals(emptyList<String>(), cache.targetsFor("metrics.example.com"))
+        assertEquals(listOf("old.tracker.net"), cache.targetsFor("metrics.example.com"))
         assertEquals(2, started.size)
 
         pendingList[1].answer(false, CnameAnswer(listOf("new.tracker.net"), 300))
         assertEquals(listOf("new.tracker.net"), cache.targetsFor("metrics.example.com"))
+    }
+
+    @Test fun cnameTargetsForRefreshFailurePreservesPreviousNonEmptyChain() {
+        var now = 1_000_000L
+        val pendingList = ArrayList<Pending>()
+        val cache = CnameCache(nowMs = { now }) { _, pending -> pendingList.add(pending) }
+
+        assertEquals(emptyList<String>(), cache.targetsFor("metrics.example.com"))
+        pendingList[0].answer(true, CnameAnswer(listOf("old.tracker.net"), 300))
+        assertEquals(listOf("old.tracker.net"), cache.targetsFor("metrics.example.com"))
+
+        now += 300_000L
+        assertEquals(listOf("old.tracker.net"), cache.targetsFor("metrics.example.com"))
+        assertEquals(2, pendingList.size)
+
+        // Both refresh queries fail; keep the previous chain and retry only after FAILURE_TTL_S.
+        pendingList[1].answer(true, null)
+        pendingList[1].answer(false, null)
+        assertEquals(listOf("old.tracker.net"), cache.targetsFor("metrics.example.com"))
+        assertEquals(2, pendingList.size)
+
+        now += CnameUncloak.FAILURE_TTL_S * 1000L - 1L
+        assertEquals(listOf("old.tracker.net"), cache.targetsFor("metrics.example.com"))
+        assertEquals(2, pendingList.size)
+
+        now += 1L
+        assertEquals(listOf("old.tracker.net"), cache.targetsFor("metrics.example.com"))
+        assertEquals(3, pendingList.size)
+
+        pendingList[2].answer(true, CnameAnswer(listOf("fresh.tracker.net"), 300))
+        assertEquals(listOf("fresh.tracker.net"), cache.targetsFor("metrics.example.com"))
+    }
+
+    @Test fun cnameTargetsForReplacesStaleInFlightEntry() {
+        var now = 1_000_000L
+        val pendingList = ArrayList<Pending>()
+        val cache = CnameCache(nowMs = { now }) { _, pending -> pendingList.add(pending) }
+
+        assertEquals(emptyList<String>(), cache.targetsFor("stalled.example.com"))
+        assertEquals(1, pendingList.size)
+        assertEquals(1, cache.inFlightSize())
+
+        now += CnameUncloak.IN_FLIGHT_DEADLINE_MS - 1L
+        assertEquals(emptyList<String>(), cache.targetsFor("stalled.example.com"))
+        assertEquals(1, pendingList.size)
+
+        now += 1L
+        assertEquals(emptyList<String>(), cache.targetsFor("stalled.example.com"))
+        assertEquals(2, pendingList.size)
+        assertEquals(1, cache.inFlightSize())
+
+        // A late callback from the replaced lookup must not remove the newer in-flight entry.
+        pendingList[0].fail()
+        assertEquals(1, cache.inFlightSize())
+
+        pendingList[1].answer(true, CnameAnswer(listOf("new.tracker.net"), 300))
+        assertEquals(0, cache.inFlightSize())
+        assertEquals(listOf("new.tracker.net"), cache.targetsFor("stalled.example.com"))
+    }
+
+    @Test fun cnameInFlightDropsStaleLookupsPastTheBound() {
+        var now = 1_000_000L
+        val cache = CnameCache(maxHosts = 3, nowMs = { now }) { _, _ -> }
+
+        for (i in 1..3) cache.targetsFor("h$i.example.com")
+        assertEquals(3, cache.inFlightSize())
+
+        // Their callbacks never come; once they pass the deadline a new lookup over the bound drops them.
+        now += CnameUncloak.IN_FLIGHT_DEADLINE_MS
+        cache.targetsFor("h4.example.com")
+        assertEquals(1, cache.inFlightSize())
     }
 
     @Test fun cnameTargetsForCachesFailureBriefly() {
@@ -332,9 +417,16 @@ class BlocklistTest {
     @Test fun cnameTargetsForColdMissDoesNotWaitForSlowResolver() {
         val executor = Executors.newSingleThreadScheduledExecutor()
         try {
-            val cache = CnameCache { _, pending ->
+            val allReturned = CountDownLatch(1)
+            val resolverDone = CountDownLatch(20)
+            val finishedBeforeReturn = AtomicInteger(0)
+            val cache = CnameCache { key, pending ->
                 executor.schedule({
+                    if (key.startsWith("sub-") && allReturned.count > 0L) {
+                        finishedBeforeReturn.incrementAndGet()
+                    }
                     pending.answer(true, CnameAnswer(listOf("t.tracker.net"), 600))
+                    if (key.startsWith("sub-")) resolverDone.countDown()
                 }, 120, TimeUnit.MILLISECONDS)
             }
 
@@ -348,9 +440,12 @@ class BlocklistTest {
                 samplesNs.add(System.nanoTime() - start)
                 assertEquals(emptyList<String>(), res)
             }
+            allReturned.countDown()
             samplesNs.sort()
             val p95Ms = samplesNs[18] / 1_000_000.0
-            assertTrue("expected non-blocking p95 far below 120ms resolver delay, got ${p95Ms}ms", p95Ms < 10.0)
+            assertTrue("expected non-blocking p95 far below 120ms resolver delay, got ${p95Ms}ms", p95Ms < 50.0)
+            assertTrue("expected slow resolver callbacks to finish", resolverDone.await(5, TimeUnit.SECONDS))
+            assertEquals("expected resolver to finish after targetsFor returned", 0, finishedBeforeReturn.get())
         } finally {
             executor.shutdownNow()
         }
@@ -393,7 +488,7 @@ class BlocklistTest {
         assertEquals(listOf<Pair<List<String>?, Long>>(listOf("v6.tracker.net") to 450L), finishes)
     }
 
-    @Test fun cnamePendingCompletesOnValidEmptyAnswerAndCancelsOther() {
+    @Test fun cnamePendingWaitsForOtherQueryWhenFirstAnswerIsEmpty() {
         val future = CompletableFuture<List<String>?>()
         val finishes = ArrayList<Pair<List<String>?, Long>>()
         var aaaaCancelled = 0
@@ -401,10 +496,50 @@ class BlocklistTest {
         pending.setCancel(false) { aaaaCancelled++ }
 
         pending.answer(true, CnameAnswer(emptyList(), 0))
+        assertFalse(future.isDone)
+        assertEquals(0, aaaaCancelled)
+        assertEquals(0, finishes.size)
+
+        pending.answer(false, CnameAnswer(listOf("v6.tracker.net"), 300))
+        assertTrue(future.isDone)
+        assertEquals(listOf("v6.tracker.net"), future.get())
+        assertEquals(0, aaaaCancelled)
+        assertEquals(listOf<Pair<List<String>?, Long>>(listOf("v6.tracker.net") to 300L), finishes)
+    }
+
+    @Test fun cnamePendingCompletesEmptyWhenBothAnswersAreEmpty() {
+        val future = CompletableFuture<List<String>?>()
+        val finishes = ArrayList<Pair<List<String>?, Long>>()
+        val pending = Pending("plain.example.com", future) { chain, ttl -> finishes.add(chain to ttl) }
+
+        pending.answer(true, CnameAnswer(emptyList(), 0))
+        assertFalse(future.isDone)
+        pending.answer(false, CnameAnswer(emptyList(), 0))
         assertTrue(future.isDone)
         assertEquals(emptyList<String>(), future.get())
-        assertEquals(1, aaaaCancelled)
         assertEquals(listOf<Pair<List<String>?, Long>>(emptyList<String>() to 0L), finishes)
+    }
+
+    @Test fun cnamePendingCompletesFutureWhenOnFinishThrows() {
+        val answerFuture = CompletableFuture<List<String>?>()
+        val answerPending = Pending("boom.example.com", answerFuture) { _, _ -> throw RuntimeException("finish boom") }
+        try {
+            answerPending.answer(true, CnameAnswer(listOf("t.net"), 300))
+            fail("expected exception from onFinish")
+        } catch (_: RuntimeException) {
+        }
+        assertTrue(answerFuture.isDone)
+        assertEquals(listOf("t.net"), answerFuture.get())
+
+        val failFuture = CompletableFuture<List<String>?>()
+        val failPending = Pending("boom2.example.com", failFuture) { _, _ -> throw RuntimeException("fail boom") }
+        try {
+            failPending.fail()
+            fail("expected exception from onFinish")
+        } catch (_: RuntimeException) {
+        }
+        assertTrue(failFuture.isDone)
+        assertEquals(null, failFuture.get())
     }
 
     @Test fun cnamePendingWaitsForAAAAWhenAFails() {

@@ -7,9 +7,11 @@ import android.net.Network
 import android.os.Build
 import android.os.CancellationSignal
 import androidx.annotation.RequiresApi
+import java.util.PriorityQueue
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -20,22 +22,25 @@ class CnameAnswer(val chain: List<String>, val ttlSeconds: Long)
  * A tracker can hide behind a site's own subdomain (`metrics.example.com` is a CNAME for `example.com.tracker.net`);
  * the lists block the target but the page only names the subdomain. This finds the targets so the lists can be asked
  * about them too. The lookup goes through the phone's own resolver (so Private DNS applies) and never blocks a request:
- * [targetsFor] reads the cache immediately and starts a deduplicated background lookup on a miss or expired entry, so
- * the first cold request loads and later requests see the cached answer. Any failure means "no targets" (the request
- * loads as before).
+ * [targetsFor] reads the cache immediately (serving stale entries while revalidating) and starts a deduplicated
+ * background lookup on a miss or expired entry, so the first cold request loads and later requests see the cached
+ * answer. Any failure means "no targets" (the request loads as before).
  */
 object CnameUncloak {
-    const val WAIT_MS = 150L
     const val MAX_CHAIN = 8
     const val MAX_HOSTS = 2000
     const val MIN_TTL_S = 5 * 60L
     const val MAX_TTL_S = 60 * 60L
     // A failed lookup is remembered briefly, so a broken resolver doesn't re-query on every request.
     internal const val FAILURE_TTL_S = 60L
+    // A dropped OS DNS callback must not pin an in-flight entry forever.
+    internal const val IN_FLIGHT_DEADLINE_MS = 10_000L
     const val MAX_SITES = 200
     const val MAX_HOSTS_PER_SITE = 20
 
-    private val direct = Executor { it.run() }
+    private val dnsExecutor: Executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "maglev-cname-dns").apply { isDaemon = true }
+    }
 
     @Volatile private var connectivity: ConnectivityManager? = null
 
@@ -60,20 +65,21 @@ object CnameUncloak {
         }
     }
 
-    internal fun normalizeHost(host: String): String = host.lowercase().trimEnd('.')
+    internal fun normalizeHost(host: String): String = host.trim().lowercase().trimEnd('.')
 
     /** True when [host] is worth a lookup: a name (not an address, not localhost) on the page's own site. */
     fun eligible(host: String?, page: String?): Boolean {
         if (host.isNullOrEmpty() || page.isNullOrEmpty()) return false
-        val h = host.lowercase().trimEnd('.')
-        if (h == "localhost" || h.endsWith(".localhost") || h.contains(':') || h.all { it.isDigit() || it == '.' }) return false
+        val h = normalizeHost(host)
+        if (h.isEmpty() || h == "localhost" || h.endsWith(".localhost") || h.contains(':') || h.all { it.isDigit() || it == '.' }) return false
         return RegistrableHost.same(h, page)
     }
 
     /**
      * The cached CNAME targets of [host] that are on another site than [host] itself (an internal CDN name is not a
-     * disguise), in chain order. Never blocks: on a cache miss or expired entry it starts a deduplicated background
-     * lookup and returns empty immediately. Always empty on Android before 10. Safe from any thread.
+     * disguise), in chain order. Never blocks: on a cache miss it starts a deduplicated background lookup and returns
+     * empty immediately; on an expired entry it returns the previous targets while refreshing in the background.
+     * Always empty on Android before 10. Safe from any thread.
      */
     fun targetsFor(host: String): List<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
@@ -111,10 +117,10 @@ object CnameUncloak {
             if (pending.isDone()) return
             val viaA = type == DnsResolver.TYPE_A
             val signal = CancellationSignal()
-            pending.setCancel(viaA) { signal.cancel() }
+            if (!pending.setCancel(viaA) { signal.cancel() }) return
             try {
                 DnsResolver.getInstance().rawQuery(
-                    network, key, DnsResolver.CLASS_IN, type, DnsResolver.FLAG_EMPTY, direct, signal,
+                    network, key, DnsResolver.CLASS_IN, type, DnsResolver.FLAG_EMPTY, dnsExecutor, signal,
                     object : DnsResolver.Callback<ByteArray> {
                         override fun onAnswer(answer: ByteArray, rcode: Int) {
                             pending.answer(viaA, if (rcode == 0) DnsAnswer.cnameChain(answer, key) else null)
@@ -147,9 +153,9 @@ object CnameUncloak {
 /**
  * Collects the answers to one name's A and AAAA queries. A resolver answers a CNAME-type query with only the record
  * at the queried name, but an A (or AAAA) query returns the whole chain, so those are what is asked. Both go out at
- * once so an IPv6-only network is not slower; the result completes on the first valid `rcode == 0` answer from either
- * query and cancels the remaining one. If one query fails (`parsed == null`), it waits for the other before caching a
- * failure.
+ * once so an IPv6-only network is not slower; the result completes on the first valid non-empty CNAME chain from either
+ * query and cancels the remaining one. If a query returns an empty answer or fails (`parsed == null`), it waits for the
+ * other before completing.
  */
 internal class Pending(
     val key: String,
@@ -168,8 +174,9 @@ internal class Pending(
 
     fun isDone(): Boolean = synchronized(this) { done }
 
-    fun setCancel(viaA: Boolean, cancel: () -> Unit) {
+    fun setCancel(viaA: Boolean, cancel: () -> Unit): Boolean {
         val invokeNow: Boolean
+        val isDoneNow: Boolean
         synchronized(this) {
             if (viaA) {
                 aCancel = cancel
@@ -178,8 +185,10 @@ internal class Pending(
                 aaaaCancel = cancel
                 invokeNow = done && !aaaaDone
             }
+            isDoneNow = done
         }
         if (invokeNow) cancelSafely(cancel)
+        return !isDoneNow
     }
 
     fun answer(viaA: Boolean, parsed: CnameAnswer?) {
@@ -194,7 +203,7 @@ internal class Pending(
                 chain.addAll(parsed.chain)
                 if (parsed.chain.isNotEmpty() && parsed.ttlSeconds > 0) ttl = minOf(ttl, parsed.ttlSeconds)
             }
-            if (remaining == 0 || parsed != null) {
+            if (remaining == 0 || (parsed != null && parsed.chain.isNotEmpty())) {
                 done = true
                 finish = true
                 cancelOther = when {
@@ -207,8 +216,11 @@ internal class Pending(
         if (!finish) return
         cancelOther?.let { cancelSafely(it) }
         val result = if (ok) chain.toList() else null
-        onFinish(result, if (ttl == Long.MAX_VALUE) 0 else ttl)
-        future.complete(result)
+        try {
+            onFinish(result, if (ttl == Long.MAX_VALUE) 0 else ttl)
+        } finally {
+            future.complete(result)
+        }
     }
 
     fun fail() {
@@ -222,8 +234,11 @@ internal class Pending(
         }
         cancelA?.let { cancelSafely(it) }
         cancelAAAA?.let { cancelSafely(it) }
-        onFinish(null, 0)
-        future.complete(null)
+        try {
+            onFinish(null, 0)
+        } finally {
+            future.complete(null)
+        }
     }
 
     private fun cancelSafely(cancel: () -> Unit) {
@@ -246,14 +261,20 @@ internal class CnameCache(
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val startQuery: (key: String, pending: Pending) -> Unit,
 ) {
+    private companion object {
+        const val MAX_EVICT_PASSES = 4
+    }
+
     private class Entry(val chain: List<String>, val expiresAt: Long, @Volatile var lastUsed: Long)
     private class SiteEntry(val hosts: LinkedHashSet<String> = LinkedHashSet(), @Volatile var lastUsed: Long = 0L)
+    private data class InFlight(val future: CompletableFuture<List<String>?>, val startedAtMs: Long)
+    private class Candidate(val key: String, val entry: Entry, val seq: Long)
 
     private val clock = AtomicLong(0L)
     private val cache = ConcurrentHashMap<String, Entry>()
     // Names seen per site, for prefetch. Never written to disk.
     private val seen = ConcurrentHashMap<String, SiteEntry>()
-    private val inFlight = ConcurrentHashMap<String, CompletableFuture<List<String>?>>()
+    private val inFlight = ConcurrentHashMap<String, InFlight>()
     private val evictingCache = AtomicBoolean(false)
     private val evictingSeen = AtomicBoolean(false)
 
@@ -261,8 +282,9 @@ internal class CnameCache(
         val key = CnameUncloak.normalizeHost(host)
         val now = nowMs()
         val hit = cache[key]
-        if (hit != null && hit.expiresAt > now) {
+        if (hit != null) {
             hit.lastUsed = clock.incrementAndGet()
+            if (hit.expiresAt <= now) lookup(key)
             return CnameUncloak.foreignTargets(key, hit.chain)
         }
         lookup(key)
@@ -273,9 +295,9 @@ internal class CnameCache(
         if (!CnameUncloak.eligible(host, page)) return
         val h = CnameUncloak.normalizeHost(host)
         val site = RegistrableHost.of(page)
-        val seq = clock.incrementAndGet()
         var stored = false
         while (!stored) {
+            val seq = clock.incrementAndGet()
             val entry = seen[site] ?: run {
                 val fresh = SiteEntry(lastUsed = seq)
                 seen.putIfAbsent(site, fresh) ?: fresh
@@ -322,9 +344,25 @@ internal class CnameCache(
 
     internal fun remember(key: String, chain: List<String>?, ttlSeconds: Long) {
         val now = nowMs()
-        val ttl = if (chain == null) CnameUncloak.FAILURE_TTL_S else ttlSeconds.coerceIn(CnameUncloak.MIN_TTL_S, CnameUncloak.MAX_TTL_S)
-        cache[key] = Entry(chain ?: emptyList(), now + ttl * 1000, clock.incrementAndGet())
-        if (cache.size > maxHosts) evictCache(now)
+        val seq = clock.incrementAndGet()
+        if (chain == null) {
+            val retryAt = now + CnameUncloak.FAILURE_TTL_S * 1000
+            // Keep a known-good chain across transient refresh failures, only setting a short retry window.
+            while (true) {
+                val existing = cache[key]
+                val kept = if (existing != null && existing.chain.isNotEmpty()) existing.chain else emptyList()
+                val updated = Entry(kept, retryAt, seq)
+                if (existing == null) {
+                    if (cache.putIfAbsent(key, updated) == null) break
+                } else if (cache.replace(key, existing, updated)) {
+                    break
+                }
+            }
+        } else {
+            val ttl = ttlSeconds.coerceIn(CnameUncloak.MIN_TTL_S, CnameUncloak.MAX_TTL_S)
+            cache[key] = Entry(chain, now + ttl * 1000, seq)
+        }
+        if (cache.size > maxHosts) evictCache()
     }
 
     internal fun cacheSize(): Int = cache.size
@@ -338,16 +376,37 @@ internal class CnameCache(
     }
 
     private fun lookup(key: String): CompletableFuture<List<String>?> {
-        // putIfAbsent, then start: a lookup that finishes at once must not remove its entry before it is added.
-        val fresh = CompletableFuture<List<String>?>()
-        val running = inFlight.putIfAbsent(key, fresh)
-        if (running == null) startLookup(key, fresh)
-        return running ?: fresh
+        val now = nowMs()
+        while (true) {
+            val existing = inFlight[key]
+            if (existing != null) {
+                if (now - existing.startedAtMs < CnameUncloak.IN_FLIGHT_DEADLINE_MS) {
+                    return existing.future
+                }
+                // Replace only this stale entry so a dropped OS DNS callback cannot wedge the host permanently.
+                inFlight.remove(key, existing)
+            }
+            // putIfAbsent, then start: a lookup that finishes at once must not remove its entry before it is added.
+            val fresh = InFlight(CompletableFuture(), now)
+            if (inFlight.putIfAbsent(key, fresh) == null) {
+                if (inFlight.size > maxHosts) sweepInFlight(now)
+                startLookup(key, fresh)
+                return fresh.future
+            }
+        }
     }
 
-    private fun startLookup(key: String, future: CompletableFuture<List<String>?>) {
-        future.whenComplete { _, _ -> inFlight.remove(key, future) }
-        val pending = Pending(key, future) { chain, ttl -> remember(key, chain, ttl) }
+    // Lookups whose callback never came are only replaced when their host is asked again; drop the rest past the
+    // deadline so the map stays bounded by the hosts really in flight.
+    private fun sweepInFlight(now: Long) {
+        for (e in inFlight.entries) {
+            if (now - e.value.startedAtMs >= CnameUncloak.IN_FLIGHT_DEADLINE_MS) inFlight.remove(e.key, e.value)
+        }
+    }
+
+    private fun startLookup(key: String, entry: InFlight) {
+        entry.future.whenComplete { _, _ -> inFlight.remove(key, entry) }
+        val pending = Pending(key, entry.future) { chain, ttl -> remember(key, chain, ttl) }
         try {
             startQuery(key, pending)
         } catch (_: Throwable) {
@@ -355,48 +414,55 @@ internal class CnameCache(
         }
     }
 
-    private fun evictCache(now: Long) {
+    private fun evictCache() {
         if (!evictingCache.compareAndSet(false, true)) return
         try {
-            pruneCache(now)
+            pruneCache(nowMs())
         } finally {
             evictingCache.set(false)
         }
         if (cache.size > maxHosts && evictingCache.compareAndSet(false, true)) {
             try {
-                pruneCache(now)
+                pruneCache(nowMs())
             } finally {
                 evictingCache.set(false)
             }
         }
     }
 
-    private fun pruneCache(now: Long) {
-        while (cache.size > maxHosts) {
-            var removed = false
-            val it = cache.entries.iterator()
-            while (it.hasNext() && cache.size > maxHosts) {
-                val e = it.next()
-                if (e.value.expiresAt <= now && cache.remove(e.key, e.value)) {
-                    removed = true
+    private fun pruneCache(initialNow: Long) {
+        var pass = 0
+        while (cache.size > maxHosts && pass < MAX_EVICT_PASSES) {
+            val now = if (pass == 0) initialNow else nowMs()
+            pass++
+            for (e in cache.entries) {
+                if (e.value.expiresAt <= now) {
+                    cache.remove(e.key, e.value)
                 }
             }
-            if (cache.size <= maxHosts) break
-            var oldestKey: String? = null
-            var oldestEntry: Entry? = null
-            var oldestSeq = Long.MAX_VALUE
+            val excess = cache.size - maxHosts
+            if (excess <= 0) return
+            // Snapshot lastUsed into Candidate so concurrent reads cannot break PriorityQueue ordering.
+            val oldest = PriorityQueue<Candidate>(excess, Comparator { a, b -> b.seq.compareTo(a.seq) })
             for (e in cache.entries) {
                 val seq = e.value.lastUsed
-                if (seq < oldestSeq) {
-                    oldestSeq = seq
-                    oldestKey = e.key
-                    oldestEntry = e.value
+                if (oldest.size < excess) {
+                    oldest.add(Candidate(e.key, e.value, seq))
+                } else {
+                    val head = oldest.peek()
+                    if (head != null && seq < head.seq) {
+                        oldest.poll()
+                        oldest.add(Candidate(e.key, e.value, seq))
+                    }
                 }
             }
-            if (oldestKey != null && oldestEntry != null && cache.remove(oldestKey, oldestEntry)) {
-                removed = true
+            if (oldest.isEmpty()) return
+            val victims = oldest.toTypedArray()
+            victims.sortBy { it.seq }
+            for (v in victims) {
+                if (cache.size <= maxHosts) return
+                cache.remove(v.key, v.entry)
             }
-            if (!removed) break
         }
     }
 
@@ -448,6 +514,7 @@ object DnsAnswer {
     fun cnameChain(msg: ByteArray, host: String): CnameAnswer? {
         try {
             if (msg.size < 12) return null
+            if ((msg[2].toInt() and 0x02) != 0) return null
             val questions = u16(msg, 4)
             val answers = u16(msg, 6)
             var p = 12
@@ -475,7 +542,7 @@ object DnsAnswer {
                 p += len
             }
             val chain = ArrayList<String>()
-            var at = host.lowercase().trimEnd('.')
+            var at = CnameUncloak.normalizeHost(host)
             val seen = HashSet<String>().apply { add(at) }
             while (chain.size < CnameUncloak.MAX_CHAIN) {
                 val to = next[at] ?: break
