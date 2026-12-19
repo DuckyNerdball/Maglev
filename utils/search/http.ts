@@ -1,10 +1,12 @@
 // Thin fetch wrapper: generic User-Agent, no cookies, Cloudflare/blocked detection.
 // Exception: a host the user passed a Cloudflare check on gets the WebView's
-// User-Agent and the shared cookie jar (credentials 'include'), for that host only.
+// User-Agent and the shared cookie jar (credentials 'include'), for that host only:
+// asked again on every redirect hop, so another site gets neither.
 
 import { hostOf, isCloudflareChallenge } from './challenge.ts';
 import { clearanceFor, dropClearance } from './clearance.ts';
 import { decodeWindows1251, isWindows1251 } from './charset.ts';
+import { guardedFetch } from '../guardedFetch.ts';
 
 export const APP_VERSION = '0.1.0';
 export const USER_AGENT = `Maglev/${APP_VERSION} (Android)`;
@@ -46,17 +48,23 @@ export const API_KEY_REFUSED_MESSAGE = 'This source refused the search. Check it
 const BOT_CHECK_MARKERS = /ddos-guard|ddos guard|cloudflare|cf-chl|challenge-platform|just a moment|checking your browser|captcha|attention required|enable javascript and cookies|sucuri|verify you are human/i;
 
 export async function httpText(url: string, opts: HttpOptions): Promise<string> {
-  const cleared = clearanceFor(url);
-  const headers: Record<string, string> = { ...opts.headers, 'User-Agent': cleared?.userAgent ?? USER_AGENT, Accept: opts.accept };
+  const headers: Record<string, string> = { ...opts.headers, Accept: opts.accept };
   if (opts.contentType) headers['Content-Type'] = opts.contentType;
+  // The hop that gave the answer, and whether its host was a cleared one.
+  const last = { url, cleared: false };
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await guardedFetch(url, {
       method: opts.method ?? 'GET',
       signal: opts.signal,
       headers,
       body: opts.body,
-      credentials: cleared ? 'include' : 'omit',
+      perHop: (hopUrl) => {
+        const cleared = clearanceFor(hopUrl);
+        last.url = hopUrl;
+        last.cleared = cleared !== undefined;
+        return { headers: { 'User-Agent': cleared?.userAgent ?? USER_AGENT }, credentials: cleared ? 'include' : 'omit' };
+      },
     });
   } catch (e) {
     if (opts.signal.aborted) throw new ProviderError('cancelled', 'Canceled');
@@ -73,7 +81,7 @@ export async function httpText(url: string, opts: HttpOptions): Promise<string> 
   }
   if (isCloudflareChallenge(res.status, res.headers, text)) {
     // A cleared host that is challenged again has lost its clearance: the chip must come back.
-    if (cleared) dropClearance(hostOf(url));
+    if (last.cleared) dropClearance(hostOf(last.url));
     throw new ProviderError('challenge', 'Needs a quick check', res.status);
   }
   const isHtml = /html/i.test(type) || /^\s*<(!doctype|html)/i.test(text);

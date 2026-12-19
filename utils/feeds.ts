@@ -1,5 +1,6 @@
 import Storage from 'expo-sqlite/kv-store';
 import { countNewFromStored, setFeedsNewCount } from './feedsBadge';
+import { LinkRefused, guardedFetch } from './guardedFetch.ts';
 
 export { badgeLabel, countNewFromStored, getFeedsNewCount, setFeedsNewCount, useFeedsNewCount } from './feedsBadge';
 
@@ -26,6 +27,8 @@ const FEEDS_KEY = 'maglev.feeds.list.v1';
 const SEEN_KEY = 'maglev.feeds.seen.v1';
 const SEEN_CAP = 300;
 const FETCH_TIMEOUT_MS = 10_000;
+// The same cap as the background feed check, so a feed that reads here also reads there.
+const MAX_FEED_BYTES = 2 * 1024 * 1024;
 
 let memFeeds: Feed[] | null = null;
 let memSeen: Record<string, string[]> | null = null;
@@ -252,12 +255,18 @@ export async function fetchFeed(url: string): Promise<ParsedFeed> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    // No cookies, as the background feed check sends none: a feed that needs them would fail there anyway.
+    const res = await guardedFetch(url, { signal: controller.signal, credentials: 'omit' });
     if (!res.ok) throw new Error(`The feed server answered ${res.status}.`);
-    return parseFeed(await res.text());
+    const declared = Number(res.headers.get('content-length'));
+    if (Number.isFinite(declared) && declared > MAX_FEED_BYTES) throw new Error('The feed is too large to read.');
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length > MAX_FEED_BYTES) throw new Error('The feed is too large to read.');
+    return parseFeed(new TextDecoder().decode(bytes));
   } catch (e) {
     if (controller.signal.aborted) throw new Error('The feed took too long to respond.');
-    if (e instanceof Error && /answered|not an RSS/.test(e.message)) throw e;
+    if (e instanceof LinkRefused) throw new Error(e.message);
+    if (e instanceof Error && /answered|not an RSS|too large/.test(e.message)) throw e;
     throw new Error('Could not reach the feed. Check your connection.');
   } finally {
     clearTimeout(timer);
