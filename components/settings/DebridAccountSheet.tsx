@@ -10,7 +10,7 @@ import { haptic } from '../../constants/haptics';
 import { debridSettingsCopy as settingsCopy, debridSheetCopy as copy } from '../../constants/debridSettingsCopy';
 import { DEBRID_NAMES, debridErrorCopy, isExperimentalService } from '../../utils/debridCopy';
 import { activeJobCount, isFreeTorBox, planText } from '../../utils/debridAccounts';
-import { Button, Sheet, TextField } from '../ui';
+import { Button, ButtonPair, Sheet, TextField } from '../ui';
 import { useCopied } from '../motion';
 import { copiedCopy } from '../../constants/copy';
 
@@ -252,6 +252,7 @@ export function DebridAccountSheet({
                 <Button label={copy.pasteKeyButton} onPress={() => { setProblem(null); setView('key'); }} disabled={busy} />
               ) : (
                 <>
+                  {/* design-exception: vertical sign-in method choices, not a confirm/cancel footer */}
                   <Button label={copy.signInButton(name)} onPress={() => void start()} loading={busy} />
                   <Button label={copy.pasteKeyButton} variant="secondary" onPress={() => { setProblem(null); setView('key'); }} disabled={busy} />
                 </>
@@ -273,6 +274,7 @@ export function DebridAccountSheet({
                 </>
               ) : (
                 <>
+                  {/* design-exception: two stacked workflow steps above expiry note and Back */}
                   <Button label={copy.openButton(name)} icon="external" onPress={openService} />
                   <Button label={copy.copyButton(word)} icon={codeCopied ? 'check' : 'copy'} variant="secondary" onPress={() => void copyCode()} />
                   <Text style={s.muted}>
@@ -300,8 +302,10 @@ export function DebridAccountSheet({
                 onSubmitEditing={() => void saveKey()}
                 returnKeyType="done"
               />
-              <Button label={copy.connect} onPress={() => void saveKey()} loading={busy} disabled={!key.trim()} />
-              <Button label={copy.back} variant="ghost" onPress={() => { setKey(''); setProblem(null); setView('start'); }} disabled={busy} />
+              <ButtonPair>
+                <Button label={copy.connect} fullWidth onPress={() => void saveKey()} loading={busy} disabled={!key.trim()} />
+                <Button label={copy.back} variant="ghost" fullWidth onPress={() => { setKey(''); setProblem(null); setView('start'); }} disabled={busy} />
+              </ButtonPair>
             </>
           ) : null}
 
@@ -323,8 +327,10 @@ export function DebridAccountSheet({
         <View style={s.body}>
           <Text style={s.text}>{copy.disconnectBody(name)}</Text>
           {confirm && confirm.jobs > 0 ? <Text style={s.text}>{copy.disconnectJobs(confirm.jobs, name)}</Text> : null}
-          <Button label={copy.disconnect} variant="dangerFilled" onPress={() => void disconnect()} loading={busy} />
-          <Button label={copy.cancel} variant="secondary" onPress={() => setConfirm(null)} disabled={busy} />
+          <ButtonPair>
+            <Button label={copy.disconnect} variant="dangerFilled" fullWidth onPress={() => void disconnect()} loading={busy} />
+            <Button label={copy.cancel} variant="secondary" fullWidth onPress={() => setConfirm(null)} disabled={busy} />
+          </ButtonPair>
         </View>
       </Sheet>
     </>

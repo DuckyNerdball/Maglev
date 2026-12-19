@@ -388,5 +388,140 @@ check(
   }),
 );
 
+// ---------------------------------------------------------------------------------------------
+console.log('Sheet and dialog footers');
+
+// Two short actions at the end of a Sheet or Dialog go in `ButtonPair` (DESIGN.md).
+// Pre-existing layouts that cannot use ButtonPair (3-action rows, MorphButton, or non-footer inline controls) are listed here with a reason.
+const FOOTER_ROW_ALLOW = new Set([
+  // Copy link + MorphButton Start, with a third Add to queue button below.
+  'components/browser/StreamSheet.tsx',
+  // Up to three actions (Cancel, Use default, Rename) in a wrapping row.
+  'components/settings/RenameTypeFolderSheet.tsx',
+]);
+const BUTTON_PAIR_ALLOW = new Set([
+  // Three-action delete sheet (Remove from list, Delete with files, Cancel) with an inline SD-card hint between buttons 2 and 3.
+  'components/detail/sheets.tsx',
+  // Inline priority controls (Move up / Move down) and Remove indexer + Done in a scrolling settings sheet.
+  'components/search-providers/ProviderSheet.tsx',
+  // Action menu sheet (Sign in / Stop using), not a confirm/cancel footer; its confirmation Dialog uses ButtonPair.
+  'components/settings/SignInSiteSheet.tsx',
+]);
+
+// 1. Hand-rolled `flexDirection: 'row'` + `justifyContent: 'flex-end'` footer styles in Sheet/Dialog files.
+{
+  const problems = [];
+  for (const d of ['app', 'components']) {
+    for (const f of walk(path.join(root, d))) {
+      const r = rel(f);
+      if (isGenerated(r) || r.startsWith('components/ui/') || FOOTER_ROW_ALLOW.has(r)) continue;
+      const text = read(f);
+      if (!/<(Sheet|Dialog)\b/.test(text)) continue;
+      const lines = text.split('\n');
+      for (const m of text.matchAll(/(\w+)\s*:\s*\{([^{}]*)\}/g)) {
+        const body = m[2];
+        if (!/\bflexDirection\s*:\s*['"]row['"]/.test(body)) continue;
+        if (!/\bjustifyContent\s*:\s*['"]flex-end['"]/.test(body)) continue;
+        if (/\bposition\s*:\s*['"]absolute['"]/.test(body)) continue;
+        const lineNum = text.slice(0, m.index).split('\n').length;
+        const prevLine = lineNum > 1 ? lines[lineNum - 2] : '';
+        if (DESIGN_EXCEPTION.test(m[0]) || DESIGN_EXCEPTION.test(prevLine)) continue;
+        problems.push(`${r}:${lineNum}  hand-rolled right-aligned row style '${m[1]}' in Sheet/Dialog file (use ButtonPair or // design-exception:)`);
+      }
+    }
+  }
+  check('no hand-rolled flexDirection row + justifyContent flex-end footer styles in Sheet/Dialog files (use ButtonPair)', problems);
+}
+
+// 2. Consecutive two-button `<Button` siblings inside `<Sheet` or `<Dialog` outside `<ButtonPair>`.
+function findStackedSheetButtons(text) {
+  const lines = text.split('\n');
+  const hits = [];
+  let inSheetOrDialog = 0;
+  let inButtonPair = 0;
+  let inMap = false;
+  let run = [];
+
+  const flush = () => {
+    if (run.length === 2) {
+      const firstLine = run[0];
+      const lastLine = run[run.length - 1];
+      const windowText = lines.slice(Math.max(0, firstLine - 2), lastLine + 1).join('\n');
+      if (!DESIGN_EXCEPTION.test(windowText)) {
+        hits.push(firstLine + 1);
+      }
+    }
+    run = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (isCommentLine(line) || /^\{\s*\/\*[\s\S]*\*\/\s*\}$/.test(trimmed)) continue;
+
+    if (/<(Sheet|Dialog)\b/.test(line)) {
+      flush();
+      inSheetOrDialog++;
+    }
+    if (/<ButtonPair\b/.test(line)) {
+      flush();
+      inButtonPair++;
+    }
+
+    if (inSheetOrDialog > 0 && inButtonPair === 0) {
+      if (/\.map\s*\(/.test(line)) {
+        flush();
+        inMap = true;
+      }
+      if (inMap && /^\s*\)\}/.test(line)) {
+        inMap = false;
+        continue;
+      }
+      if (!inMap) {
+        if (/<Button\b/.test(line)) {
+          // A ternary branch like `a ? <Button .../> : <Button .../>` on one line renders one button, not two.
+          const btnCount = (line.match(/<Button\b/g) || []).length;
+          if (btnCount === 1) run.push(i);
+          else flush();
+        } else if (
+          !/<View\b[^>]*\/>\s*$/.test(trimmed) &&
+          /<\/?(View|ScrollView|FlatList|Text|TextField|ListRow|Banner|Chip|Toggle|RangeSlider|SectionHeader|Card|PressableScale|MorphButton|Animated\.View)\b|<\/?>|^\s*:\s*\(/.test(
+            line,
+          )
+        ) {
+          flush();
+        }
+      }
+    }
+
+    if (/<\/ButtonPair>/.test(line)) {
+      flush();
+      inButtonPair = Math.max(0, inButtonPair - 1);
+    }
+    if (/<\/(Sheet|Dialog)>/.test(line)) {
+      flush();
+      inSheetOrDialog = Math.max(0, inSheetOrDialog - 1);
+    }
+  }
+  flush();
+  return hits;
+}
+
+{
+  const problems = [];
+  for (const d of ['app', 'components']) {
+    for (const f of walk(path.join(root, d))) {
+      const r = rel(f);
+      if (isGenerated(r) || r.startsWith('components/ui/') || BUTTON_PAIR_ALLOW.has(r)) continue;
+      const text = read(f);
+      if (!/<(Sheet|Dialog)\b/.test(text)) continue;
+      for (const lineNum of findStackedSheetButtons(text)) {
+        problems.push(`${r}:${lineNum}  two consecutive <Button> siblings in Sheet/Dialog outside <ButtonPair> (use ButtonPair or // design-exception:)`);
+      }
+    }
+  }
+  check('no unannotated consecutive <Button> pairs inside <Sheet>/<Dialog> outside <ButtonPair>', problems);
+}
+
 console.log(failed === 0 ? '\ndesign-system: all checks passed' : `\ndesign-system: ${failed} check(s) failed`);
 process.exit(failed === 0 ? 0 : 1);
