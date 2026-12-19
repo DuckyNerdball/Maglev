@@ -19,6 +19,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.youtubedl_android.YoutubeDLResponse
 import java.io.BufferedInputStream
+import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 import org.json.JSONArray
@@ -368,7 +369,14 @@ object VideoSites {
             val began = ReadTiming.now()
             try {
                 YtDlpInstall.recover(context)
-                YoutubeDL.init(context)
+                try {
+                    YoutubeDL.init(context)
+                } catch (e: NoSuchMethodError) {
+                    // Replacing an older app version's Python, the library deletes it with a call that needs API 26. Gone
+                    // already, there is nothing to delete, and the library unpacks its own.
+                    File(File(context.noBackupFilesDir, YoutubeDL.baseName), "packages/python").deleteRecursively()
+                    YoutubeDL.init(context)
+                }
                 ReadTiming.mark("-", null, "prepare", began, "python_unpacked=$firstRun")
             } catch (t: Throwable) {
                 throw VideoSitesException(UNAVAILABLE, "Video sites aren't available in this build.")
@@ -1267,7 +1275,8 @@ object VideoSites {
                 failed(NOT_SUPPORTED, "No video Maglev can read here. Open it in Maglev's browser to find the video.")
             NO_VIDEO_HINTS.any { m.contains(it) } -> failed(NO_VIDEO, "There's no video in this post. Open it in Maglev's browser to see it.")
             DRM_HINTS.any { m.contains(it) } -> failed(PROTECTED, "The site locks this video, so Maglev can't save it.")
-            m.contains("rate-limited by youtube") -> failed(RATE_LIMITED, "YouTube is limiting this connection or account for up to an hour.")
+            m.contains("rate-limited by youtube") ->
+                VideoSitesException(RATE_LIMITED, "YouTube is limiting this connection or account for up to an hour.", SignInSites.YOUTUBE, null, stale)
             m.contains("--cookies") -> signIn { it.contains("--cookies") }
             UNAVAILABLE_HINTS.any { m.contains(it) } -> failed(VIDEO_UNAVAILABLE, "It may be private, removed or blocked where you are.")
             UPCOMING_HINTS.any { m.contains(it) } -> failed(UPCOMING, "Try again once it's out.")

@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { clearBrowserData, clearTabStates } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { historyCopy, notices } from '../../constants/copy';
 import { PixelIcon } from '../PixelIcon';
-import { Banner, Button, ListRow, Sheet } from '../ui';
+import { Banner, Button, ListRow, PressableScale, Sheet } from '../ui';
 import { clearHistoryRange } from '../../utils/history';
 import { clearSiteChecks } from '../../utils/prefs/search';
 
@@ -32,7 +32,7 @@ interface Data {
 export function ClearHistorySheet({ visible, mode, onClose }: { visible: boolean; mode: ClearMode; onClose: () => void }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const [phase, setPhase] = useState<Phase>('choosing');
   const [range, setRange] = useState<ClearRange | null>(null);
   const [data, setData] = useState<Data>({ history: true, cookies: true, cache: true });
@@ -114,7 +114,7 @@ export function ClearHistorySheet({ visible, mode, onClose }: { visible: boolean
                 ['cache', copy.cache],
               ] as [keyof Data, string][]
             ).map(([key, label]) => (
-              <Pressable
+              <PressableScale
                 key={key}
                 onPress={() => tick(key)}
                 disabled={busy}
@@ -127,7 +127,7 @@ export function ClearHistorySheet({ visible, mode, onClose }: { visible: boolean
                   {data[key] ? <PixelIcon name="check" size={16} color={colors.onAccent} /> : null}
                 </View>
                 <Text style={styles.checkLabel}>{label}</Text>
-              </Pressable>
+              </PressableScale>
             ))}
         {phase === 'failed' ? (
           <Banner tone="danger" title={mode === 'range' ? notices.browser.historyClearFailed : notices.browser.dataClearFailed} />

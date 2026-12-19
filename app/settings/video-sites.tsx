@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { maglevEngine } from 'maglev-engine';
 import { audioCopy, signInCopy, videoSitesCopy } from '../../constants/copy';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { ListRow, Toggle } from '../../components/ui';
 import { Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
 import { VideoSiteUpdates } from '../../components/settings/VideoSiteUpdates';
@@ -53,7 +53,8 @@ export default function VideoSitesSettings() {
   const [prefs, setPrefs] = useBrowserPrefs();
   const router = useRouter();
   const [signedSites, setSignedSites] = useState<string[]>([]);
-  const { permissionStatus, refreshPermissions } = useMaglevEngine();
+  const { permissionStatus } = useEngineState();
+  const { refreshPermissions } = useEngineActions();
   // Unknown until the first read: treated as on, so the caption doesn't flash a warning.
   // A blocked Needs you channel counts as off too: a failure after the bar would have nowhere to show, so every share
   // opens the card.

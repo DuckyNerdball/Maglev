@@ -248,6 +248,11 @@ export const SEARCH_ADD_SOURCES = 'Add sources';
 export const offSourcesSentence = (k: number): string => (k === 1 ? '1 more source is off.' : `${k} more sources are off.`);
 
 export const empty = {
+  settingsFeedRules: { title: 'No rules yet', body: 'A rule picks which new items to download.' },
+  settingsFeedRulesNoFeeds: { title: 'No feeds followed', body: 'Add a feed in Feeds first, then make a rule here.' },
+  settingsScheduleRules: { title: 'No rules yet', body: 'Add one to pause or limit speed at certain times.' },
+  settingsSourcesNoneOn: { title: 'No sources on', body: 'Turn on a source below.' },
+  settingsSourcesNoneCover: (category: string) => ({ title: 'Nothing covers this', body: `No source that's on covers ${category}.` }),
   statsCargo: { title: 'Nothing finished here', body: 'Finished downloads in this range show up here, by where they came from.' },
   statsSites: { title: 'No sites yet', body: 'Downloads from video sites, links and the browser show their site here. Torrents have none.' },
   statsQuality: { title: 'No site downloads yet', body: 'Pick a quality when you download from a video site and it shows up here.' },
@@ -734,7 +739,7 @@ export const linkBatchCopy = {
     inTransfers: (n: number) => `${n} already in Transfers`,
     cantAdd: (n: number) => `${n} can't be added`,
   },
-  filters: { all: 'All', ticked: 'Ticked', notTicked: 'Not ticked', selectAll: 'Select all', clear: 'Clear' },
+  filters: { label: 'Show', all: 'All', ticked: 'Ticked', notTicked: 'Not ticked', selectAll: 'Select all', clear: 'Clear' },
   add: (n: number) => `Add ${n} ${n === 1 ? 'link' : 'links'}`,
   addNone: 'Tick at least one link',
   capNote: (n: number) => `Only the first ${n} are added`,
@@ -1090,7 +1095,7 @@ export const statsCopy = {
   cargo: {
     title: 'Where it came from', size: 'Size', count: 'Count', measureLabel: 'Measure by',
     biggest: 'Biggest share', selected: 'Selected', ofDownloads: 'of all downloads',
-    items: (n: string) => `${n} items`,
+    items: (count: number, shown: string) => `${shown} ${count === 1 ? 'item' : 'items'}`,
     olderLeftOut: "Some older downloads aren't counted here",
     ofFinishedBytes: 'of finished bytes',
   },
@@ -1109,7 +1114,7 @@ export const statsCopy = {
   },
   quality: {
     title: 'Quality and format',
-    mostly: (q: string) => `Mostly ${q}.`, picked4k: (n: string) => ` You picked 4K ${n} times.`,
+    mostly: (q: string) => `Mostly ${q}.`, picked4k: (count: number, shown: string) => ` You picked 4K ${shown} ${count === 1 ? 'time' : 'times'}.`,
     video: 'Video', audio: 'Audio only', photo: 'Photos',
     videos: (n: number) => (n === 1 ? 'video' : 'videos'), tracks: (n: number) => (n === 1 ? 'track' : 'tracks'), photosUnit: (n: number) => (n === 1 ? 'photo' : 'photos'),
     lowest: '480p or less', original: 'Original',
@@ -1120,7 +1125,7 @@ export const statsCopy = {
     fastest: 'Fastest download', bySource: 'Average speed by where it came from',
     debridFaster: (x: string) => `Debrid ran ${x}× faster than your torrents.`,
     boostFaster: (x: string) => `Boosted downloads ran ${x}× faster than your others from the same site.`,
-    boost: 'Boost mode', boosted: 'downloads boosted', boostOf: 'Of the bytes in boosted downloads.',
+    boost: 'Boost mode', boosted: (count: number) => (count === 1 ? 'download boosted' : 'downloads boosted'), boostOf: 'Of the bytes in boosted downloads.',
     wifi: 'Wi-Fi', mobile: 'Mobile',
     busiest: 'Busiest day and hour', usually: (h: string) => `Downloads usually finish around ${h}`,
     heatHint: 'Tap or drag across the squares to read them.', heatLabel: 'Downloads finished by weekday and hour',
@@ -1128,7 +1133,7 @@ export const statsCopy = {
     histTitle: 'How fast your downloads ran, in MB/s',
     histMost: (a: string, b: string) => `Most ran at ${a} to ${b} MB/s. Tap a bar to read it.`,
     histTop: (a: string) => `Most ran at ${a} MB/s or more. Tap a bar to read it.`,
-    histRead: (k: string, n: string) => `${k} MB/s · ${n} downloads`,
+    histRead: (k: string, count: number, shown: string) => `${k} MB/s · ${shown} ${count === 1 ? 'download' : 'downloads'}`,
   },
   blocker: {
     title: 'Ad blocker', lead: 'Blocked in the browser', sub: 'ads, trackers and cookie notices',
@@ -1396,7 +1401,8 @@ export const watchCopy = {
   rowTitle: 'Watches',
   rowValue: (n: number) => (n === 0 ? 'None' : n === 1 ? '1 title' : `${n} titles`),
   intro: 'Maglev checks for new copies of a title in the background and tells you when one shows up.',
-  empty: 'You are not watching anything yet. Search for a title and tap Watch.',
+  emptyTitle: 'Not watching anything',
+  empty: 'Search for a title and tap Watch.',
   watchButton: 'Watch',
   watchHint: 'Watch this search',
   watching: (q: string) => `Watching "${q}"`,
@@ -1633,6 +1639,7 @@ export const subtitleSettingsCopy = {
     all: 'All languages',
     search: 'Search languages',
     followsPhone: 'Follows your phone until you pick a language.',
+    noMatchTitle: 'No language found',
     noMatch: (query: string) => `No language matches "${query}".`,
     moveUp: (name: string) => `Move ${name} up`,
     moveDown: (name: string) => `Move ${name} down`,
@@ -1650,7 +1657,8 @@ export const subtitleSettingsCopy = {
     emptyBody: 'Sources arrive with app and list updates.',
     on: (n: number) => `On · ${n}`,
     off: 'Off',
-    nothingOn: 'Nothing is on. Turn on a source below.',
+    nothingOnTitle: 'No sources on',
+    nothingOn: 'Turn on a source below.',
     footer: "Maglev doesn't host any subtitles. Sources are third-party websites.",
     listLine: (when: string) => `Source list: ${when}`,
     toggle: (name: string) => `Use ${name} for subtitles`,
@@ -2064,6 +2072,10 @@ export const signInCopy = {
     SIGN_IN_FILE_UNREADABLE: 'Import your cookies file again.',
     SIGN_IN_BROWSER_UNSUPPORTED: "Maglev's browser can't share its sign-in on this phone.",
   },
+  listStoppedRateLimited: (site?: string | null) =>
+    site && site !== 'youtube.com'
+      ? `${site} is limiting your account or connection for now.`
+      : 'YouTube is limiting your account for up to an hour.',
   listStoppedNotSignedIn: (site: string) => `Maglev isn't signed in to ${site}.`,
   settingsRow: 'Sites that use your account',
   settingsRowNone: 'None yet',

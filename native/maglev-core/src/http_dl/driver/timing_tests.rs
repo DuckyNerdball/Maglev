@@ -176,15 +176,65 @@ fn file_changed_retry_resets_the_counters_but_other_retries_keep_them() {
         r.timing.active_ms = 9000;
         r.timing.finished_at = 5;
         r.timing.session_bytes = 100;
-        r.timing.bytes_wifi = 100;
+        r.timing.bytes_wifi = 60;
+        r.timing.bytes_mobile = 40;
+        r.timing.boost_mobile_bytes = 40;
     };
     put(&d, "dl_changed", State::Error(DlError::FileChanged), counted);
     put(&d, "dl_net", State::Error(DlError::Network), counted);
     d.retry("dl_changed").unwrap();
     d.retry("dl_net").unwrap();
     let s = snap(&d, "dl_changed");
-    assert_eq!((s["active_secs"].as_i64(), s["finished_at"].as_i64(), s["session_bytes"].as_u64(), s["bytes_wifi"].as_u64()), (Some(0), Some(0), Some(0), Some(0)));
+    assert_eq!(
+        (
+            s["active_secs"].as_i64(),
+            s["finished_at"].as_i64(),
+            s["session_bytes"].as_u64(),
+            s["bytes_wifi"].as_u64(),
+            s["bytes_mobile"].as_u64(),
+            s["boost_mobile_bytes"].as_u64(),
+        ),
+        (Some(0), Some(0), Some(0), Some(0), Some(0), Some(0))
+    );
     let s = snap(&d, "dl_net");
-    assert_eq!((s["active_secs"].as_i64(), s["finished_at"].as_i64(), s["session_bytes"].as_u64()), (Some(9), Some(5), Some(100)));
+    assert_eq!(
+        (
+            s["active_secs"].as_i64(),
+            s["finished_at"].as_i64(),
+            s["session_bytes"].as_u64(),
+            s["boost_mobile_bytes"].as_u64(),
+        ),
+        (Some(9), Some(5), Some(100), Some(40))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn boost_mobile_bytes_is_tracked_separately_from_regular_metered_traffic() {
+    let (rt, dir) = (rt(), tmp("boost-split"));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_boost", State::Downloading, |r| r.held = 0);
+    put(&d, "dl_cell", State::Downloading, |r| r.held = 0);
+    d.account(SEC, false); // baseline
+    // Boost downloads 1000 bytes over Wi-Fi + 300 bytes fetched over Boost mobile.
+    d.update("dl_boost", |r, l| {
+        r.held = 1000;
+        l.mobile_bytes.fetch_add(300, Ordering::Relaxed);
+    })
+    .unwrap();
+    d.account(SEC, false);
+    // Regular cellular downloads 500 bytes with no Boost mobile bytes.
+    set_held(&d, "dl_cell", 500);
+    d.account(SEC, true);
+    let sb = snap(&d, "dl_boost");
+    assert_eq!(sb["session_bytes"].as_u64(), Some(1000));
+    assert_eq!(sb["bytes_wifi"].as_u64(), Some(700));
+    assert_eq!(sb["bytes_mobile"].as_u64(), Some(300));
+    assert_eq!(sb["boost_mobile_bytes"].as_u64(), Some(300));
+    let sc = snap(&d, "dl_cell");
+    assert_eq!(sc["session_bytes"].as_u64(), Some(500));
+    assert_eq!(sc["bytes_wifi"].as_u64(), Some(0));
+    assert_eq!(sc["bytes_mobile"].as_u64(), Some(500));
+    assert_eq!(sc["boost_mobile_bytes"].as_u64(), Some(0));
     let _ = std::fs::remove_dir_all(&dir);
 }

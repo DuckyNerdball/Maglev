@@ -2284,6 +2284,7 @@ mod tests {
         assert!(most_mobile >= 1, "the snapshot never showed a mobile part");
         assert!(stats.wifi_max.load(Ordering::SeqCst) <= 2, "Wi-Fi went past its two connections");
         assert!(snap["bytes_mobile"].as_u64().unwrap_or(0) > 0, "{snap}");
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), snap["bytes_mobile"].as_u64(), "{snap}");
         assert_eq!(snap["bytes_wifi"].as_u64().unwrap_or(0) + snap["bytes_mobile"].as_u64().unwrap_or(0), BIG as u64);
         assert_eq!(snap["boost_off"], false);
         assert!(d.inner.lock().records.values().all(|r| !r.boost_off && !r.split_off));
@@ -2344,6 +2345,7 @@ mod tests {
         assert_eq!(mobile_requests(&stats), 0);
         assert_eq!(used_bytes(), 0);
         assert_eq!(snap["bytes_mobile"].as_u64(), Some(0));
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), Some(0));
         assert_eq!(snap["segments_mobile"].as_u64(), Some(0));
         boost_reset();
         let _ = std::fs::remove_dir_all(&dir);

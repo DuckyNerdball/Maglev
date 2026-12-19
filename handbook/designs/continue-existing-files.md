@@ -48,7 +48,7 @@ What the owner asked for:
 
 ## What Android lets Maglev do
 
-Maglev declares no storage permission on Android 10 and later (`WRITE_EXTERNAL_STORAGE` only up to API 28; no `READ_EXTERNAL_STORAGE`, `READ_MEDIA_*` or `MANAGE_EXTERNAL_STORAGE`: `app.json`, `modules/maglev-engine/android/src/main/AndroidManifest.xml`). The engine opens files by path (librqbit `FilesystemStorage`, `std::fs`).
+Maglev declares no storage permission on Android 11 and later (`WRITE_EXTERNAL_STORAGE` only up to API 29; no `READ_EXTERNAL_STORAGE`, `READ_MEDIA_*` or `MANAGE_EXTERNAL_STORAGE`: `app.json`, `modules/maglev-engine/android/src/main/AndroidManifest.xml`). The engine opens files by path (librqbit `FilesystemStorage`, `std::fs`).
 
 | Where the files are | How Maglev reaches it | Maglev's own files | Another app's files |
 |---|---|---|---|

@@ -25,9 +25,10 @@ check('the overlay sits inside the body, above the web view', scr.indexOf('<TabW
 check('Files label and accessibility label are unchanged', /label=\{`Files · \$\{found\.length\}`\}/.test(scr) && /accessibilityLabel=\{`Files, \$\{found\.length\} found`\}/.test(scr));
 check('the blocked count is not an overlay pill', !/blockedPill/.test(scr));
 check('the blocked count shows in Site settings (ads toggle subtitle) and in the menu summary', /adsBlockedCount > 0 \? c\.blockedOnPage\(adsBlockedCount\)/.test(read('components/browser/SiteSettingsSheet.tsx')) && /blockedHereTotal > 0 \? pageMenuCopy\.blockedHere\(blockedHereTotal\)/.test(scr));
-check('the downloading chip keeps its accessibility label', /foundTray\.downloadingLabel\(activeLabel\(active\)\)/.test(scr));
-const pills = ['overlay', 'activeChip'].map((k) => styleBlock(scr, k)).join('');
-check('the pills have a card background and a hairline border', /backgroundColor: c\.surface/.test(styleBlock(scr, 'activeChip')) && /borderWidth: 1/.test(pills));
+const chip = read('components/browser/ActiveDownloadChip.tsx');
+check('the downloading chip keeps its accessibility label', /foundTray\.downloadingLabel\(/.test(chip) && /activeLabel\(active\)/.test(chip));
+const pills = styleBlock(scr, 'overlay') + styleBlock(chip, 'activeChip');
+check('the pills have a card background and a hairline border', /backgroundColor: c\.surface/.test(styleBlock(chip, 'activeChip')) && /borderWidth: 1/.test(pills));
 check('no hex colour in the overlay styles', pills.length > 0 && !HEX.test(pills));
 check('no shadows on the pills', !/shadow|elevation/.test(pills));
 

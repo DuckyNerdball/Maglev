@@ -171,6 +171,27 @@ export function foundStreamItemName(item: { stream?: string | null; name: string
   return usablePageTitle(item.pageTitle, item.pageUrl) || hostOf(item.pageUrl) || item.name;
 }
 
+// A page title can be a whole sentence. Long names break on file managers and fail on some storage, so the stem is cut.
+const TITLE_STEM_MAX = 120;
+
+/**
+ * "Name found files after the page": the page's title, cleaned of its site tail and cut to a safe length, with the
+ * file's own extension (or the one its type gives). Empty when there is no usable title or no extension to give it, so
+ * the caller keeps the server's name rather than save a file with no type.
+ */
+function titledFileName(args: { pageTitle?: string | null; pageUrl?: string | null; mime?: string | null }, rawName: string): string {
+  const title = stripSiteSuffix(usablePageTitle(args.pageTitle, args.pageUrl), args.pageUrl);
+  if (!title) return '';
+  let ext = splitExtension(rawName).ext;
+  if (/^\.\d+$/.test(ext) || SCRIPT_EXTS.has(ext.slice(1).toLowerCase())) ext = '';
+  if (!ext) ext = mimeExt(args.mime);
+  if (!ext) return '';
+  let stem = title.toLowerCase().endsWith(ext.toLowerCase()) ? title.slice(0, -ext.length).trim() : title;
+  const chars = Array.from(stem);
+  if (chars.length > TITLE_STEM_MAX) stem = chars.slice(0, TITLE_STEM_MAX).join('').trim();
+  return stem ? `${stem}${ext}` : '';
+}
+
 /**
  * Default filename for a direct browser file download. The file's own name is kept unless it is empty or a
  * placeholder and `pageTitle` (passed only when the file is the page's own resource) is usable. The title takes the
@@ -185,8 +206,14 @@ export function preferredFoundFileName(args: {
   mime?: string | null;
   /** The file is a video found playing on the page (its type may be missing or generic). */
   video?: boolean;
+  /** "Name found files after the page" is on: a usable title names the file even when its own name is a real one. */
+  titleFirst?: boolean;
 }): string {
   const rawName = (args.probeName || args.itemName || '').trim();
+  if (args.titleFirst) {
+    const titled = titledFileName(args, rawName);
+    if (titled) return titled;
+  }
   // A video's address often ends in an id (`6647508.mp4`) that says nothing to the person; the page's title does.
   // Only this narrow case gives way: a number on any other file is still its real name.
   const isVideo = args.video === true || /^\s*video\//i.test(args.mime ?? '');

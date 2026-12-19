@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { browserSettingsCopy } from '../../constants/browserSettingsCopy';
-import { Button, EmptyBlock, IconButton, TextField } from '../ui';
+import { Button, EmptyBlock, IconButton, PressableScale, TextField } from '../ui';
 import { PixelIcon, PixelIconName } from '../PixelIcon';
 import { Card } from '../settings/SettingsParts';
 
@@ -83,7 +83,7 @@ export function HostList({ hosts, empty, removeLabel, onRemove, action, subtitle
             return (
               <View key={h} style={s.row}>
                 {onOpen ? (
-                  <Pressable
+                  <PressableScale
                     style={s.main}
                     accessibilityRole="button"
                     accessibilityLabel={sub ? `${h}, ${sub}` : h}
@@ -91,7 +91,7 @@ export function HostList({ hosts, empty, removeLabel, onRemove, action, subtitle
                   >
                     {body}
                     <PixelIcon name="chevron-right" size={20} color={colors.textMuted} />
-                  </Pressable>
+                  </PressableScale>
                 ) : (
                   <View style={s.main}>{body}</View>
                 )}

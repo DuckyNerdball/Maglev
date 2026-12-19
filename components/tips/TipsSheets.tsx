@@ -38,7 +38,7 @@ export function TopicPicker({
               accessibilityState={{ selected: on }}
               style={[s.topicRow, on && s.topicRowOn]}
             >
-              <PixelIcon name={t.icon} size={24} color={on ? colors.accent : colors.textMuted} />
+              <PixelIcon name={t.icon} size={24} color={on ? colors.accentText : colors.textMuted} />
               <Text style={s.topicName}>{t.name}</Text>
               <Text style={s.topicCount}>{t.tips.length}</Text>
             </PressableScale>

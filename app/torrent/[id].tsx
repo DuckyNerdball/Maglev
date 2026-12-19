@@ -21,7 +21,7 @@ import { useSubtitleAvailability } from '../../components/subtitles/useSubtitleE
 import { fileEntryMode, torrentEntryMode, torrentTarget, type SubtitleTarget } from '../../components/subtitles/flow';
 import { OPEN_FOLDER_FAILED_TEXT } from '../../utils/downloadCopy';
 import { friendlyPath } from '../../components/settings/SettingsParts';
-import { Banner, Button, Dialog, EDGES_NO_BOTTOM, EmptyBlock, IconButton, ListRow, LongName, ProgressBar, Screen, SegmentedControl, useBottomBarPadding } from '../../components/ui';
+import { Banner, Button, Dialog, EDGES_NO_BOTTOM, EmptyBlock, IconButton, ListRow, LongName, ProgressBar, Screen, SegmentedControl, useBottomBarPadding, useNarrowText } from '../../components/ui';
 import { SpeedChart } from '../../components/SpeedChart';
 import { PiecesMatrix } from '../../components/PiecesMatrix';
 import { StateBadge } from '../../components/detail/StateBadge';
@@ -137,6 +137,7 @@ export default function TorrentDetailScreen() {
   // Compact or Detailed, from Settings > Appearance > Download page look.
   const compact = settings.appearance.telemetryDensity === 'COMPACT';
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const narrow = useNarrowText();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { pauseTorrent, resumeTorrent, deleteTorrent, resumeHeldNotice } = useEngineActions();
@@ -1524,19 +1525,19 @@ export default function TorrentDetailScreen() {
           {/* The choices sit in the bar itself: no "Set priority" step and no sheet. Remove asks first. */}
           <View style={styles.selectActions} accessibilityRole="toolbar">
             <View style={styles.selectAction}>
-              <Button label="First" icon="priority-first" variant="secondary" fullWidth
+              <Button label="First" icon={narrow ? undefined : 'priority-first'} compact={narrow} variant="secondary" fullWidth
                 accessibilityLabel="Download these first" onPress={() => void applyPriority([...selection], 'first')} />
             </View>
             <View style={styles.selectAction}>
-              <Button label="Normal" icon="download" variant="secondary" fullWidth
+              <Button label="Normal" icon={narrow ? undefined : 'download'} compact={narrow} variant="secondary" fullWidth
                 accessibilityLabel="Download these normally" onPress={() => void applyPriority([...selection], 'normal')} />
             </View>
             <View style={styles.selectAction}>
-              <Button label="Skip" icon="checkbox-empty" variant="secondary" fullWidth
+              <Button label="Skip" icon={narrow ? undefined : 'checkbox-empty'} compact={narrow} variant="secondary" fullWidth
                 accessibilityLabel="Don't download these" onPress={() => void applyPriority([...selection], 'skip')} />
             </View>
             <View style={styles.selectAction}>
-              <Button label="Remove" icon="trash" variant="danger" fullWidth
+              <Button label="Remove" icon={narrow ? undefined : 'trash'} compact={narrow} variant="danger" fullWidth
                 accessibilityLabel="Delete these files from your phone" onPress={() => askRemove([...selection])} />
             </View>
           </View>
@@ -1772,10 +1773,10 @@ const makeStyles = (c: ThemeColors) =>
       borderTopColor: c.border,
       backgroundColor: c.bg,
     },
-    selectHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    selectHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
     // Two per row: four buttons in one row cut the icons and labels off on a phone.
     selectActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     selectAction: { flexGrow: 1, flexBasis: '40%' },
-    selectCount: { ...type.bodyStrong, fontSize: type.size.lg, color: c.text, flex: 1 },
+    selectCount: { ...type.bodyStrong, fontSize: type.size.lg, color: c.text, flexGrow: 1, flexShrink: 1 },
     muted: { ...type.body, fontSize: type.size.md, color: c.textMuted },
   });

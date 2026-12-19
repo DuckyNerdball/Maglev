@@ -192,11 +192,8 @@ impl Downloads {
         // The handle is stored while the list is locked, so a fast probe that starts the transfer can't have its
         // transfer handle overwritten by this one afterwards.
         {
-            let me = self.clone();
-            let id2 = id.clone();
             let mut inner = self.inner.lock();
-            let jh = self.handle.spawn(async move { me.run_probe(id2).await });
-            inner.live.entry(id.clone()).or_default().task = Some(jh);
+            self.start_task(inner.live.entry(id.clone()).or_default(), &id, true);
         }
         Ok(AddedDownload { id })
     }
@@ -712,19 +709,7 @@ impl Downloads {
                 State::Resolving => true,
                 _ => continue,
             };
-            // Cancel the old task first, so two tasks never write the same part file at once.
-            let live = inner.live.entry(id.clone()).or_default();
-            if let Some(old) = live.task.take() {
-                old.abort();
-            }
-            let me = self.clone();
-            let id2 = id.clone();
-            let jh = if resolving {
-                self.handle.spawn(async move { me.run_probe(id2).await })
-            } else {
-                self.handle.spawn(async move { me.transfer(id2).await })
-            };
-            live.task = Some(jh);
+            self.start_task(inner.live.entry(id.clone()).or_default(), id, resolving);
         }
     }
 
@@ -819,6 +804,7 @@ impl Downloads {
                     "session_bytes": r.timing.session_bytes,
                     "bytes_wifi": r.timing.bytes_wifi,
                     "bytes_mobile": r.timing.bytes_mobile,
+                    "boost_mobile_bytes": r.timing.boost_mobile_bytes,
                     "segments_mobile": if r.state == State::Downloading {
                         inner.live.get(&r.id).map(|l| l.parts.as_ref().map(|p| p.mobile_active()).unwrap_or(l.stream_mobile)).unwrap_or(0)
                     } else {
