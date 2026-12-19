@@ -101,7 +101,7 @@ export const x1337: SearchProvider = {
   canPage: true,
   cloudflare: { solverUrl: 'https://1337x.to/' },
   async search(q, category, page, ctx) {
-    const text = await httpText(searchUrl(ctx.baseUrl, q, category, page), { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(searchUrl(ctx.baseUrl, q, category, page), { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
   async resolveMagnet(result, signal) {

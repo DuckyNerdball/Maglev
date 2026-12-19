@@ -458,7 +458,13 @@ impl Downloads {
             .map_err(|e| probe_error(with_link_login(probe_fail_of(e, &host), auth.is_some())))?;
         let same = known_total == 0 || resolved.total_items() == known_total;
         let needs_login = auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty() || has_secret_query(clean.as_str());
-        self.update(id, |rec, live| {
+        // Added again with Add to queue (`paused`): it takes the link and stays paused, as in `refresh_url`. The hold,
+        // the new link and the pause run under `start_lock`, so the queue can't start it in between.
+        let _start = self.start_lock.lock();
+        self.update_side(id, |rec, live| {
+            if opts.paused && rec.state == State::NeedsLink {
+                rec.start_paused = true;
+            }
             if !same {
                 delete_partial(rec);
                 rec.held = 0;
@@ -487,6 +493,8 @@ impl Downloads {
             live.denied = 0;
         });
         self.dispatch(id, Event::NewLink { matches: true });
+        self.hold_after_link(id);
+        drop(_start);
         self.pump();
         Ok(())
     }
@@ -523,6 +531,12 @@ impl Downloads {
     }
 
     fn flush_stream_side(&self, c: &StreamCtx<'_>, runs: &[TrackRun]) {
+        // Skipped when the download was removed meanwhile.
+        let Some((ticket, origin)) =
+            self.side_ticket(c.id, |r| r.video.as_ref().and_then(|v| v.sidecar_origin()))
+        else {
+            return;
+        };
         tokio::task::block_in_place(|| {
             for r in runs {
                 let _ = r.file.sync_data();
@@ -535,12 +549,8 @@ impl Downloads {
                     .map(|(r, t)| TrackSide { done: r.done, bytes: r.bytes, total: t.items.len(), last_len: Some(r.last_len).filter(|n| *n > 0) })
                     .collect(),
             });
-            // Skipped when the download was removed meanwhile.
-            let guard = self.inner.lock();
-            sc.origin = guard.records.get(c.id).and_then(|r| r.video.as_ref()).and_then(|v| v.sidecar_origin());
-            if guard.records.contains_key(c.id) {
-                let _ = sc.save(&sidecar_path(c.folder, c.name));
-            }
+            sc.origin = origin;
+            self.save_side(c.id, ticket, &sc, &sidecar_path(c.folder, c.name));
         });
     }
 
@@ -1288,6 +1298,26 @@ mod tests {
                 chunks: 6,
             }),
             ..DlRecord::default()
+        }
+    }
+
+    // A stream's periodic write is flushed with the list unlocked: a pause, a removal or the shutdown in that gap wins,
+    // and the older track counts never land after it.
+    #[test]
+    fn a_stream_flush_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_stream");
+            let d2 = d.clone();
+            let folder = dir.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let Ok(ctx) = d2.req_ctx("dl_a") else { panic!("no request context") };
+                let tracks = [TrackPlan { role: crate::http_dl::stream::TrackRole::Main, items: vec![], fmp4: false }];
+                let c = StreamCtx { id: "dl_a", ctx: &ctx, folder: &folder, name: "a.bin", url: STALE_URL, est: Some(1000), tracks: &tracks };
+                let runs = [TrackRun { file: Arc::new(file), done: 3, bytes: 300, last_len: 100 }];
+                d2.flush_stream_side(&c, &runs);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 

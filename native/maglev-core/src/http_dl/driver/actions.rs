@@ -304,7 +304,7 @@ impl Downloads {
         }
         if matches!(e, DlError::FileChanged | DlError::ChangedWhileDownloading | DlError::ChecksumMismatch) {
             let changed = e != DlError::ChecksumMismatch;
-            self.update(id, |rec, live| {
+            self.update_side(id, |rec, live| {
                 delete_partial(rec);
                 rec.held = 0;
                 // A different file: the time, finish and bytes counted so far belong to the old one.
@@ -363,7 +363,7 @@ impl Downloads {
         if present {
             return Err(EngineError::new(ErrorCode::InvalidState, "The file is still there"));
         }
-        self.update(id, |rec, live| {
+        self.update_side(id, |rec, live| {
             delete_partial(rec);
             rec.held = 0;
             rec.timing.reset();
@@ -548,6 +548,10 @@ impl Downloads {
             }
             // The link and the step under one lock, and only while it still waits: a Start over or a Remove that came
             // while the link was probed has moved it on, and this link must not re-point what runs now.
+            // The same link added again with Add to queue (`paused`) takes the link and stays paused: the hold goes on
+            // with the link and comes off with the pause (`hold_after_link`), both under `start_lock`, which the queue
+            // takes to start a download, so nothing starts it in between, and a list saved in between restores it paused.
+            let _start = self.start_lock.lock();
             let mut waited = false;
             self.dispatch_if(id, None, None, |rec, live| {
                 if rec.state != State::NeedsLink {
@@ -555,6 +559,7 @@ impl Downloads {
                 }
                 if same {
                     bind.apply(rec, live);
+                    rec.start_paused |= opts.paused;
                 }
                 waited = true;
                 Some(Event::NewLink { matches: same })
@@ -567,7 +572,9 @@ impl Downloads {
                 });
             }
             if same {
+                self.hold_after_link(id);
                 self.pause_again_after_link(id);
+                drop(_start);
                 self.pump();
                 return Ok(());
             }
@@ -702,6 +709,19 @@ impl Downloads {
         if matches {
             self.pause_again_after_link(id);
         }
+    }
+
+    /// A download that took its new link while it holds `start_paused` (the link added again with Add to queue, or a
+    /// held add that waited for a link before its first check ended): the hold ends and the pause by you begins in one
+    /// lock, as at the end of a first check. The caller holds `start_lock` from the step that gave the link.
+    pub(super) fn hold_after_link(self: &Arc<Self>, id: &str) {
+        self.dispatch_if(id, None, None, |r, _| {
+            if !(r.start_paused && r.state == State::Queued) {
+                return None;
+            }
+            r.start_paused = false;
+            Some(Event::UserPause)
+        });
     }
 
     /// A secret-link download the user had paused before a restart, now given its link: paused again.
@@ -843,7 +863,8 @@ impl Downloads {
             let working = matches!(self.state_of(&id), Some(State::Downloading));
             if working {
                 // The state stays `Downloading` on disk, and `Restore` turns it into `Queued` at the next start.
-                self.update(&id, |rec, live| {
+                // A periodic write the aborted task staged before this one is dropped, not put over it.
+                self.update_side(&id, |rec, live| {
                     if let Some(t) = live.task.take() {
                         t.abort();
                     }

@@ -13,7 +13,7 @@ import { haptic } from '../constants/haptics';
 import { StreamSheet } from '../components/browser/StreamSheet';
 import { streamKindOfLink } from '../components/browser/streamChoice';
 import type { DownloadOptions, FoundItem, VideoSitePeek } from 'maglev-engine';
-import { Banner, Button, EmptyBlock, ExperimentalTag, MorphButton, PressableScale, ProgressBar, RadioCard, Screen, TextField, useMorphSettle } from '../components/ui';
+import { Banner, Button, EmptyBlock, MorphButton, PressableScale, ProgressBar, RadioCard, Screen, TextField, useMorphSettle } from '../components/ui';
 import { openBugReport } from '../utils/update/reportBug';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
 import { duplicateNotice } from '../utils/duplicateNotice';
@@ -862,7 +862,6 @@ export default function AddDownloadScreen() {
         {nextTime.site ? <NextTimeQuestion site={nextTime.site} onAnswer={nextTime.answer} /> : null}
         <View style={styles.labelRow}>
           <Text style={styles.meta}>Quality</Text>
-          <ExperimentalTag />
         </View>
         <View style={styles.cards} accessibilityRole="radiogroup">
           {displayedOptions.map((o) => (
@@ -892,7 +891,7 @@ export default function AddDownloadScreen() {
           />
         ) : null}
         <View style={styles.captionRow}>
-          <Text style={styles.caption}>Video links are experimental. If this one fails,</Text>
+          <Text style={styles.caption}>Some video links can fail. If this one does,</Text>
           <PressableScale
             onPress={openBugReport}
             hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}

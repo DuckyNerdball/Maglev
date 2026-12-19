@@ -49,7 +49,7 @@ export const btsow: SearchProvider = {
   canPage: false,
   async search(q, category, _page, ctx) {
     const text = await httpText(`${ctx.baseUrl.replace(/\/+$/, '')}/bts/data/api/search`, {
-      signal: ctx.signal,
+      signal: ctx.signal, allowOwnStart: ctx.userBase,
       accept: 'application/json',
       method: 'POST',
       body: JSON.stringify([{ search: q.trim() }, ctx.limit, 1]),

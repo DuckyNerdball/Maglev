@@ -71,10 +71,10 @@ export const u3c3: SearchProvider = {
   async search(q, category, page, ctx) {
     if (ctx.hideAdult) return [];
     const base = ctx.baseUrl.replace(/\/+$/, '');
-    const home = await httpText(`${base}/`, { signal: ctx.signal, accept: 'text/html' });
+    const home = await httpText(`${base}/`, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     const token = parseToken(home);
     const url = `${base}/?${page > 1 ? `p=${page}&` : ''}search2=${token}&search=${encodeURIComponent(q.trim())}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

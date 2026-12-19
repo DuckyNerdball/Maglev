@@ -1,5 +1,6 @@
 package com.maglev.engine.browser
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,5 +53,26 @@ class LocalHostTest {
         assertTrue(lan("localhost."))
         assertFalse(lan(""))
         assertFalse(lan(null))
+    }
+
+    // The stream re-read judges its page with the same rule as feeds and torrent links, before any connection: a frame of an
+    // outside page that points at the own network in any written form, or one two URL parsers could read as different
+    // hosts, is refused without a request.
+    @Test fun streamRefreshFromAnOutsidePageNeverReadsTheOwnNetwork() {
+        val frames = listOf(
+            "http://127.0.0.1/player", "http://localhost:8080/player", "http://[::1]/player", "http://2130706433/player",
+            "http://nas.local/player", "http://192.168.1.1/player", "http://100.64.1.2/player", "http://example.com\\@127.0.0.1/player",
+        )
+        for (frame in frames) {
+            val r = StreamLinkRefresh.resolve(frame, "https://cdn.example.com/a/master.m3u8", "UA", "c=1", "https://8.8.8.8/watch", 1_000)
+            assertEquals(frame, "INVALID_SOURCE", r["code"])
+        }
+    }
+
+    // A page the user opened at home (a media server, a Tailscale address) may refresh its own streams: the request goes out
+    // and fails only as a network error, never as a refused address.
+    @Test fun streamRefreshOfAPageAtHomeIsRead() {
+        val r = StreamLinkRefresh.resolve("http://127.0.0.1:9/player", "http://127.0.0.1:9/a/master.m3u8", "UA", null, null, 1_000)
+        assertEquals("NETWORK", r["code"])
     }
 }

@@ -86,7 +86,7 @@ export const torrentdownloads: SearchProvider = {
   canPage: false,
   cloudflare: { solverUrl: 'https://torrentdownloads.pro/' },
   async search(q, category, _page, ctx) {
-    const text = await httpText(searchUrl(ctx.baseUrl, q, category), { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(searchUrl(ctx.baseUrl, q, category), { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
   async resolveMagnet(result, signal) {

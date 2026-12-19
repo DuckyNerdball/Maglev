@@ -3448,7 +3448,7 @@ object EngineHost {
             added
         }
         val waitingId = (added["id"] as? String)?.takeIf { isOk(added) && added["refresh_link"] == true }
-        val res = if (waitingId != null) giveWaitingLink(c, waitingId, url, optsJson, queued, pausesBefore) else added
+        val res = if (waitingId != null) giveWaitingLink(c, waitingId, url, optsJson, opts["paused"] == true, pausesBefore) else added
         if (ownCover != null && !isOk(res) && c != null) Mp3Converter.deleteCover(c, ownCover)
         // A song's words are looked up while it downloads; the conversion waits a short while for them (see LyricsStaging).
         // Best effort: nothing about lyrics may turn an add that worked into a failed one.
@@ -3466,17 +3466,25 @@ object EngineHost {
 
     /**
      * The link an add named is the one download [id] waits for (`needs_link`): nothing was added, and the download takes
-     * the link and goes on from its bytes. The refresh reads the network for up to a minute, so it runs after the add has
-     * let go of the Not started lock. Going on is a start: any Not started mark goes. Added with Add to queue, or with a
-     * Pause all tapped since [pausesBefore], it is paused again; a Pause all's pause is one Resume all undoes.
+     * the link. The refresh reads the network for up to a minute, so it runs after the add has let go of the Not started
+     * lock.
+     *
+     * Added [paused] (Add to queue, or a paused playlist), it is not a start: Rust takes the link and pauses it in one
+     * lock (`paused` is in [optsJson]), so the queue never starts it, and a Not started mark stays, so Start all still
+     * takes it and Resume all still leaves it. Added plainly, it is a start and goes on from its bytes: the mark goes
+     * first and on disk, as in [clearedFirst], and comes back when the refresh fails. A Pause all tapped since
+     * [pausesBefore] pauses it again; that pause is one Resume all undoes.
      */
-    private fun giveWaitingLink(c: Context?, id: String, url: String, optsJson: String, queued: Boolean, pausesBefore: Long): Map<String, Any?> {
-        val refreshed = call { NativeCore.nativeRefreshDownloadUrl(id, url, optsJson) }
-        if (!isOk(refreshed)) return refreshed
+    private fun giveWaitingLink(c: Context?, id: String, url: String, optsJson: String, paused: Boolean, pausesBefore: Long): Map<String, Any?> {
         val key = DownloadNoticeModel.keyOfDownload(id)
-        c?.let { NotStarted.clear(it, key) }
-        val forAll = !queued && pauseAlls.get() != pausesBefore
-        if ((queued || forAll) && isOk(call { NativeCore.nativePauseDownload(id) }) && forAll) savePausedByAll(pausedByAll() + key)
+        val hadMark = c != null && !paused && NotStarted.clearNow(c, key)
+        val refreshed = call { NativeCore.nativeRefreshDownloadUrl(id, url, optsJson) }
+        if (!isOk(refreshed)) {
+            if (hadMark && c != null) NotStarted.restore(c, key)
+            return refreshed
+        }
+        val forAll = !paused && pauseAlls.get() != pausesBefore
+        if (forAll && isOk(call { NativeCore.nativePauseDownload(id) })) savePausedByAll(pausedByAll() + key)
         return linkedMapOf("ok" to true, "id" to id)
     }
 
