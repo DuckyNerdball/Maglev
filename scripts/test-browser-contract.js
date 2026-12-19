@@ -264,9 +264,9 @@ check('filter lists: functions, https only, atomic generations, 10 MB cap, 30 s 
   assert(store.includes('BrowserGovernance.blockedReason'), 'governance check');
 });
 
-check('the APK carries the nine filter lists, eight fetched at build time, one copied from the repo', () => {
+check('the APK carries the ten filter lists, nine fetched at build time, one copied from the repo', () => {
   const script = read('scripts/build-filter-lists.js');
-  for (const id of ['easylist', 'easyprivacy', 'ubo-filters', 'ubo-privacy', 'ubo-badware', 'ubo-unbreak', 'ubo-quick-fixes', 'hagezi-pro', 'maglev-fixes']) {
+  for (const id of ['easylist', 'easyprivacy', 'ubo-filters', 'ubo-privacy', 'ubo-badware', 'ubo-unbreak', 'ubo-quick-fixes', 'anti-adblock', 'hagezi-pro', 'maglev-fixes']) {
     assert(script.includes(`id: '${id}'`), `${id} not fetched`);
   }
   assert(read('.gitignore').includes('modules/maglev-engine/android/src/main/assets/filters/'), 'the fetched lists are not committed');

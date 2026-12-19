@@ -22,8 +22,9 @@ enum Kind {
     RefuseAll,
     /// Each address sends this many bytes once and then answers 404, like a signature that ran out.
     OneUseEach(usize),
-    /// No ETag or date (a bare record, as Drive's large files are). The first address serves the whole file once and
-    /// then refuses (403): its signature ran out just before the final look. Every later address serves any range.
+    /// No ETag or date (a bare record, as Drive's large files are). The first address serves what it is asked for until
+    /// it has been asked to resume (an open range from past byte 0), and then refuses (403): its signature ran out just
+    /// before the final look. Every later address serves any range.
     BareExpiresAtEnd,
     /// The first address sends this many bytes once and then answers any request with a web page (200, `text/html`),
     /// as an expired share address does; later addresses serve the file.
@@ -104,6 +105,11 @@ async fn answer(mut sock: TcpStream, host: Arc<Host>) -> std::io::Result<()> {
         let _ = sock.write_all(&data).await;
         return sock.shutdown().await;
     }
+    // Asked before this request: an open range from past byte 0 on the first address (the transfer's resume).
+    let resumed_on_first = {
+        let log = host.log.lock().unwrap();
+        log[..log.len() - 1].iter().any(|l| l.starts_with("1 bytes=") && l.ends_with('-') && !l.starts_with("1 bytes=0-"))
+    };
     let n = {
         let mut u = host.uses.lock().unwrap();
         let n = u.entry(gen).or_insert(0);
@@ -121,7 +127,7 @@ async fn answer(mut sock: TcpStream, host: Arc<Host>) -> std::io::Result<()> {
         Kind::RefuseFirst => (gen == 1, len),
         Kind::RefuseAll => (true, len),
         Kind::OneUseEach(chunk) => (n > 1, chunk),
-        Kind::BareExpiresAtEnd => (gen == 1 && n > 1, len),
+        Kind::BareExpiresAtEnd => (gen == 1 && resumed_on_first, len),
         Kind::PartGone(at) => (end.is_some() && start == at, len),
         Kind::PartsExpire(k) => (end.is_some() && n > k, len),
         Kind::PageOnResumeFirst(chunk) | Kind::PageOnResumeAll(chunk) | Kind::PartialPageOnResumeAll(chunk) => (false, chunk),
@@ -332,7 +338,14 @@ async fn a_bare_share_download_whose_address_ran_out_at_the_end_reads_the_link_a
     let id = "shareBareAtEnd0001";
     let (dir, host) = (tmpdir("bare-end"), serve(id, Kind::BareExpiresAtEnd).await);
     let d = build(&dir);
-    // A record with no ETag or date that may resume on trust of equal bytes (accepted once by slices, "Resume anyway").
+    // A record with no ETag or date that resumes with a plain Range, holding the first half of the file: the bytes are
+    // stitched from two answers, so the finished file is looked at again.
+    use crate::http_dl::sidecar::{sidecar_path, Sidecar};
+    const HALF: usize = LEN / 2;
+    std::fs::write(part_path(&dir, "a.bin"), &body()[..HALF]).unwrap();
+    let mut sc = Sidecar::new(&link(id), "a.bin", Some(LEN as u64), None);
+    sc.set_single_pos(HALF as u64);
+    sc.save(&sidecar_path(&dir, "a.bin")).unwrap();
     let rec = DlRecord {
         id: "dl_b".into(),
         url: link(id),
@@ -341,6 +354,7 @@ async fn a_bare_share_download_whose_address_ran_out_at_the_end_reads_the_link_a
         state: State::Paused(PauseReason::User),
         paused_tag: Some("user".into()),
         size: Some(LEN as u64),
+        held: HALF as u64,
         validator: None,
         resumable: true,
         ..DlRecord::default()
@@ -351,7 +365,7 @@ async fn a_bare_share_download_whose_address_ran_out_at_the_end_reads_the_link_a
         inner.records.insert("dl_b".into(), rec);
     }
     d.resume("dl_b").unwrap();
-    // Every byte came from address 1, which then refuses the final look: never "changed while downloading".
+    // The rest came from address 1, which then refuses the final look: never "changed while downloading".
     let snap = wait_until(&d, &["finished", "error"]).await;
     assert_eq!(snap["state"], "finished", "{snap} {:?}", host.log.lock().unwrap());
     assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), body());

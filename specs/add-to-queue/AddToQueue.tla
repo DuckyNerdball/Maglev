@@ -31,12 +31,14 @@ AllFixes == {
   "leavingSkipped",  \* a row removed (hidden, Undo open) while a Start all walks its rows is skipped: EngineHost.leaving
   "relinkHeld",      \* the link of a waiting download added again with Add to queue: Rust takes it and pauses in one lock
   "relinkKeepsMark", \* ...and its Not started mark stays; added plainly, the mark goes on disk before Rust starts it
-  "relinkPlainStarts" } \* a waiting download that still holds its start_paused hold and is given its link plainly starts: the hold goes
+  "relinkPlainStarts", \* a waiting download that still holds its start_paused hold and is given its link plainly starts: the hold goes
+  "relinkMarkStarts" } \* one you had paused before the restart that lost its link (resume_paused), given its link plainly, starts too
 
 VARIABLES
   \* Rust. The state is saved with every change to it.
   st,          \* "none", "checking", "queued", "running", "pausedYou", "pausedRule", "pausedStorage", "error", "gone",
-               \* "needsLink" (a restart lost its signed link; it waits for the link to be added again)
+               \* "needsLink" (a restart lost its signed link; it waits for the link to be added again),
+               \* "needsLinkMarked" (the same, and you had paused it before that restart: resume_paused, saved)
   hold,        \* start_paused: the first link check must end paused
   holdDisk,    \* start_paused in the saved list
   moved,       \* it has moved bytes (session_bytes)
@@ -77,10 +79,11 @@ NoPoll == [on |-> FALSE, ran |-> {}, stale |-> FALSE]
 
 Working == {"checking", "queued", "running"}
 Relinking == {"relinkRust", "relinkClear", "relinkClearQ", "relinkPause"}
+Waiting == {"needsLink", "needsLinkMarked"}
 Held == {"pausedRule", "pausedStorage"}
 
 TypeOK ==
-  /\ st \in [Items -> {"none", "gone", "error", "pausedYou", "needsLink", "stuck"} \cup Working \cup Held]
+  /\ st \in [Items -> {"none", "gone", "error", "pausedYou", "needsLink", "needsLinkMarked", "stuck"} \cup Working \cup Held]
   /\ hold \in [Items -> BOOLEAN] /\ holdDisk \in [Items -> BOOLEAN]
   /\ moved \in [Items -> BOOLEAN] /\ movedDisk \in [Items -> BOOLEAN]
   /\ check \in [Items -> {"no", "found", "holdOff"}]
@@ -317,7 +320,7 @@ StartedBy(i, who) == by' = [by EXCEPT ![i] = IF ~queued[i] \/ @ = "hand" THEN @ 
 \* room, which ends by itself.
 ResumeNative(i, who) ==
   /\ check[i] = "no"
-  /\ IF ~InList(i) \/ st[i] \in {"error", "running", "needsLink"}
+  /\ IF ~InList(i) \/ st[i] \in {"error", "running"} \cup Waiting
        THEN UNCHANGED <<st, hold, holdDisk, moved, movedDisk, by>>
        ELSE /\ StartedBy(i, who)
             /\ UNCHANGED moved
@@ -428,9 +431,13 @@ RetryGoesOn(i) ==
 \* A plain link given to a download that still holds its hold from the first check (a held add whose check ended on a
 \* link that needs a login): after the fix the hold goes with the link and it starts. Before it, hold_after_link found
 \* the hold and paused it, leaving a paused row that is not under Not started ("stuck").
+\* A plain link given to a download you had paused before the restart that lost its link (resume_paused): after the fix
+\* the plain add tells Rust it is a start (`start`), and it starts. Before it, Rust paused it again, as it does for the
+\* app's own page read, and the row was stuck the same way.
 RelinkNative(i, q) ==
   /\ st' = [st EXCEPT ![i] = IF q /\ "relinkHeld" \in FIXES THEN "pausedYou"
                              ELSE IF ~q /\ hold[i] /\ "relinkPlainStarts" \notin FIXES THEN "stuck"
+                             ELSE IF ~q /\ st[i] = "needsLinkMarked" /\ "relinkMarkStarts" \notin FIXES THEN "stuck"
                              ELSE "queued"]
   /\ hold' = [hold EXCEPT ![i] = FALSE]
   /\ UNCHANGED moved
@@ -441,7 +448,7 @@ RelinkNative(i, q) ==
 \* and a plain one clears its mark on disk (commit()) before Rust starts it. It runs off the Not started lock: the refresh
 \* reads the network.
 YouRelink(i, q) ==
-  /\ i \in Links /\ st[i] = "needsLink" /\ adding[i] = "no" /\ removing[i] = "no"
+  /\ i \in Links /\ st[i] \in Waiting /\ adding[i] = "no" /\ removing[i] = "no"
   /\ IF "relinkKeepsMark" \in FIXES
        THEN IF q
               THEN /\ RelinkNative(i, TRUE)
@@ -459,7 +466,7 @@ YouRelink(i, q) ==
 
 RelinkGoesOn(i) ==
   /\ \/ /\ adding[i] = "relinkRust"
-        /\ IF st[i] = "needsLink" THEN RelinkNative(i, FALSE) ELSE UNCHANGED <<st, hold, holdDisk, movedDisk>>
+        /\ IF st[i] \in Waiting THEN RelinkNative(i, FALSE) ELSE UNCHANGED <<st, hold, holdDisk, movedDisk>>
         /\ adding' = [adding EXCEPT ![i] = "no"]
         /\ UNCHANGED <<marks, marksDisk>>
      \/ /\ adding[i] \in {"relinkClear", "relinkClearQ"}
@@ -556,10 +563,11 @@ MarksWritten ==
 
 \* Rust's restore: what worked goes back in the queue, a held link download comes back paused by you, and the hold is
 \* dropped from every item, also from one whose check had failed. A link download whose link needed what lived in memory
-\* only (a signed query, a cookie) waits for that link again (SecretsLost), unless it is in error.
+\* only (a signed query, a cookie) waits for that link again (SecretsLost), unless it is in error. One you had paused
+\* keeps the pause as a saved mark while it waits (resume_paused).
 MaglevRestarts ==
   /\ \E expired \in SUBSET {i \in Links : st[i] \in Working \cup Held \cup {"pausedYou"}} :
-       st' = [i \in Items |-> IF i \in expired THEN "needsLink"
+       st' = [i \in Items |-> IF i \in expired THEN (IF st[i] = "pausedYou" THEN "needsLinkMarked" ELSE "needsLink")
                               ELSE IF st[i] \in Working THEN (IF holdDisk[i] THEN "pausedYou" ELSE "queued") ELSE st[i]]
   /\ hold' = [i \in Items |-> "holdKept" \in FIXES /\ holdDisk[i] /\ st[i] = "error"]
   /\ holdDisk' = hold'

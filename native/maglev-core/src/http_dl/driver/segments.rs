@@ -432,8 +432,9 @@ impl Downloads {
             probe_ok: parts_ok,
             split_off,
         });
-        // A record with no ETag or date (a new link taken on the strength of equal bytes) never starts a split, but a
-        // split layout it already holds is kept: every segment that is complete stays, and the rest is fetched with a
+        // A record with no ETag or date (its first probe got a 206 with a total, or a new link was taken on the
+        // strength of equal bytes) never starts a split: with no `If-Range`, every part would rest on the slice checks.
+        // A split layout it already holds is kept: every segment that is complete stays, and the rest is fetched with a
         // plain `Range`, each 206 held to the saved total, and the whole is looked at again when it is finished.
         let keeps_layout = validator.is_none()
             && split_count(&SplitFacts {
@@ -514,7 +515,7 @@ impl Downloads {
             loop {
                 match self.recheck_bare(id, client, &ranges).await {
                     // A resume's look never reports a refusal (`recheck_bare`): the parts that follow judge it.
-                    Recheck::Same | Recheck::Refused => break,
+                    Recheck::Same | Recheck::Refused(_) => break,
                     Recheck::Differs => {
                         self.dispatch(id, Event::ValidatorChanged);
                         return PartsEnd::Stop;
@@ -849,7 +850,8 @@ impl Downloads {
                         rec.size = Some(total);
                         rec.held = total;
                     });
-                    self.finish_checked(id, client, &shared.file).await;
+                    // Parts are always stitched from several answers.
+                    self.finish_checked(id, client, &shared.file, true).await;
                     return PartsEnd::Done;
                 }
                 Outcome::Fallback => return self.fall_back(id, &shared, &mut side, &side_path),

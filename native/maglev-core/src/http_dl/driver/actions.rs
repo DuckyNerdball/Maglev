@@ -204,6 +204,16 @@ impl Downloads {
         let can = match s {
             State::Downloading | State::Queued | State::Resolving => true,
             State::Paused(r) => r != PauseReason::User,
+            State::NeedsLink => {
+                // Nothing runs while it waits for its link, so the pause is a saved mark (`resume_paused`): the link it
+                // takes next leaves it paused, as for one you paused before a restart. Stop Maglev's pause owed from a
+                // stop that couldn't pause (no engine, or a pause refused) reaches this way the rows the restart sent to
+                // wait for their link, whose page the app reads again as soon as it opens.
+                if self.update(id, |r, _| r.state == State::NeedsLink && !std::mem::replace(&mut r.resume_paused, true)) == Some(true) {
+                    self.save();
+                }
+                return Ok(());
+            }
             _ => false,
         };
         if can {
@@ -446,6 +456,7 @@ impl Downloads {
                 },
                 size: r.info.size,
                 resumable: r.info.resumable,
+                splittable: r.ranges_ok && r.info.resumable && r.info.validator.as_deref().is_some_and(|v| !v.trim().is_empty()),
                 url_display: display_url(&r.final_url),
             }),
             Err(f) => Err(probe_error(f)),
@@ -544,7 +555,9 @@ impl Downloads {
                 // The same link that sent the file whole with nothing to prove it: resuming would only meet the same
                 // answer and wait again, so it starts over from 0 on it. A link that sent a real page keeps the bytes.
                 // Checked again under the lock that deletes the bytes: the wait must still hold this same link, unproven.
-                return self.start_over_with(id, Some((&bind, &reply)), Some(clean.as_str()));
+                // A download you paused before the restart (`resume_paused`) starts over paused by you, unless this is
+                // the link added again as a plain Download (`start`).
+                return self.start_over_with(id, Some((&bind, &reply)), Some((clean.as_str(), !opts.start)));
             }
             // The link and the step under one lock, and only while it still waits: a Start over or a Remove that came
             // while the link was probed has moved it on, and this link must not re-point what runs now.
@@ -553,15 +566,20 @@ impl Downloads {
             // takes to start a download, so nothing starts it in between, and a list saved in between restores it paused.
             let _start = self.start_lock.lock();
             let mut waited = false;
+            let mut held = false;
             self.dispatch_if(id, None, None, |rec, live| {
                 if rec.state != State::NeedsLink {
                     return None;
                 }
                 if same {
                     bind.apply(rec, live);
-                    // The hold is set to this add's own choice in the same locked step that gives the link and saves it:
-                    // Add to queue keeps it, a plain Download takes a leftover one away.
-                    rec.start_paused = opts.paused;
+                    // The hold is set in the same locked step that gives the link and saves it, so a list saved before
+                    // the pause below restores the download paused. Add to queue keeps it. A download you paused before
+                    // the restart that lost its link (`resume_paused`) takes it too, unless this is the link added again
+                    // as a plain Download (`start`), which is you starting it. A plain Download takes a leftover one away.
+                    // The mark itself goes in this step whatever the answer (`dispatch.rs`, leaving `needs_link`).
+                    rec.start_paused = opts.paused || (rec.resume_paused && !opts.start);
+                    held = rec.start_paused;
                 }
                 waited = true;
                 Some(Event::NewLink { matches: same })
@@ -574,8 +592,7 @@ impl Downloads {
                 });
             }
             if same {
-                self.hold_after_link(id, opts.paused);
-                self.pause_again_after_link(id);
+                self.hold_after_link(id, held);
                 drop(_start);
                 self.pump();
                 return Ok(());
@@ -639,12 +656,13 @@ impl Downloads {
     /// a download waiting for a new link, whose bytes no link can prove). A new link is taken while paused, or, with
     /// `same_link` set, by a wait for a link that holds bytes and still has that very link marked `unproven_whole`
     /// (all checked under the deleting lock; a wait that moved on meanwhile is `INVALID_STATE`). The probe that
-    /// follows reads the file's facts again.
+    /// follows reads the file's facts again. With `same_link`'s flag set, a wait you had paused before the restart
+    /// (`resume_paused`) starts over paused by you instead, in the same step, so the page read never starts it.
     fn start_over_with(
         self: &Arc<Self>,
         id: &str,
         link: Option<(&NewLinkBind<'_>, &ProbeReply)>,
-        same_link: Option<&str>,
+        same_link: Option<(&str, bool)>,
     ) -> Result<(), EngineError> {
         // A user pause is lifted by Start over; a rule that holds the download still holds it.
         let tag = top_block(&self.blocked_for(id)).cloned();
@@ -660,7 +678,7 @@ impl Downloads {
             // the bytes go in this same step.
             let may = if in_place {
                 starts_over_in_place(rec)
-            } else if let Some(u) = same_link {
+            } else if let Some((u, _)) = same_link {
                 rec.state == State::NeedsLink && rec.held > 0 && rec.unproven_whole && rec.url == u
             } else {
                 matches!(rec.state, State::Paused(_))
@@ -695,6 +713,9 @@ impl Downloads {
                 }
             }
             moved_on = true;
+            if same_link.is_some_and(|(_, keep)| keep) && rec.resume_paused {
+                return Some(Event::UserStartOverBlocked(PauseReason::User));
+            }
             Some(ev)
         });
         match stepped {
@@ -704,23 +725,14 @@ impl Downloads {
         }
     }
 
-    /// Feeds the machine the answer to a fresh link. A secret-link download the user had paused before a restart
-    /// takes the link and stays paused.
-    pub(super) fn apply_new_link(self: &Arc<Self>, id: &str, matches: bool) {
-        self.dispatch(id, Event::NewLink { matches });
-        if matches {
-            self.pause_again_after_link(id);
-        }
-    }
-
-    /// A download that took its new link while it holds `start_paused` (the link added again with Add to queue, or a
-    /// held add that waited for a link before its first check ended): the hold ends and the pause by you begins in one
-    /// lock, as at the end of a first check. The caller holds `start_lock` from the step that gave the link.
-    /// Only a link added with Add to queue (`paused`) keeps it: a plain Download of the same link already took the
-    /// hold away with the link, in the same step, and starts, so a row that waited for its link never ends up paused
-    /// with no Not started mark.
-    pub(super) fn hold_after_link(self: &Arc<Self>, id: &str, paused: bool) {
-        if !paused {
+    /// A download that took its new link while it holds `start_paused`, set in the step that gave the link: the link
+    /// added again with Add to queue, or a download you had paused before the restart that lost its link
+    /// (`resume_paused`). The hold ends and the pause by you begins in one lock, as at the end of a first check. The
+    /// caller holds `start_lock` from the step that gave the link, so the queue can't start it in between.
+    /// `held` is false for a plain Download of the same link: it already took the hold away with the link, in the same
+    /// step, and starts, so a row that waited for its link never ends up paused with no Not started mark.
+    pub(super) fn hold_after_link(self: &Arc<Self>, id: &str, held: bool) {
+        if !held {
             return;
         }
         self.dispatch_if(id, None, None, |r, _| {
@@ -730,13 +742,6 @@ impl Downloads {
             r.start_paused = false;
             Some(Event::UserPause)
         });
-    }
-
-    /// A secret-link download the user had paused before a restart, now given its link: paused again.
-    fn pause_again_after_link(self: &Arc<Self>, id: &str) {
-        if self.update(id, |r, _| std::mem::take(&mut r.resume_paused)).unwrap_or(false) {
-            self.dispatch(id, Event::UserPause);
-        }
     }
 
     /// The engine's network word: metered or not. Only splits bytes; never pauses anything.
@@ -841,6 +846,8 @@ impl Downloads {
                     "debrid_job_id": r.debrid_job_id,
                     "secret_link": r.secret_link,
                     "unproven_whole": starts_over_in_place(r),
+                    // You paused it before the restart that lost its link: the link it takes leaves it paused.
+                    "keeps_pause": r.state == State::NeedsLink && r.resume_paused,
                     "file_key": r.file_key,
                     "sorted_into": r.sorted_into,
                     "sort_fallback": r.sort_fallback,

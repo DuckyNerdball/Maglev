@@ -61,6 +61,7 @@ const locked = (crate) => {
 rows.push({ name: 'cssparser', version: locked('cssparser'), license: 'MPL-2.0', url: 'https://github.com/servo/rust-cssparser' });
 rows.push({ name: 'selectors', version: locked('selectors'), license: 'MPL-2.0', url: 'https://github.com/servo/stylo' });
 rows.push({ name: 'EasyList and EasyPrivacy', version: 'daily', license: 'GPL-3.0-or-later', url: 'https://easylist.to/' });
+rows.push({ name: 'Adblock Warning Removal List', version: 'daily', license: 'GPL-3.0-or-later', url: 'https://github.com/easylist/antiadblockfilters' });
 rows.push({ name: "uBlock Origin's filter lists", version: 'daily', license: 'GPL-3.0', url: 'https://github.com/uBlockOrigin/uAssets' });
 // The redirect resources and scriptlets the APK carries (scripts/build-filter-resources.js, pinned in
 // scripts/filter-resources.lock.json): uBlock Origin's scriptlets and web accessible resources (GPL-3.0) and Brave's

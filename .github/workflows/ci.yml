@@ -136,7 +136,8 @@ jobs:
     runs-on: ubuntu-latest
     # Nothing waits for it except the job `sign`, so the builds start at once. A failing model still fails the run
     # and blocks the merge (CI / Models is a required check), and no build is signed with the release key after it.
-    timeout-minutes: 15
+    # The full model set takes about 10 minutes on a quiet runner and up to twice that on a busy one.
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -564,12 +565,12 @@ jobs:
       - name: List APKs
         run: ls -lh android/app/build/outputs/apk/release/*.apk
 
-      - name: Verify every APK carries the nine filter lists
+      - name: Verify every APK carries the ten filter lists
         # Without them the first launch has nothing to compile and the browser shows "Blocking couldn't start".
         shell: bash
         run: |
           for apk in android/app/build/outputs/apk/release/*.apk; do
-            for id in easylist ubo-filters easyprivacy ubo-privacy ubo-badware ubo-unbreak ubo-quick-fixes hagezi-pro maglev-fixes; do
+            for id in easylist ubo-filters easyprivacy ubo-privacy ubo-badware ubo-unbreak ubo-quick-fixes anti-adblock hagezi-pro maglev-fixes; do
               SIZE=$(unzip -l "$apk" "assets/filters/$id.txt" | awk '$4 == "assets/filters/'"$id"'.txt" {print $1}')
               [ "${SIZE:-0}" -gt 1000 ] || { echo "::error::$(basename "$apk") has no usable assets/filters/$id.txt"; exit 1; }
             done

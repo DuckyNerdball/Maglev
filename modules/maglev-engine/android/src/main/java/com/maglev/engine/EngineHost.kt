@@ -1989,6 +1989,17 @@ object EngineHost {
         }
         // A second Pause all adds to the first: both sets wait for the same Resume all.
         if (stopped.isNotEmpty()) savePausedByAll(pausedByAll() + stopped)
+        // The pause a stop left for the next start also reaches a download waiting for its link: the stop couldn't pause
+        // it, so it was saved running and the restart sent it to wait with no pause kept. Rust's pause of such a download
+        // is a saved mark (`resume_paused`), so the link the app reads from its page leaves it paused. Nothing here for
+        // Resume all to start: it only resumes paused rows.
+        if (!byYou) {
+            for (d in Json.list(list["downloads"])) {
+                if (d["state"] != "needs_link") continue
+                val id = d["id"] as? String ?: continue
+                if (!isOk(call { NativeCore.nativePauseDownload(id) })) failed++
+            }
+        }
         pollNow()
         return linkedMapOf("ok" to true, "count" to n, "failed" to failed)
     }
@@ -3737,7 +3748,15 @@ object EngineHost {
             added
         }
         val waitingId = (added["id"] as? String)?.takeIf { isOk(added) && added["refresh_link"] == true }
-        val res = if (waitingId != null) giveWaitingLink(c, waitingId, url, optsJson, opts["paused"] == true, pausesBefore) else added
+        val res = if (waitingId != null) {
+            val paused = opts["paused"] == true
+            // A plain add is you starting it: `start` tells Rust so, and a download you paused before the restart that lost
+            // its link runs instead of pausing again (Rust re-pauses it for the app's own page read only).
+            val linkJson = if (paused) optsJson else Json.toJson(LinkedHashMap(opts).apply { put("start", true) })
+            giveWaitingLink(c, waitingId, url, linkJson, paused, pausesBefore)
+        } else {
+            added
+        }
         if (ownCover != null && !isOk(res) && c != null) Mp3Converter.deleteCover(c, ownCover)
         // A song's words are looked up while it downloads; the conversion waits a short while for them (see LyricsStaging).
         // Best effort: nothing about lyrics may turn an add that worked into a failed one.
@@ -3761,7 +3780,8 @@ object EngineHost {
      * Added [paused] (Add to queue, or a paused playlist), it is not a start: Rust takes the link and pauses it in one
      * lock (`paused` is in [optsJson]), so the queue never starts it, and a Not started mark stays, so Start all still
      * takes it and Resume all still leaves it. Added plainly, it is a start and goes on from its bytes: the mark goes
-     * first and on disk, as in [clearedFirst], and comes back when the refresh fails. A Pause all tapped since
+     * first and on disk, as in [clearedFirst], and comes back when the refresh fails. [optsJson] then carries `start`,
+     * so Rust doesn't pause again a download you had paused before the restart that lost its link. A Pause all tapped since
      * [pausesBefore] pauses it again; that pause is one Resume all undoes.
      */
     private fun giveWaitingLink(c: Context?, id: String, url: String, optsJson: String, paused: Boolean, pausesBefore: Long): Map<String, Any?> {
@@ -3988,6 +4008,8 @@ object EngineHost {
     fun refreshDownloadUrl(id: String, url: String, options: Map<String, Any?>): Map<String, Any?> {
         @Suppress("UNCHECKED_CAST")
         val opts = LinkedHashMap(Json.snakeify(options) as Map<String, Any?>)
+        // `start` is a plain add's own (giveWaitingLink): a link given here keeps a pause from before a restart.
+        opts.remove("start")
         // A fresh link from reading the page again needs that read's cookies, like the first add (`ReadCookies`). The app
         // marks such a link `fromRead` here too; Rust ignores the mark on a new link, so it only picks the cookies.
         com.maglev.engine.videosites.ReadCookies.addTo(opts, url)
