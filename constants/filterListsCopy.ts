@@ -42,7 +42,7 @@ export const filterListsCopy = {
   /** The line under the title. */
   status: {
     ready: (n: number, auto: boolean) =>
-      `${n} ${n === 1 ? 'list' : 'lists'} on.${auto ? " Maglev checks for new versions once a day on Wi-Fi, even when it's closed." : ''}`,
+      `${n} ${n === 1 ? 'list' : 'lists'} on.${auto ? ' Updated daily on Wi-Fi.' : ''}`,
     applying: 'Applying changes',
     applyingBody: "A page you open now waits until it's done.",
     updating: (n: number) => `Checking ${n} ${n === 1 ? 'list' : 'lists'} for new versions`,
@@ -59,7 +59,7 @@ export const filterListsCopy = {
     downloading: 'Downloading…',
     rules: (n: number) => `${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} ${Math.round(n) === 1 ? 'rule' : 'rules'}`,
     couldntUpdate: "Couldn't update",
-    waiting: 'Not on your phone yet. Maglev downloads it with the next update, or when you tap Update now.',
+    waiting: 'Not on your phone yet. Tap Update now to get it.',
     /** A first download that didn't work: the switch went back off (you tapped it) or stays on and tries again. */
     couldntDownload: "Couldn't download this list. Check your connection and try again.",
     couldntDownloadRetry: "Couldn't download this list yet. Maglev tries again with the next update.",

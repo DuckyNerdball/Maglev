@@ -164,7 +164,7 @@ export function useVideoSiteRefresh(): void {
     return () => sub.remove();
   }, [run]);
 
-  // "Keep video sites working" and "Update on mobile data" reach the daily background update (WorkManager) here, at
+  // Video support's "Update automatically" and "Update on mobile data" reach the daily background update (WorkManager) here, at
   // start and on every change. Off cancels it.
   const { videoSitesAuto, videoSitesMobile } = updatePrefs;
   useEffect(() => {

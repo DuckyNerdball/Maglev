@@ -55,7 +55,7 @@ export const browserSettingsCopy = {
   /** One line under each pop-up choice. */
   popupLines: {
     ask: 'A card asks before a pop-up opens.',
-    block: 'Pop-ups never open. Site settings and Blocked pop-ups count them.',
+    block: 'Pop-ups never open.',
     allow: 'Pop-ups open in a new tab.',
   },
   textPreview: 'The quick brown fox jumps over the lazy dog.',
@@ -63,7 +63,7 @@ export const browserSettingsCopy = {
     blockCookies: 'Block cookies from other sites',
     blockCookiesSubtitle: 'Stops other sites from following you across pages.',
     gpc: 'Ask sites not to sell or share my data',
-    gpcSubtitle: 'Tells every site you visit, through Global Privacy Control. Sites that read it on their server only see it when you open an address yourself.',
+    gpcSubtitle: 'Tells every site you visit. Some only see it on pages you open yourself.',
   },
   advanced: {
     httpsFirst: 'Try https first',
@@ -75,8 +75,8 @@ export const browserSettingsCopy = {
     engineCaption: 'Used when you type words instead of an address.',
     openLinks: 'Open links from other apps',
     openLinksSubtitle: 'Shows Maglev when you tap Open with on a link.',
-    openLinksCaption: "Pages open in Maglev's browser. File and video links open a card where you can download them.",
-    openLinksDefaultNote: 'Maglev is your default browser. If you turn this off, Android uses another browser or asks you which one to use.',
+    openLinksCaption: "Web pages open in Maglev's browser. File and video links open a download card.",
+    openLinksDefaultNote: 'Maglev is your default browser.',
     openLinksOffNotice: 'Maglev is no longer your default browser.',
     openLinksFailed: "Couldn't change this. Try again.",
     addEngine: 'Add search engine',
@@ -111,10 +111,10 @@ export const browserSettingsCopy = {
     listsSummary: (n: number, when: string | null) => `${n} ${n === 1 ? 'list' : 'lists'} on${when ? `, updated ${when}` : ''}`,
     offSummary: 'Off while Ad blocking is off',
     adSites: 'Allowed sites',
-    adSitesCaption: 'Sites where "Blocking on this site" is off. Turn it off from a page\'s ⋮ menu, in Site settings. Remove a site to block on it again.',
+    adSitesCaption: 'Sites with blocking off. Remove one to block it again.',
     sitesCount: (n: number) => (n === 0 ? 'None' : n === 1 ? '1 site' : `${n} sites`),
     hint: "Turn blocking off for one site from the page's ⋮ menu.",
-    offHint: 'Pages load with ads and trackers. Lists still update, so they are ready when you turn it back on.',
+    offHint: 'Pages load with ads and trackers.',
     siteRules: 'Sites with their own setting',
   },
   siteRules: {
@@ -133,7 +133,7 @@ export const browserSettingsCopy = {
     redirectScope: (from: string, to: string) => `From ${from} to ${to}`,
     destinations: 'Allowed redirect destinations',
     addDestination: 'Add destination',
-    addDestinationHint: (host: string) => `Allow redirects from ${host} to this address, including pages that send you there on their own. Names in other alphabets are converted for you.`,
+    addDestinationHint: (host: string) => `Let ${host} send you to this address.`,
     addSubmit: 'Add',
     remove: 'Remove',
     destinationPlaceholder: 'example.com',
@@ -147,9 +147,9 @@ export const browserSettingsCopy = {
   },
   media: {
     hideSmall: 'Hide small files in Find videos',
-    hideSmallSubtitle: 'Hides video and audio under 1 MB and images under 50 KB in the list of found files.',
+    hideSmallSubtitle: 'Video and audio under 1 MB, images under 50 KB.',
     namePage: 'Name found files after the page',
-    namePageSubtitle: "When a site gives a file a meaningless name, use the page's title instead.",
+    namePageSubtitle: "When a file's own name means nothing.",
   },
   sites: {
     search: 'Search sites',

@@ -821,7 +821,7 @@ export interface GovernanceConfig {
   /** What sharing one video link does: `card` (the Quick card) or `download` (start at once with the defaults). Saved by `QuickSharePrefs` as `share_action`. */
   shareAction?: 'card' | 'download';
   /**
-   * "Put subtitles, cover and chapters in the video" (Settings → Video sites, on by default): a video saved from a video
+   * "Save extras in the video" (Settings → Video sites, on by default): a video saved from a video
    * site carries its title, channel, date, description, cover, chapters and chosen subtitles inside the MP4. Kotlin reads
    * it when a download with `videoTags` is added and when its video is joined.
    */
@@ -1276,7 +1276,7 @@ export interface DownloadOptions {
   /**
    * What a video from a video site carries inside its MP4 once its video and sound are joined (or its stream rewrapped):
    * Kotlin keeps it and fetches the thumbnail when the download is added; the engine never sees it. Ignored while
-   * "Put subtitles, cover and chapters in the video" is off. The subtitles asked for with `videoSitesSubtitles` go in too.
+   * "Save extras in the video" is off. The subtitles asked for with `videoSitesSubtitles` go in too.
    */
   videoTags?: VideoTags;
   /** Override sort-by-type for this add. Absent follows settings unless folder is set. */

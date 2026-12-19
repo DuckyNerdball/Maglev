@@ -74,7 +74,7 @@ export function QueueSection() {
         />
         <ChipGroup
           label="Give up on a stuck torrent after"
-          caption="A download that finds no one stops and frees its place. Keep trying brings it back."
+          caption="It stops and frees its place. Keep trying brings it back."
           options={PEER_TIMEOUTS}
           value={b.peerTimeoutMins}
           onChange={(v) => updateSettings((prev) => ({ bandwidth: { ...prev.bandwidth, peerTimeoutMins: v } }))}
@@ -96,7 +96,7 @@ export function QueueSection() {
             still stops at these limits. The captions say so. */}
         <ChipGroup
           label="Share until I have uploaded N× the size"
-          caption={b.stopWhenDone ? stopCopy.limitsWhileOn : 'Stop sharing after you upload this many times the size. 1.0 means one full copy.'}
+          caption={b.stopWhenDone ? stopCopy.limitsWhileOn : '1.0 means one full copy.'}
           options={RATIOS}
           value={b.seedingRatioLimit}
           onChange={(v) => updateSettings((prev) => ({ bandwidth: { ...prev.bandwidth, seedingRatioLimit: v } }))}

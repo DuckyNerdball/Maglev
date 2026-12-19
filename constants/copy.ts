@@ -458,7 +458,7 @@ export const historyCopy = {
   settings: {
     section: 'History',
     private: 'Private browsing',
-    privateSubtitle: "Don't keep history or open tabs, and clear cookies and cached pages from sites you visit when you leave the browser. Site storage and third-party cookies can stay.",
+    privateSubtitle: 'No history or tabs kept. Cookies are cleared when you leave. Site storage and third-party cookies can stay.',
     privateIndicator: 'Private browsing is on',
     keepSiteChoices: 'Keep pop-up and ad choices from private tabs',
     keepSiteChoicesSubtitle:
@@ -470,7 +470,6 @@ export const historyCopy = {
     suggestSubtitle: 'Shows matching pages while you type an address.',
     suggestPrivateNote: 'Hidden while Private browsing is on.',
     clearOnClose: 'Clear history when Maglev closes',
-    clearOnCloseSubtitle: 'Clears history when you close Maglev, and again when it next starts.',
     open: 'History',
     clear: 'Clear history',
   },
@@ -478,7 +477,7 @@ export const historyCopy = {
     rangeTitle: 'Clear history',
     rangeSubtitle: 'Removes pages you opened in the browser.',
     dataTitle: 'Clear browsing data',
-    dataSubtitle: 'Cookies sign you out of sites. Clearing them also resets the checks Search passed with Cloudflare.',
+    dataSubtitle: 'Signs you out of sites and resets site checks passed in Search.',
     ranges: { hour: 'Last hour', today: 'Today', week: 'Last 7 days', all: 'All time' },
     history: 'History',
     cookies: 'Cookies and site data',
@@ -927,20 +926,19 @@ export const keptLinkCopy = {
  */
 export const fontStyleCopy = {
   label: 'Font',
-  hint: 'Applies as soon as you pick it.',
   sampleName: 'Big Buck Bunny 1080p',
   sampleSize: '691 MB',
   options: [
-    { value: 'clean', title: 'Clean', description: 'Easy to read. Inter for titles, names and numbers.' },
-    { value: 'retro', title: 'Retro', description: 'Pixel titles and fixed-width numbers, like an old terminal.' },
-    { value: 'mono', title: 'Mono', description: 'Fixed-width titles, names and numbers. Labels and text stay easy to read.' },
+    { value: 'clean', title: 'Clean', description: 'Smooth and easy to read.' },
+    { value: 'retro', title: 'Retro', description: 'Pixel titles, like an old terminal.' },
+    { value: 'mono', title: 'Mono', description: 'Fixed-width titles, names and numbers.' },
   ],
 } as const;
 
 /** Settings > Interface > Tabs. */
 export const tabsCopy = {
   label: 'Tabs',
-  hint: 'Choose which tabs show and their order. Applies as soon as you change it.',
+  hint: 'Choose which tabs show and their order.',
   reorderHint: 'Hold a tab and drag to reorder.',
   reorder: {
     title: 'Reorder tabs',
@@ -963,7 +961,7 @@ export const tabsCopy = {
 /** Settings > Appearance > App icon. The hint is linted like a banner body: at most 16 words, ends with a period. */
 export const appIconCopy = {
   label: 'App icon',
-  hint: 'Changes when you leave Maglev. Your home screen may take a moment to update.',
+  hint: 'Changes when you leave Maglev.',
   /** "Teal app icon, selected" */
   a11y: (name: string, selected: boolean) => `${name} app icon${selected ? ', selected' : ''}`,
 } as const;
@@ -1030,7 +1028,7 @@ export const sortByTypeCopy = {
   },
   section: {
     title: 'Type folders',
-    caption: 'Only new downloads are sorted. Files you already have stay where they are. A folder you pick for one download is used as it is.',
+    caption: 'Only new downloads. Files you have stay where they are.',
     captionOff: 'Turn on Sort by type to rename these.',
   },
   subtitles: {
@@ -1344,7 +1342,7 @@ export const snapchatCopy = {
 export const quickShareCopy = {
   setting: {
     title: 'Add without asking',
-    subtitle: 'Shared magnets, torrent files and file links start at once with all their files. A torrent file opened from a file manager still asks which files, and web pages still show the card.',
+    subtitle: 'Shared magnets, torrent files and file links start with all their files. Web pages, and torrents opened from a file manager, still ask.',
   },
   gettingDetails: 'Getting details…',
   magnetName: 'Magnet link',
@@ -1479,7 +1477,7 @@ export const watchCopy = {
   title: 'Watches',
   rowTitle: 'Watches',
   rowValue: (n: number) => (n === 0 ? 'None' : n === 1 ? '1 title' : `${n} titles`),
-  intro: 'Maglev checks for new copies of a title in the background and tells you when one shows up.',
+  intro: 'Get told when a new copy of a title shows up.',
   emptyTitle: 'Not watching anything',
   empty: 'Search for a title and tap Watch.',
   watchButton: 'Watch',
@@ -1499,7 +1497,7 @@ export const watchCopy = {
   lastNew: (name: string) => `Last new: ${name}`,
   noneNew: 'Nothing new yet',
   every: 'Check every',
-  backgroundNote: 'Android decides the exact time, so a check can come later than you chose. It does not run after you force-stop Maglev, until you open it again.',
+  backgroundNote: 'Checks can run a little late. Force-stopping Maglev pauses them.',
   riskyRow: 'Download from risky sources',
   riskyHint: 'Off: a new copy only on a source known for fakes or malware opens Search, where you see the warning.',
   riskyHintNoWarnings: 'Turn on "Warn about risky sources" in Settings, Search sources first.',
@@ -1713,7 +1711,7 @@ export const starCopy = {
 export const subtitleSettingsCopy = {
   languages: {
     title: 'Languages',
-    caption: 'Maglev looks for the first language on the list, then the next. Leave it empty to follow your phone.',
+    caption: 'First on the list wins. Empty follows your phone.',
     yours: 'Your languages',
     all: 'All languages',
     search: 'Search languages',
@@ -1766,7 +1764,7 @@ export const subtitleSettingsCopy = {
     accountSection: 'Account',
     modeKeyOnly: 'Key only · 5/day',
     modeAccount: 'Free account · 20/day',
-    anonNote: 'Without signing in, OpenSubtitles allows 5 downloads every 24 hours per IP.',
+    anonNote: 'Without signing in, you get 5 downloads a day.',
     passwordNote: 'Exchanged once for a 24-hour token. Your password is never saved.',
     signIn: 'Sign in',
     signingIn: 'Signing in',
@@ -1806,7 +1804,7 @@ export const highlightCopy = {
   allNotes: 'All release notes',
   footer: 'You can turn these off in Settings → Updates',
   settingTitle: 'Show new features after updates',
-  settingSubtitle: 'A short card after an update, when it has a headline feature.',
+  settingSubtitle: 'A short card after a big update.',
 } as const;
 // endregion new-feature highlight
 
@@ -1827,13 +1825,13 @@ export const networkAdvancedCopy = {
   // Peer connection encryption. Each choice says what it costs; the note is true for all three.
   encryptionTitle: 'Encrypt peer connections',
   encryptionPrefer: 'When possible',
-  encryptionPreferDetail: "Encrypts when the other side can, so your provider can't spot torrent traffic as easily. Falls back to a normal connection when it can't, and those can be spotted.",
+  encryptionPreferDetail: 'Encrypts when the other side can. Unencrypted connections can still be spotted.',
   encryptionRequire: 'Always',
-  encryptionRequireDetail: "Skips peers that don't support encryption. Harder for your provider to spot, but some torrents may find no peers. Switch to When possible to reach them.",
+  encryptionRequireDetail: "Skips peers that can't encrypt. Some torrents may find no one.",
   encryptionOff: 'Off',
-  encryptionOffDetail: "Never encrypts. Peers that insist on it won't connect.",
+  encryptionOffDetail: "Never encrypts. Some peers won't connect.",
   encryptionCaption: 'Makes torrent traffic harder for your provider to spot.',
-  encryptionNote: "Encryption doesn't hide what you download or your address from other peers. Use a VPN for that.",
+  encryptionNote: "It doesn't hide what you download or your address from peers. Use a VPN for that.",
 } as const;
 // endregion network advanced
 
@@ -1844,7 +1842,7 @@ export const networkCopy = {
     header: 'Boost mode',
     title: 'Boost mode',
     subtitle: 'Use Wi-Fi and mobile data together for faster downloads.',
-    caption: 'Some parts of each download come over mobile data. It uses more battery, and stops at your limit if you set one, while roaming and while a VPN is on.',
+    caption: 'Uses more battery. Stops at your limit, while roaming and on a VPN.',
     limitLabel: 'Mobile data limit',
     noLimit: 'No limit',
     limitRange: 'Pick between 50 MB and 1 TB.',
@@ -1855,7 +1853,7 @@ export const networkCopy = {
     perMonth: 'Per month',
     monthStartTitle: 'Month starts on',
     monthStartSheetTitle: 'Month starts on',
-    monthStartSheetBody: 'Enter the day of the month your plan renews, from 1 to 31. A day past the end of a short month means its last day.',
+    monthStartSheetBody: 'The day your plan renews, from 1 to 31.',
     monthStartInvalid: 'Enter a whole number from 1 to 31.',
     chargingTitle: 'Only while charging',
     chargingSubtitle: 'Boost mode pauses when the phone is not charging.',
@@ -2160,7 +2158,7 @@ export const signInCopy = {
   settingsRowNone: 'None yet',
   settingsRowMore: (site: string, n: number) => `${site} and ${n} more`,
   pageIntro:
-    "When a video needs it, Maglev uses your account for that site only. It gives the downloader a copy of that site's sign-in for one download, then deletes the copy.",
+    'Used only when a video needs it, for that site only. The downloader gets a copy of your sign-in, deleted after.',
   /** The status word of a site's row (`SignInStatusWord`). */
   status: {
     signedIn: 'Signed in',
@@ -2330,22 +2328,21 @@ export const videoSitesCopy = {
     label: 'When you share a link',
     card: 'Show the card',
     download: 'Download right away',
-    captionCard: 'The card shows what you shared. Pick a quality or tap Download.',
-    captionDownload: 'Video links start downloading with the settings below. A playlist still opens the card.',
-    captionAsk: 'Video quality is set to Ask each time, so video links still open the card. Pick a quality below to skip it.',
-    captionNoNotifications: "Maglev needs notifications to tell you when a download can't start, so the card still opens.",
+    captionCard: 'Pick a quality or tap Download.',
+    captionDownload: 'Uses the settings below. Playlists still open the card.',
+    captionAsk: 'Video quality is Ask each time, so the card still opens.',
+    captionNoNotifications: 'The card still opens until notifications are on.',
     turnOnNotifications: 'Turn on notifications',
   },
   embedInVideo: {
-    title: 'Put subtitles, cover and chapters in the video',
-    caption:
-      'Joined videos get their title, channel, date, cover, chapters and the subtitles you pick inside the file. Subtitles are still saved as their own file too.',
+    title: 'Save extras in the video',
+    caption: 'Cover, chapters and subtitles.',
   },
   playlist: {
     folders: 'Playlists get their own folder',
-    foldersSubtitle: 'A playlist or album is saved in a folder with its name.',
+    foldersSubtitle: 'Albums too.',
     numbering: 'Number files in playlist order',
-    numberingSubtitle: 'Files start with their place in the list, like 01 - Title.',
+    numberingSubtitle: 'Like 01 - Title.',
   },
 } as const;
 
@@ -2411,7 +2408,7 @@ export const existingFilesCopy = {
 /** Audio defaults (Settings › Video sites) and the Audio section of Download options. Codec names stay; nothing else is jargon. */
 export const audioCopy = {
   qualityLabel: 'Audio quality',
-  qualityCaption: 'Maglev takes this bitrate, or the closest one below it.',
+  qualityCaption: 'Or the closest one below it.',
   qualities: {
     best: 'Best',
     '160': 'Up to 160 kbps',
@@ -2421,14 +2418,14 @@ export const audioCopy = {
     smallest: 'Smallest',
   },
   formatLabel: 'Audio format',
-  formatCaption: "Best quality takes the best sound the site has and saves it as it is. Original keeps the site's file. Opus is the best sound for its size. M4A and MP3 play everywhere.",
+  formatCaption: "Original keeps the site's file. M4A and MP3 play everywhere.",
   formats: { best: 'Best quality', original: 'Original', opus: 'Opus', m4a: 'M4A', mp3: 'MP3' },
   mp3Label: 'MP3 bitrate',
-  mp3Caption: 'Variable adapts to the sound. A fixed bitrate above the source makes a bigger file, not a better one.',
+  mp3Caption: 'Above the source, a file gets bigger, not better.',
   lyricsLabel: 'Lyrics',
-  lyricsCaption: 'Save song lyrics next to the audio and inside it, when they can be found.',
+  lyricsCaption: 'Saves lyrics with the song.',
   /** The second line under the Lyrics toggle: exactly what leaves the phone (see LyricsStaging.kt). */
-  lyricsSent: "When the site has no lyrics or is slow, LRCLIB gets the song's name, artist, album and length. Never for private videos.",
+  lyricsSent: 'If the site has none or is slow, looks them up online by title, artist, album and length. Not for private videos.',
   mp3Rates: { variable: 'Variable', '320': '320 kbps', '256': '256 kbps', '192': '192 kbps', '128': '128 kbps', '96': '96 kbps' },
   /** Download options: the section titles above the ladder, the format chips and the MP3 chips. */
   soundQuality: 'Sound quality',
@@ -2445,9 +2442,9 @@ export const audioCopy = {
 export const notificationsCopy = {
   downloadsTitle: 'How downloads look in notifications',
   summaryTitle: 'One summary',
-  summaryBody: 'One notification lists everything that is downloading, with one bar for all of it.',
+  summaryBody: 'One notification and one bar for everything.',
   eachTitle: 'One per download',
-  eachBody: 'Each download gets its own notification with its own bar, Pause and Cancel. Up to 5.',
+  eachBody: 'Each with its own bar, Pause and Cancel. Up to 5.',
   bigTitle: 'Own notification for big downloads',
   bigBody: 'Downloads over 1 GB get their own notification.',
   followTitle: 'Show in notifications',
