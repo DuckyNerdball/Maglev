@@ -446,7 +446,7 @@ ScheduleWindowOpens ==
   /\ UNCHANGED <<engine, hasRulePaused, hasUserPaused, wanted, userShutdown,
                  userPausedAll, holdForPaused, pausedAllIntent>>
 
-\* The user taps "Shut down" on the notification: bump shutdownEpoch, stop engine and service,
+\* The user taps "Stop Maglev" on the notification (or the Settings row; one path): bump shutdownEpoch, stop engine and service,
 \* close the app task (finishAppTasks), and persist user_shutdown.
 YouShutdown ==
   /\ UNCHANGED <<hasHandPaused, handRunByAll>>
