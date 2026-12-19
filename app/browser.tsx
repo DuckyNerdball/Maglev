@@ -10,6 +10,7 @@ import {
   clearCookies,
   getCookies,
   nameFromUrl,
+  sanitizeFileName,
   retainTabStates,
   type BrowserDownloadRequestEvent,
   type BrowserLongPressEvent,
@@ -54,7 +55,7 @@ import { addWithNotice } from '../components/browser/bookmarkActions';
 import { BookmarkSheet } from '../components/browser/BookmarkSheet';
 import { findBookmark, useBookmarks } from '../utils/browser/bookmarks';
 import { StreamSheet } from '../components/browser/StreamSheet';
-import { isSameUrl, playlistKind } from '../components/browser/defaultName';
+import { isSameUrl, playlistKind, preferredFoundFileName } from '../components/browser/defaultName';
 import { isTorrentDownload } from '../components/browser/torrentLink';
 import { fetchTorrentToCache, removeCachedTorrent } from '../components/browser/torrentFile';
 import { FoundDownloadSheet, downloadHeaders, type DownloadTarget } from '../components/browser/FoundDownload';
@@ -1023,7 +1024,8 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         pageUrl: e.referer || d.page?.url || '',
         ...(e.noReferer ? { noReferer: true } : {}),
         // The page's title names the file only when the page is the file itself, not a page that links to it.
-        pageTitle: isSameUrl(e.url, d.page?.url) ? d.page?.title ?? '' : '',
+        // With "Name found files after the page" on, any file the page offers is named after that page.
+        pageTitle: isSameUrl(e.url, d.page?.url) || (getBrowserPrefs().nameFilesAfterPage && (!e.referer || isSameUrl(e.referer, d.page?.url))) ? d.page?.title ?? '' : '',
         userAgent: e.userAgent || d.page?.userAgent || '',
         ...(e.handed ? { fromPage: true, installer: e.installer === true } : {}),
       });
@@ -1153,7 +1155,15 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
   const downloadLink = useCallback(
     (url: string) => {
       const d = getData(activeIdRef.current);
-      openTarget({ url, name: nameFromUrl(url), size: null, pageUrl: d.page?.url ?? '', userAgent: d.page?.userAgent ?? '' });
+      openTarget({
+        url,
+        name: nameFromUrl(url),
+        size: null,
+        pageUrl: d.page?.url ?? '',
+        // The tab's title is read now, from this tab's view only, and kept nowhere (private tabs too).
+        ...(getBrowserPrefs().nameFilesAfterPage ? { pageTitle: d.page?.title ?? '' } : {}),
+        userAgent: d.page?.userAgent ?? '',
+      });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [openTarget],
@@ -1213,10 +1223,25 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
   // Each file goes through the single-download path. One failure never stops the rest; Retry runs the failed ones.
   const runBatchFor = useCallback(
     async (items: FoundItem[]) => {
+      // A file of "Download all" is named after its page like a single one. Files of one page share the title, and the
+      // engine numbers a name that is already taken, so they stay apart.
+      const batchName = (item: FoundItem): { name?: string } => {
+        if (!getBrowserPrefs().nameFilesAfterPage || item.stream) return {};
+        const pageUrl = item.pageUrl || page?.url || '';
+        const name = preferredFoundFileName({
+          pageTitle: item.pageTitle || (!item.pageUrl || isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : ''),
+          itemName: item.name, pageUrl, mime: item.mime, video: item.kind === 'video', titleFirst: true,
+        });
+        return name && name !== item.name ? { name: sanitizeFileName(name) } : {};
+      };
       const deps = { headersFor: downloadHeaders, probeUrl, startDownload };
       const userAgent = page?.userAgent ?? '';
       const result = await runBatch(items, (item) =>
-        startFound(deps, { url: item.url, pageUrl: item.pageUrl || page?.url || '', userAgent: item.userAgent || userAgent, referer: item.referer, noReferer: item.noReferer }, statsOption(browserTag(getBrowserPrefs().privateBrowsing))),
+        startFound(
+          deps,
+          { url: item.url, pageUrl: item.pageUrl || page?.url || '', userAgent: item.userAgent || userAgent, referer: item.referer, noReferer: item.noReferer },
+          { ...statsOption(browserTag(getBrowserPrefs().privateBrowsing)), ...batchName(item) },
+        ),
       );
       haptic(result.failed.length === 0 ? 'commit' : 'fail');
       showNotice(
@@ -1227,7 +1252,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         result.failed.length > 0 ? 8000 : 5000,
       );
     },
-    [page?.url, page?.userAgent, probeUrl, startDownload, showNotice],
+    [page?.url, page?.title, page?.userAgent, probeUrl, startDownload, showNotice],
   );
 
   const pickFile = (item: FoundItem) => {
@@ -1251,7 +1276,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       size: item.size,
       pageUrl: item.pageUrl || page?.url || '',
       // A video belongs to the page it plays on; any other file only when the page is the file itself.
-      pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) ? item.pageTitle || (isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
+      pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) || getBrowserPrefs().nameFilesAfterPage ? item.pageTitle || (!item.pageUrl || isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
       mime: item.mime,
       ...(item.kind === 'video' ? { video: true } : {}),
       referer: item.referer,
