@@ -42,6 +42,8 @@ import {
   type SoundQuality, type VideoSiteErrorDetails, type VideoSiteInfo,
 } from '../utils/videoSites';
 import { startVideoSiteStream } from '../utils/videoSiteStream';
+import { loadPlaybackSupport } from '../utils/playbackSupport';
+import { OPTIONS_COPY } from '../utils/downloadOptions';
 import { coverPath, dropCover, fetchCover } from '../utils/audioCover';
 import { useBrowserPrefs } from '../utils/prefs/browser';
 import { audioFormatOf, statsOption, videoFormat } from '../utils/stats/tag';
@@ -197,6 +199,7 @@ export default function AddDownloadScreen() {
     // The title and channel land in about a second on YouTube; the native side answers null at once for other links.
     // Only while this read is the one on screen: a late answer after the read, a new link or Cancel shows nothing.
     setPeek(null);
+    void loadPlaybackSupport();
     void maglevEngine.videoSitesPeek(input).then((p) => {
       if (p && mine === token.current && readIdRef.current === readId) setPeek(p);
     });
@@ -221,11 +224,14 @@ export default function AddDownloadScreen() {
     if (mine !== token.current) return true;
     if (!res || (quiet && timedOut)) return false;
     if (res.ok) {
+      // Asked when the read began, so the answer is already here.
+      const support = await loadPlaybackSupport();
+      if (mine !== token.current) return true;
       let raw: { formats?: unknown } | null = null;
       let info: VideoSiteInfo | null = null;
       try {
         raw = JSON.parse(res.json);
-        info = buildVideoSiteInfo(raw);
+        info = buildVideoSiteInfo(raw, {}, support);
       } catch {
         info = null;
       }
@@ -888,7 +894,7 @@ export default function AddDownloadScreen() {
             <RadioCard
               key={o.id}
               title={o.label}
-              description=""
+              description={o.wontPlay ? OPTIONS_COPY.wontPlay : ''}
               icon={o.audioOnly ? 'file-audio' : 'file-video'}
               selected={o.id === optionId}
               onPress={() => {

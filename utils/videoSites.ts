@@ -3,7 +3,7 @@
 import { sizeLabel } from '../constants/format.ts';
 import { videoSitesCopy } from '../constants/copy.ts';
 import type { AudioCodec, AudioSource } from './audioLadder.ts';
-import type { VideoTags } from '../modules/maglev-engine/src/MaglevEngine.types.ts';
+import type { CodecSupport, PlaybackSupport, VideoTags } from '../modules/maglev-engine/src/MaglevEngine.types.ts';
 import { VIDEO_HOST_RULES } from '../constants/videoHosts.generated.ts';
 import { snapchatCopy } from '../constants/copy.ts';
 
@@ -212,6 +212,11 @@ export interface VideoSiteOption {
   stream?: 'hls' | 'dash';
   /** The sound quality this row uses, when the sound comes as its own file. */
   sound?: SoundQuality | null;
+  /**
+   * True when this phone has no decoder for the picture at this height (none of the site's formats there plays): it
+   * saves, but the phone's own player can't play it. Never what a quality setting starts on while another row plays.
+   */
+  wontPlay?: boolean;
 }
 
 export interface VideoSiteInfo {
@@ -666,7 +671,40 @@ export function hdrPictureJoins(f: { vcodec?: string | null; dynamic_range?: str
   return false;
 }
 
-/** VP9 is tried before AV1 for HDR: more phones decode it in hardware. */
+/**
+ * How this phone plays a picture named as yt-dlp names codecs, from the probe (`getPlaybackSupport`): `hardware`,
+ * `software`, `none` or `unknown`. Unknown without a probe, and for a codec the probe doesn't name. 10-bit HEVC
+ * (`hvc1.2`), VP9 profile 2 (`vp09.02`, `vp9.2`) and 10-bit AV1 (`av01.….10`) are looked up as their own profile,
+ * since many phones decode the 8-bit kind in hardware and the 10-bit one not at all. As Kotlin `VideoSiteInfo.decodeLevel`.
+ */
+export function decodeLevelOf(vcodec: string | null | undefined, support: PlaybackSupport | null | undefined): CodecSupport {
+  if (!support) return 'unknown';
+  const c = (vcodec ?? '').trim().toLowerCase();
+  const parts = c.split('.');
+  let key: keyof PlaybackSupport;
+  if (parts[0] === 'avc1' || parts[0] === 'avc3' || c === 'h264') key = 'avc';
+  else if (parts[0] === 'hvc1' || parts[0] === 'hev1') key = parts[1] === '2' ? 'hevc10' : 'hevc';
+  else if (c === 'h265' || c === 'hevc') key = 'hevc';
+  else if (parts[0] === 'vp09') key = Number(parts[1]) === 2 ? 'vp9_10' : 'vp9';
+  else if (parts[0] === 'vp9') key = parts[1] === '2' ? 'vp9_10' : 'vp9';
+  else if (parts[0] === 'av01' || c === 'av1') key = parts[3] === '10' ? 'av1_10' : 'av1';
+  else return 'unknown';
+  const level = support[key];
+  return level === 'hardware' || level === 'software' || level === 'none' ? level : 'unknown';
+}
+
+/** Best first: decoded in hardware, can't tell (an older Android doesn't say), decoded in software, no decoder at all. */
+const PLAY_ORDER: Record<CodecSupport, number> = { hardware: 0, unknown: 1, software: 2, none: 3 };
+
+/** The formats of [list] this phone plays best (all of them when there is no probe), so a pick among them never takes a worse one. */
+function bestPlaying<T extends { fmt: RawFormat }>(list: T[], support: PlaybackSupport | null | undefined): T[] {
+  if (list.length === 0) return list;
+  const rank = (c: T) => PLAY_ORDER[decodeLevelOf(c.fmt.vcodec, support)];
+  const top = Math.min(...list.map(rank));
+  return list.filter((c) => rank(c) === top);
+}
+
+/** VP9 is tried before AV1 for HDR when the phone plays both equally well: more phones decode it in hardware. */
 function hdrCodecRank(vcodec: string | null | undefined): number {
   return (vcodec ?? '').trim().toLowerCase().startsWith('av01') ? 1 : 0;
 }
@@ -950,9 +988,11 @@ export function artistOf(r: Record<string, unknown>): string | null {
 /**
  * The quality list for a page, from the trimmed format list. Never invents a size. [pick] chooses the sound: a
  * language track (by key) and a quality for every row. Without it the original language is used, Normal sound, and
- * Small sound at 144p and 240p.
+ * Small sound at 144p and 240p. [support] is what this phone decodes (`getPlaybackSupport`): at each height the picture
+ * it plays best is taken, hardware first, and a height with nothing it can play is marked `wontPlay`. Without it every
+ * format counts as playable, as before the probe was used.
  */
-export function buildVideoSiteInfo(raw: unknown, pick: SoundPick = {}): VideoSiteInfo {
+export function buildVideoSiteInfo(raw: unknown, pick: SoundPick = {}, support: PlaybackSupport | null = null): VideoSiteInfo {
   const r = (raw ?? {}) as Record<string, unknown>;
   const listed: RawFormat[] = Array.isArray(r.formats) ? (r.formats as RawFormat[]) : [];
   // Off the list, a stated size is only a guess: it moves to the approximate field, so nothing there reads as exact.
@@ -1029,7 +1069,10 @@ export function buildVideoSiteInfo(raw: unknown, pick: SoundPick = {}): VideoSit
     return h !== null && h <= SMALL_SOUND_MAX_HEIGHT && smallAudio ? smallAudio : audio;
   };
   const videos = all.filter((c) => kindOf(c.fmt) === 'video' && pictureJoins(c.fmt) && shortEdge(c.fmt));
-  const hdrVideos = all.filter((c) => kindOf(c.fmt) === 'video' && hdrPictureJoins(c.fmt) && (shortEdge(c.fmt) ?? 0) >= HDR_MIN_HEIGHT);
+  // An HDR row is an extra choice next to its SDR twin, so one the phone can't decode is left out rather than listed.
+  const hdrVideos = all.filter(
+    (c) => kindOf(c.fmt) === 'video' && hdrPictureJoins(c.fmt) && (shortEdge(c.fmt) ?? 0) >= HDR_MIN_HEIGHT && decodeLevelOf(c.fmt.vcodec, support) !== 'none',
+  );
   // A file with picture and sound together carries one language too. When the tracks are ranked, only one in the
   // chosen language is kept, so a dubbed single file can't stand in for the original at its height (and the
   // original's can't stand in for a dub you picked).
@@ -1051,11 +1094,17 @@ export function buildVideoSiteInfo(raw: unknown, pick: SoundPick = {}): VideoSit
 
   const options: VideoSiteOption[] = [];
   for (const h of ordered) {
-    const single = best(singles.filter((c) => shortEdge(c.fmt) === h));
-    const here = videos.filter((c) => shortEdge(c.fmt) === h);
-    // H.264 plays everywhere and joins fastest; VP9 and AV1 only win at a height H.264 doesn't reach.
+    // Only the pictures this phone plays best compete: hardware before software, and no decoder at all only when
+    // nothing at this height has one. Among those, H.264 plays everywhere and joins fastest; VP9 and AV1 only win at
+    // a height H.264 doesn't reach, or where the phone plays them better.
+    const here = bestPlaying(videos.filter((c) => shortEdge(c.fmt) === h), support);
     const plain = here.filter((c) => mimeForCodec(c.fmt.vcodec) === 'video/avc');
-    const video = single ? null : best(plain.length ? plain : here);
+    const joined = best(plain.length ? plain : here);
+    const plays = (c: Cand | null): boolean => c !== null && decodeLevelOf(c.fmt.vcodec, support) !== 'none';
+    // A single file wins its height, unless the phone can't play it and the joined picture there plays.
+    const oneFile = best(bestPlaying(singles.filter((c) => shortEdge(c.fmt) === h), support));
+    const single = oneFile && !plays(oneFile) && audio && plays(joined) ? null : oneFile;
+    const video = single ? null : joined;
     const prefix = h ? `${h}p` : 'Video';
     if (single) {
       const est = singleEstimate(single.fmt);
@@ -1070,6 +1119,7 @@ export function buildVideoSiteInfo(raw: unknown, pick: SoundPick = {}): VideoSit
         sizeExact: exact,
         video: part(single.fmt),
         audio: null,
+        ...(plays(single) ? {} : { wontPlay: true }),
       };
       options.push(opt);
     } else if (video) {
@@ -1093,6 +1143,7 @@ export function buildVideoSiteInfo(raw: unknown, pick: SoundPick = {}): VideoSit
         video: part(video.fmt),
         audio: part(sound.fmt),
         sound: chosenTiers?.small && sound === chosenTiers.small ? 'small' : 'normal',
+        ...(plays(video) ? {} : { wontPlay: true }),
       });
     }
   }
@@ -1101,7 +1152,7 @@ export function buildVideoSiteInfo(raw: unknown, pick: SoundPick = {}): VideoSit
   for (const h of hdrHeights) {
     const sound = soundFor(h);
     if (!sound) break;
-    const here = hdrVideos.filter((c) => shortEdge(c.fmt) === h);
+    const here = bestPlaying(hdrVideos.filter((c) => shortEdge(c.fmt) === h), support);
     const topRank = Math.min(...here.map((c) => hdrCodecRank(c.fmt.vcodec)));
     const video = best(here.filter((c) => hdrCodecRank(c.fmt.vcodec) === topRank));
     if (!video) continue;
@@ -1384,8 +1435,10 @@ export function photoAtPage(info: Pick<VideoSiteInfo, 'photos'>, pageUrl: string
  * come last. Null when the video has no picture row.
  */
 export function defaultVideoOption(options: readonly VideoSiteOption[], quality: string): VideoSiteOption | null {
-  // An HDR row is a choice you make: no setting starts on one (unless the video has nothing else).
-  const pictures = options.filter((o) => !o.audioOnly);
+  // An HDR row is a choice you make: no setting starts on one (unless the video has nothing else). Nor does a setting
+  // start on a height the phone can't play while another one plays.
+  const allPictures = options.filter((o) => !o.audioOnly);
+  const pictures = allPictures.some((o) => !o.wontPlay) ? allPictures.filter((o) => !o.wontPlay) : allPictures;
   const videos = pictures.some((o) => !o.hdr) ? pictures.filter((o) => !o.hdr) : pictures;
   if (videos.length === 0) return null;
   const cap = Number(quality);

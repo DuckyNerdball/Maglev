@@ -46,6 +46,7 @@ import {
   type VideoSiteOption, type VideoSitePhoto, type VideoSitePostVideo,
 } from '../utils/videoSites';
 import { startVideoSiteStream } from '../utils/videoSiteStream';
+import { loadPlaybackSupport, usePlaybackSupport } from '../utils/playbackSupport';
 import { partsSegments } from '../utils/prefs/linkDownloads';
 
 /** `ask`: a link nothing vouched for waits for a tap. `reading`: a read is running. `open`: the choices. `error`: the read failed. */
@@ -211,7 +212,8 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
 
   useEffect(() => cancelRead, [cancelRead]);
 
-  const info = useMemo(() => (raw ? buildVideoSiteInfo(raw, { track: trackKey }) : null), [raw, trackKey]);
+  const support = usePlaybackSupport();
+  const info = useMemo(() => (raw ? buildVideoSiteInfo(raw, { track: trackKey }, support) : null), [raw, trackKey, support]);
   const displayed = useMemo(() => (info ? (tier ? applySoundQuality(info, tier) : info.options) : []), [info, tier]);
   const photos: VideoSitePhoto[] = info?.photos ?? [];
   const videoItems = info?.videoItems ?? [];
@@ -327,7 +329,10 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         router.replace({ pathname: '/choose-videos', params: { url } });
         return;
       }
-      const built = parsed ? buildVideoSiteInfo(parsed) : null;
+      // The probe started when the screen opened, so this wait is over long before a read is.
+      const support = await loadPlaybackSupport();
+      if (mine !== token.current) return;
+      const built = parsed ? buildVideoSiteInfo(parsed, {}, support) : null;
       if (!parsed || !built || (built.options.length === 0 && built.photos.length === 0)) {
         const none = !Array.isArray(parsed?.formats) || parsed.formats.length === 0;
         fail(none ? 'SITE_NO_VIDEO' : 'SITE_NO_FORMAT');
@@ -1006,7 +1011,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
                 <RadioCard
                   key={optionKey(o)}
                   title={mp3Mode ? mp3RowLabel(mp3Est) : o.label}
-                  description=""
+                  description={!audioMode && o.wontPlay ? C.wontPlay : ''}
                   icon={o.audioOnly ? 'file-audio' : 'file-video'}
                   selected={optionKey(o) === optionKey(picked)}
                   onPress={() => pickOption(o)}

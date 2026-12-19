@@ -173,6 +173,8 @@ export const OPTIONS_COPY = {
   updated: 'Updated. Tap Download again.',
   video: 'Video',
   audio: 'Audio',
+  /** Under a quality row whose picture this phone has no decoder for. */
+  wontPlay: "Your phone can't play this format. VLC can.",
   youllGet: "You'll get",
   saves: 'Save as',
   sound: 'Sound',

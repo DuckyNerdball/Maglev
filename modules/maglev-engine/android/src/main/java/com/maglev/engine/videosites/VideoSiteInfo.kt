@@ -27,6 +27,11 @@ object VideoSiteInfo {
         val sizeExact: Boolean = false,
         /** `hls` or `dash` when [video] is a playlist (a site that only streams): saved by [VideoStreams], not as a file. Null for a file. */
         val stream: String? = null,
+        /**
+         * True when this phone has no decoder for the picture at this height (none of the site's formats there plays): it
+         * saves, but the phone's own player can't play it. [pick] never takes such a row while another one plays.
+         */
+        val wontPlay: Boolean = false,
     )
 
     data class Info(val title: String, val id: String, val site: String, val thumbnail: String?, val durationSec: Double?, val options: List<Option>,
@@ -326,6 +331,31 @@ object VideoSiteInfo {
         return true
     }
 
+    /**
+     * How this phone plays a picture named as yt-dlp names codecs, from [support] (`CodecProbe.get`): `hardware`,
+     * `software`, `none` or `unknown`. Unknown without a probe, and for a codec the probe doesn't name. 10-bit HEVC,
+     * VP9 profile 2 and 10-bit AV1 are looked up as their own profile. As `decodeLevelOf` in utils/videoSites.ts.
+     */
+    internal fun decodeLevel(vcodec: String?, support: Map<String, Any?>?): String {
+        if (support == null) return "unknown"
+        val c = (vcodec ?: "").trim().lowercase()
+        val parts = c.split('.')
+        val key = when {
+            parts[0] == "avc1" || parts[0] == "avc3" || c == "h264" -> "avc"
+            parts[0] == "hvc1" || parts[0] == "hev1" -> if (parts.getOrNull(1) == "2") "hevc10" else "hevc"
+            c == "h265" || c == "hevc" -> "hevc"
+            parts[0] == "vp09" -> if (parts.getOrNull(1)?.toIntOrNull() == 2) "vp9_10" else "vp9"
+            parts[0] == "vp9" -> if (parts.getOrNull(1) == "2") "vp9_10" else "vp9"
+            parts[0] == "av01" || c == "av1" -> if (parts.getOrNull(3) == "10") "av1_10" else "av1"
+            else -> return "unknown"
+        }
+        val level = support[key] as? String
+        return if (level == "hardware" || level == "software" || level == "none") level else "unknown"
+    }
+
+    /** Best first: decoded in hardware, can't tell (an older Android doesn't say), decoded in software, no decoder at all. */
+    private val PLAY_ORDER = mapOf("hardware" to 0, "unknown" to 1, "software" to 2, "none" to 3)
+
     /** The sound a picture is offered with: only AAC tracks are listed (`savableAudio`). */
     private const val JOIN_SOUND = "mp4a.40.2"
 
@@ -400,9 +430,11 @@ object VideoSiteInfo {
     /**
      * The quality list of a trimmed read, as utils/videoSites.ts builds it. [phoneLanguage] ("en") is set when the
      * Sound language setting is "Phone's language": a track in that language is used when the video has one, else
-     * the original, as `phoneTrackKey` does on the screen.
+     * the original, as `phoneTrackKey` does on the screen. [support] is what this phone decodes (`CodecProbe.get`): each
+     * height takes the picture it plays best and a height with nothing it can play is marked [Option.wontPlay]; null
+     * counts every format as playable.
      */
-    fun build(r: JSONObject, phoneLanguage: String? = null, isListed: (String) -> Boolean = { true }): Info {
+    fun build(r: JSONObject, phoneLanguage: String? = null, support: Map<String, Any?>? = null, isListed: (String) -> Boolean = { true }): Info {
         val arr = r.optJSONArray("formats")
         val raw = ArrayList<JSONObject>()
         if (arr != null) for (i in 0 until arr.length()) raw += arr.optJSONObject(i) ?: JSONObject()
@@ -465,15 +497,27 @@ object VideoSiteInfo {
         val duration = num(r, "duration")
         val options = ArrayList<Option>()
         val extractable = ArrayList<Option>()
+        fun rank(c: Cand) = PLAY_ORDER.getValue(decodeLevel(str(c.f, "vcodec"), support))
+        // The formats of a list this phone plays best (all of them without a probe), as `bestPlaying` in utils/videoSites.ts.
+        fun bestPlaying(list: List<Cand>): List<Cand> {
+            val top = list.minOfOrNull { rank(it) } ?: return list
+            return list.filter { rank(it) == top }
+        }
+        fun plays(c: Cand?) = c != null && decodeLevel(str(c.f, "vcodec"), support) != "none"
         for (h in ordered) {
-            val single = best(singles.filter { shortEdge(it.f) == h })
-            // H.264 plays everywhere and joins fastest; VP9 and AV1 only win at a height H.264 doesn't reach.
-            val here = videos.filter { shortEdge(it.f) == h }
+            // Only the pictures this phone plays best compete: hardware before software, and no decoder at all only when
+            // nothing at this height has one. Among those, H.264 plays everywhere and joins fastest; VP9 and AV1 only win
+            // at a height H.264 doesn't reach, or where the phone plays them better.
+            val here = bestPlaying(videos.filter { shortEdge(it.f) == h })
             val plain = here.filter { StreamMuxer.mimeForCodec(str(it.f, "vcodec")) == "video/avc" }
-            val video = if (single != null) null else best(plain.ifEmpty { here })
+            val joined = best(plain.ifEmpty { here })
+            // A single file wins its height, unless the phone can't play it and the joined picture there plays.
+            val oneFile = best(bestPlaying(singles.filter { shortEdge(it.f) == h }))
+            val single = if (oneFile != null && !plays(oneFile) && audio != null && plays(joined)) null else oneFile
+            val video = if (single != null) null else joined
             if (single != null) {
                 val est = (if (isX) xSizeOf(single.f, raw, duration) else sizeOf(single.f)) ?: sizeOrRate(single.f, duration)
-                val o = Option(str(single.f, "format_id") ?: "single-${single.index}", h, false, false, str(single.f, "ext") ?: "mp4", est, part(single.f), null, est != null && isExactSize(single.f))
+                val o = Option(str(single.f, "format_id") ?: "single-${single.index}", h, false, false, str(single.f, "ext") ?: "mp4", est, part(single.f), null, est != null && isExactSize(single.f), wontPlay = !plays(single))
                 options += o
                 if (canExtractM4a(single.f)) extractable += o
             } else if (video != null && audio != null) {
@@ -484,6 +528,7 @@ object VideoSiteInfo {
                     "${str(video.f, "format_id") ?: video.index}+${str(sound.f, "format_id") ?: sound.index}", h, false, false, "mp4",
                     if (v != null && a != null) v + a else null, part(video.f), part(sound.f),
                     v != null && a != null && isExactSize(video.f) && isExactSize(sound.f),
+                    wontPlay = !plays(video),
                 )
             }
         }
@@ -696,7 +741,9 @@ object VideoSiteInfo {
     fun pick(info: Info, quality: String): Option? {
         if (info.options.isEmpty()) return null
         if (quality == "audio") return info.options.firstOrNull { it.audioOnly }
-        val videos = info.options.filter { !it.audioOnly }
+        // A height the phone can't play is never picked for a setting while another one plays.
+        val pictures = info.options.filter { !it.audioOnly }
+        val videos = pictures.filter { !it.wontPlay }.ifEmpty { pictures }
         if (videos.isEmpty()) return null
         val want = (if (quality == "best") BEST_HEIGHT else quality.removeSuffix("p").toIntOrNull()) ?: return null
         val tall = videos.filter { it.height != null }
