@@ -71,6 +71,7 @@ export const notices = {
     clipboardNoLink: "What you copied isn't a link.",
     startDownloadFailed: "Couldn't start this download.",
     folderPickerFailed: "Couldn't open the folder picker. Try again.",
+    defaultFolderFailed: "Couldn't reset the download folder. Try again.",
     folderNotDirect: "Maglev can't save straight into that folder. Pick another one.",
     storageRefused: 'Storage access was refused. Files are saved in app storage instead.',
     readFileFailed: "Couldn't read that file. Pick another one.",
@@ -178,6 +179,10 @@ export const notices = {
     openFolderFailed: "Couldn't open the folder.",
     stateFailed: "Couldn't change the torrent state.",
     resumedToStream: 'Resumed to stream.',
+  },
+  storage: {
+    folderUpdated: 'Download folder updated.',
+    defaultFolderRestored: 'Using the default download folder.',
   },
 } as const;
 
@@ -774,7 +779,9 @@ export const addMenu = {
 } as const;
 
 /** The refusal shown inside the in-app browser, where "open the page in Maglev's browser" would send people in a circle. */
-export const BROWSER_LINK_REFUSED = 'The site refused this download. Play the video for a moment, then try again, or paste a fresh link.';
+export const BROWSER_LINK_REFUSED = 'The site refused this video. Play it for a moment, then try again.';
+/** The same refusal for a file in the browser sheet, where playing a video does nothing. */
+export const BROWSER_FILE_REFUSED = 'The site refused this download. Reload the page, then tap the file again.';
 
 /** Add multiple links: the Add a link field's count, the review screen, and what Add says. */
 export const linkBatchCopy = {

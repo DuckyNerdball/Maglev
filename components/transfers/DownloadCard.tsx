@@ -14,6 +14,7 @@ import { IconButton, PressableScale, ProgressBar, ProgressTone } from '../ui';
 import { CARD_HEIGHT, NAME_LINE, cardMinHeights } from '../TransferCard';
 import { DEFAULT_NAME_LINES, type NameLines } from '../../utils/prefs/transfers';
 import { useBlockContext } from '../../utils/blocks/useActiveBlocks';
+import { useRefreshMarks } from './useVideoSiteRefresh';
 import { SwipeRow } from './SwipeRow';
 import { swipePlan, SELECT_HOLD_MS } from './swipe';
 import { SubtitleCardIcon } from '../subtitles/SubtitleCardIcon';
@@ -80,6 +81,9 @@ function DownloadCardImpl({ download: d, onPress, onAction: onActionProp, select
   const etaLabel = formatEta(d.state === 'downloading' ? d.eta : -1, etaRef.current);
   etaRef.current = etaLabel === '—' ? null : etaLabel;
   const blockCtx = useBlockContext();
+  // A failed read of a waiting download's page changes no snapshot, so same() can't see it: this draws the card again
+  // when one is noted, and the row of a paused wait then says why it waits.
+  useRefreshMarks();
   const action = downloadAction(d, blockCtx);
   const statusOpts = useStatusOpts(d.id, d.state === 'downloading' ? d.downBps : 0, { hasRail: selectionMode || showFileIcon, hasPlay: false, hasAction: !!action && !selectionMode }, d.state === 'downloading');
   // Boosting right now: bytes are arriving and part of the file runs over mobile data.
@@ -203,7 +207,17 @@ function same(a: DownloadCardProps, b: DownloadCardProps): boolean {
     x.copyFailed === y.copyFailed &&
     x.copyPending === y.copyPending &&
     x.activeSecs === y.activeSecs &&
-    x.finishedAt === y.finishedAt
+    x.finishedAt === y.finishedAt &&
+    // What decides a waiting row's words and buttons (Paused and Resume while a pause is kept, Update or Paste new link,
+    // Start over), the answer a file already in the folder waits for, and where a sorted file went.
+    x.keepsPause === y.keepsPause &&
+    x.unprovenWhole === y.unprovenWhole &&
+    x.pageUrl === y.pageUrl &&
+    x.fromRead === y.fromRead &&
+    x.debridJobId === y.debridJobId &&
+    !!x.existing === !!y.existing &&
+    x.sortFallback === y.sortFallback &&
+    x.folder === y.folder
   );
 }
 

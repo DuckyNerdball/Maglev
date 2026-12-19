@@ -8,12 +8,12 @@ import { formatEta, smoothRate } from './rates.ts';
 import { doneLead } from './stats/format.ts';
 import { displayHold, reasonFor, wifiOverrideAllowed, type BlockContext } from './blocks/reasons.ts';
 import { QUIET_MS } from '../components/transfers/flowClock.ts';
-import { offersFreshLink } from './videoSiteRefresh.ts';
+import { offersFreshLink, refreshFailed } from './videoSiteRefresh.ts';
 import { isVideoSiteUrl } from './videoSites.ts';
 import { scrubUrl } from './backup/format.ts';
 import { isApk } from './fileKind.ts';
 import { canInstallApks } from './installFlag.ts';
-import { BROWSER_LINK_REFUSED, audioCopy, existingFile, sortByTypeCopy } from '../constants/copy.ts';
+import { BROWSER_FILE_REFUSED, BROWSER_LINK_REFUSED, audioCopy, existingFile, sortByTypeCopy } from '../constants/copy.ts';
 import { debridRowCopy } from './debridCopy.ts';
 import type { DebridService } from 'maglev-engine';
 
@@ -357,9 +357,7 @@ export function downloadStatus(
     case 'needs_link':
       // A debrid link is renewed by its job, so there is never a link to paste: the job's own words, or the job's stop.
       if (d.debridJobId) return held(opts.debrid?.stoppedTitle || debridRowCopy.freshLink(opts.debrid?.service ?? null), opts.debrid?.stoppedTitle ? 'danger' : 'muted');
-      // Paused by you before the restart that lost its link: the app reads its page again and the link it finds leaves
-      // it paused, so the row says Paused instead of flashing Link expired while the read runs.
-      if (offersFreshLink(d) && d.keepsPause === true) return held('Paused', 'muted');
+      if (waitsPaused(d)) return held('Paused', 'muted');
       if (offersFreshLink(d)) return held(d.error?.code === 'LINK_REFUSED' ? VIDEO_SITES_UPDATE_LEAD : 'Link expired · Update', 'danger');
       return held(
         d.error?.code === 'AUTH_REQUIRED'
@@ -447,6 +445,7 @@ export function downloadCaption(d: DownloadSnapshot, ctx: BlockContext = {}): st
   if (d.state === 'finished' && d.fileMissing) return FILE_MISSING_TEXT;
   if (d.debridJobId && d.state === 'needs_link') return null;
   if (d.state === 'needs_link' && d.error?.code === 'AUTH_REQUIRED') return AUTH_BODY;
+  if (d.state === 'needs_link' && waitsPaused(d)) return null;
   if (d.state === 'needs_link' && d.error?.code === 'LINK_REFUSED') return offersFreshLink(d) ? VIDEO_SITES_UPDATE_TEXT : LINK_REFUSED_TEXT;
   if (d.state === 'error') {
     const k = errorKind(d.error?.code, d.error?.httpStatus);
@@ -481,6 +480,16 @@ const A = {
   chooseExisting: { kind: 'chooseExisting', icon: 'folder', label: existingFile.choose },
 } as const satisfies Record<string, DownloadAction>;
 
+/**
+ * A download waiting for its link with a pause kept for it (yours before the restart, or Pause all's or Stop Maglev's)
+ * whose page is read again for a link: the link it finds leaves it paused, so the row says Paused instead of an error
+ * nothing has shown yet. Once a read of the page failed (a refusal, a site that needs an update) the row says why it
+ * waits and shows that button, or it would say Paused for good.
+ */
+function waitsPaused(d: DownloadSnapshot): boolean {
+  return d.state === 'needs_link' && d.keepsPause === true && offersFreshLink(d) && !refreshFailed(d.id);
+}
+
 /** Every action that makes sense now, the most useful first. The card shows the first; the sheet shows all. */
 export function downloadActions(d: DownloadSnapshot, ctx: BlockContext = {}): DownloadAction[] {
   // A debrid file never takes a pasted link: its job gets a fresh one from the service.
@@ -510,7 +519,11 @@ export function downloadActions(d: DownloadSnapshot, ctx: BlockContext = {}): Do
       // Bytes kept for a link that sends the file whole with nothing to compare (`unprovenWhole`): Start over drops them
       // and downloads the file again from the start on that link. Only then: any other wait keeps its bytes for a new
       // link, since a probe of a link that ran out (or lost its secret to a restart) would fail with the bytes gone.
-      return d.unprovenWhole === true && !d.stream ? [...links, A.restart] : links;
+      const all = d.unprovenWhole === true && !d.stream ? [...links, A.restart] : links;
+      // A pause kept for the wait (`keepsPause`) is taken back by Resume: the mark goes and the link it takes next runs
+      // it. First while the row says Paused, after the link buttons once a read failed and the row says why it waits.
+      if (d.keepsPause !== true) return all;
+      return waitsPaused(d) ? [A.resume, ...all] : [...all, A.resume];
     }
     case 'finished':
       // Open needs the file. When a check found it gone, offer what the torrent banner offers for a deleted file.
@@ -605,16 +618,16 @@ export function probeErrorView(
   code: string | undefined,
   message: string | undefined,
   httpStatus?: number | null,
-  /** 'sheet': a sheet in the browser, which has no field to paste into, so the lines send people back to the page. */
-  where: 'add' | 'sheet' = 'add',
+  /** 'sheet' (a video or stream) and 'file' (a direct file): sheets in the browser, which have no field to paste into, so the lines send people back to the page. */
+  where: 'add' | 'sheet' | 'file' = 'add',
 ): { body: string; primary: 'pasteAnother' | 'retry' | 'blocked' | 'allowDevice'; title?: string } {
   const k = (code ?? '').toUpperCase();
   // No connection says nothing is wrong with the link, so the page must not blame it.
   if (k === 'NETWORK') return { title: NO_CONNECTION_TITLE, body: NO_CONNECTION_BODY, primary: 'retry' };
-  if (where === 'sheet') {
+  if (where !== 'add') {
     if (k === 'NOT_A_FILE') return { body: 'This is a web page, not a file. Open the page and use its own download button.', primary: 'pasteAnother' };
     if (k === 'AUTH_REQUIRED') return { body: 'This site wants you to sign in. Sign in on the site, then use its download button again.', primary: 'pasteAnother' };
-    if (k === 'LINK_REFUSED') return { body: BROWSER_LINK_REFUSED, primary: 'pasteAnother' };
+    if (k === 'LINK_REFUSED') return { body: where === 'file' ? BROWSER_FILE_REFUSED : BROWSER_LINK_REFUSED, primary: 'pasteAnother' };
   }
   // Trying again fails the same way; the user can change the setting or add it now and let it wait.
   if (k === 'LAN_ADDRESS') return { body: `${LAN_ADDRESS_TEXT} ${LAN_ADDRESS_BODY}`, primary: 'allowDevice' };

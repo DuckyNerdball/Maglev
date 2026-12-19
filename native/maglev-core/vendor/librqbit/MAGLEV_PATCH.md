@@ -441,6 +441,14 @@ that is https only, resolves names to public addresses only and refuses local re
 chosen by whoever made the .torrent or the magnet link. `SessionOptions::web_seed_url_ok` is asked in
 `run_worker` before a seed is used (an IP literal never reaches the resolver, and restored seeds skip the add path).
 
+## HTTP/1.1 only for the session's client (hunk H1)
+
+`src/session.rs` (`Session::new_with_opts`, where `reqwest_client` is built): `.http1_only()` on the builder. Why: Maglev
+turns on reqwest's `http2` feature for its own link downloads, and cargo features unify, so without this the session's
+client (https trackers, the default web seed client, blocklist loads) would offer h2 in the TLS handshake. Some
+Cloudflare sites refuse an HTTP/2 client that isn't a browser, and this client has no way back to HTTP/1.1, so it stays
+on HTTP/1.1 as before the feature was on.
+
 ## Save the bitfield when a torrent pauses (hunk 31)
 
 Why: the have-pieces bitfield is written to `<sessionDir>/<hash>.bitv` only after every `FLUSH_BITV_EVERY_BYTES` of completed pieces and when a

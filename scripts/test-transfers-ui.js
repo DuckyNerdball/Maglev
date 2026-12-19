@@ -87,6 +87,33 @@ async function main() {
   check('queued: phrase, percent, amount', left(s).startsWith('Queued') && s.pct === '34%' && s.value === '412 MB of 1.2 GB', JSON.stringify(s));
   check('no status phrase ends with an ellipsis', ['CHECKING', 'MOVING', 'INITIALIZING', 'QUEUED', 'ERROR'].every((st) => !/…$/.test(model.torrentStatus(torrent({ state: st, error: null }), '—').lead)));
   check('status line component keeps the percent as its own non-shrinking text', /pct: \{ flexShrink: 0 \}/.test(fs.readFileSync(path.join(__dirname, '../components/transfers/StatusLine.tsx'), 'utf8')));
+  // The card is memoised by same(): a field the row's words or buttons read that same() skips leaves the card stale
+  // (Resume on a waiting row, a pause kept by Pause all). Every field downloadStatus and downloadActions read, through
+  // the helpers they hand the download to, must be compared.
+  {
+    const cardSrc = fs.readFileSync(path.join(__dirname, '../components/transfers/DownloadCard.tsx'), 'utf8');
+    const sameSrc = cardSrc.slice(cardSrc.indexOf('function same('), cardSrc.indexOf('export const DownloadCard'));
+    const fns = {};
+    for (const rel of ['../utils/downloadCopy.ts', '../utils/videoSiteRefresh.ts']) {
+      const src = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+      for (const m of src.matchAll(/^(?:export )?function (\w+)\(/gm)) fns[m[1]] = src.slice(m.index, src.indexOf('\n}\n', m.index));
+    }
+    const seen = new Set();
+    const read = new Set();
+    const walk = (name) => {
+      if (seen.has(name) || !fns[name]) return;
+      seen.add(name);
+      for (const m of fns[name].matchAll(/\bd\??\.(\w+)/g)) read.add(m[1]);
+      for (const m of fns[name].matchAll(/\b(\w+)\(\s*d\b/g)) walk(m[1]);
+    };
+    walk('downloadStatus');
+    walk('downloadActions');
+    const compared = new Set([...sameSrc.matchAll(/\bx\.(\w+)/g)].map((m) => m[1]));
+    const missing = [...read].filter((f) => !compared.has(f));
+    check('download card: same() compares every field the status line and the buttons read', seen.has('offersFreshLink') && read.has('keepsPause') && missing.length === 0, missing.join(', '));
+    check('download card and page: a failed read of the page draws them again', /useRefreshMarks\(\);/.test(cardSrc)
+      && /useRefreshMarks\(\);/.test(fs.readFileSync(path.join(__dirname, '../app/download/[id].tsx'), 'utf8')));
+  }
   check('link and torrent cards share the one status line', /<StatusLine/.test(fs.readFileSync(path.join(__dirname, '../components/transfers/DownloadCard.tsx'), 'utf8')) && /<StatusLine/.test(fs.readFileSync(path.join(__dirname, '../components/TransferCard.tsx'), 'utf8')));
   check('progress percent uses included bytes', Math.round(model.torrentProgressPercent(torrent({ includedBytes: 824 * MB }))) === 50);
   check('progress percent falls back to the engine value', model.torrentProgressPercent(torrent({ totalSizeBytes: 0, downloadedBytes: 0, progressPercent: 12 })) === 12);

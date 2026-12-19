@@ -4,7 +4,7 @@
  */
 import { ProviderError } from '../search/http.ts';
 import { parseName, parseTyped } from './parseName.ts';
-import { rankCandidates, type RankedSubtitle } from './rank.ts';
+import { createCandidateRanker, type RankedSubtitle } from './rank.ts';
 import { namedForOtherLanguage } from './languages.ts';
 import { archiveKind, base64ToBytes, bytesToBase64, decodeSubtitleText, hasSubtitleCues, pickZipMember, prepareText, SubtitleError, type SubtitleErrorCode, type ZipMember } from './payload.ts';
 import { subtitleFileName } from './naming.ts';
@@ -160,14 +160,16 @@ export async function searchSubtitles(file: SubtitleFile, opts: SearchSubtitlesO
   const query = buildQuery(file, opts.languages);
   const waitMs = (opts.waitSeconds ?? DEFAULT_WAIT_SECONDS) * 1000;
   const statuses = new Map<string, SubtitleSourceStatus>();
-  const rows = new Map<string, SubtitleCandidate[]>();
+  const ranker = createCandidateRanker({
+    fileName: file.fileName,
+    episodeConfidence: query.episodeConfidence,
+    languages: opts.languages,
+    hearingImpaired: opts.hearingImpaired,
+  });
   for (const p of opts.providers) statuses.set(p.id, { providerId: p.id, state: 'searching', count: 0, ms: 0 });
 
   const snapshot = (done: boolean): SubtitleSearchUpdate => ({
-    ranked: rankCandidates(
-      opts.providers.flatMap((p) => rows.get(p.id) ?? []),
-      { fileName: file.fileName, episodeConfidence: query.episodeConfidence, languages: opts.languages, hearingImpaired: opts.hearingImpaired },
-    ),
+    ranked: ranker.ranked(),
     sources: opts.providers.map((p) => ({ ...statuses.get(p.id)! })),
     done,
   });
@@ -178,23 +180,23 @@ export async function searchSubtitles(file: SubtitleFile, opts: SearchSubtitlesO
       // A listener must not break the search.
     }
   };
-  emit(snapshot(false));
+  if (opts.onUpdate) emit(snapshot(false));
 
   await Promise.all(
-    opts.providers.map(async (p) => {
+    opts.providers.map(async (p, providerIndex) => {
       const started = Date.now();
       const r = await guarded(p, waitMs, opts.signal, (baseUrl, signal) => p.search(query, { baseUrl, signal }));
       // A row whose own name ends in another language's tag ("…_[eng]" listed as Hindi) is left out: the source
       // labelled it wrong, or it is a machine translation of that other language.
       const list = r.state === 'ok' ? (r.value ?? []).map((c) => ({ ...c, providerId: p.id })).filter((c) => !namedForOtherLanguage(c.releaseName, c.language)) : [];
-      rows.set(p.id, list);
+      if (list.length) ranker.add(providerIndex, list);
       const state: SubtitleSourceState = r.state === 'ok' ? (list.length ? 'done' : 'empty') : r.state === 'cancelled' ? 'error' : r.state;
       statuses.set(p.id, { providerId: p.id, state, count: list.length, ms: Date.now() - started, message: r.message });
-      emit(snapshot(false));
+      if (opts.onUpdate) emit(snapshot(false));
     }),
   );
   const final = snapshot(true);
-  emit(final);
+  if (opts.onUpdate) emit(snapshot(true));
   return { ...final, query };
 }
 

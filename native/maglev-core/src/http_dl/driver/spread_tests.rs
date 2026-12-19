@@ -375,6 +375,41 @@ async fn a_refused_final_look_waits_for_a_new_link_with_every_byte() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_403_at_the_final_look_is_asked_again_and_the_file_finishes() {
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-403-once", 403, 1).await;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert_eq!(srv.refusals.load(SeqCst), 0, "the look met the refusal once");
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, 9 * 1024 * 1024, NONE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_403s_at_the_final_look_are_asked_again_and_the_file_finishes() {
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-403-twice", 403, 2).await;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert_eq!(srv.refusals.load(SeqCst), 0, "the look met both refusals");
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, 9 * 1024 * 1024, NONE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_third_403_at_the_final_look_waits_for_a_link_and_a_401_waits_at_once() {
+    // Three refusals in a row end in the wait with the 403 kept, so the file was asked about three times.
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-403-third", 403, 3).await;
+    let r = wait_id(&d, &id, State::NeedsLink).await;
+    assert_eq!(r.status, Some(403));
+    assert_eq!(srv.refusals.load(SeqCst), 0, "three refusals were met before the wait");
+    assert_eq!(r.held, 9 * 1024 * 1024, "every byte is kept");
+    let _ = std::fs::remove_dir_all(&dir);
+    // A 401 does not get the retries: one refusal is the wait.
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-401", 401, usize::MAX).await;
+    let r = wait_id(&d, &id, State::NeedsLink).await;
+    assert_eq!(r.status, Some(401));
+    assert_eq!(srv.refusals.load(SeqCst), usize::MAX - 1, "one refusal was enough");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_busy_host_at_the_final_look_is_asked_again_and_the_file_finishes() {
     let (dir, d, id, srv) = finish_with_a_refused_look("end-503", 503, 1).await;
     let r = wait_id(&d, &id, State::Finished).await;

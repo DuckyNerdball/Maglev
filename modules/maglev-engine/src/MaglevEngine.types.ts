@@ -927,8 +927,10 @@ export interface DownloadSnapshot {
    */
   unprovenWhole?: boolean;
   /**
-   * A `needs_link` download you had paused before the restart that lost its link (`resume_paused`): the link it takes
-   * leaves it paused, so while the app reads its page again the row says Paused, not Link expired. Absent means false.
+   * A `needs_link` download with a pause kept for it (`resume_paused`): you had paused it before the restart that lost
+   * its link, or Pause all or Stop Maglev paused it while it waited. The link it takes leaves it paused, so while the app
+   * reads its page again for a link the row says Paused (until a read fails), not why it waits. Resume and Resume all
+   * clear it. Absent means false.
    */
   keepsPause?: boolean;
   /** Boost did not use mobile data for this download (the site refused it, or it is skipped: debrid, signed-in, YouTube). Absent means false. */

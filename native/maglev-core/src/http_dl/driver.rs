@@ -27,7 +27,9 @@ use reqwest::header::{
     HeaderMap, HeaderValue, ACCEPT_ENCODING, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
     CONTENT_TYPE, COOKIE, ETAG, IF_RANGE, LAST_MODIFIED, RANGE, REFERER, RETRY_AFTER, USER_AGENT,
 };
-use reqwest::{redirect, Client};
+use reqwest::redirect;
+
+use super::client::{Client, Proto};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
@@ -1264,7 +1266,8 @@ enum Recheck {
     /// back-off; the retries running out end it as any unreachable link, with every byte kept.
     Unreachable,
     /// The final look was refused (401, 403, 404, 410): the link no longer serves the file, which says nothing about
-    /// the bytes. A plain link waits for a new link with every byte kept; a share link's file address may just have
+    /// the bytes. A 403 is first asked again after a back-off and counts as refusing only at the third in a row; the
+    /// others end the look at once. A plain link waits for a new link with every byte kept; a share link's file address may just have
     /// run out, so `finish_checked` reads the share link again first (only `check_finished_bare` gives it).
     Refused(u16),
     /// A web page (or text, JSON or XML) instead of the slice: the link leads to a page now, so it waits for a new
@@ -1516,7 +1519,16 @@ pub(super) fn build_client(proxy: Option<&str>, scope: LanScope) -> Result<Clien
 }
 
 /// `loopback_direct` is false only for Boost's relay, which is itself the way out for every host it is given.
+///
+/// Requests start over HTTP/1.1; a host that refuses one is asked again over HTTP/2, and back (see `http_dl::client`).
 pub(super) fn build_client_with(proxy: Option<&str>, scope: LanScope, loopback_direct: bool) -> Result<Client, String> {
+    let proxy = proxy.map(str::to_string);
+    Client::build(move |proto| build_one(proxy.as_deref(), scope.clone(), loopback_direct, proto))
+}
+
+/// One protocol's client: `Proto::H1` speaks only HTTP/1.1; `Proto::H2` offers `h2` and `http/1.1` (ALPN) and lets
+/// the server pick.
+fn build_one(proxy: Option<&str>, scope: LanScope, loopback_direct: bool, proto: Proto) -> Result<reqwest::Client, String> {
     // Redirects are followed by `redirect::send_following` (a cookie per hop's own host, at most
     // 10 hops, https to http refused). This policy never follows: it refuses a hop onto the local network (unless the
     // link the user typed was already there; the scope was chosen from the typed host and also knows an allowed
@@ -1528,7 +1540,7 @@ pub(super) fn build_client_with(proxy: Option<&str>, scope: LanScope, loopback_d
         }
         attempt.stop()
     });
-    let mut b = Client::builder()
+    let mut b = reqwest::Client::builder()
         .redirect(policy)
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(45))
@@ -1542,6 +1554,9 @@ pub(super) fn build_client_with(proxy: Option<&str>, scope: LanScope, loopback_d
         // other host still goes through the proxy.
         let all = reqwest::Proxy::all(p).map_err(|e| e.to_string())?;
         b = b.proxy(if loopback_direct { all.no_proxy(reqwest::NoProxy::from_string(LOOPBACK_DIRECT)) } else { all });
+    }
+    if proto == Proto::H1 {
+        b = b.http1_only();
     }
     b.build().map_err(|e| e.to_string())
 }

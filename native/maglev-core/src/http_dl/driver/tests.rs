@@ -803,6 +803,71 @@ fn put(d: &Arc<Downloads>, id: &str, state: State, f: impl FnOnce(&mut DlRecord)
     inner.records.insert(id.into(), rec);
 }
 
+/// The protocols a client offers in its TLS hello (ALPN). The listener never answers: the hello is all it reads.
+async fn alpn_offered(client: reqwest::Client) -> Vec<String> {
+    use tokio::io::AsyncReadExt;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let req = tokio::spawn(async move {
+        let _ = client.get(format!("https://127.0.0.1:{port}/seg-1.ts")).send().await;
+    });
+    let (mut sock, _) = l.accept().await.unwrap();
+    let mut buf = Vec::new();
+    // One TLS record: type, version (2), length (2), then the handshake message.
+    while buf.len() < 5 || buf.len() < 5 + usize::from(u16::from_be_bytes([buf[3], buf[4]])) {
+        let mut chunk = [0u8; 4096];
+        let n = sock.read(&mut chunk).await.unwrap();
+        assert!(n > 0, "the client hung up before its hello");
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    req.abort();
+    let be16 = |b: &[u8], i: usize| usize::from(u16::from_be_bytes([b[i], b[i + 1]]));
+    assert_eq!((buf[0], buf[5]), (22, 1), "a TLS ClientHello");
+    let h = &buf[9..];
+    // Version (2) and random (32), then the session id, the cipher suites and the compression methods.
+    let mut i = 34;
+    i += 1 + usize::from(h[i]);
+    i += 2 + be16(h, i);
+    i += 1 + usize::from(h[i]);
+    let end = i + 2 + be16(h, i);
+    i += 2;
+    while i + 4 <= end {
+        let (kind, len) = (be16(h, i), be16(h, i + 2));
+        if kind == 16 {
+            // ALPN: a two-byte list length, then each name with a one-byte length.
+            let mut out = Vec::new();
+            let mut j = i + 6;
+            while j < i + 4 + len {
+                let n = usize::from(h[j]);
+                out.push(String::from_utf8_lossy(&h[j + 1..j + 1 + n]).into_owned());
+                j += 1 + n;
+            }
+            return out;
+        }
+        i += 4 + len;
+    }
+    Vec::new()
+}
+
+#[test]
+fn download_clients_start_on_http11_and_keep_an_http2_client_that_lets_the_server_pick() {
+    // Requests start over HTTP/1.1 as before. The client asked after a refusal offers h2 and http/1.1 and lets the
+    // server pick (some CDNs serve a stream only over HTTP/2). The same holds for a part's own client.
+    let (rt, dir) = (rt(), tmp("alpn"));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_s", State::Downloading, |r| r.url = "https://cdn.test/hls/uwu.m3u8".into());
+    let h1 = vec!["http/1.1".to_string()];
+    let both = vec!["h2".to_string(), "http/1.1".to_string()];
+    for (what, c) in [
+        ("the download's client", d.client_for_id("dl_s").unwrap()),
+        ("a part's own client", d.own_client("dl_s", false).expect("a part's own client")),
+    ] {
+        assert_eq!(rt.block_on(alpn_offered(c.of(Proto::H1).unwrap().clone())), h1, "{what}, first try");
+        assert_eq!(rt.block_on(alpn_offered(c.of(Proto::H2).unwrap().clone())), both, "{what}, after a refusal");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn tag_of(d: &Arc<Downloads>, id: &str) -> Option<String> {
     d.inner.lock().records.get(id).and_then(|r| r.paused_tag.clone())
 }

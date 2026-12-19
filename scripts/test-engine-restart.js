@@ -260,9 +260,14 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
   const pauseAllSrc = fnBody(host, 'fun pauseAll(byYou: Boolean = true): Map');
   ok('Pause all counts a refused pause as failed, but not a Not started row it paused (a stop left for the next start would never end)',
     /if \(!isOk\(call \{ NativeCore\.nativePause\(id\) \}\)\) \{\s*failed\+\+\s*\} else if \(!NotStarted\.waits\(marks, key, t\)\)/.test(pauseAllSrc) &&
-    /if \(!isOk\(call \{ NativeCore\.nativePauseDownload\(id\) \}\)\) \{\s*failed\+\+\s*\} else if \(!NotStarted\.waits\(marks, key, d\)\)/.test(pauseAllSrc));
-  ok('the pause a stop left for the next start also marks every download waiting for its link (a refusal counts as failed)',
-    /if \(!byYou\) \{\s*for \(d in Json\.list\(list\["downloads"\]\)\) \{\s*if \(d\["state"\] != "needs_link"\) continue[\s\S]{0,120}if \(!isOk\(call \{ NativeCore\.nativePauseDownload\(id\) \}\)\) failed\+\+/.test(pauseAllSrc));
+    /if \(!isOk\(call \{ NativeCore\.nativePauseDownload\(id\) \}\)\) \{\s*failed\+\+\s*\} else if \(waiting\) \{[\s\S]{0,600}?\} else if \(!NotStarted\.waits\(marks, key, d\)\)/.test(pauseAllSrc));
+  ok('Pause all, Stop Maglev and the pause a stop left for the next start all mark every download waiting for its link (a refusal counts as failed; a wait it marks is not counted)',
+    /val waiting = st == "needs_link"\s*\n\s*if \(st in setOf\("downloading", "queued", "resolving"\) \|\| heldByRule \|\| waiting\)/.test(pauseAllSrc) &&
+    /failed\+\+\s*\} else if \(waiting\) \{[\s\S]{0,300}if \(d\["keeps_pause"\] != true && !NotStarted\.waits\(marks, key, d\)\) stopped\.add\(key\)\s*\} else if/.test(pauseAllSrc) &&
+    !/if \(!byYou\)/.test(pauseAllSrc));
+  ok('Resume all clears the mark of a download waiting for its link, and only what Pause all stopped from the notification',
+    /\} else if \(keepsPause\(d\)\) \{[\s\S]{0,400}if \(only != null && DownloadNoticeModel\.keyOfDownload\(id\) !in only\) continue\s*\n\s*call \{ NativeCore\.nativeResumeDownload\(id\) \}/.test(fnBody(host, 'fun resumeAll(')) &&
+    /private fun keepsPause\(d: Map<String, Any\?>\): Boolean = d\["state"\] == "needs_link" && d\["keeps_pause"\] == true/.test(host));
   const stopTap = fnBody(host, 'fun shutdownFromNotification(');
   const resumeTap = fnBody(host, 'fun resumeAllFromNotification(');
   ok('a second Stop Maglev tap, while the stop runs or once stopped, does nothing; one while Resume all starts the engine is a new stop',

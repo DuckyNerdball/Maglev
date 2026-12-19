@@ -4,7 +4,7 @@ import { Stack } from 'expo-router';
 import { savedFolderLabels } from 'maglev-engine';
 import { useSettings } from '../../context/SettingsContext';
 import { useMaglevEngine as useEngine } from '../../context/EngineContext';
-import { Button, Dialog, EmptyBlock, IconButton, ListRow } from '../../components/ui';
+import { Button, ButtonPair, Dialog, EmptyBlock, IconButton, ListRow } from '../../components/ui';
 import { Caption, Card, SettingsPage } from '../../components/settings/SettingsParts';
 import { savedFoldersCopy } from '../../constants/copy';
 import { haptic } from '../../constants/haptics';
@@ -72,7 +72,14 @@ export default function SavedFoldersSettings() {
             ))}
           </Card>
           <Caption>{savedFoldersCopy.caption}</Caption>
-          <Button label={savedFoldersCopy.clearAll} variant="danger" onPress={() => setConfirmClear(true)} />
+          <Button
+            label={savedFoldersCopy.clearAll}
+            variant="danger"
+            onPress={() => {
+              haptic('warn');
+              setConfirmClear(true);
+            }}
+          />
         </>
       )}
       <Dialog
@@ -81,10 +88,10 @@ export default function SavedFoldersSettings() {
         title={savedFoldersCopy.clearTitle}
         icon="trash"
         actions={
-          <>
+          <ButtonPair>
             <Button label={savedFoldersCopy.clearAll} variant="danger" fullWidth onPress={clearAll} />
             <Button label={savedFoldersCopy.keep} variant="ghost" fullWidth onPress={() => setConfirmClear(false)} />
-          </>
+          </ButtonPair>
         }
       >
         {savedFoldersCopy.clearBody}

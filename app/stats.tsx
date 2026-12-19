@@ -8,7 +8,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useTheme } from '../context/ThemeContext';
-import { ThemeColors, motion, spacing, type } from '../constants/theme';
+import { ThemeColors, motion, spacing, touch, type } from '../constants/theme';
 import { empty, statsCopy as C } from '../constants/copy';
 import { Chip, EmptyBlock, IconButton, Screen, SegmentedControl } from '../components/ui';
 import { useMotion } from '../components/ui/useMotion';
@@ -337,7 +337,7 @@ const makeStyles = (c: ThemeColors) =>
     content: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
     rnav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: -spacing.sm, marginVertical: spacing.xs },
     flip: { transform: [{ scaleX: -1 }] },
-    navGap: { width: 44, height: 44 },
+    navGap: { width: touch.min, height: touch.min },
     rl: { ...type.bodyStrong, fontSize: type.size.lg, color: c.text, fontVariant: ['tabular-nums'] },
     bar: { backgroundColor: c.bg, marginHorizontal: -spacing.lg, paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: c.border },
     chips: { gap: spacing.sm, paddingHorizontal: spacing.lg },

@@ -1,11 +1,11 @@
 import React, { memo, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
 import { MEDIA_WORD, mediaKind, type MediaKind } from '../../utils/search/mediaType';
-import { IconButton, LoadingDots, useNarrowText } from '../ui';
+import { IconButton, LoadingDots, PressableScale, useNarrowText } from '../ui';
 import { haptic } from '../../constants/haptics';
 import { useSearchPrefs } from '../../utils/prefs/search';
 import { isLowShare, sharingBadge } from './sharing';
@@ -61,7 +61,7 @@ function ResultRowImpl({ name, category, sizeBytes, seeders, leechers, age, via,
   const [pressed, setPressed] = useState(false);
   return (
     <View style={[styles.row, pressed && styles.pressed, isLowShare(seeders) && !added && styles.dim]}>
-      <Pressable
+      <PressableScale
         style={styles.main}
         onPress={onOpen}
         onLongPress={() => {
@@ -118,7 +118,7 @@ function ResultRowImpl({ name, category, sizeBytes, seeders, leechers, age, via,
             </View>
           ) : null}
         </View>
-      </Pressable>
+      </PressableScale>
       {onFollow ? <IconButton icon="bell" color={colors.textMuted} accessibilityLabel={`Follow ${name}`} onPress={onFollow} /> : null}
       {added ? (
         <IconButton icon="check" color={colors.accentText} accessibilityLabel={`${name}, added`} disabled />

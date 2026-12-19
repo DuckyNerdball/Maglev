@@ -111,7 +111,7 @@ export function isReadableSiteUrl(url: string): boolean {
   return videoSiteName(url) === 'VK' ? isVideoLink(url) : true;
 }
 
-/** True for any link on a music site (JioSaavn, YouTube Music, SoundCloud): it opens on Audio. Mirrors `VideoHosts.isMusic`. */
+/** True for any link on a music site (JioSaavn, YouTube Music, SoundCloud, Bandcamp, Audiomack): it opens on Audio. Mirrors `VideoHosts.isMusic`. */
 export function isMusicLink(url: string): boolean {
   const host = videoSiteHost(url);
   return host !== null && RULES.some((h) => h.host === host && h.music === true);

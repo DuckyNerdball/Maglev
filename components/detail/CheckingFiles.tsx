@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, radius, spacing, type } from '../../constants/theme';
+import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { existingFilesCopy } from '../../constants/copy';
 import { PixelIcon } from '../PixelIcon';
@@ -72,7 +72,7 @@ const makeStyles = (c: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.sm,
-      minHeight: 44,
+      minHeight: touch.min,
       paddingHorizontal: spacing.md,
       borderRadius: radius.md,
       backgroundColor: c.surfaceRaised,
