@@ -2,7 +2,7 @@
 
 Maglev keeps downloads running in a foreground service (`MaglevTorrentService`) after you leave the app. Android can kill the process in the background and restart the service later (`START_STICKY`), or a schedule alarm can wake it up, while you tap **Pause all** or **Stop Maglev** on the notification.
 
-The model checks that **Pause all** holds every transfer until **Resume all**, including ones a rule (Wi-Fi only, battery, metered seeding, ...) or the schedule had already paused, and that a headless restart never brings back transfers you stopped, never starts the engine after **Pause all** and process death, never keeps the foreground service running while the schedule holds transfers, never leaves a foreground notification up with no engine behind it, and never leaves a torrent marked "SD card isn't there" after the card is back.
+The model checks that **Pause all** holds every transfer until **Resume all**, including ones a rule (Wi-Fi only, battery, metered seeding, ...) or the schedule had already paused, and that a headless restart never brings back transfers you stopped, never starts the engine after **Pause all** and process death, never keeps the foreground service running while the schedule holds transfers, never leaves a foreground notification up with no engine behind it, never leaves a torrent marked "SD card isn't there" after the card is back, and that **Stop Maglev** never starts the engine to stop it, leaves nothing running until you start something, and keeps a feed check from starting the engine until you start Maglev again.
 
 Check it:
 
@@ -43,6 +43,8 @@ stateDiagram-v2
   SchedHeld --> Checking: schedule window opens
   Running --> ShutDown: you tap Stop Maglev
   PausedHold --> ShutDown: you tap Stop Maglev
+  Dead --> ShutDown: you tap Stop Maglev (saved; the next start pauses first)
+  ShutDown --> Running: you tap a feed match's Tap to download
   ShutDown --> Idle: you open Maglev
   Running --> Dead: Android kills process
   PausedHold --> Dead: Android kills process
@@ -61,7 +63,10 @@ Each rule is an invariant in `ServiceRestart.tla`. TLC checks it in every state 
 
 | Rule | In plain words |
 |---|---|
-| `ShutdownStaysStopped` | After you tap **Stop Maglev**, nothing starts headlessly until you start work again (opening Maglev starts the engine in foreground without clearing `user_shutdown`). |
+| `ShutdownStaysStopped` | After you tap **Stop Maglev**, nothing starts headlessly until you start Maglev again: open it, tap a feed match's **Tap to download**, or start work. Opening Maglev clears `user_shutdown`; `user_paused_all` and `service_wanted`, which the stop also set, still keep a headless restart down. |
+| `StopStaysStopped` | After **Stop Maglev** the engine stays stopped until you open Maglev, tap a feed match's notice, or tap **Resume all**. A feed check on its own never starts it: its matches wait with their notice. |
+| `StopHoldsEverything` | After **Stop Maglev** nothing runs until you start something yourself (add or resume work, **Resume all**, or a feed match added once Maglev is started again), also when the tap found no engine and the pause had to wait for the next start. |
+| `StopPendingOnlyWhileStopped` | A pause that **Stop Maglev** left for the next start (`stop_pending`) waits only while the engine is stopped: every start runs it first, and the stop itself never starts the engine. |
 | `PauseAllHoldsEverything` | After you tap **Pause all**, nothing runs until you tap **Resume all** or add work. A transfer that a rule or the schedule had paused before does not start when that rule clears or the schedule window opens. |
 | `PausedAllStaysStopped` | After you tap **Pause all**, once the notification hold is gone (for example after Android kills the process), `service_wanted` stays false, the service stays stopped, and a headless restart never starts the engine. Transfers a rule or the schedule had paused do not lift this. |
 | `ResumeAllKeepsHandPauses` | **Resume all** on the notification or the tile starts only what **Pause all** stopped. A transfer you paused by hand stays paused. |
@@ -77,7 +82,7 @@ Each design is a `.cfg` that sets `DESIGN`. The rejected ones stay, with the rul
 
 | Design | What it did | Result |
 |---|---|---|
-| `ServiceRestart.cfg` | `lifecycleLock` + `shutdownEpoch` guard queued headless starts, `RestartPolicy.decide` honours `user_shutdown` / `user_paused_all` / `scheduleHeld`, `holdForPaused` keeps the notification visible without setting `service_wanted` or clearing `user_paused_all`, and **Pause all** marks rule-paused and schedule-paused torrents as paused by the user. Pause all also pauses a finished torrent parked without a seed slot, and the poll re-checks the mount of any torrent tagged `storage_unavailable`. | All rules hold in all 19,664 reachable states. |
+| `ServiceRestart.cfg` | `lifecycleLock` + `shutdownEpoch` guard queued headless starts, `RestartPolicy.decide` honours `user_shutdown` / `user_paused_all` / `scheduleHeld`, `holdForPaused` keeps the notification visible without setting `service_wanted` or clearing `user_paused_all`, and **Pause all** marks rule-paused and schedule-paused torrents as paused by the user. Pause all also pauses a finished torrent parked without a seed slot, and the poll re-checks the mount of any torrent tagged `storage_unavailable`. | All rules hold in all 13,428 reachable states. |
 | `SkipRulePaused.cfg` | **Pause all** paused only downloading, seeding, queued and starting torrents, and left rule-paused and schedule-paused ones under their rule tag. | `PauseAllHoldsEverything` breaks in 5 steps: you add a transfer, a rule pauses it, you add another, you tap Pause all, and the rule clears, so the first transfer runs again. While it waits, the poll also counts it as work, sets `service_wanted` and clears `user_paused_all`, so a sticky restart would pass `RestartPolicy`. |
 | `SkipParked.cfg` | **Pause all** left out COMPLETED torrents, so a finished torrent parked for want of a seed slot (no tag) stayed parked. | `PauseAllHoldsEverything` breaks in 4 steps: you add a transfer, it finishes while every seed slot is taken and is parked, you tap Pause all, and the planner gives a freed seed slot to the parked torrent, which seeds. It counts as busy work, so the poll also sets `service_wanted` and clears `user_paused_all`. |
 | `NoMountRecheck.cfg` | Only the media receiver cleared `storage_unavailable`, and `resumeAll` always handed a storage-tagged torrent back to its tag. The receiver is registered only while the service runs. | `StorageReturnNoticed` breaks in 6 steps: you add a transfer on the SD card, remove the card (the receiver tags it), tap Stop Maglev (the receiver goes with the service), put the card back (no one hears it), open Maglev, and the poll leaves the tag. Without Shut down and process death TLC finds the same gap in 7 steps through Pause all: the torrent becomes paused by you, the service stops once the hold is gone, and the card comes back unheard. |
@@ -94,13 +99,14 @@ Each design is a `.cfg` that sets `DESIGN`. The rejected ones stay, with the rul
 | `SeedGetsParked`, `ParkedTakesSlot` | Rust `scheduler.rs` `plan` queue loop: `Park` for a finished torrent with no seed slot, `Resume` when a slot frees. |
 | `YouAddWork`, `WorkFinishes` | `EngineHost.kt` `addTorrent` / `pollLocked` (`summarize` + `driveService`). |
 | `RulePausesWork`, `RuleClearsWork` | `EngineHost.kt` `evaluateGovernance` (transfers paused by Wi-Fi / VPN / battery / offline still count as real work in `driveService`). |
-| `YouOpenApp` | `EngineHost.kt` `init` + `onForeground` (starts engine and clears `holdForPaused`, without clearing `user_shutdown`). |
+| `YouOpenApp` | `EngineHost.kt` `init` + `onForeground` (starts the engine, clears `holdForPaused` and `user_shutdown`, and drains waiting feed matches). `startEngine` runs a pending stop's `pauseAll` before it lifts the startup hold. |
 | `YouPauseAllFromNotification` | `MaglevTorrentService.kt` `ACTION_PAUSE_ALL` / `MaglevTileService.kt` → `EngineHost.kt` `pauseAllFromNotification` → `engineReadyForAction` + `pauseAll` (starts engine if dead, sets `user_paused_all`, clears `service_wanted`, pauses active torrents and the ones `heldByRule` and `parkedSeed` pick as paused by the user, sets `holdForPaused = true`). The in-app **Pause all** calls the same `pauseAll`. |
 | `YouResumeAllFromNotification` | `MaglevTorrentService.kt` `ACTION_RESUME_ALL` / `MaglevTileService.kt` → `EngineHost.kt` `resumeAllFromNotification` → `engineReadyForAction` + `resumeAll(onlyPausedByAll = true)` (starts engine if dead, clears `holdForPaused`). `pauseAll` saves the keys it stopped in `paused_by_all`; this Resume all starts only those (everything you paused when none of them is still paused). In the model `hasUserPaused` is Pause all's set and `hasHandPaused` the rest. A rule that still blocks pauses the released torrents again on Rust's next tick; the model leaves that step to `RulePausesWork`. A torrent whose SD card is still gone or whose disk is still full is handed back to its storage tag by `nativeReleaseToHealth` instead of resumed, so in the model Resume all can also leave rule-paused work. One whose card is back (`folderMounted`) or whose disk has room again is resumed. |
 | `PollAndDriveService` | `EngineHost.kt` `driveService` + `setWanted`, and `StorageHealthDriver.onTelemetry` → `recheckMounts` (clears `storage_unavailable` where `folderMounted`, at most every 10 s, first poll after the service starts). |
 | `SchedulePauses` | `EngineHost.kt` `driveService` (`SCHEDULE_STOP_DELAY_MS` → `ScheduleManager.setHeld(c, true)` + `stopService`). |
 | `ScheduleWindowOpens` | `ScheduleReceiver.kt` → `MaglevTorrentService.kt` `ACTION_SCHEDULE_RESUME` → `EngineHost.kt` `scheduleResume`. |
-| `YouShutdown` | The notification's Stop Maglev and the Settings row, one path: `MaglevTorrentService.kt` `ACTION_SHUTDOWN` → `EngineHost.kt` `shutdownFromNotification` → `shutdownEngineLocked` + `finishAppTasks` (increments `shutdownEpoch`, sets `user_shutdown`). |
+| `YouShutdown` | The notification's Stop Maglev and the Settings row, one path: `MaglevTorrentService.kt` `ACTION_SHUTDOWN` (handled before `enterForeground`) → `EngineHost.kt` `shutdownFromNotification` (`StopPolicy.onStopTap` in `RestartPolicy.kt` ignores a tap while a stop runs or once stopped) → `shutdownAndExit`: under `lifecycleLock`, `pauseAll` when the engine runs, else `stop_pending` and `user_paused_all` saved; then `shutdownEngineLocked` + `finishAppTasks` (increments `shutdownEpoch`, sets `user_shutdown`). |
+| `FeedDrain` | `FeedWorker.kt` → `MaglevTorrentService.kt` `ACTION_DRAIN_FEED_ADDS` (`EXTRA_BY_USER` from the "Tap to download" notice) → `EngineHost.kt` `drainFeedAdds` (`StopPolicy.holdsFeedMatches`; held matches get `Notifications.notifyFeedMatches`). |
 | `RunQueuedHeadless` | `EngineHost.kt` `headlessStartLocked` + `RestartPolicy.kt` `RestartPolicy.decide`. |
 | `YouPauseOne`, `YouResumeOne` | The in-app Pause and Resume on one transfer (`MaglevEngineModule.kt` `pause` / `EngineHost.resumeTorrent`, `pauseDownload` / `resumeDownload`). A resume by hand takes the key out of `paused_by_all` (`forgetPausedByAll`). |
 | `YouGoHome`, `AndroidKillsProcess`, `AndroidStickyRestart` | Android does these (`START_STICKY` null-intent restart in `MaglevTorrentService.onStartCommand`). |
@@ -113,6 +119,7 @@ Each design is a `.cfg` that sets `DESIGN`. The rejected ones stay, with the rul
 - **Health tags that wait for you:** torrents with changed or missing files, or no peers, never resume by themselves, so **Pause all** leaves their tag alone. A seed-limit pause is left alone for the same reason. Storage tags (SD card gone, disk full) do clear by themselves, so **Pause all** holds those torrents too, and **Resume all** gives them back their storage tag.
 - **A magnet waiting for its metadata:** a user pause shows it as PAUSED (Rust `pending_view`), so it is not busy work and Resume all finds it. The lookup goes on and the torrent is added paused, still paused by you. The model counts it in `hasUserPaused`.
 - **Several SD torrents and a full disk:** one SD transfer (`sd`) covers the receiver gap. `storage_full` has its own 60 s free-space poll and is left to `hasRulePaused`.
+- **Which feed matches wait:** the model adds one match per drain and leaves out the queue itself, the "Tap to download" notice, and adds that fail and stay queued.
 - **Timers and throttles:** the 10 s schedule grace, 10 s service retry throttle, and 2 s notification throttle affect timing, not which states are reachable.
 
 ## On a phone

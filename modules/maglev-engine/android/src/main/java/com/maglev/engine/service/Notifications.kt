@@ -155,8 +155,9 @@ object Notifications {
      * Tapping a notification is an exempt user action, so this may start the foreground service
      * (https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
      */
-    private fun serviceStart(context: Context, action: String, code: Int): PendingIntent {
+    private fun serviceStart(context: Context, action: String, code: Int, byUser: Boolean = false): PendingIntent {
         val i = Intent(context, MaglevTorrentService::class.java).setAction(action)
+        if (byUser) i.putExtra(MaglevTorrentService.EXTRA_BY_USER, true)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PendingIntent.getForegroundService(context, code, i, flags)
@@ -536,7 +537,7 @@ object Notifications {
         )
     }
 
-    /** Background-start refused for a feed drain. One notification per rule. */
+    /** Background-start refused for a feed drain, or Stop Maglev holding it. One notification per rule. */
     fun notifyFeedMatches(context: Context, ruleId: String, ruleName: String, count: Int) {
         post(
             context, banded(FEED_BAND, ruleId),
@@ -546,9 +547,16 @@ object Notifications {
                 .setContentText("Tap to download.")
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setContentIntent(serviceStart(context, MaglevTorrentService.ACTION_DRAIN_FEED_ADDS, 11))
+                .setContentIntent(serviceStart(context, MaglevTorrentService.ACTION_DRAIN_FEED_ADDS, 11, byUser = true))
                 .build(),
         )
+    }
+
+    /** One "Tap to download." notification per rule for every queued feed match. */
+    fun notifyFeedMatches(context: Context, pending: List<com.maglev.engine.feeds.PendingAdd>) {
+        for ((ruleId, group) in pending.groupBy { it.ruleId }) {
+            notifyFeedMatches(context, ruleId, group.first().ruleName, group.size)
+        }
     }
 
     const val ID_STORAGE_FULL = 4104

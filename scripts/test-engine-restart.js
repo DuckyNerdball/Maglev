@@ -239,10 +239,33 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
   ok('ongoing(): Stop Maglev is always the last action and goes to the service (the same path as the Settings row)',
     /b\.addAction\(0, DownloadNoticeText\.STOP_MAGLEV, serviceAction\(context, MaglevTorrentService\.ACTION_SHUTDOWN, 3\)\)\s*return b\.build\(\)/.test(ongoing) &&
     !/DownloadNoticeText\.OPEN_MAGLEV|openLabel/.test(ongoing + model) &&
-    /ACTION_SHUTDOWN -> EngineHost\.shutdownFromNotification\(\)/.test(fs.readFileSync(path.join(dir, 'service/MaglevTorrentService.kt'), 'utf8')));
-  ok('Stop Maglev from the notification starts the engine when the process was dead, so the pause reaches what was running',
-    /engineReadyForAction\("stop"\)\) pauseAll\(\)/.test(host));
-  ok('a feed drain after Stop Maglev stays stopped', /fun drainFeedAdds\(\)[\s\S]{0,600}StayStopped/.test(host));
+    /action == ACTION_SHUTDOWN\) \{[\s\S]{0,200}EngineHost\.shutdownFromNotification\(\)/.test(fs.readFileSync(path.join(dir, 'service/MaglevTorrentService.kt'), 'utf8')));
+  const svcSrc = fs.readFileSync(path.join(dir, 'service/MaglevTorrentService.kt'), 'utf8');
+  const onStart = fnBody(svcSrc, 'override fun onStartCommand(');
+  ok('Stop Maglev never enters the foreground just to stop (a second tap would post the notification again)',
+    onStart.indexOf('ACTION_SHUTDOWN') >= 0 && onStart.indexOf('ACTION_SHUTDOWN') < onStart.indexOf('enterForeground()'));
+  const exit = fnBody(host, 'private fun shutdownAndExit(');
+  const start = fnBody(host, 'private fun startEngine(');
+  ok('Stop Maglev never starts the engine: with none it saves the stop, and the next start pauses before the startup hold lifts',
+    !/engineReadyForAction\("stop"\)/.test(host) &&
+    /synchronized\(lifecycleLock\)\s*\{\s*if \(initialized\)[\s\S]*?pauseAll\(\)[\s\S]*?putBoolean\(KEY_STOP_PENDING, true\)[\s\S]*?shutdownEngineLocked\(\)/.test(exit) &&
+    start.indexOf('KEY_STOP_PENDING') > 0 && start.indexOf('KEY_STOP_PENDING') < start.indexOf('REASON_STARTUP)') &&
+    /KEY_STOP_PENDING, false\) && isOk\(pauseAll\(\)\)/.test(start));
+  const stopTap = fnBody(host, 'fun shutdownFromNotification(');
+  ok('a second Stop Maglev tap, while the stop runs or once stopped, does nothing',
+    /StopPolicy\.onStopTap\(initialized, stopping\.get\(\), shut\) == StopAction\.Ignore \|\| !stopping\.compareAndSet\(false, true\)/.test(stopTap) &&
+    /finally \{\s*if \(userStop\) stopping\.set\(false\)/.test(exit));
+  const drain = fnBody(host, 'fun drainFeedAdds(');
+  ok('only Stop Maglev with no engine holds feed matches, and they keep their Tap to download notice',
+    /StopPolicy\.holdsFeedMatches\(initialized,/.test(drain) && /Notifications\.notifyFeedMatches\(c, FeedStore\.pending\(c\)\)/.test(drain) &&
+    !/RestartPolicy\.decide/.test(drain));
+  ok('tapping Tap to download starts Maglev again after Stop Maglev',
+    /serviceStart\(context, MaglevTorrentService\.ACTION_DRAIN_FEED_ADDS, 11, byUser = true\)/.test(notif) &&
+    /drainFeedAdds\(byUser = intent\.getBooleanExtra\(EXTRA_BY_USER, false\)\)/.test(svcSrc) &&
+    /if \(byUser && saved\.getBoolean\(KEY_USER_SHUTDOWN, false\)\) saved\.edit\(\)\.putBoolean\(KEY_USER_SHUTDOWN, false\)/.test(drain));
+  const fg = fnBody(host, 'fun onForeground(');
+  ok('opening Maglev clears Stop Maglev and adds the feed matches that waited',
+    /putBoolean\(KEY_USER_SHUTDOWN, false\)/.test(fg) && /FeedStore\.pending\(c\)\.isNotEmpty\(\)\) drainFeedAdds\(\)/.test(fg));
   ok('ongoing(): Pause all only when something runs', /val pauseAll = s\.busy > 0/.test(model) && /if \(n\.pauseAll\) b\.addAction\(0, DownloadNoticeText\.PAUSE_ALL/.test(ongoing));
   ok('ongoing(): Resume all only when Pause all stopped something', /val resumeAll = s\.pausedByAll > 0/.test(model) && /if \(n\.resumeAll\) b\.addAction\(0, DownloadNoticeText\.RESUME_ALL/.test(ongoing));
   const batch = fnBody(notif, 'fun batchDone(');

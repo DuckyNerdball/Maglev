@@ -100,6 +100,8 @@ object EngineHost {
     private const val KEY_ALIVE_AT = "last_alive_at"
     private const val KEY_USER_SHUTDOWN = "user_shutdown"
     private const val KEY_USER_PAUSED_ALL = "user_paused_all"
+    /** Stop Maglev found no engine and did not start one: the next engine start pauses what it restores first. */
+    private const val KEY_STOP_PENDING = "stop_pending"
     /** Keys (`t:<id>`, `d:<id>`) of what Pause all stopped: the only ones the notification's Resume all starts. */
     private const val KEY_PAUSED_BY_ALL = "paused_by_all"
     private const val KEY_LIMIT_DOWN = "limitDownBps"
@@ -259,6 +261,8 @@ object EngineHost {
     private var net: NetworkGovernanceManager? = null
     /** True while a [restartEngine] runs. A second call fails with INVALID_STATE. */
     private val restarting = AtomicBoolean(false)
+    /** A Stop Maglev is running: a second tap, a feed drain or an app open must not act on half-stopped state. */
+    private val stopping = AtomicBoolean(false)
     /** Whether the running session was built network-off (no DHT, no listener) because the VPN rule blocked at the time. */
     @Volatile private var networkOffApplied = false
     private var networkOffJob: Job? = null
@@ -445,6 +449,10 @@ object EngineHost {
         lastPushedLimits = null
         scheduleLimitApplied = false
         scheduleIdleSince = 0L
+        // Stop Maglev found no engine and saved the stop instead of starting one. Its pause runs here, while the startup
+        // hold still keeps every restored transfer from running, so nothing that was stopped moves on this start.
+        val saved = prefs(c)
+        if (saved.getBoolean(KEY_STOP_PENDING, false) && isOk(pauseAll())) saved.edit().remove(KEY_STOP_PENDING).apply()
         // Rust holds every restored transfer ("startup") until this pass has judged the rules; only then do they run.
         evaluateGovernance(force = true)
         call { NativeCore.nativeSetTransfersAllowed(true, REASON_STARTUP) }
@@ -783,19 +791,35 @@ object EngineHost {
     /** Shutdown requested from the notification or by auto-exit: stop everything, tell JS, close the app task. */
     private fun shutdownAndExit(userStop: Boolean = false) {
         scope.launch {
-            val c = ctx
-            if (userStop) {
-                com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: pausing every download so they stay stopped on reopen")
-                // Rust resumes what was running when the engine starts again, so the stop has to leave them paused.
-                // After a process death the notification's tap arrives with no engine: start it just to pause, or the
-                // persisted running set would come back on the next open.
-                if (engineReadyForAction("stop")) pauseAll()
-                c?.let { AutoRetry.cancelAll(it) }
+            try {
+                val c = ctx
+                if (userStop) {
+                    c?.let { AutoRetry.cancelAll(it) }
+                    // One lock for the pause and the shutdown, so no start can slip in between them.
+                    synchronized(lifecycleLock) {
+                        if (initialized) {
+                            com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: pausing every download so they stay stopped on reopen")
+                            // Rust resumes what was running when the engine starts again, so the stop has to leave them paused.
+                            pauseAll()
+                        } else {
+                            com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: no engine, the next start pauses first")
+                            // Starting the engine just to pause would first resume everything saved as running. Saved
+                            // with commit: the app's tasks close right after, and the next start must find it.
+                            c?.let {
+                                prefs(it).edit().putBoolean(KEY_STOP_PENDING, true).putBoolean(KEY_USER_PAUSED_ALL, true).commit()
+                            }
+                        }
+                        shutdownEngineLocked()
+                    }
+                } else {
+                    shutdownEngine()
+                }
+                com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: engine shut down, finishing app tasks")
+                emit("onNotificationAction", mapOf("action" to "shutdown"))
+                finishAppTasks()
+            } finally {
+                if (userStop) stopping.set(false)
             }
-            shutdownEngine()
-            com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: engine shut down, finishing app tasks")
-            emit("onNotificationAction", mapOf("action" to "shutdown"))
-            finishAppTasks()
         }
     }
 
@@ -827,6 +851,14 @@ object EngineHost {
         onForegroundHealth()
         startForegroundScans()
         val p = prefs(c)
+        if (!stopping.get()) {
+            // Opening Maglev is starting it again, so an earlier Stop Maglev no longer holds back feed matches. What
+            // the stop also saved (user_paused_all, service_wanted off) still keeps a headless restart from bringing
+            // back what it paused.
+            if (p.getBoolean(KEY_USER_SHUTDOWN, false)) p.edit().putBoolean(KEY_USER_SHUTDOWN, false).apply()
+            // Matches that waited (for Stop Maglev, a refused background start, or a failed add) are added now.
+            if (FeedStore.pending(c).isNotEmpty()) drainFeedAdds()
+        }
         if (p.getBoolean(KEY_FGS_TIMEOUT, false)) {
             scope.launch {
                 if (!initialized) {
@@ -1675,7 +1707,19 @@ object EngineHost {
         }
     }
 
-    fun shutdownFromNotification() = shutdownAndExit(userStop = true)
+    /**
+     * Stop Maglev, from the notification or the Settings row. A second tap while a stop runs, or once Maglev is already
+     * stopped, does nothing: running the stop again would only bring the service back to take it down.
+     */
+    fun shutdownFromNotification() {
+        val shut = ctx?.let { prefs(it).getBoolean(KEY_USER_SHUTDOWN, false) } ?: false
+        if (StopPolicy.onStopTap(initialized, stopping.get(), shut) == StopAction.Ignore || !stopping.compareAndSet(false, true)) {
+            // Already stopped: this tap's own service start (never a foreground one) goes again.
+            if (!initialized && !stopping.get()) stopService()
+            return
+        }
+        shutdownAndExit(userStop = true)
+    }
 
     /** True while the engine session runs. The service's watchdog uses it to tell a started service with nothing to do. */
     fun isRunning(): Boolean = initialized
@@ -2913,15 +2957,20 @@ object EngineHost {
     /**
      * Service action ACTION_DRAIN_FEED_ADDS: starts the engine if needed, then adds every queued match through
      * the normal add path. A duplicate counts as done. Network and disk failures stay queued for the next drain.
+     * [byUser] is a tap on the matches' "Tap to download" notice; opening the app drains too.
      */
-    fun drainFeedAdds() {
+    fun drainFeedAdds(byUser: Boolean = false) {
         val epoch = shutdownEpoch.get()
         scope.launch {
             val c = ctx ?: return@launch
-            // A feed check that ran after Stop Maglev must not start the engine again: the matches stay queued until the
-            // user opens the app or starts something.
-            if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) {
-                stopService()
+            val saved = prefs(c)
+            // The tap is the user starting Maglev again, so an earlier Stop Maglev no longer holds.
+            if (byUser && saved.getBoolean(KEY_USER_SHUTDOWN, false)) saved.edit().putBoolean(KEY_USER_SHUTDOWN, false).apply()
+            // A feed check after Stop Maglev must not start the engine again. The matches stay queued and say so in
+            // their notice; tapping it or opening the app adds them.
+            if (StopPolicy.holdsFeedMatches(initialized, stopping.get(), saved.getBoolean(KEY_USER_SHUTDOWN, false), byUser)) {
+                Notifications.notifyFeedMatches(c, FeedStore.pending(c))
+                if (!initialized) stopService()
                 return@launch
             }
             if (!initialized) {

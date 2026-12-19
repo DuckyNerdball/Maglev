@@ -3,6 +3,7 @@
 modules/maglev-engine/android/src/main/java/com/maglev/engine/BootReceiver.kt
 modules/maglev-engine/android/src/main/java/com/maglev/engine/EngineHost.kt
 modules/maglev-engine/android/src/main/java/com/maglev/engine/RestartPolicy.kt
+modules/maglev-engine/android/src/main/java/com/maglev/engine/feeds/FeedWorker.kt
 modules/maglev-engine/android/src/main/java/com/maglev/engine/schedule/ScheduleReceiver.kt
 modules/maglev-engine/android/src/main/java/com/maglev/engine/service/MaglevTileService.kt
 modules/maglev-engine/android/src/main/java/com/maglev/engine/service/MaglevTorrentService.kt
