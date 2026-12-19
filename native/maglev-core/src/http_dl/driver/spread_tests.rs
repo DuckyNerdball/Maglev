@@ -375,6 +375,15 @@ async fn a_refused_final_look_waits_for_a_new_link_with_every_byte() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_403_at_the_final_look_is_asked_again_and_the_file_finishes() {
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-403-once", 403, 1).await;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert_eq!(srv.refusals.load(SeqCst), 0, "the look met the refusal once");
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, 9 * 1024 * 1024, NONE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_busy_host_at_the_final_look_is_asked_again_and_the_file_finishes() {
     let (dir, d, id, srv) = finish_with_a_refused_look("end-503", 503, 1).await;
     let r = wait_id(&d, &id, State::Finished).await;
