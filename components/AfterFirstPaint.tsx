@@ -13,7 +13,7 @@ export function lazyHost<K extends string>(load: () => Promise<Record<K, Compone
     load().then(
       (m) => ({ default: m[name] as ComponentType }),
       (e) => {
-        recordCrash(e, { source: 'boundary' });
+        recordCrash(e, { source: 'lazy-host-import' });
         return { default: () => null };
       },
     ),

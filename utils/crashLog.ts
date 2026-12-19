@@ -8,7 +8,7 @@ const CRASH_LOG_KEY = 'maglev.crashLog.v1';
 const MAX_CRASHES = 20;
 const MAX_STACK_CHARS = 4096;
 
-export type CrashSource = 'global' | 'boundary';
+export type CrashSource = 'global' | 'boundary' | 'lazy-host-import';
 
 export interface CrashEntry {
   time: string;

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, View } from 'react-native';
+import { View } from 'react-native';
 import { Stack, SplashScreen, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,12 +10,13 @@ import { EngineProvider, useEngineStatus } from '../context/EngineContext';
 import NavigationBarSync from '../components/NavigationBarSync';
 import NavigationBarBackdrop from '../components/NavigationBarBackdrop';
 import { NoticeHost } from '../components/ui/NoticeHost';
+import { HighlightSheet } from '../components/HighlightSheet';
+import { ShareHandoff } from '../components/ShareHandoff';
 import { AfterFirstPaint, lazyHost } from '../components/AfterFirstPaint';
 import { syncScheduleToNative } from '../utils/prefs/schedule';
 import { syncFeedAutomationToNative } from '../utils/prefs/feedAutomation';
 import { endPrivateSiteChoices, privateSession } from '../utils/browser/privateSession';
 import { afterFirstFrame } from '../utils/afterFirstFrame';
-import { dropPendingShare } from '../utils/shareHandoff';
 import { installGlobalHandler, setCurrentRoute } from '../utils/crashLog';
 import { watchRollup } from '../utils/stats';
 import { useVideoSiteRefresh } from '../components/transfers/useVideoSiteRefresh';
@@ -23,12 +24,12 @@ import { useSubtitleRequests } from '../components/subtitles/useSubtitleRequests
 import { UiTraceHost } from '../components/debug/UiTraceHost';
 import { DebugActionHost } from '../components/debug/DebugActionHost';
 
-// Hosts the first screen does not need. Their code loads after the first frame (see AfterFirstPaint), so the
-// star, highlight and share code is not evaluated on the way to the first paint. (The subtitle and video-site
-// runners stay eager: the first screen imports the same modules for its cards, so deferring them saves nothing.)
+// The star prompt is the only host the first screen does not need, so its code loads after the first frame (see
+// AfterFirstPaint). ShareHandoff and HighlightSheet stay eager: a share left for the running app must be taken
+// even if the activity starts hidden (frames and timers pause there), and HighlightSheet must be listening before
+// ShareHandoff takes a waiting link. (The subtitle and video-site runners stay eager too: the first screen imports
+// the same modules for its cards, so deferring them saves nothing.)
 const StarPrompt = lazyHost(() => import('../components/StarPrompt'), 'StarPrompt');
-const HighlightSheet = lazyHost(() => import('../components/HighlightSheet'), 'HighlightSheet');
-const ShareHandoff = lazyHost(() => import('../components/ShareHandoff'), 'ShareHandoff');
 
 // Record uncaught JS errors on this phone, then let React Native handle them as before.
 installGlobalHandler();
@@ -122,13 +123,6 @@ function AppNavigation() {
     void privateSession.wipe();
     // Site choices from that session go back as they were too.
     endPrivateSiteChoices();
-  }, []);
-
-  // A link that reaches the app while it runs is newer than one waiting in the share store: drop that one. Kept here,
-  // not in the lazily loaded ShareHandoff, so it listens from the first frame.
-  useEffect(() => {
-    const sub = Linking.addEventListener('url', dropPendingShare);
-    return () => sub.remove();
   }, []);
 
   // Stats rollup: once when the app comes back and the local month has changed since the last one.
@@ -276,11 +270,11 @@ function AppNavigation() {
       {main ? (
         <AfterFirstPaint>
           <StarPrompt />
-          <HighlightSheet />
-          {/* After HighlightSheet: its effect must be listening before a waiting link is taken. */}
-          <ShareHandoff />
         </AfterFirstPaint>
       ) : null}
+      {main ? <HighlightSheet /> : null}
+      {/* After HighlightSheet: its effect must be listening before a waiting link is taken. */}
+      {main ? <ShareHandoff /> : null}
     </>
   );
 }
