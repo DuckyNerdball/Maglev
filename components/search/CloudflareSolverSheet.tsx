@@ -81,7 +81,7 @@ export function CloudflareSolverSheet({
       return;
     }
     const overlay = overlayOpened();
-    return () => returnFocusTo(null, overlay);
+    return () => returnFocusTo(false, overlay);
   }, [visible]);
   useEffect(() => {
     if (visible && shown.current) focusTitle();

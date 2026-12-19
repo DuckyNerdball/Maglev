@@ -35,6 +35,8 @@ const openOverlays = new Set<number>();
  * newer overlay closes and its own opener is gone (a menu row that opened it went with its menu), focus goes here.
  */
 const fallbacks = new Map<number, unknown>();
+/** The last control an overlay handed focus back to, and when. */
+let lastReturn: { target: unknown; at: number } | null = null;
 
 /**
  * Notes that an overlay opened and returns its number. Hand the number to returnFocusTo when it closes: focus then goes
@@ -44,32 +46,37 @@ const fallbacks = new Map<number, unknown>();
 export function overlayOpened(): number {
   lastOverlay += 1;
   openOverlays.add(lastOverlay);
+  // Opened right after another overlay closed (a menu row that opens a picker): when this one closes, its opener went
+  // with the menu, so focus goes where the menu sent it.
+  if (lastReturn && Date.now() - lastReturn.at <= WINDOW_MS) fallbacks.set(lastOverlay, lastReturn.target);
   return lastOverlay;
 }
 
 /**
- * Where an overlay hands focus back. An explicit null means nowhere: the overlay opened by itself (a prompt, a page's
- * pop-up), or its button left the screen, so focus must not jump to whatever was last pressed. Otherwise the explicit
- * ref, then the control pressed just before it opened.
+ * Where an overlay hands focus back. An explicit null means nowhere (false): the overlay opened by itself (a prompt, a
+ * page's pop-up), or its button left the screen, so focus must not jump to whatever was last pressed. Otherwise the
+ * explicit ref, then the control pressed just before it opened.
  */
 export function focusTarget(explicit: RefObject<any> | null | undefined, opener: RefObject<any> | null): unknown {
-  if (explicit === null) return null;
+  if (explicit === null) return false;
   return explicit?.current ?? opener?.current ?? null;
 }
 
 /**
  * Gives TalkBack focus to a control after an overlay closed. Deliberately module-level: a screen that mounts its overlay
  * only while it is open unmounts it on close, and anything the overlay's own effects own would be cancelled with it.
- * Pass the overlay's number from overlayOpened; with no node it still marks the overlay closed.
+ * Pass the overlay's number from overlayOpened; with no node it still marks the overlay closed. With no node (its opener
+ * is gone) the overlay's fallback is used; false means no hand-back at all.
  */
 export function returnFocusTo(node: unknown, overlay?: number | null): void {
   let target = node;
   if (overlay != null) {
     openOverlays.delete(overlay);
-    if (!target) target = fallbacks.get(overlay) ?? null;
+    if (!target && target !== false) target = fallbacks.get(overlay) ?? null;
     fallbacks.delete(overlay);
   }
   if (!target) return;
+  lastReturn = { target, at: Date.now() };
   for (const delay of RETURN_FOCUS_DELAYS) {
     setTimeout(() => {
       if (overlay != null) {
