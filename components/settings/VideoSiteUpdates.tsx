@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { maglevEngine } from 'maglev-engine';
 import { useEngineActions } from '../../context/EngineContext';
-import { Button, ExperimentalTag, ListRow, SectionHeader, Toggle } from '../ui';
+import { Button, ListRow, SectionHeader, Toggle } from '../ui';
 import { Caption, Card } from './SettingsParts';
 import { listsCopy } from '../../constants/copy';
 import { videoSitesCopy } from '../../constants/selfUpdateCopy';
@@ -45,7 +45,7 @@ async function readReport(): Promise<VideoSitesReport> {
   return { version: r.version, lastCheckAt: r.lastCheckAt, result: null, error: null, errorKind: null, builtIn: false };
 }
 
-const VIDEO_SITES_CAPTION = "The part that reads video links from YouTube, X, Instagram and more. Experimental: some sites may fail. It downloads yt-dlp's newest release from GitHub in the background.";
+const VIDEO_SITES_CAPTION = "The part that reads video links from YouTube, X, Instagram and more. Some sites may fail. It downloads yt-dlp's newest release from GitHub in the background.";
 
 /** "Keeping video sites working": the reader behind video page links changes often, so the app keeps it current. */
 export function VideoSiteUpdates() {
@@ -77,7 +77,7 @@ export function VideoSiteUpdates() {
     : ' ';
   return (
     <>
-      <SectionHeader title="Keeping video sites working" trailing={<ExperimentalTag />} />
+      <SectionHeader title="Keeping video sites working" />
       <Caption>{VIDEO_SITES_CAPTION}</Caption>
       <Card>
         <ListRow
