@@ -461,11 +461,11 @@ impl Downloads {
         // Added again with Add to queue (`paused`): it takes the link and stays paused, as in `refresh_url`. The hold,
         // the new link and the pause run under `start_lock`, so the queue can't start it in between.
         let _start = self.start_lock.lock();
-        self.update_side(id, |rec, live| {
+        let applied = self.update_side(id, |rec, live| {
             // Only while it still waits for a link (as in `refresh_url`): a concurrent Add to queue relink that already
             // took the link and paused it must not be overwritten, in the hold or in the link.
             if rec.state != State::NeedsLink {
-                return;
+                return false;
             }
             // Add to queue keeps the hold; a plain Download of the link takes a leftover one away in the same locked
             // step as the link.
@@ -496,7 +496,15 @@ impl Downloads {
             live.host_cookies = host_cookies;
             live.attempts = 0;
             live.denied = 0;
+            true
         });
+        if applied != Some(true) {
+            return Err(if applied.is_none() {
+                EngineError::not_found()
+            } else {
+                EngineError::new(ErrorCode::InvalidState, CHANGED_MEANWHILE_MSG)
+            });
+        }
         self.dispatch(id, Event::NewLink { matches: true });
         self.hold_after_link(id, opts.paused);
         drop(_start);
