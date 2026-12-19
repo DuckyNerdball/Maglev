@@ -25,10 +25,15 @@ fn token_value(token: &str) -> bool {
 
 /// Evaluates one `!#if` condition. A condition that can't be read is false, so its block is dropped.
 pub fn eval_condition(expr: &str) -> bool {
+    // A hostile list can make this one line of megabytes, and each character would become a token.
+    if expr.len() > MAX_LEN {
+        return false;
+    }
     let tokens = tokenize(expr);
     let mut p = Parser {
         tokens: &tokens,
         pos: 0,
+        depth: 0,
     };
     match p.or() {
         Some(v) if p.pos == tokens.len() => v,
@@ -91,9 +96,17 @@ fn tokenize(s: &str) -> Vec<Tok> {
     out
 }
 
+/// The longest condition that is read. Real ones stay well under a hundred characters.
+const MAX_LEN: usize = 4096;
+
+/// How many `!` or `(` may nest: each level recurses, so a hostile list could overflow the stack and kill the app.
+/// Real lists nest two or three.
+const MAX_DEPTH: u32 = 32;
+
 struct Parser<'a> {
     tokens: &'a [Tok],
     pos: usize,
+    depth: u32,
 }
 
 impl Parser<'_> {
@@ -118,6 +131,17 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> Option<bool> {
+        // Too deep reads as unreadable, so the condition is false like any other it can't read.
+        if self.depth >= MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let v = self.unary_inner();
+        self.depth -= 1;
+        v
+    }
+
+    fn unary_inner(&mut self) -> Option<bool> {
         match self.tokens.get(self.pos)? {
             Tok::Not => {
                 self.pos += 1;
