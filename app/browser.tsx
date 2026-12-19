@@ -31,6 +31,7 @@ import { PixelIcon } from '../components/PixelIcon';
 import { Banner, Button, ButtonPair, Dialog, EmptyBlock, IconActionRow, IconButton, ListRow, PressableScale, ProgressBar, Sheet, TextField, type TextFieldRef, Toggle } from '../components/ui';
 import { ActiveDownloadChip } from '../components/browser/ActiveDownloadChip';
 import { FoundTray } from '../components/browser/FoundTray';
+import { FilesButton } from '../components/browser/FilesButton';
 import { PageSlot, TabWebView, type PageSlotName, type TabHandlers } from '../components/browser/TabWebView';
 import { TabPlaceholder } from '../components/browser/TabPlaceholder';
 import { NoWebView } from '../components/browser/NoWebView';
@@ -1418,6 +1419,12 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     showNotice({ message: nowAllowed ? notices.browser.adsAllowed(key) : notices.browser.adsBlocked(key) }, 3000);
   };
 
+  // The menu's Block ads: flip the site's switch, then reload once as closing Site settings does.
+  const toggleAdsFromMenu = () => {
+    toggleAds();
+    closeSiteSettings();
+  };
+
   // Closing Site settings applies a changed ads switch with a single reload. Leaving the page another way (following a
   // blocked redirect, clearing site data) drops it, as that already loads the page again.
   const closeSiteSettings = (applyReload = true) => {
@@ -1782,22 +1789,16 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         ) : null}
         {hasPage ? (
           <View style={styles.overlay} pointerEvents="box-none">
-            <ActiveDownloadChip onPress={openTransfers} />
-            <Button
+            <FilesButton
               label={`Files · ${found.length}`}
-              icon="file"
-              variant="secondary"
               accessibilityLabel={`Files, ${found.length} found`}
-              onPress={() => {
-                haptic('select');
-                setTrayOpen(true);
-              }}
+              showButton={prefs.showFilesButton}
+              spot={prefs.filesButtonSpot}
+              onMove={(filesButtonSpot) => updateBrowserPrefs({ filesButtonSpot })}
+              onOpen={() => setTrayOpen(true)}
+              hint={hintShown ? foundHintText(found.length) : null}
+              beside={<ActiveDownloadChip onPress={openTransfers} />}
             />
-          </View>
-        ) : null}
-        {hintShown ? (
-          <View style={styles.hint} pointerEvents="none" accessibilityLiveRegion="polite">
-            <Text style={styles.hintText}>{foundHintText(found.length)}</Text>
           </View>
         ) : null}
         {editing ? (
@@ -1881,14 +1882,17 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={hasPage ? historyCopy.menuTitlePage : historyCopy.menuTitleBlank} hideTitle>
         <IconActionRow
           actions={[
+            // Back is not here: the phone's own Back already goes back in the page. Files takes its place, so the list is
+            // one tap away even with the floating button hidden or moved.
             {
-              key: 'back',
-              icon: 'back',
-              label: pageMenuCopy.back,
-              disabled: !page?.canGoBack,
+              key: 'files',
+              icon: 'file',
+              label: pageMenuCopy.files(found.length),
+              disabled: !hasPage,
               onPress: () => {
+                haptic('select');
                 setMenuOpen(false);
-                if (!handleBack()) leave();
+                afterSheetCloses(() => setTrayOpen(true));
               },
             },
             {
@@ -1931,21 +1935,31 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
                 Share.share({ message: pageUrl, title: pageTitle }).catch(() => {});
               },
             },
+            // The same switch as "Blocking on this site" in Site settings: lit while ads are blocked here.
             {
-              key: 'forward',
-              icon: 'forward',
-              label: pageMenuCopy.forward,
-              disabled: !page?.canGoForward,
-              onPress: () => {
-                setMenuOpen(false);
-                patch(activeId, (d) => { d.blockedRedirects = undefined; });
-                view()?.goForward();
-              },
+              key: 'ads',
+              icon: 'shield',
+              label: pageMenuCopy.blockAds,
+              active: prefs.adBlock && !allowedHere,
+              disabled: !(pageHost && isWebPage && prefs.adBlock),
+              onPress: toggleAdsFromMenu,
             },
           ]}
         />
         {hasPage ? (
           <>
+            {/* Forward is rarely needed, so it is a row, and only when there is a page to go forward to. */}
+            {page?.canGoForward ? (
+              <ListRow
+                icon="forward"
+                title={pageMenuCopy.forward}
+                onPress={() => {
+                  setMenuOpen(false);
+                  patch(activeId, (d) => { d.blockedRedirects = undefined; });
+                  view()?.goForward();
+                }}
+              />
+            ) : null}
             <ListRow icon="search" title={findCopy.menuRow} onPress={openFind} />
             <ListRow
               icon="interface"
@@ -2135,30 +2149,8 @@ const makeStyles = (c: ThemeColors) =>
     // "Blocking is off for this visit": above the Files button, which sits at the bottom right.
     visitNote: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: spacing.md + touch.min + spacing.sm },
     crashed: { ...StyleSheet.absoluteFill, backgroundColor: c.bg, justifyContent: 'center' },
-    // Floats over the page, bottom-right. The body already ends at the tab bar and the safe area, so 12 px from the edges is enough.
-    overlay: {
-      position: 'absolute',
-      left: spacing.md,
-      right: spacing.md,
-      bottom: spacing.md,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'flex-end',
-      gap: spacing.sm,
-    },
-    // A one-line note above the Files button, bottom-right: 12 px edge + 44 px button + 8 px gap.
-    hint: {
-      position: 'absolute',
-      right: spacing.md,
-      bottom: spacing.md + touch.min + spacing.sm,
-      maxWidth: '80%',
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface,
-    },
+    // The page area the Files button can be dragged around. The body already ends below the address bar, at the tab bar
+    // and above the keyboard, so the button can never cover them.
+    overlay: { ...StyleSheet.absoluteFill },
     relinkBanner: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-    hintText: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
   });

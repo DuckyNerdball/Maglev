@@ -626,6 +626,10 @@ export const browserTabs = {
 /** Labels on the browser's found-files list. Short field names, not notices. */
 export const foundTray = {
   title: 'Files',
+  /** The floating Files button's screen reader hint and actions (components/browser/FilesButton.tsx). */
+  buttonHint: 'Lists the files found on this page. Drag to move the button.',
+  buttonOpen: 'Open',
+  buttonMoveSide: 'Move to the other side',
   count: (n: string | number) => `${n} found on this page`,
   clear: 'Clear',
   clearLabel: 'Clear the list of found files',
@@ -1888,8 +1892,11 @@ export const networkCopy = {
 
 /** The browser's ⋮ page menu: icon-row labels and the Site settings row. */
 export const pageMenuCopy = {
-  back: 'Back',
   forward: 'Forward',
+  /** The icon row's Files: opens the found-files list, with the count once something is found. */
+  files: (n: number) => (n > 0 ? `Files · ${n}` : 'Files'),
+  /** The icon row's switch for "Blocking on this site", lit while it is on. */
+  blockAds: 'Block ads',
   reload: 'Reload',
   stop: 'Stop',
   bookmark: 'Bookmark',

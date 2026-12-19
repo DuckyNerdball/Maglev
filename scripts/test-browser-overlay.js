@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+process.removeAllListeners('warning');
 // Static checks: the browser's controls float over the page, and the download sheets are floating cards.
 const fs = require('fs');
 const path = require('path');
@@ -19,10 +20,25 @@ const scr = read('app/browser.tsx');
 console.log('overlay');
 check('no full-width footer bar is left', !/styles\.footer\b/.test(scr) && !/\n    footer: \{/.test(scr));
 const overlay = styleBlock(scr, 'overlay');
-check('the controls row is absolutely positioned', /position: 'absolute'/.test(overlay) && /bottom: spacing\.md/.test(overlay) && /right: spacing\.md/.test(overlay));
+check('the overlay fills the page area the Files button moves in', /overlay: \{ \.\.\.StyleSheet\.absoluteFill \}/.test(scr));
 check('the overlay lets touches through to the page', /styles\.overlay\} pointerEvents="box-none"/.test(scr));
 check('the overlay sits inside the body, above the web view', scr.indexOf('<TabWebView') < scr.indexOf('styles.overlay}') && scr.indexOf('styles.overlay}') < scr.indexOf('<FoundTray'));
 check('Files label and accessibility label are unchanged', /label=\{`Files · \$\{found\.length\}`\}/.test(scr) && /accessibilityLabel=\{`Files, \$\{found\.length\} found`\}/.test(scr));
+
+console.log('files button');
+const fb = read('components/browser/FilesButton.tsx');
+check('the overlay draws the Files button with the remembered spot and the setting', /<FilesButton\b/.test(scr) && /showButton=\{prefs\.showFilesButton\}/.test(scr) && /spot=\{prefs\.filesButtonSpot\}/.test(scr) && /updateBrowserPrefs\(\{ filesButtonSpot \}\)/.test(scr));
+check('the button is dragged with a pan and opened with a tap', /usePanGesture\(/.test(fb) && /useTapGesture\(/.test(fb) && /useExclusiveGestures\(pan, tap\)/.test(fb));
+check('a drop snaps to a side and is stored', /pointToSpot\(/.test(fb) && /l\.onMove\(to\)/.test(fb));
+check('Reduce Motion: no slide', /useMotion\(\)/.test(fb) && /animate && !live\.current\.disabled/.test(fb));
+check('screen readers can open and move it', /name: 'activate'/.test(fb) && /name: 'moveSide'/.test(fb) && /accessibilityRole="button"/.test(fb));
+check('the button keeps the 44 dp Button and no hex or shadow', /<Button label=\{label\} icon="file" variant="secondary" \/>/.test(fb) && !HEX.test(fb) && !/shadow|elevation/.test(fb));
+check('the setting row exists in Found files', /prefs\.showFilesButton/.test(read('app/settings/browser-more.tsx')));
+const menuStart = scr.indexOf('<IconActionRow');
+const menuRow = scr.slice(menuStart, scr.indexOf('/>', scr.indexOf(']}', menuStart)));
+check('menu icon row: Files, Bookmark, Reload, Share, Block ads; no Back or Forward', ['files', 'bookmark', 'reload', 'share', 'ads'].every((k) => menuRow.includes(`key: '${k}'`)) && !/key: 'back'|key: 'forward'/.test(menuRow));
+check('menu Block ads reuses the site switch and its reload', /onPress: toggleAdsFromMenu/.test(menuRow) && /toggleAds\(\);\s*closeSiteSettings\(\);/.test(scr));
+check('Forward is a row shown only with a page ahead', /page\?\.canGoForward \? \(\s*<ListRow\s+icon="forward"/.test(scr));
 check('the blocked count is not an overlay pill', !/blockedPill/.test(scr));
 check('the blocked count shows in Site settings (ads toggle subtitle) and in the menu summary', /adsBlockedCount > 0 \? c\.blockedOnPage\(adsBlockedCount\)/.test(read('components/browser/SiteSettingsSheet.tsx')) && /blockedHereTotal > 0 \? pageMenuCopy\.blockedHere\(blockedHereTotal\)/.test(scr));
 const chip = read('components/browser/ActiveDownloadChip.tsx');
@@ -65,5 +81,26 @@ for (const f of ['FoundDownload', 'StreamSheet']) {
   check(`${f}: "Added to Transfers." is raised after the sheet closes`, i > 0 && /afterSheetCloses\(\(\) => showNotice\(\{ message: notices\.browser\.addedToTransfers/.test(src) && /onClose|onStarted/.test(before));
 }
 
-if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
-console.log('\nall ok');
+(async () => {
+  console.log('files button spot');
+  const s = await import('../utils/browser/filesButton.ts');
+  const prefs = await import('../utils/prefs/browser.ts');
+  const area = { w: 400, h: 600 };
+  const size = { w: 120, h: 44 };
+  const d = prefs.defaultBrowserPrefs();
+  check('on by default, bottom right', d.showFilesButton === true && d.filesButtonSpot.side === 'right' && d.filesButtonSpot.y === 1);
+  check('a missing or bad value reads as on, bottom right', prefs.normalizeBrowserPrefs({ filesButtonSpot: { side: 'up', y: 'x' } }).showFilesButton === true && JSON.stringify(prefs.normalizeBrowserPrefs({ filesButtonSpot: { side: 'up', y: 'x' } }).filesButtonSpot) === '{"side":"right","y":1}');
+  check('off and a left spot survive a parse', prefs.normalizeBrowserPrefs({ showFilesButton: false, filesButtonSpot: { side: 'left', y: 0.25 } }).showFilesButton === false && prefs.normalizeBrowserPrefs({ filesButtonSpot: { side: 'left', y: 0.25 } }).filesButtonSpot.y === 0.25);
+  check('a height outside 0..1 is clamped', s.normalizeFilesButtonSpot({ side: 'left', y: 7 }).y === 1 && s.normalizeFilesButtonSpot({ y: -2 }).y === 0);
+  const br = s.spotToPoint({ side: 'right', y: 1 }, area, size, 12);
+  check('bottom right sits 12 px in from both edges', br.x === 400 - 120 - 12 && br.y === 600 - 44 - 12);
+  check('a drop left of the middle snaps left', s.pointToSpot(100, 300, area, size, 12).side === 'left' && s.pointToSpot(200, 300, area, size, 12).side === 'right');
+  const back = s.spotToPoint(s.pointToSpot(250, 200, area, size, 12), area, size, 12);
+  check('a drop keeps its height', Math.abs(back.y - 200) < 1 && back.x === 268);
+  const c = s.clampPoint(-50, 900, area, size, 12);
+  check('a drag never leaves the page area', c.x === 12 && c.y === 600 - 44 - 12);
+  const kb = s.spotToPoint({ side: 'right', y: 1 }, { w: 400, h: 300 }, size, 12);
+  check('a smaller page area (keyboard open) keeps the button inside it', kb.y + 44 <= 300 - 12);
+  if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
+  console.log('\nall ok');
+})();
