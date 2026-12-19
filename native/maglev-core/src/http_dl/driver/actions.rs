@@ -456,6 +456,7 @@ impl Downloads {
                 },
                 size: r.info.size,
                 resumable: r.info.resumable,
+                splittable: r.ranges_ok && r.info.resumable && r.info.validator.as_deref().is_some_and(|v| !v.trim().is_empty()),
                 url_display: display_url(&r.final_url),
             }),
             Err(f) => Err(probe_error(f)),

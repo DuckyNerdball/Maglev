@@ -338,7 +338,7 @@ impl Downloads {
             if bare && held > 0 && !skip_recheck {
                 match self.recheck_bare(&id, &client, &[(0, held)]).await {
                     // A resume's look never reports a refusal (`recheck_bare`): the request that follows judges it.
-                    Recheck::Same | Recheck::Refused => {}
+                    Recheck::Same | Recheck::Refused(_) => {}
                     Recheck::Differs => {
                         // The part file stays as it is (KeepPart); nothing of this link is written after it.
                         self.dispatch(&id, Event::ValidatorChanged);
@@ -417,6 +417,8 @@ impl Downloads {
             // page). This comes before `judge_get`, which could take such a 200 for the whole file again and empty the
             // part file. No status is kept and `page_on_resume` is set, so the wait reads as an expired link even for
             // a link whose secret query would otherwise ask for a sign in.
+            // A resume of a link with no ETag or date answered with that file sent whole again (see below).
+            let mut sent_whole = false;
             if held > 0
                 && ranged
                 && crate::http_dl::rules::resume_met_a_page(status, &headers, held, total, validator.as_deref())
@@ -430,11 +432,22 @@ impl Downloads {
                 // What looks like the file sent whole (file bytes as a 200) that can't prove it is the same file: the
                 // same link will answer the same way, so pasting it again starts over instead of waiting again.
                 let whole_unproven = status == 200 && !crate::http_dl::rules::not_a_file(headers.content_type.as_deref());
-                self.wait_after_page(&id, whole_unproven);
-                return;
+                // A link with no ETag or date can only be held to its total. Behind one address, some servers (CDN
+                // nodes) answer the range and some ignore it: a 200 of file bytes, with no length or the saved one, is
+                // then that file from byte 0 again, as every answer to such a link was before it could resume. It
+                // starts over by itself ("The server sent the whole file") instead of waiting for a link that would
+                // answer the same way. A 200 of another length is not this file and still waits.
+                if whole_unproven && validator.is_none() && total.is_some() && headers.content_length.is_none_or(|l| Some(l) == total) {
+                    sent_whole = true;
+                } else {
+                    self.wait_after_page(&id, whole_unproven);
+                    return;
+                }
             }
             let reply = if bare_changed {
                 Reply::Event(Event::ValidatorChanged)
+            } else if sent_whole {
+                Reply::Event(Event::Got200OnResume)
             } else {
                 judge_get(status, &headers, held, total, validator.as_deref(), judged_ranged)
             };
@@ -1081,7 +1094,9 @@ impl Downloads {
     /// A share link is looked at through its file's own address, read first when there is none. That address is signed
     /// and runs out, often during a long download, so a refusal or a page there says nothing about the file: the share
     /// link is read again once at once, and a refusal after that waits and retries like an unreachable link. Only
-    /// other bytes or another size are "changed".
+    /// other bytes or another size are "changed". A plain link that refuses the look (401, 403, 404, 410) or answers it
+    /// with a page waits for a new link with every byte kept, as when a resume gets a page; a new link then looks at
+    /// the whole spread before its first request (`recheck_bare`), so the file is never finished unlooked.
     pub(super) async fn finish_checked(self: &Arc<Self>, id: &str, client: &Client, file: &File, stitched: bool) {
         let share = share_link::is_share_link(&self.update(id, |r, _| r.url.clone()).unwrap_or_default());
         // The share link was read again after a refusal and not yet looked at through the new address.
@@ -1109,15 +1124,30 @@ impl Downloads {
             match self.check_finished_bare(id, client, total).await {
                 Recheck::Same => break,
                 // The finished file can't be vouched for by a page either.
-                Recheck::Refused | Recheck::Page if share => {
+                Recheck::Refused(_) | Recheck::Page if share => {
                     self.update(id, |_, l| l.direct = None);
                     if read_again && !self.transient(id, None).await {
                         return;
                     }
                     read_again = !read_again;
                 }
-                Recheck::Differs | Recheck::Refused | Recheck::Page => {
+                Recheck::Differs => {
                     self.dispatch(id, Event::ChangedAtEnd);
+                    return;
+                }
+                Recheck::Page | Recheck::Refused(404 | 410) => {
+                    self.wait_after_page(id, false);
+                    return;
+                }
+                Recheck::Refused(status) => {
+                    // A 401 or 403 keeps its status, so the wait reads as a sign-in or a refusal, as a transfer's does.
+                    self.dispatch_if(id, None, None, |r, _| {
+                        if r.state != State::Downloading {
+                            return None;
+                        }
+                        r.status = Some(status);
+                        Some(Event::Auth)
+                    });
                     return;
                 }
                 Recheck::Unreachable => {

@@ -515,7 +515,7 @@ impl Downloads {
             loop {
                 match self.recheck_bare(id, client, &ranges).await {
                     // A resume's look never reports a refusal (`recheck_bare`): the parts that follow judge it.
-                    Recheck::Same | Recheck::Refused => break,
+                    Recheck::Same | Recheck::Refused(_) => break,
                     Recheck::Differs => {
                         self.dispatch(id, Event::ValidatorChanged);
                         return PartsEnd::Stop;
