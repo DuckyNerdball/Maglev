@@ -432,7 +432,7 @@ RelinkNative(i, q) ==
   /\ st' = [st EXCEPT ![i] = IF q /\ "relinkHeld" \in FIXES THEN "pausedYou"
                              ELSE IF ~q /\ hold[i] /\ "relinkPlainStarts" \notin FIXES THEN "stuck"
                              ELSE "queued"]
-  /\ hold' = [hold EXCEPT ![i] = IF q THEN @ ELSE FALSE]
+  /\ hold' = [hold EXCEPT ![i] = FALSE]
   /\ UNCHANGED moved
   /\ Saves(i)
 
