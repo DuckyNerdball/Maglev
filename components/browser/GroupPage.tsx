@@ -255,7 +255,7 @@ export function GroupPage(props: GroupPageProps) {
     fn();
   };
   return (
-    <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]} accessibilityViewIsModal>
       <View style={s.header}>
         <IconButton icon="back" accessibilityLabel="Back" onPress={onBack} />
         <PressableScale pressableRef={dotRef} onPress={onChangeColour} accessibilityRole="button" accessibilityLabel={G.colourDotLabel(colour)} style={s.dotButton}>

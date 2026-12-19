@@ -76,6 +76,9 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   const titleRef = useRef<any>(null);
 
   const pageGroup = getGroup(state, page);
+  // The group page is drawn over this list, not in a modal, so while it is open the list and its header are hidden
+  // from a screen reader; otherwise it would walk the covered tabs behind the group.
+  const underGroup = pageGroup ? ({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const) : null;
   // The group went (deleted, emptied, ungrouped): back to the list, or out when the page was opened from the strip.
   useEffect(() => {
     if (page && !pageGroup) {
@@ -203,8 +206,8 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   };
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-      <View style={styles.header}>
+    <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]} accessibilityViewIsModal>
+      <View style={styles.header} {...underGroup}>
         <IconButton icon="back" accessibilityLabel="Close" onPress={onDismiss} />
         <Text style={styles.heading} numberOfLines={1} accessibilityRole="header">
           {browserTabs.switcher.title}
@@ -213,6 +216,7 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
         <IconButton icon="more" accessibilityLabel={browserTabs.switcher.menuLabel} pressableRef={menuRef} onPress={() => setMenuOpen(true)} />
       </View>
       <FlatList
+        {...underGroup}
         data={entries}
         keyExtractor={(e) => (e.kind === 'tab' ? e.tab.id : e.group.id)}
         extraData={activeId}
