@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View, findNodeHandle, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text, View, findNodeHandle, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { Easing, FadeIn, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -10,7 +10,7 @@ import { messageBarCopy as copy } from '../../constants/copy';
 import { useReduceMotion } from '../motion/useReduceMotion';
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
 import { BarTrain, TRAIN_W } from '../brand/BarTrain';
-import { Button, IconButton } from '../ui';
+import { Button, IconButton, PressableScale } from '../ui';
 import { OPEN_FORGET_MS, hideable, type MessageItem, type MessageTone } from './messageBarModel';
 
 /*
@@ -487,7 +487,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   // was the last and the bar folds away, the head is hidden too, so focus is left where the screen reader puts it.
   const shownRef = useRef(shown);
   shownRef.current = shown;
-  const headRef = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const headRef = useRef<View>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -619,8 +619,8 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
               <Animated.View style={fadeStyle}>
                 {/* The button sits beside the line's own touch area, not inside it: a screen reader can't reach one inside another. */}
                 <View style={styles.headRow}>
-                <Pressable
-                  ref={headRef}
+                <PressableScale
+                  pressableRef={headRef}
                   onPress={() => setOpen((o) => !o)}
                   disabled={count === 0}
                   style={[styles.head, styles.headMain]}
@@ -644,7 +644,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
                   </Animated.View>
                   {others > 0 ? <Text style={styles.more}>{copy.more(others)}</Text> : null}
                   <View style={styles.lane} onLayout={onLaneLayout} />
-                </Pressable>
+                </PressableScale>
                 {quick ? (
                   <Animated.View style={leadStyle} pointerEvents={quickLive ? 'auto' : 'none'}>
                     {quickIcon ? (
@@ -656,11 +656,11 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
                 ) : null}
                 {count > 0 ? (
                   // Opens and folds like the line. A screen reader has the line for that, so it skips this one.
-                  <Pressable style={styles.chevron} onPress={() => setOpen((o) => !o)} accessible={false} importantForAccessibility="no">
+                  <PressableScale feedback="sink" style={styles.chevron} onPress={() => setOpen((o) => !o)} accessible={false} importantForAccessibility="no">
                     <Animated.View style={chevronStyle}>
                       <PixelIcon name="chevron-down" size={CHEVRON} color={colors.textMuted} />
                     </Animated.View>
-                  </Pressable>
+                  </PressableScale>
                 ) : (
                   <View style={styles.headEnd} />
                 )}
