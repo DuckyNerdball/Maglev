@@ -72,7 +72,14 @@ export default function SavedFoldersSettings() {
             ))}
           </Card>
           <Caption>{savedFoldersCopy.caption}</Caption>
-          <Button label={savedFoldersCopy.clearAll} variant="danger" onPress={() => setConfirmClear(true)} />
+          <Button
+            label={savedFoldersCopy.clearAll}
+            variant="danger"
+            onPress={() => {
+              haptic('warn');
+              setConfirmClear(true);
+            }}
+          />
         </>
       )}
       <Dialog

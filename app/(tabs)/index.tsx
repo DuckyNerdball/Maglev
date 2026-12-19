@@ -562,6 +562,10 @@ export default function TransfersScreen() {
   // Swipe left and the Remove accessibility action: out of the list now, files kept, "Removed . Undo" for 5 seconds.
   const onSwipeRemove = useCallback((id: string) => removeTransfers([id], []), [removeTransfers]);
   const onSwipeRemoveDownload = useCallback((id: string) => removeTransfers([], [id]), [removeTransfers]);
+  const onSwipeRemoveDebrid = useCallback((id: string) => {
+    haptic('warn');
+    setRemoveJobId(id);
+  }, []);
   const swipeEnabled = settings.appearance.swipeActions;
   const showFileIcons = settings.appearance.showFileIcons;
   const [nameLines] = useTransferNameLines();
@@ -818,7 +822,7 @@ export default function TransfersScreen() {
           selectionMode={selectionMode}
           selected={selectedIds.has(selectionKey('b', item.row.job.id))}
           onLongPress={startDebridSelection}
-          onRemove={setRemoveJobId}
+          onRemove={onSwipeRemoveDebrid}
           swipeEnabled={swipeEnabled}
           showFileIcon={showFileIcons}
           nameLines={nameLines}
@@ -840,7 +844,7 @@ export default function TransfersScreen() {
         />
       ),
     // A new nameLines re-renders the list, so FlashList measures the new card heights in the same pass.
-    [renderTorrent, startingAll, startAll, onDownloadPress, onDownloadAction, onDebridPress, onDebridAction, startDebridSelection, selectionMode, selectedIds, startDownloadSelection, onSwipeRemoveDownload, swipeEnabled, subtitleIcon, onDownloadSubtitles, showFileIcons, nameLines],
+    [renderTorrent, startingAll, startAll, onDownloadPress, onDownloadAction, onDebridPress, onDebridAction, startDebridSelection, onSwipeRemoveDebrid, selectionMode, selectedIds, startDownloadSelection, onSwipeRemoveDownload, swipeEnabled, subtitleIcon, onDownloadSubtitles, showFileIcons, nameLines],
   );
   const progressMotion = useMemo<ProgressMotion>(() => ({ active: focused, sweeps: null }), [focused]);
 
@@ -977,7 +981,10 @@ export default function TransfersScreen() {
               return !!t && isHeldByFiles(t);
             }, (r) => debrid.setPaused(r, false))
           }
-          onDelete={() => setDeleteOpen(true)}
+          onDelete={() => {
+            haptic('warn');
+            setDeleteOpen(true);
+          }}
         />
       ) : (
         <>
