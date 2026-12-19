@@ -388,6 +388,7 @@ Words to avoid on screen: pipeline jargon, "Save configuration" buttons (setting
 - a raw `<Pressable` appears in `components/` outside `components/ui/`, `components/brand/` or `components/ErrorScreen.tsx` without a `// design-exception:` comment on the line (use `PressableScale`),
 - a numeric `fontSize: <number>` appears in `app/` or `components/` without a `// design-exception:` comment on the same line (use `type.size.*`),
 - another icon library is imported,
+- a `minHeight`, `minWidth`, `height` or `width` of 44 is written as a number in `app/` or `components/` instead of `touch.min` (a drawing that is 44 wide says `// design-exception:`),
 - this file names a `colors.<role>`, `spacing.<key>`, `radius.<key>` or `type.<slot>` that is not in `constants/theme.ts`, prints a spacing, radius or OLED colour value that differs from the code, or leaves out a colour role, a spacing or radius key, a type slot, or an export of `components/ui/index.ts`.
 
 Related checks: `scripts/test-copy-voice.js` (copy), `scripts/test-accents.js` (accent contrast), `scripts/test-haptics.js` (haptics) and `scripts/test-settings-coverage.js` (searchable settings).
