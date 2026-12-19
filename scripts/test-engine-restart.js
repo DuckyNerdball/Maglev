@@ -257,7 +257,7 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     /val paused = pauseAll\(\)[\s\S]{0,400}paused\["failed"\][\s\S]{0,200}putBoolean\(KEY_STOP_PENDING, true\)/.test(exit) &&
     /retryHeldStart\(\)/.test(fnBody(host, 'fun resumeAll(')) &&
     /if \(startupHeldForStop\) scope\.launch \{ retryHeldStart\(\) \}/.test(fnBody(host, 'fun onForeground(')));
-  const pauseAllSrc = fnBody(host, 'fun pauseAll(): Map');
+  const pauseAllSrc = fnBody(host, 'fun pauseAll(byYou: Boolean = true): Map');
   ok('Pause all counts a refused pause as failed, but not a Not started row it paused (a stop left for the next start would never end)',
     /if \(!isOk\(call \{ NativeCore\.nativePause\(id\) \}\)\) \{\s*failed\+\+\s*\} else if \(!NotStarted\.waits\(marks, key, t\)\)/.test(pauseAllSrc) &&
     /if \(!isOk\(call \{ NativeCore\.nativePauseDownload\(id\) \}\)\) \{\s*failed\+\+\s*\} else if \(!NotStarted\.waits\(marks, key, d\)\)/.test(pauseAllSrc));
@@ -289,6 +289,19 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     /PlaylistQueue\.kick\(c\.applicationContext\)/.test(fnBody(videoWorkSrc, 'fun resume(c: Context)')) &&
     /releaseVideoHold\(it\)/.test(fnBody(host, 'fun resumeAll(')) &&
     /AsyncFunction\("videoWorkResume"\) \{ id: String\?, promise: Promise ->\s*videoWork\(promise\) \{ com\.maglev\.engine\.videosites\.VideoWork\.resumeHeld\(it, id\) \}/.test(moduleSrc));
+  ok('a playlist queue written while Stop Maglev runs, or for a job it held (a post\'s photos), is held in the lock that writes it, and an item that ends leaves the held set',
+    /synchronized\(VideoWork\.lock\) \{\s*VideoWork\.save\(c, q\)\s*EngineHost\.holdNewVideo\(c, id, parentJob\)\s*\}/.test(fnBody(queueSrc, 'fun start(c: Context, spec')) &&
+    /if \(held\) return mapOf\("ok" to true, "id" to id\)\s*\/\/[^\n]*\n\s*BackgroundStart\.start/.test(fnBody(queueSrc, 'fun start(c: Context, spec')) &&
+    /if \(!stopping\.get\(\) && \(parent == null \|\| parent !in held\)\) return false/.test(fnBody(host, 'fun holdNewVideo(')) &&
+    /PlaylistQueue\.start\(c, spec, parentJob = id\)/.test(fnBody(jobsSrc, 'private fun addPhotos(')) &&
+    /EngineHost\.unholdVideo\(c, id\)/.test(fnBody(videoWorkSrc, 'fun delete(c: Context, id: String)')) &&
+    /q\.put\("state", "stopped"\)\s*VideoWork\.save\(c, q\)[\s\S]{0,200}EngineHost\.unholdVideo\(c, id\)/.test(fnBody(queueSrc, 'fun stop(c: Context, id: String)')));
+  const startQueuedSrc = fnBody(host, 'fun startQueued(');
+  ok('Start all starts each row under the lock Stop Maglev holds from its decision to its shutdown, judged again for a stop or a Pause all; the pause a stop left for the next start is not counted as a Pause all, the stop is',
+    /val res = synchronized\(lifecycleLock\) \{\s*if \(stopping\.get\(\) \|\| pauseAlls\.get\(\) != pauseAllsBefore\) null\s*else if \(torrent\) resumeTorrent\(id\) else resumeDownload\(id\)/.test(startQueuedSrc) &&
+    /if \(byYou\) pauseAlls\.incrementAndGet\(\)/.test(pauseAllSrc) &&
+    /val res = pauseAll\(byYou = false\)/.test(pending) &&
+    /pauseAllRequested\(\)\s*c\?\.let \{\s*prefs\(it\)\.edit\(\)\.putBoolean\(KEY_STOP_PENDING, true\)\.putBoolean\(KEY_USER_PAUSED_ALL, true\)/.test(exit));
   ok('tapping Tap to download starts Maglev again after Stop Maglev',
     /serviceStart\(context, MaglevTorrentService\.ACTION_DRAIN_FEED_ADDS, 11, byUser = true\)/.test(notif) &&
     /drainFeedAdds\(byUser = intent\.getBooleanExtra\(EXTRA_BY_USER, false\)\)/.test(svcSrc) &&

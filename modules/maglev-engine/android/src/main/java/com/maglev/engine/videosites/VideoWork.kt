@@ -66,11 +66,16 @@ object VideoWork {
         .mapNotNull { f -> try { JSONObject(f.readText()) } catch (t: Throwable) { null } }
         .sortedBy { it.optLong("createdAt") }
 
+    /**
+     * Forgets item [id]. Call under [lock]. Its id leaves the set Stop Maglev holds (a held job cancelled or taken back,
+     * a held queue undone): an id left there would name nothing, and [busy] reads every file while the set isn't empty.
+     */
     fun delete(c: Context, id: String) {
         if (!safeId(id)) return
         File(dir(c), "$id.json").delete()
         busyCache = null
         readingCache = null
+        com.maglev.engine.EngineHost.unholdVideo(c, id)
     }
 
     /** A queue that runs or a job that waits: the foreground service keeps running and a restart picks it up. */

@@ -476,7 +476,8 @@ object VideoJobs {
         // A queued post waits as the playlist queue's own paused list ("Start all" on its bar). Only `paused` goes along, not
         // `queued`: its rows must not also show under Not started, with a second Start all.
         val spec = QuickVideoFlow.itemsSpec(info, url, withVideos, QuickSharePrefs.videoQuality(c)).let { if (queued) it + ("paused" to true) else it }
-        val res = try { PlaylistQueue.start(c, spec) } catch (t: Throwable) { mapOf("ok" to false) }
+        // The job is the queue's parent: a Stop Maglev since the check before this call holds the queue as it is written.
+        val res = try { PlaylistQueue.start(c, spec, parentJob = id) } catch (t: Throwable) { mapOf("ok" to false) }
         val queue = (res["id"] as? String)?.takeIf { res["ok"] == true }
         val cancelled = synchronized(VideoWork.lock) {
             val fresh = VideoWork.load(c, id) ?: return@synchronized true

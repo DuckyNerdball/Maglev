@@ -104,7 +104,7 @@ object PlaylistQueue {
      * N videos") writes a grant for this queue and `usedSite` before the queue is written (`YouStart(yes)`); without a
      * `usedSite` it is refused and nothing is written.
      */
-    fun start(c: Context, spec: Map<String, Any?>): Map<String, Any?> {
+    fun start(c: Context, spec: Map<String, Any?>, parentJob: String? = null): Map<String, Any?> {
         val entries = Json.list(spec["entries"]).take(MAX_ENTRIES)
         if (entries.isEmpty()) return Json.failure("INVALID_ARGUMENT", "Pick at least one video.")
         val quality = (spec["quality"] as? String)?.takeIf { it in QUALITIES } ?: "720p"
@@ -176,12 +176,18 @@ object PlaylistQueue {
                 return Json.failure(e.code, e.code, mapOf("site" to usedSite))
             }
         }
-        try {
-            synchronized(VideoWork.lock) { VideoWork.save(c, q) }
+        // [parentJob]: the video job that hands a post's photos to this queue. A Stop Maglev since that job's last check
+        // holds the queue, in the same lock as its first write, so its runner never starts it (EngineHost.holdNewVideo).
+        val held = try {
+            synchronized(VideoWork.lock) {
+                VideoWork.save(c, q)
+                EngineHost.holdNewVideo(c, id, parentJob)
+            }
         } catch (t: Throwable) {
             if (useAccount) SignInGrants.revokeQueue(c, id)
             return saveFailure(t, "videos")
         }
+        if (held) return mapOf("ok" to true, "id" to id)
         // The app is on screen, so Android lets the service start; it keeps running while the queue has work.
         BackgroundStart.start(c, MaglevTorrentService.ACTION_START)
         kick(c)
@@ -392,6 +398,8 @@ object PlaylistQueue {
             endAll(q, "stopped")
             q.put("state", "stopped")
             VideoWork.save(c, q)
+            // A stopped queue has no work left: a hold Stop Maglev put on it ends, so VideoWork.busy can cache again.
+            EngineHost.unholdVideo(c, id)
         }
         if (currentQueue == id) currentHolder?.let { VideoSites.cancel(it) }
         // After the VideoWork step: the queue's grant ends with it.

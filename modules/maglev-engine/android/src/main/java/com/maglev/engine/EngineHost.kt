@@ -632,7 +632,7 @@ object EngineHost {
         repeat(2) { attempt ->
             // A short wait before the second try: a pause the engine refused is often one it is still setting up.
             if (attempt > 0) Thread.sleep(PENDING_STOP_RETRY_MS)
-            val res = pauseAll()
+            val res = pauseAll(byYou = false)
             if (isOk(res) && (res["failed"] as? Int ?: 0) == 0) {
                 p.edit().remove(KEY_STOP_PENDING).apply()
                 return true
@@ -694,6 +694,19 @@ object EngineHost {
         val held = videoHeldIds(c)
         if (id in held) return true
         if (!stopping.get()) return false
+        saveVideoHeld(c, held + id)
+        return true
+    }
+
+    /**
+     * PlaylistQueue.start writes new queue [id] under VideoWork.lock and asks this in the same section; true means it is
+     * written held. A job whose post has photos hands them to a new queue ([parent] is that job) after its own check
+     * at the add, in a later lock section, so a stop can run in between: it held the job, or still runs, and the queue
+     * must not download after it. Held while a stop runs, or when the job it came from is held.
+     */
+    fun holdNewVideo(c: Context, id: String, parent: String?): Boolean {
+        val held = videoHeldIds(c)
+        if (!stopping.get() && (parent == null || parent !in held)) return false
         saveVideoHeld(c, held + id)
         return true
     }
@@ -939,6 +952,9 @@ object EngineHost {
                                 com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: no engine, the next start pauses first")
                                 // Starting the engine just to pause would first resume everything saved as running. Saved
                                 // with commit: the app's tasks close right after, and the next start must find it.
+                                // Counted here as a Pause all, since the pause at that start is not: a Start all that
+                                // restarts the engine after this stop still ends at its next row.
+                                pauseAllRequested()
                                 c?.let {
                                     prefs(it).edit().putBoolean(KEY_STOP_PENDING, true).putBoolean(KEY_USER_PAUSED_ALL, true).commit()
                                 }
@@ -1904,8 +1920,13 @@ object EngineHost {
 
     // region bulk actions
 
-    fun pauseAll(): Map<String, Any?> {
-        pauseAlls.incrementAndGet()
+    /**
+     * [byYou] false: the pause a Stop Maglev left for the next start ([runPendingStop]), which Maglev runs by itself. It is
+     * not counted in [pauseAlls]: a Start all you tapped after Resume all or opening Maglev must not end at its next row
+     * for it, and an add made meanwhile is new work. The stop itself is counted when you tap it.
+     */
+    fun pauseAll(byYou: Boolean = true): Map<String, Any?> {
+        if (byYou) pauseAlls.incrementAndGet()
         ctx?.let {
             setWanted(it, false)
             prefs(it).edit().putBoolean(KEY_USER_PAUSED_ALL, true).apply()
@@ -2063,7 +2084,18 @@ object EngineHost {
                 skipped.add(id)
                 continue
             }
-            val res = if (torrent) resumeTorrent(id) else resumeDownload(id)
+            // Stop Maglev runs on its own thread, not on maglev-control, and holds lifecycleLock from its decision to its
+            // shutdown. The row is judged again and started under that lock, so it starts before the stop's pause (which
+            // then pauses it) or sees the stop and ends the loop. Without the lock a start could land after the stop had
+            // read the list and be saved running.
+            val res = synchronized(lifecycleLock) {
+                if (stopping.get() || pauseAlls.get() != pauseAllsBefore) null
+                else if (torrent) resumeTorrent(id) else resumeDownload(id)
+            }
+            if (res == null) {
+                stopped = true
+                break
+            }
             // The engine stopped under the call: this row kept its mark (a failed start puts it back), the rows before
             // it started, and a second call after the restart starts the rest.
             if (res["code"] == "NOT_INITIALIZED" || res["code"] == "ENGINE_UNAVAILABLE") return unavailable(res)
