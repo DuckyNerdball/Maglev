@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, touch } from '../../constants/theme';
 import { PixelIcon } from '../PixelIcon';
+import { PressableScale } from '../ui';
 
 export interface CollapsibleProps {
   open: boolean;
@@ -19,9 +20,9 @@ export function Collapsible({ open, onToggle, accessibilityLabel, header, childr
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View>
-      <Pressable
+      <PressableScale
         onPress={onToggle}
-        style={({ pressed }) => [styles.head, pressed && styles.pressed]}
+        style={(pressed) => [styles.head, pressed && styles.pressed]}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ expanded: open }}
@@ -30,7 +31,7 @@ export function Collapsible({ open, onToggle, accessibilityLabel, header, childr
         <View style={open ? styles.turned : undefined}>
           <PixelIcon name="chevron-down" size={16} color={colors.textMuted} />
         </View>
-      </Pressable>
+      </PressableScale>
       {open ? children : null}
     </View>
   );
