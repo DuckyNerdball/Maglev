@@ -1382,18 +1382,14 @@ fn a_paused_secret_download_asks_for_a_fresh_link_and_stays_paused_after_a_resta
     let code = |id: &str| d2.snapshots().into_iter().find(|s| s["id"] == id).unwrap()["error"]["code"].clone();
     assert_eq!(code("dl_v"), "LINK_EXPIRED");
     assert!(mark(&d2, "dl_v"), "the mark is saved");
-    d2.apply_new_link("dl_p", true);
-    d2.apply_new_link("dl_q", true);
-    d2.apply_new_link("dl_v", true);
-    d2.apply_new_link("dl_w", true);
-    assert_eq!(d2.state_of("dl_p"), Some(State::Paused(PauseReason::User)));
-    assert_eq!(d2.state_of("dl_q"), Some(State::Queued));
-    assert_eq!(d2.state_of("dl_v"), Some(State::Paused(PauseReason::User)));
-    assert_eq!(d2.state_of("dl_w"), Some(State::Queued));
-    assert!(!mark(&d2, "dl_v"), "spent with the link");
-    // Leaving the wait any other way (here another file) ends the mark, so a later wait doesn't pause it again.
-    d2.apply_new_link("dl_x", false);
-    assert!(!mark(&d2, "dl_x"));
+    assert!(mark(&d2, "dl_p") && mark(&d2, "dl_x") && !mark(&d2, "dl_q"));
+    // A pause while it waits (Stop Maglev's pause owed from a stop that couldn't pause) is that same saved mark.
+    d2.pause("dl_w").unwrap();
+    assert_eq!(d2.state_of("dl_w"), Some(State::NeedsLink));
+    drop(d2);
+    let d3 = manager(&rt, &dir, &[]);
+    assert!(mark(&d3, "dl_w"), "a pause while it waits is saved");
+    // Taking the link through `refresh_url`: relink_tests.rs, `a_download_paused_before_the_restart_*`.
     let _ = std::fs::remove_dir_all(&dir);
 }
 

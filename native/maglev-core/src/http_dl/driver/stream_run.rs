@@ -466,23 +466,26 @@ impl Downloads {
         let same = known_total == 0 || resolved.total_items() == known_total;
         let needs_login = auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty() || has_secret_query(clean.as_str());
         // Added again with Add to queue (`paused`): it takes the link and stays paused, as in `refresh_url`. The hold,
-        // the new link and the pause run under `start_lock`, so the queue can't start it in between.
+        // the new link and the pause run under `start_lock`, so the queue can't start it in between. The link, the hold
+        // and the step out of the wait are one `dispatch_if` (one lock), as in `refresh_url`.
         let _start = self.start_lock.lock();
-        let mut again = false;
-        let applied = self.update_side(id, |rec, live| {
+        let mut held = false;
+        let stepped = self.dispatch_if(id, None, None, |rec, live| {
             // Only while it still waits for a link (as in `refresh_url`): a concurrent Add to queue relink that already
             // took the link and paused it must not be overwritten, in the hold or in the link.
             if rec.state != State::NeedsLink {
-                return false;
+                return None;
             }
-            // Add to queue keeps the hold; a plain Download of the link takes a leftover one away in the same locked
-            // step as the link.
             // The separate audio link is stored here, with the video link and not before: a relink that loses the race
             // must leave the winner's audio in place, or the video could be joined with the wrong sound.
             if let Some(p) = opts.parts.clone() {
                 live.two_files = Some(p);
             }
-            rec.start_paused = opts.paused;
+            // Add to queue keeps the hold, and so does a download you paused before the restart that lost its link
+            // (`resume_paused`) unless the link is added again as a plain Download (`start`): see `refresh_url`. A plain
+            // Download takes a leftover one away. The mark goes in this same step (`dispatch.rs`, leaving `needs_link`).
+            rec.start_paused = opts.paused || (rec.resume_paused && !opts.start);
+            held = rec.start_paused;
             if !same {
                 delete_partial(rec);
                 rec.held = 0;
@@ -509,20 +512,16 @@ impl Downloads {
             live.host_cookies = host_cookies;
             live.attempts = 0;
             live.denied = 0;
-            // Paused by you before the restart that lost the link (Stop Maglev too): it takes the link and stays paused.
-            again = std::mem::take(&mut rec.resume_paused);
-            true
+            Some(Event::NewLink { matches: true })
         });
-        if applied != Some(true) {
-            return Err(if applied.is_none() {
+        if stepped.is_none() {
+            return Err(if self.state_of(id).is_none() {
                 EngineError::not_found()
             } else {
                 EngineError::new(ErrorCode::InvalidState, CHANGED_MEANWHILE_MSG)
             });
         }
-        self.dispatch(id, Event::NewLink { matches: true });
-        self.hold_after_link(id, opts.paused);
-        self.pause_again(id, again);
+        self.hold_after_link(id, held);
         drop(_start);
         self.pump();
         Ok(())

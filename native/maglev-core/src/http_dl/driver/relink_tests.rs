@@ -202,11 +202,83 @@ async fn a_download_paused_before_the_restart_takes_its_new_link_and_stays_pause
     assert!(r.url.ends_with("/same.bin"), "{}", r.url);
     assert_eq!(r.held, 1000);
     assert!(!r.resume_paused, "the mark is spent with the link");
+    assert!(!r.start_paused, "the hold it took with the link is spent by the pause");
     // Another file is refused as before, and the mark goes with the wait.
     put(&d, &dir, port, State::NeedsLink);
     d.update("dl_a", |r, _| r.resume_paused = true);
     assert_eq!(d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/other.bin"), "").await.unwrap_err().code, ErrorCode::FileChanged);
     assert!(!rec(&d).resume_paused);
+    // The same link added again as a plain Download (Kotlin's `giveWaitingLink` sends `start`) is you starting it: it
+    // runs, and the mark goes with the link, so nothing leaves it paused with no Not started mark.
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.resume_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"start":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert!(!matches!(r.state, State::Paused(_) | State::NeedsLink), "{:?}", r.state);
+    assert!(!r.resume_paused && !r.start_paused);
+    d.pause("dl_a").unwrap();
+    // Added again with Add to queue, it stays paused, and the mark goes too.
+    put(&d, &dir, port, State::NeedsLink);
+    d.update("dl_a", |r, _| r.resume_paused = true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"paused":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert_eq!(r.state, State::Paused(PauseReason::User));
+    assert!(!r.resume_paused && !r.start_paused);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The whole way through a restart: a download you paused, whose link lived in memory only, waits for its link with
+/// the mark after Android closes Maglev. The page read's link leaves it paused; a plain Download of the link starts it.
+/// A pause while it waits (Stop Maglev's pause owed from a stop that couldn't pause) sets the same mark.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_download_paused_across_a_restart_stays_paused_for_the_page_read_and_runs_for_a_plain_add() {
+    let (dir, port) = (tmp("paused-restart"), serve().await);
+    let d = build(&dir, &[]);
+    put(&d, &dir, port, State::Paused(PauseReason::User));
+    d.update("dl_a", |r, _| {
+        r.needs_login = true;
+        r.from_read = true;
+    });
+    d.save();
+    drop(d);
+    let d = build(&dir, &[]);
+    let r = rec(&d);
+    assert_eq!(r.state, State::NeedsLink);
+    assert!(r.resume_paused);
+    // The row says Paused while the app reads the page again, not Link expired.
+    assert_eq!(d.snapshots()[0]["keeps_pause"], true);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"from_read":true}"#).await.unwrap();
+    assert_eq!(rec(&d).state, State::Paused(PauseReason::User));
+    assert_eq!(d.snapshots()[0]["keeps_pause"], false);
+
+    // Running when Android closed Maglev (a stop whose pause was refused): it waits with no mark, until the pause
+    // owed from the stop marks it. Then the page read leaves it paused too.
+    d.update("dl_a", |r, _| {
+        r.state = State::Downloading;
+        r.needs_login = true;
+    });
+    d.save();
+    drop(d);
+    let d = build(&dir, &[]);
+    assert!(!rec(&d).resume_paused);
+    d.pause("dl_a").unwrap();
+    let r = rec(&d);
+    assert_eq!(r.state, State::NeedsLink);
+    assert!(r.resume_paused);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"from_read":true}"#).await.unwrap();
+    assert_eq!(rec(&d).state, State::Paused(PauseReason::User));
+
+    // Paused again across a restart, then added again as a plain Download: it runs.
+    d.update("dl_a", |r, _| r.needs_login = true);
+    d.save();
+    drop(d);
+    let d = build(&dir, &[]);
+    assert!(rec(&d).resume_paused);
+    d.refresh_url("dl_a", &format!("http://127.0.0.1:{port}/same.bin"), r#"{"start":true}"#).await.unwrap();
+    let r = rec(&d);
+    assert!(!matches!(r.state, State::Paused(_) | State::NeedsLink), "{:?}", r.state);
+    assert!(!r.resume_paused && !r.start_paused);
+    d.pause("dl_a").unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
 
