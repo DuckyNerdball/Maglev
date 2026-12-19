@@ -2742,6 +2742,7 @@ export const connectionTest = {
   blockPage: 'Cloudflare block page',
   refused: 'refused',
   redirect: (host: string) => `redirects to ${host}`,
+  unsent: (names: string) => `not sent: ${names}`,
   skipped: (why: string) => `Skipped: ${why}`,
   noAnswer: (why: string) => (why ? `No answer: ${why}` : 'No answer'),
   failed: (why: string) => `The test didn't run: ${why}`,

@@ -27,6 +27,9 @@ pub struct ConnTest {
     pub headers: Vec<(String, String)>,
     /// The download proxy, so Kotlin's clients go through it too. `None` when no proxy is set.
     pub proxy: Option<String>,
+    /// Names of headers reqwest refused to send (a value with a character it won't put in a header). They are left
+    /// out of `headers`, so Kotlin's clients don't send them either.
+    pub unsent: Vec<String>,
     pub results: Vec<ConnAnswer>,
 }
 
@@ -49,6 +52,8 @@ pub struct ConnAnswer {
     pub bytes: u64,
     pub ms: u64,
     pub error: Option<String>,
+    /// Header names left out of this request because reqwest refused their values.
+    pub unsent: Vec<String>,
 }
 
 impl ConnAnswer {
@@ -66,6 +71,7 @@ impl ConnAnswer {
             bytes: 0,
             ms: 0,
             error: None,
+            unsent: Vec::new(),
         }
     }
 }
@@ -111,6 +117,7 @@ async fn send_one(name: &'static str, c: &reqwest::Client, url: &reqwest::Url, h
     let mut a = ConnAnswer::new(name);
     let mut b = c.get(url.clone());
     for (k, v) in headers {
+        // `test_connection` already left out every value reqwest refuses.
         if let Ok(v) = HeaderValue::from_str(v) {
             b = b.header(k.as_str(), v);
         }
@@ -202,18 +209,23 @@ impl Downloads {
         if let Some(v) = link.cookie_for_url(clean.as_str()) {
             headers.push(("Cookie".into(), v.to_string()));
         }
+        // A value reqwest won't send (a control character, say) is reported by name and left out for all four clients.
+        let (headers, refused): (Vec<_>, Vec<_>) = headers.into_iter().partition(|(_, v)| HeaderValue::from_str(v).is_ok());
+        let unsent: Vec<String> = refused.into_iter().map(|(k, _)| k).collect();
         let mut results = Vec::new();
         for (name, proto) in [("maglev_h1", Proto::H1), ("maglev_h2", Proto::H2)] {
-            results.push(match client.of(proto) {
+            let mut a = match client.of(proto) {
                 Some(c) => send_one(name, c, &clean, &headers).await,
                 None => {
                     let mut a = ConnAnswer::new(name);
                     a.error = Some("couldn't build this client".into());
                     a
                 }
-            });
+            };
+            a.unsent = unsent.clone();
+            results.push(a);
         }
         let proxy = self.proxy.lock().clone();
-        Ok(ConnTest { url: clean.to_string(), headers, proxy, results })
+        Ok(ConnTest { url: clean.to_string(), headers, proxy, unsent, results })
     }
 }

@@ -28,6 +28,8 @@ export interface ConnAnswer {
   ms: number;
   error: string | null;
   skipped: string | null;
+  /** Header names this client left out because it refused their values. Never the values. */
+  unsent?: string[];
 }
 
 export interface ConnReport {
@@ -74,6 +76,7 @@ export function answerLine(a: ConnAnswer): string {
     a.locationHost ? copy.redirect(a.locationHost) : null,
     a.blockPage ? copy.blockPage : null,
     a.refused ? copy.refused : null,
+    a.unsent?.length ? copy.unsent(a.unsent.join(', ')) : null,
     formatBytes(a.bytes),
     `${a.ms} ms`,
     a.error,

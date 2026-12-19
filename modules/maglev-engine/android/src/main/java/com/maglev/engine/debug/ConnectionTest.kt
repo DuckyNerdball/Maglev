@@ -8,7 +8,7 @@ import android.net.http.UrlRequest
 import android.net.http.UrlResponseInfo
 import android.os.Build
 import android.os.SystemClock
-import androidx.annotation.RequiresApi
+import android.os.ext.SdkExtensions
 import com.maglev.engine.NativeCore
 import com.maglev.engine.util.Json
 import java.io.ByteArrayOutputStream
@@ -60,17 +60,20 @@ object ConnectionTest {
             }
         }
         val proxy = rust.optString("proxy").takeIf { !rust.isNull("proxy") && it.isNotBlank() }
+        // Headers Rust's client refused to send: Kotlin's clients don't get them either, so all four send the same.
+        val rustUnsent = ArrayList<String>()
+        rust.optJSONArray("unsent")?.let { arr -> for (i in 0 until arr.length()) rustUnsent.add(arr.optString(i)) }
         val answers = ArrayList<Map<String, Any?>>()
         rust.optJSONArray("results")?.let { arr ->
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { answers.add(fromRust(it)) }
         }
-        answers.add(viaOkHttp(target, headers, proxy))
+        answers.add(viaOkHttp(target, headers, proxy, rustUnsent))
         if (proxy != null) {
             answers.add(skipped("platform", "A proxy is set, and HttpEngine can't use one"))
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            answers.add(ViaHttpEngine(context).send(target, headers))
+        } else if (hasHttpEngine()) {
+            answers.add(ViaHttpEngine(context).send(target, headers, rustUnsent))
         } else {
-            answers.add(skipped("platform", "HttpEngine needs Android 14 or later"))
+            answers.add(skipped("platform", "This phone has no HttpEngine (Android 14, or 12 and 13 with the S extension at version 7)"))
         }
         val sent = headers.map { it.first.lowercase() }.toSet()
         return mapOf(
@@ -102,7 +105,30 @@ object ConnectionTest {
         "ms" to o.optLong("ms"),
         "error" to o.optStringOrNull("error"),
         "skipped" to null,
+        "unsent" to (o.optJSONArray("unsent")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: emptyList<String>()),
     )
+
+    /**
+     * HttpEngine is in Android 14 and later, and in Android 12 and 13 once a system update brings the S extension to
+     * version 7, as the relay design uses it.
+     */
+    private fun hasHttpEngine(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 7)
+
+    /**
+     * Adds each header with `add`. A client that refuses a header (an IllegalArgumentException for a character it won't
+     * send) leaves it out and names it in `unsent`; the exception's text is dropped, because it quotes the value.
+     */
+    private fun addHeaders(headers: List<Pair<String, String>>, unsent: MutableList<String>, add: (String, String) -> Unit) {
+        for ((k, v) in headers) {
+            try {
+                add(k, v)
+            } catch (_: IllegalArgumentException) {
+                unsent.add(k)
+            }
+        }
+    }
 
     private fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
 
@@ -124,9 +150,10 @@ object ConnectionTest {
         return Proxy(if (socks) Proxy.Type.SOCKS else Proxy.Type.HTTP, address)
     }
 
-    private fun viaOkHttp(url: String, headers: List<Pair<String, String>>, proxy: String?): Map<String, Any?> {
+    private fun viaOkHttp(url: String, headers: List<Pair<String, String>>, proxy: String?, rustUnsent: List<String>): Map<String, Any?> {
         val p = javaProxy(proxy) ?: return skipped("okhttp", "The proxy needs a password, which OkHttp can't send")
         val a = Answer("okhttp")
+        a.unsent.addAll(rustUnsent)
         val start = SystemClock.elapsedRealtime()
         val client = OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_1_1))
@@ -139,7 +166,7 @@ object ConnectionTest {
             .build()
         try {
             val rb = Request.Builder().url(url)
-            for ((k, v) in headers) rb.header(k, v)
+            addHeaders(headers, a.unsent) { k, v -> rb.header(k, v) }
             client.newCall(rb.build()).execute().use { r ->
                 a.status = r.code
                 a.protocol = r.protocol.toString()
@@ -156,6 +183,9 @@ object ConnectionTest {
             }
         } catch (e: IOException) {
             a.error = e.javaClass.simpleName + ": " + (e.message ?: "the request failed")
+        } catch (_: IllegalArgumentException) {
+            // Its text can quote a header or the link: name the kind only.
+            a.error = "OkHttp refused the request (IllegalArgumentException)"
         } finally {
             a.ms = SystemClock.elapsedRealtime() - start
             client.dispatcher.executorService.shutdown()
@@ -185,6 +215,8 @@ object ConnectionTest {
         var error: String? = null
         var skipped: String? = null
         var retryAfter = false
+        /** Header names this client didn't send (a value it refuses), never their values. */
+        val unsent = ArrayList<String>()
 
         /** The same two tests Rust makes: `client::refused_by` and `conn_test::block_page`. */
         fun finish(body: ByteArray) {
@@ -211,16 +243,22 @@ object ConnectionTest {
             "ms" to ms,
             "error" to error,
             "skipped" to skipped,
+            "unsent" to unsent.toList(),
         )
     }
 
     private val BLOCK_MARKERS = listOf("cf-chl", "challenge-platform", "cf-error-details", "attention required! | cloudflare", "<title>just a moment")
 
-    /** Android's own Chromium network stack, the one WebView uses. HTTP/2 and HTTP/3 on, no cookie store, no cache. */
-    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    /**
+     * Android's own Chromium network stack, the one WebView uses. HTTP/2 and HTTP/3 on, no cookie store, no cache.
+     * Made only after `hasHttpEngine`: Android 14, or the S extension at version 7 on Android 12 and 13. Lint can't follow
+     * that extension check through the helper, hence the suppression.
+     */
+    @android.annotation.SuppressLint("NewApi")
     private class ViaHttpEngine(private val context: Context) {
-        fun send(url: String, headers: List<Pair<String, String>>): Map<String, Any?> {
+        fun send(url: String, headers: List<Pair<String, String>>, rustUnsent: List<String>): Map<String, Any?> {
             val a = Answer("platform")
+            a.unsent.addAll(rustUnsent)
             val start = SystemClock.elapsedRealtime()
             val engine = try {
                 HttpEngine.Builder(context).setEnableHttp2(true).setEnableQuic(true).build()
@@ -279,9 +317,21 @@ object ConnectionTest {
                     done.countDown()
                 }
             }
-            val builder = engine.newUrlRequestBuilder(url, executor, callback).setHttpMethod("GET")
-            for ((k, v) in headers) builder.addHeader(k, v)
-            val request = builder.build()
+            val request = try {
+                val builder = engine.newUrlRequestBuilder(url, executor, callback).setHttpMethod("GET")
+                addHeaders(headers, a.unsent) { k, v -> builder.addHeader(k, v) }
+                builder.build()
+            } catch (_: IllegalArgumentException) {
+                // Its text can quote a header or the link: name the kind only.
+                a.error = "HttpEngine refused the request (IllegalArgumentException)"
+                executor.shutdown()
+                try {
+                    engine.shutdown()
+                } catch (_: IllegalStateException) {
+                    // Nothing started, so nothing holds it; this only guards the call.
+                }
+                return a.toMap()
+            }
             request.start()
             if (!done.await(TRY_SECONDS * 2, TimeUnit.SECONDS)) {
                 request.cancel()
