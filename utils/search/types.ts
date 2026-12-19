@@ -35,6 +35,11 @@ export interface SearchContext {
   limit: number;
   /** Drop rows from uploaders that are not trusted, for sources that expose an uploader status (TPB). */
   trustedOnly?: boolean;
+  /**
+   * True when baseUrl is one the user set (a mirror they typed, a Torznab server): requests built on it may reach the own
+   * network. Addresses read from a source's answer never get this.
+   */
+  userBase?: boolean;
 }
 
 export interface SearchProvider {

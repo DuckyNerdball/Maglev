@@ -1,9 +1,11 @@
 /**
  * fetch with every redirect followed by hand, so each hop is judged before it is asked.
  *
- * Where a request starts is what the user typed, subscribed to or set up (a self-hosted indexer, a feed on a NAS): a start
- * on the own network may redirect anywhere, as before. No outside host, the start or a later hop, may send Maglev to the
- * own network or to this phone. The Kotlin side keeps the same rule for feeds and .torrent links (OwnNetwork.kt).
+ * A start the user set up themselves (a search mirror they typed, a self-hosted indexer, a feed on a NAS) may be on the own
+ * network, and only the caller knows it is one: it says so with allowOwnStart. Any address read from a site's answer (a
+ * detail page, a download link, a scraped file) is judged like an outside one. No outside host, the start or a later hop,
+ * may send Maglev to the own network or to this phone. The Kotlin side keeps the same rule for feeds and .torrent links
+ * (OwnNetwork.kt).
  *
  * Only the written host is judged: JavaScript has no name lookup, so a public name that answers with a home address is
  * not caught here. Explicit login headers (Authorization, Cookie, API keys) never follow a hop to another origin; the
@@ -40,6 +42,11 @@ export interface GuardedInit {
   body?: string;
   signal?: AbortSignal;
   credentials?: RequestCredentials;
+  /**
+   * True only for an address the user set up (a search mirror, a Torznab server, a feed they added): it may then start on
+   * the own network. Left off for every address read from a site's answer, which is refused when it points there.
+   */
+  allowOwnStart?: boolean;
   /** Asked before every hop with that hop's address: headers and cookie use for that host only. */
   perHop?: (url: string) => HopOptions | undefined;
 }
@@ -86,14 +93,15 @@ function without(headers: Record<string, string>, names: Set<string>): Record<st
 }
 
 /**
- * One request, its redirects followed here. Throws LinkRefused for the outside-to-own-network case and an unclear host,
+ * One request, its redirects followed here. Throws LinkRefused for an own-network start not allowed by allowOwnStart, the
+ * outside-to-own-network case and an unclear host,
  * and a TypeError past MAX_HOPS, like fetch's own network errors. A redirect to anything but http or https is not followed:
  * the caller gets the 3xx answer, as Android's client did.
  */
 export async function guardedFetch(url: string, init: GuardedInit = {}): Promise<Response> {
   let current = url;
-  const startOwn = isOwnNetworkLink(current);
-  let own = startOwn;
+  let own = isOwnNetworkLink(current);
+  if (own && !init.allowOwnStart) throw new LinkRefused(OWN_NETWORK_REFUSED);
   let method = (init.method ?? 'GET').toUpperCase();
   let body = init.body;
   let headers: Record<string, string> = { ...init.headers };
@@ -110,8 +118,9 @@ export async function guardedFetch(url: string, init: GuardedInit = {}): Promise
     const location = REDIRECTS.has(res.status) ? res.headers.get('location') : null;
     const next = location ? webAddress(location.trim(), current) : null;
     if (!next) {
-      // A fetch that ignores redirect: 'manual' followed on its own: its last address still answers to the rule.
-      if (res.redirected && res.url && !startOwn && isOwnNetworkLink(res.url)) throw new LinkRefused(OWN_NETWORK_REFUSED);
+      // A fetch that ignores redirect: 'manual' follows on its own, and not every one says so (expo/fetch never sets
+      // `redirected`): an answer from another address than the one asked still answers to the rule.
+      if (!own && res.url && res.url !== current && isOwnNetworkLink(res.url)) throw new LinkRefused(OWN_NETWORK_REFUSED);
       return res;
     }
     try {
@@ -132,4 +141,46 @@ export async function guardedFetch(url: string, init: GuardedInit = {}): Promise
     if (originOf(next) !== originOf(current)) headers = without(headers, LOGIN_HEADERS);
     current = next;
   }
+}
+
+/**
+ * The body of [res] as bytes, or null once it passes [maxBytes]. A stated length past the cap is refused before reading.
+ * Where the fetch offers the body as a stream it is read in pieces and dropped at the cap, so an endless answer never
+ * fills memory; a fetch without one (React Native's own) is read whole and then measured.
+ */
+export async function readCapped(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const stated = res.headers.get('content-length');
+  if (stated !== null && Number(stated) > maxBytes) {
+    try {
+      void res.body?.cancel().catch(() => undefined);
+    } catch {
+      // A body that cannot be canceled is left to the garbage collector.
+    }
+    return null;
+  }
+  const reader = res.body && typeof res.body.getReader === 'function' ? res.body.getReader() : null;
+  if (!reader) {
+    const whole = new Uint8Array(await res.arrayBuffer());
+    return whole.length > maxBytes ? null : whole;
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      void reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
 }

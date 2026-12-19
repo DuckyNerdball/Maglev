@@ -61,7 +61,7 @@ export const subsplease: SearchProvider = {
   async search(q, category, page, ctx) {
     if (page > 1) return [];
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/api/?f=search&tz=UTC&s=${encodeURIComponent(q)}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/json' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/json' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

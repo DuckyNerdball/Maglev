@@ -274,6 +274,7 @@ async function runProvider(a: RunArgs): Promise<RunOutcome> {
           hideAdult: a.hideAdult,
           limit: a.limit,
           trustedOnly: a.trustedOnly,
+          userBase: a.mirrorOverride !== undefined || p.method === 'torznab',
         });
       } catch (e) {
         lastErr = e;

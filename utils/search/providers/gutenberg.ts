@@ -47,7 +47,7 @@ export const gutenberg: SearchProvider = {
     const term = q.replace(/\s+/g, ' ').trim();
     if (!term || (category !== 'all' && category !== 'books')) return [];
     const url = `${joinUrl(ctx.baseUrl, '/ebooks/search.opds/')}?query=${encodeURIComponent(term)}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/atom+xml, application/xml' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/atom+xml, application/xml' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

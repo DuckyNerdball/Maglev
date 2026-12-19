@@ -1,10 +1,11 @@
 // Thin fetch wrapper: generic User-Agent, no cookies, Cloudflare/blocked detection.
 // Exception: a host the user passed a Cloudflare check on gets the WebView's
-// User-Agent and the shared cookie jar (credentials 'include'), for that host only:
-// asked again on every redirect hop, so another site gets neither.
+// User-Agent and the shared cookie jar (credentials 'include'), for that site only (its own host or another
+// host of the same site, as example.org and www.example.org): asked again on every redirect hop, so another
+// site gets neither.
 
-import { hostOf, isCloudflareChallenge } from './challenge.ts';
-import { clearanceFor, dropClearance } from './clearance.ts';
+import { isCloudflareChallenge } from './challenge.ts';
+import { clearanceForSite, dropClearance } from './clearance.ts';
 import { decodeWindows1251, isWindows1251 } from './charset.ts';
 import { guardedFetch } from '../guardedFetch.ts';
 
@@ -37,6 +38,11 @@ export interface HttpOptions {
   headers?: Record<string, string>;
   /** True when the request carries a key the user entered for this source (a user-added Torznab source). */
   hasApiKey?: boolean;
+  /**
+   * True only when the address is built on one the user set (a mirror they typed, a Torznab server): it may then be on
+   * the own network. Never for an address read from a site's answer.
+   */
+  allowOwnStart?: boolean;
 }
 
 /** The plain notice for a source that answered a search with a refusal (a 401/403 that is no bot check). */
@@ -50,8 +56,8 @@ const BOT_CHECK_MARKERS = /ddos-guard|ddos guard|cloudflare|cf-chl|challenge-pla
 export async function httpText(url: string, opts: HttpOptions): Promise<string> {
   const headers: Record<string, string> = { ...opts.headers, Accept: opts.accept };
   if (opts.contentType) headers['Content-Type'] = opts.contentType;
-  // The hop that gave the answer, and whether its host was a cleared one.
-  const last = { url, cleared: false };
+  // The cleared host whose check the answering hop used, if any.
+  const last: { clearedHost: string | null } = { clearedHost: null };
   let res: Response;
   try {
     res = await guardedFetch(url, {
@@ -59,10 +65,10 @@ export async function httpText(url: string, opts: HttpOptions): Promise<string> 
       signal: opts.signal,
       headers,
       body: opts.body,
+      allowOwnStart: opts.allowOwnStart,
       perHop: (hopUrl) => {
-        const cleared = clearanceFor(hopUrl);
-        last.url = hopUrl;
-        last.cleared = cleared !== undefined;
+        const cleared = clearanceForSite(hopUrl);
+        last.clearedHost = cleared?.host ?? null;
         return { headers: { 'User-Agent': cleared?.userAgent ?? USER_AGENT }, credentials: cleared ? 'include' : 'omit' };
       },
     });
@@ -81,7 +87,7 @@ export async function httpText(url: string, opts: HttpOptions): Promise<string> 
   }
   if (isCloudflareChallenge(res.status, res.headers, text)) {
     // A cleared host that is challenged again has lost its clearance: the chip must come back.
-    if (last.cleared) dropClearance(hostOf(last.url));
+    if (last.clearedHost) dropClearance(last.clearedHost);
     throw new ProviderError('challenge', 'Needs a quick check', res.status);
   }
   const isHtml = /html/i.test(type) || /^\s*<(!doctype|html)/i.test(text);
