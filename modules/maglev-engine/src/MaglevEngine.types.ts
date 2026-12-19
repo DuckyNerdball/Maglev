@@ -1281,6 +1281,11 @@ export interface UrlProbe {
   name: string;
   size: number | null;
   resumable: boolean;
+  /**
+   * Several parts could be used: the server allows ranges and sends an ETag or date. A link without one resumes on one
+   * part only. Absent (an older engine) means the Parts value still counts.
+   */
+  splittable?: boolean;
   urlDisplay: string;
   /** The server's Content-Type. Names a file whose link has no extension. */
   contentType?: string | null;
