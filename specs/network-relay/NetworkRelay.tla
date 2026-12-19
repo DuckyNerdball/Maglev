@@ -38,6 +38,8 @@ VARIABLES
   seen,         \* [download -> Kotlin's last poll saw it running]; memory
   proxyFresh,   \* the proxy changed and Kotlin hasn't revoked its grants yet; memory
   onPlatform,   \* [download -> the rejected design's stack, picked at the grant: HttpEngine]; memory
+  up,           \* [download -> its relayed request in flight: "none", or the stack carrying it, "platform" (HttpEngine) or "okhttp"]; memory
+  hold,         \* Kotlin saw a proxy change: it has cancelled every relayed request and answers busy until the revoke; memory
   portOpen,     \* Kotlin's listening socket on 127.0.0.1; memory
   pst,          \* the quality check: "idle", "first", "wanted" (RELAY_WANTED), "second", "returned" or "done"
   pLoaded,      \* the browser loaded the host for the item the quality check reads
@@ -49,7 +51,7 @@ VARIABLES
 
 dl == <<st, youPaused, loaded, left, why>>
 mem == <<route, asks, want, rGrant>>
-kt == <<kGrant, seen, proxyFresh, onPlatform, portOpen>>
+kt == <<kGrant, seen, proxyFresh, onPlatform, portOpen, up, hold>>
 probe == <<pst, pLoaded, pResult>>
 site == <<directOk, relayOk>>
 vars == <<app, proxy, dl, mem, kt, probe, platformWithProxy, site>>
@@ -64,7 +66,7 @@ TypeOK ==
   /\ want \in [Downloads -> BOOLEAN] /\ rGrant \in [Downloads -> BOOLEAN]
   /\ kGrant \in [Grants -> {"none", "giving", "live", "revoked"}]
   /\ seen \in [Downloads -> BOOLEAN] /\ proxyFresh \in BOOLEAN /\ onPlatform \in [Downloads -> BOOLEAN]
-  /\ portOpen \in BOOLEAN
+  /\ portOpen \in BOOLEAN /\ up \in [Downloads -> {"none", "platform", "okhttp"}] /\ hold \in BOOLEAN
   /\ pst \in {"idle", "first", "wanted", "second", "returned", "done"}
   /\ pLoaded \in BOOLEAN /\ pResult \in {"none", "direct", "relay", "refused"}
   /\ why \in [Downloads -> {"none", "direct", "relay", "noRelay"}]
@@ -78,6 +80,7 @@ Init ==
   /\ want = [d \in Downloads |-> FALSE] /\ rGrant = [d \in Downloads |-> FALSE]
   /\ kGrant = [g \in Grants |-> "none"] /\ seen = [d \in Downloads |-> FALSE]
   /\ proxyFresh = FALSE /\ onPlatform = [d \in Downloads |-> FALSE] /\ portOpen = FALSE
+  /\ up = [d \in Downloads |-> "none"] /\ hold = FALSE
   /\ pst = "idle" /\ pLoaded = FALSE /\ pResult = "none"
   /\ why = [d \in Downloads |-> "none"] /\ platformWithProxy = FALSE
   /\ directOk \in BOOLEAN /\ relayOk \in BOOLEAN
@@ -105,7 +108,7 @@ KotlinGrantsCheck ==
   /\ On /\ pst = "wanted" /\ kGrant[Q] = "none"
   /\ kGrant' = [kGrant EXCEPT ![Q] = "live"] /\ portOpen' = TRUE
   /\ pst' = "second"
-  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, onPlatform, pLoaded, pResult, platformWithProxy, site>>
+  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, onPlatform, up, hold, pLoaded, pResult, platformWithProxy, site>>
 
 \* The second call goes straight to the relay; it can't ask again. Kotlin picks the stack for this request.
 ProbeSecondCall ==
@@ -120,7 +123,7 @@ KotlinRevokesCheck ==
   /\ kGrant' = [kGrant EXCEPT ![Q] = "none"]
   /\ portOpen' = IF DESIGN = "closeWhileShared" THEN FALSE ELSE OthersHold(Q)
   /\ pst' = "done"
-  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, onPlatform, pLoaded, pResult, platformWithProxy, site>>
+  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, onPlatform, up, hold, pLoaded, pResult, platformWithProxy, site>>
 
 \* ---- Downloads ----
 
@@ -157,18 +160,18 @@ RustAsksForRelay(d) ==
 KotlinPolls ==
   /\ On
   /\ seen' = [d \in Downloads |-> st[d] = "running"]
-  /\ UNCHANGED <<app, proxy, dl, mem, kGrant, proxyFresh, onPlatform, portOpen, probe, platformWithProxy, site>>
+  /\ UNCHANGED <<app, proxy, dl, mem, kGrant, proxyFresh, onPlatform, up, hold, portOpen, probe, platformWithProxy, site>>
 
 KotlinOpensRelay(d) ==
   /\ On /\ want[d] /\ kGrant[d] = "none"
   /\ kGrant' = [kGrant EXCEPT ![d] = "giving"] /\ portOpen' = TRUE
   /\ onPlatform' = [onPlatform EXCEPT ![d] = (DESIGN = "stackKept" /\ ~proxy)]
-  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, probe, platformWithProxy, site>>
+  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, up, hold, probe, platformWithProxy, site>>
 
 KotlinGivesAgain(d) ==
   /\ On /\ want[d] /\ kGrant[d] = "live"
   /\ kGrant' = [kGrant EXCEPT ![d] = "giving"]
-  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, onPlatform, portOpen, probe, platformWithProxy, site>>
+  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, onPlatform, up, hold, portOpen, probe, platformWithProxy, site>>
 
 KotlinCantOpenRelay(d) ==
   /\ On /\ want[d] /\ kGrant[d] = "none"
@@ -185,19 +188,31 @@ RustTakesGrant(d) ==
   /\ want' = [want EXCEPT ![d] = FALSE]
   /\ IF DESIGN = "grantStarts" /\ want[d] /\ st[d] = "paused"
        THEN st' = [st EXCEPT ![d] = "running"] ELSE UNCHANGED st
-  /\ UNCHANGED <<app, proxy, youPaused, loaded, left, why, route, asks, seen, proxyFresh, onPlatform, portOpen, probe, platformWithProxy, site>>
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, left, why, route, asks, seen, proxyFresh, onPlatform, up, hold, portOpen, probe, platformWithProxy, site>>
 
 RustStopsWaiting(d) ==
   /\ On /\ st[d] = "running" /\ want[d] /\ ~rGrant[d] /\ route[d] = "wantRelay"
   /\ Refuse(d, "noRelay")
   /\ UNCHANGED <<app, proxy, youPaused, loaded, left, route, asks, rGrant, kt, probe, platformWithProxy, site>>
 
-\* One request through the relay. Kotlin picks the stack for each request: HttpEngine only with no proxy set.
-RustFetchesViaRelay(d) ==
-  /\ On /\ st[d] = "running" /\ rGrant[d] /\ left[d] > 0
+\* Rust sends one request through the relay; Kotlin picks the stack for it from the proxy setting as it is now
+\* (HttpEngine only with no proxy set; the rejected StackKept keeps the stack picked at the grant). While Kotlin holds
+\* for a proxy change it answers busy, and Rust waits (no step).
+RustStartsViaRelay(d) ==
+  /\ On /\ st[d] = "running" /\ rGrant[d] /\ left[d] > 0 /\ up[d] = "none" /\ ~hold
   /\ route[d] \in {"wantRelay", "relay"} /\ asks[d] < 2
+  /\ LET stack == IF DESIGN = "stackKept" THEN (IF onPlatform[d] THEN "platform" ELSE "okhttp")
+                   ELSE IF proxy THEN "okhttp" ELSE "platform"
+     IN /\ up' = [up EXCEPT ![d] = stack]
+        /\ platformWithProxy' = (platformWithProxy \/ (proxy /\ stack = "platform"))
+  /\ UNCHANGED <<app, proxy, dl, mem, kGrant, seen, proxyFresh, onPlatform, portOpen, hold, probe, site>>
+
+\* The answer comes back and Rust judges it. A relay try counts once it is answered: a request cut off (pause, a
+\* proxy change) is not a try.
+RustFinishesViaRelay(d) ==
+  /\ On /\ st[d] = "running" /\ up[d] # "none"
+  /\ up' = [up EXCEPT ![d] = "none"]
   /\ asks' = IF route[d] = "wantRelay" THEN [asks EXCEPT ![d] = @ + 1] ELSE asks
-  /\ platformWithProxy' = (platformWithProxy \/ (proxy /\ DESIGN = "stackKept" /\ onPlatform[d]))
   /\ IF relayOk
        THEN /\ left' = [left EXCEPT ![d] = @ - 1]
             /\ route' = [route EXCEPT ![d] = IF DESIGN = "noMemory" THEN "direct" ELSE "relay"]
@@ -205,13 +220,13 @@ RustFetchesViaRelay(d) ==
        ELSE IF DESIGN = "retryForever"
          THEN UNCHANGED <<st, left, why, want, route>>
          ELSE route' = [route EXCEPT ![d] = "refused"] /\ Refuse(d, "relay") /\ UNCHANGED left
-  /\ UNCHANGED <<app, proxy, youPaused, loaded, rGrant, kt, probe, site>>
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, rGrant, kGrant, seen, proxyFresh, onPlatform, portOpen, hold, probe, platformWithProxy, site>>
 
 \* The relay's workers are all busy: it answers 503 "Maglev-Relay: busy". The design waits and sends again (nothing
 \* changes, so it is no step here); the rejected design takes it for the site's refusal.
 RelayBusy(d) ==
   /\ DESIGN = "busyIsRefusal"
-  /\ On /\ st[d] = "running" /\ rGrant[d] /\ left[d] > 0 /\ route[d] \in {"wantRelay", "relay"}
+  /\ On /\ st[d] = "running" /\ rGrant[d] /\ left[d] > 0 /\ route[d] \in {"wantRelay", "relay"} /\ up[d] = "none"
   /\ route' = [route EXCEPT ![d] = "refused"] /\ Refuse(d, "relay")
   /\ UNCHANGED <<app, proxy, youPaused, loaded, left, asks, rGrant, kt, probe, platformWithProxy, site>>
 
@@ -220,10 +235,12 @@ DownloadFinishes(d) ==
   /\ st' = [st EXCEPT ![d] = "done"]
   /\ UNCHANGED <<app, proxy, youPaused, loaded, left, why, mem, kt, probe, platformWithProxy, site>>
 
+\* Rust drops its relay connection at once, and Kotlin cancels the upstream request as it sees the socket close.
 YouPause(d) ==
   /\ On /\ st[d] = "running"
   /\ st' = [st EXCEPT ![d] = "paused"] /\ youPaused' = [youPaused EXCEPT ![d] = TRUE]
-  /\ UNCHANGED <<app, proxy, loaded, left, why, mem, kt, probe, platformWithProxy, site>>
+  /\ up' = [up EXCEPT ![d] = "none"]
+  /\ UNCHANGED <<app, proxy, loaded, left, why, mem, kGrant, seen, proxyFresh, onPlatform, portOpen, hold, probe, platformWithProxy, site>>
 
 YouResume(d) ==
   /\ On /\ st[d] = "paused"
@@ -248,7 +265,7 @@ KotlinAsksRevoke(d) ==
               /\ rGrant' = [rGrant EXCEPT ![d] = FALSE] /\ want' = [want EXCEPT ![d] = FALSE]
               /\ UNCHANGED portOpen
   /\ seen' = [seen EXCEPT ![d] = TRUE]   \* Kotlin asks once per poll
-  /\ UNCHANGED <<app, proxy, dl, route, asks, proxyFresh, onPlatform, probe, platformWithProxy, site>>
+  /\ UNCHANGED <<app, proxy, dl, route, asks, proxyFresh, onPlatform, up, hold, probe, platformWithProxy, site>>
 
 \* Revoked: Kotlin drops the secret, and closes the port when no other grant is left.
 KotlinCloses(d) ==
@@ -258,26 +275,40 @@ KotlinCloses(d) ==
        THEN rGrant' = [rGrant EXCEPT ![d] = FALSE] /\ want' = [want EXCEPT ![d] = FALSE] /\ UNCHANGED portOpen
        ELSE /\ portOpen' = (IF DESIGN = "closeWhileShared" THEN FALSE ELSE OthersHold(d))
             /\ UNCHANGED <<rGrant, want>>
-  /\ UNCHANGED <<app, proxy, dl, route, asks, seen, proxyFresh, onPlatform, probe, platformWithProxy, site>>
+  /\ UNCHANGED <<app, proxy, dl, route, asks, seen, proxyFresh, onPlatform, up, hold, probe, platformWithProxy, site>>
 
-\* You turn a proxy on (once is enough: turning it on is the change that matters). Rust applies the setting under its lock and forgets every grant and every route
-\* (a new round for each download); the rejected design keeps them.
+\* You turn a proxy on (once is enough: turning it on is the change that can leak). The setting reaches Kotlin first
+\* (EngineHost passes it on to nativeApplyConfig): under its relay lock Kotlin cancels every relayed request in flight
+\* and answers busy until the revoke below, and only then hands the setting to Rust.
+KotlinHoldsForProxy ==
+  /\ On /\ ~proxy /\ ~hold /\ DESIGN # "upstreamKept"
+  /\ hold' = TRUE /\ up' = [d \in Downloads |-> "none"]
+  /\ UNCHANGED <<app, proxy, dl, mem, kGrant, seen, proxyFresh, onPlatform, portOpen, probe, platformWithProxy, site>>
+
+\* Rust applies the setting under its lock: it drops every relay connection (as a pause does) and forgets every grant
+\* and every route (a new round for each download). A request HttpEngine is still carrying now goes on outside the
+\* proxy, in every design. UpstreamKept forgets grants and routes, but nobody cancelled Kotlin's requests in flight.
+\* StackKept cancels them but keeps grants and routes, and the stack each grant picked (so Kotlin stops holding at once).
 YouChangeProxy ==
-  /\ On /\ ~proxy
+  /\ On /\ ~proxy /\ (hold \/ DESIGN = "upstreamKept")
   /\ proxy' = TRUE
+  /\ platformWithProxy' = (platformWithProxy \/ \E d \in Downloads : up[d] = "platform")
   /\ IF DESIGN = "stackKept"
-       THEN UNCHANGED <<route, asks, want, rGrant, proxyFresh>>
+       THEN hold' = FALSE /\ UNCHANGED <<route, asks, want, rGrant, proxyFresh, up>>
        ELSE /\ route' = [d \in Downloads |-> IF route[d] = "refused" THEN "refused" ELSE "direct"]
             /\ asks' = [d \in Downloads |-> 0] /\ want' = [d \in Downloads |-> FALSE]
             /\ rGrant' = [d \in Downloads |-> FALSE] /\ proxyFresh' = TRUE
-  /\ UNCHANGED <<app, dl, kGrant, seen, onPlatform, portOpen, probe, platformWithProxy, site>>
+            /\ UNCHANGED <<up, hold>>   \* Rust's side is gone; only Kotlin can stop the upstream request
+  /\ UNCHANGED <<app, dl, kGrant, seen, onPlatform, portOpen, probe, site>>
 
 \* Kotlin then revokes every download's grant through Rust (nativeRelayRevokeAll): Rust forgets them all under its
-\* lock, including one it took after the change, and only then may Kotlin close the port.
+\* lock, including one it took after the change; Kotlin cancels every upstream request still running, stops holding,
+\* and only then may close the port.
 KotlinRevokesAll ==
   /\ On /\ proxyFresh
   /\ kGrant' = [g \in Grants |-> IF g # Q /\ kGrant[g] # "none" THEN "revoked" ELSE kGrant[g]]
   /\ rGrant' = [d \in Downloads |-> FALSE] /\ want' = [d \in Downloads |-> FALSE]
+  /\ up' = [d \in Downloads |-> "none"] /\ hold' = FALSE
   /\ proxyFresh' = FALSE
   /\ UNCHANGED <<app, proxy, dl, route, asks, seen, onPlatform, portOpen, probe, platformWithProxy, site>>
 
@@ -287,6 +318,7 @@ Forget ==
   /\ rGrant' = IF DESIGN = "savedGrant" THEN rGrant ELSE [d \in Downloads |-> FALSE]
   /\ kGrant' = [g \in Grants |-> "none"] /\ seen' = [d \in Downloads |-> FALSE]
   /\ proxyFresh' = FALSE /\ onPlatform' = [d \in Downloads |-> FALSE] /\ portOpen' = FALSE
+  /\ up' = [d \in Downloads |-> "none"] /\ hold' = FALSE
   \* A quality check in flight dies with the process; the sheet starts again.
   /\ pst' = IF pst \in {"idle", "done"} THEN pst ELSE "idle"
   /\ UNCHANGED <<pLoaded, pResult>>
@@ -310,9 +342,9 @@ Next ==
   \/ \E d \in Downloads :
        \/ YouAddFromBrowser(d) \/ RustFetchesDirect(d) \/ RustAsksForRelay(d) \/ KotlinOpensRelay(d)
        \/ KotlinGivesAgain(d) \/ KotlinCantOpenRelay(d) \/ RustTakesGrant(d) \/ RustStopsWaiting(d)
-       \/ RustFetchesViaRelay(d) \/ RelayBusy(d) \/ DownloadFinishes(d) \/ YouPause(d) \/ YouResume(d)
+       \/ RustStartsViaRelay(d) \/ RustFinishesViaRelay(d) \/ RelayBusy(d) \/ DownloadFinishes(d) \/ YouPause(d) \/ YouResume(d)
        \/ YouRetry(d) \/ KotlinAsksRevoke(d) \/ KotlinCloses(d)
-  \/ KotlinPolls \/ YouChangeProxy \/ KotlinRevokesAll
+  \/ KotlinPolls \/ KotlinHoldsForProxy \/ YouChangeProxy \/ KotlinRevokesAll
   \/ AndroidKillsMaglev \/ YouStopMaglev \/ MaglevStarts
 
 Spec == Init /\ [][Next]_vars
@@ -341,6 +373,6 @@ RelayTriedFirst == \A d \in Downloads : (st[d] = "refused" /\ why[d] = "direct")
 \* A refusal blamed on the relay is the site's: a busy relay is never a refusal.
 RefusedOnlyBySite == \A d \in Downloads : (st[d] = "refused" /\ why[d] = "relay") => ~relayOk
 
-\* HttpEngine (which has no proxy option) never sends a request while a proxy is set.
-NoPlatformWithProxy == ~platformWithProxy
+\* HttpEngine (which has no proxy option) never sends a request, or carries one already sent, while a proxy is set.
+NoPlatformWithProxy == ~platformWithProxy /\ ~(proxy /\ \E d \in Downloads : up[d] = "platform")
 =============================================================================

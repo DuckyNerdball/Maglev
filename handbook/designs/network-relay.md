@@ -125,12 +125,13 @@ A probe (the stream sheet's quality read, or the save sheet's size check) is one
 
 So a host that refuses Maglev costs at most about three refused requests per round: HTTP/1.1 and HTTP/2 in the quality check (or in the download, for an add with no check before it), and at most one more from a request that was already on its way.
 
-**Redirects the browser never saw.** Android's WebView doesn't show a page's server redirects to `shouldInterceptRequest` (`MaglevBrowserView.kt` notes this for the main frame), so a host the video reaches only through a redirect is missing from `browserHosts`. When a request through the relay answers with a redirect, the site itself sent Maglev there through the relay, so Kotlin adds the `Location`'s host to that grant and says so (`Maglev-Relay-Added-Host`), and Rust adds it to the download's relay hosts for the round. At most 8 hosts are added per round, in memory only, never saved.
+**Redirects the browser never saw.** Android's WebView doesn't show a page's server redirects to `shouldInterceptRequest` (`MaglevBrowserView.kt` notes this for the main frame), so a host the video reaches only through a redirect is missing from `browserHosts`. Rust decides, Kotlin only carries. When a request through the relay answers with a redirect, the site itself sent Maglev there through the relay. Rust reads the `Location` with its usual redirect rules and decides: the new host joins the download's relay hosts for the round (at most 8 per round, in memory only, never saved), and Rust sends the next request through the relay. Kotlin's target check admits a host outside the grant only when a redirect it carried for that grant named it in `Location`; it records those hosts and nothing else, and never adds a host on its own judgement. A redirect past the cap is asked directly.
 
 ### How much the relay carries
 
 - One pool serves every download and quality check: 16 workers (12 stream lanes plus the playlist and key requests) and a queue of 8.
 - When both are full, the relay answers `503` with `Maglev-Relay: busy` at once. Rust waits a second or two and sends the request again. A busy answer is never a refusal and doesn't count as the round's relay try (`BusyIsRefusal.cfg` shows what goes wrong when it is).
+- The waiting has an end: after 60 seconds of busy answers for one download, it stops on `NETWORK` with `details.relay: "busy"`. The card shows the usual connection error with Retry, and auto-retry takes it again later, so it never sits silent and never reads as refused.
 - A download sends at most 4 requests through the relay at once (its parts or stream lanes for relayed hosts), so a few downloads share the pool without starving each other.
 - A relayed host never uses Boost's extra mobile lanes.
 
@@ -156,9 +157,9 @@ Kotlin checks, in this order, and answers with Maglev's own status when one fail
 - the proxy setting, read now, doesn't need a password, else 403 with `Maglev-Relay: refused-proxy`;
 - a worker or a queue place is free, else 503 with `Maglev-Relay: busy`.
 
-Then it sends the request upstream with the request headers on a short list (`Range`, `If-Range`, `Referer`, `Origin`, `User-Agent`, `Cookie`, `Accept`, `Accept-Language`, `Accept-Encoding`) and nothing else. It picks the stack for each request from the proxy setting as it is now. It never follows a redirect; a redirect's host is added to the grant, as above. It answers with the site's status line, the response headers on a short list (`Content-Type`, `Content-Length`, `Content-Range`, `Accept-Ranges`, `ETag`, `Last-Modified`, `Content-Disposition`, `Location`, `Retry-After`, `Set-Cookie`, `Server`, `CF-Ray`), two of its own (`Maglev-Relay-Via: platform` or `okhttp`, `Maglev-Relay-Protocol: h1`, `h2` or `h3`), and the body as it arrives.
+Then it sends the request upstream with the request headers on a short list (`Range`, `If-Range`, `Referer`, `Origin`, `User-Agent`, `Cookie`, `Accept`, `Accept-Language`, `Accept-Encoding`) and nothing else. It picks the stack for each request from the proxy setting as it is now. It never follows a redirect; Rust decides whether to follow it, as above. It answers with the site's status line, the response headers on a short list (`Content-Type`, `Content-Length`, `Content-Range`, `Accept-Ranges`, `ETag`, `Last-Modified`, `Content-Disposition`, `Location`, `Retry-After`, `Set-Cookie`, `Server`, `CF-Ray`), two of its own (`Maglev-Relay-Via: platform` or `okhttp`, `Maglev-Relay-Protocol: h1`, `h2` or `h3`), and the body as it arrives.
 
-On Rust's side, the answer goes through the same code as a direct one: the refusal test, the range and validator checks, the redirect rules (a `Location` to a host outside the grant is asked directly, under the usual local-network rules), and the cookies a `Set-Cookie` carries. Rust reaches the relay with a client of its own: no proxy, HTTP/1.1, no redirects, and allowed to connect only to 127.0.0.1 on the granted port. The local-network rule is applied to the target host instead, before the request leaves Rust.
+On Rust's side, the answer goes through the same code as a direct one: the refusal test, the range and validator checks, the redirect rules (a `Location` Rust takes through the relay is a host Kotlin's check admits, as above; past the cap of 8 it is asked directly, under the usual local-network rules), and the cookies a `Set-Cookie` carries. Rust reaches the relay with a client of its own: no proxy, HTTP/1.1, no redirects, and allowed to connect only to 127.0.0.1 on the granted port. The local-network rule is applied to the target host instead, before the request leaves Rust.
 
 ## Lifecycle, process death and the service
 
@@ -200,7 +201,12 @@ The pattern is `HandOver.kt`'s, which already serves files to the engine on this
 
 - **Wi-Fi only, VPN only and the other rules** pause Rust's download, so the relay has nothing to do. Relayed requests use the phone's default network like Rust's do, and go through a VPN the same way.
 - **Proxy** (SOCKS5, Tor or Orbot). HttpEngine is never used while a proxy is set: it has no proxy option before Android 17. OkHttp goes through the same proxy, and the proxy resolves the host name, as Rust's `socks5h` does.
-- **A proxy turned on, off or changed mid-download.** A route remembered before the change could otherwise keep sending a host through HttpEngine, outside Tor. So any change of the proxy setting (`proxy_url`, which `restart_required` in `config.rs` already treats as a change that needs a restart) revokes every grant and forgets every route: Rust forgets them under its lock as it applies the setting, then Kotlin revokes them all through `nativeRelayRevokeAll` (Rust forgets again, including a grant it took in between) and only then closes the port. Kotlin also reads the proxy setting on every request it relays, so no remembered stack outlives the change (`StackKept.cfg` shows the bug).
+- **A proxy turned on, off or changed mid-download.** A route remembered before the change could keep sending a host through HttpEngine, outside Tor, and a request HttpEngine is already carrying would go on outside it too. The setting reaches Kotlin first (`EngineHost` passes it on to `nativeApplyConfig`), so a change of the proxy setting (`proxy_url`, which `restart_required` in `config.rs` already treats as a change that needs a restart) goes in three steps:
+  1. Kotlin, under its relay lock, cancels every upstream request it is carrying (HttpEngine and OkHttp) and answers every new relay request `503 busy` until step 3.
+  2. Rust applies the setting under its lock: it drops every connection to the relay, as a pause does, and forgets every grant and every route. A request cut off this way is not a refusal and not the round's try.
+  3. Kotlin calls `nativeRelayRevokeAll` (Rust forgets again, including a grant it took in between), cancels anything still running, stops answering busy, and only then may close the port.
+
+  Kotlin also reads the proxy setting on every request it relays, so no remembered stack outlives the change (`StackKept.cfg` shows that bug, and `UpstreamKept.cfg` the request left running).
 - **A proxy with a user name and password.** OkHttp can't send SOCKS credentials per client (Java takes them only from a process-wide `Authenticator`). With such a proxy the relay refuses every request (`403`, `Maglev-Relay: refused-proxy`) and Rust treats the relay as unavailable. Nothing leaves outside the proxy.
 - **Boost.** A relayed host never uses Boost's extra mobile lanes; it uses the default network only.
 
@@ -236,7 +242,7 @@ probe refused status=403 proto=h1 via=direct host=cdn.example server=cloudflare 
 
 One line per answer, so a probe refused on HTTP/1.1 and HTTP/2 logs two lines.
 
-**The relay** logs `relay wanted host=… why=refused_both`, `relay granted` (no port, no secret), `relay answered host=… via=platform proto=h2 status=206`, `relay refused host=… via=okhttp status=403`, `relay unavailable why=no_port|timeout|proxy_password`, `relay busy`, `relay added_host host=…` (a redirect), `relay not_from_browser host=…` and `relay revoked why=paused|done|proxy`. The debug log's header gets one line: which stacks this phone has ("HttpEngine and OkHttp" or "OkHttp only") and whether a proxy is set.
+**The relay** logs `relay wanted host=… why=refused_both`, `relay granted` (no port, no secret), `relay answered host=… via=platform proto=h2 status=206`, `relay refused host=… via=okhttp status=403`, `relay unavailable why=no_port|timeout|proxy_password`, `relay busy`, `relay busy_gave_up`, `relay redirect_host host=…`, `relay not_from_browser host=…` and `relay revoked why=paused|done|proxy`. The debug log's header gets one line: which stacks this phone has ("HttpEngine and OkHttp" or "OkHttp only") and whether a proxy is set.
 
 ## Where the code goes
 
@@ -253,7 +259,7 @@ Planned files. The build PR adds each to the model's `code-paths.txt`.
 | `modules/maglev-engine/android/build.gradle` | `implementation "com.squareup.okhttp3:okhttp:4.9.2"`, the version React Native already ships, so Gradle keeps one copy. |
 | `components/browser/FoundDownload.tsx`, `components/browser/StreamSheet.tsx` | `browserHosts` on the add and the probe. |
 | `modules/maglev-engine/android/src/main/java/com/maglev/engine/browser/MaglevBrowserView.kt`, `browser/FoundClassifier.kt` | The tab's loaded hosts, media hosts first. |
-| `native/maglev-core/src/config.rs` | A proxy change forgets every grant and route. |
+| `native/maglev-core/src/config.rs` | A proxy change drops every relay connection and forgets every grant and route. |
 
 Checks extend the existing ones: `cargo test` in `http_dl` (the route memory, the refusal test through the relay, the bounds), `scripts/test-link-refused.js` (the copy is unchanged, `RELAY_WANTED` never reaches TS), and the JVM unit tests next to `HandOver` for the relay's request checks. No new test scripts.
 
@@ -264,7 +270,7 @@ Checks extend the existing ones: `cargo test` in `http_dl` (the route memory, th
 - Rust sends a relay request only to a port this run of Maglev holds open (`RelayPortIsOurs`). The port is open only while a grant is live (`PortOnlyWhileGranted`).
 - A download you paused never runs until you resume it, whatever the relay does (`PausedStaysPaused`).
 - "The site refused this link" for a host the browser loaded comes only after the relay was tried or couldn't start (`RelayTriedFirst`), and a busy relay is never taken for a refusal (`RefusedOnlyBySite`).
-- HttpEngine never sends a request while a proxy is set, and a proxy change forgets every grant and route (`NoPlatformWithProxy`).
+- HttpEngine never sends a request while a proxy is set, no request it carries goes on after a proxy is turned on, and a proxy change forgets every grant and route (`NoPlatformWithProxy`).
 - At most about three refused requests per host per round; the quality check's result goes into the add.
 - At most 4 relayed requests at once per download; a full pool answers busy, never refused.
 - The port listens on 127.0.0.1 only. Every request needs this download's secret. No secret, path, query or header value is logged.
@@ -289,7 +295,7 @@ On a phone with Android 14 or later:
 9. Open any stream that worked in 1.6. Its log has no `relay` lines.
 10. Paste the site's playlist link into Add a link. It still says the site refused, and the log says `relay not_from_browser`.
 11. Start three downloads from the site at once. All three move; none ends on "refused". If the log shows `relay busy`, the downloads waited and went on.
-12. During a relayed download, turn a proxy on in Settings → Network (Orbot running). The log shows `relay revoked` for every download, and later requests show `via=okhttp`, never `via=platform`.
+12. During a relayed download, turn a proxy on in Settings → Network (Orbot running). The log shows the requests in flight cancelled, then `relay revoked why=proxy` for every download, and later requests show `via=okhttp`, never `via=platform`.
 
 On a phone or emulator with Android 13 or earlier without the S Extensions 7 update (or with HttpEngine turned off in a debug build):
 
