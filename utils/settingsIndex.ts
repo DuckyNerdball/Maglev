@@ -2222,6 +2222,7 @@ const ALL_SETTINGS: SettingEntry[] = [
       "never starts",
       "give up",
       "give up on a stuck torrent after",
+      "keep trying",
       "queue",
       "stop waiting for peers after",
       "stop waiting",
@@ -2542,10 +2543,10 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "downloads-stream-chunks",
-    "Video pieces at once",
+    "Video stream parts at once",
     "downloads",
     "Adding and finishing",
-    ["video stream chunks at once", "pieces", "stream", "chunks", "segments", "hls", "dash", "video", "faster", "speed", "memory", "parallel"],
+    ["video stream chunks at once", "video pieces at once", "chunks", "stream", "chunks", "segments", "hls", "dash", "video", "faster", "speed", "memory", "parallel"],
     "Link downloads",
   ),
   e(
@@ -3126,11 +3127,12 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "browser-https-first",
-    "Try secure sites first",
+    "Use https when possible",
     "browser-more",
     "Browser · Found files and security",
     [
       "try https first",
+      "try secure sites first",
       "https first",
       "https",
       "secure",

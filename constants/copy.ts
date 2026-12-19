@@ -1342,7 +1342,7 @@ export const snapchatCopy = {
 export const quickShareCopy = {
   setting: {
     title: 'Start shared links right away',
-    subtitle: 'Magnets, torrent files and file links you share to Maglev start downloading with all their files, with no card first. Web pages, and torrents opened from a file manager, still ask.',
+    subtitle: 'Magnet links, torrent files and file links from other apps start downloading with all their files, with no card first. With a default debrid service, magnets go to it without asking. Web pages, and torrents opened from a file manager, still ask.',
   },
   gettingDetails: 'Getting details…',
   magnetName: 'Magnet link',

@@ -9,7 +9,7 @@ import {
   useLinkDownloadPrefs,
 } from '../../utils/prefs/linkDownloads';
 
-/** Parts per download: links, video sites, the browser and playlists, and the video pieces fetched at once that go with it. Rendered on Settings > Downloads. */
+/** Parts per download: links, video sites, the browser and playlists, and the video stream parts fetched at once that go with it. Rendered on Settings > Downloads. */
 export function PartsSection() {
   const [prefs, update] = useLinkDownloadPrefs();
   return (
@@ -23,8 +23,8 @@ export function PartsSection() {
         onChange={(v) => update({ downloadParts: v as DownloadParts })}
       />
       <SliderSetting
-        label="Video pieces at once"
-        caption="Faster on a fast connection. Uses more memory."
+        label="Video stream parts at once"
+        caption="For videos saved from sites. Faster on a fast connection. Uses more memory."
         stops={STREAM_CHUNK_CHOICES}
         value={prefs.streamChunks}
         format={String}
