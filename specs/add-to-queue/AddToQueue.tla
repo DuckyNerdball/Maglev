@@ -32,7 +32,8 @@ AllFixes == {
   "relinkHeld",      \* the link of a waiting download added again with Add to queue: Rust takes it and pauses in one lock
   "relinkKeepsMark", \* ...and its Not started mark stays; added plainly, the mark goes on disk before Rust starts it
   "relinkPlainStarts", \* a waiting download that still holds its start_paused hold and is given its link plainly starts: the hold goes
-  "relinkMarkStarts" } \* one you had paused before the restart that lost its link (resume_paused), given its link plainly, starts too
+  "relinkMarkStarts", \* one you had paused before the restart that lost its link (resume_paused), given its link plainly, starts too
+  "relinkOverHeld" }  \* the same link that sent the file whole with nothing to prove it, added again with Add to queue, starts over paused
 
 VARIABLES
   \* Rust. The state is saved with every change to it.
@@ -64,14 +65,16 @@ VARIABLES
   lost,        \* Maglev closed before its mark reached the disk
   tookMarked,  \* Resume all started an item that was marked and waiting
   wentOn,      \* Start all started a row after a Pause all
-  startedHidden \* Start all started a row you had removed (hidden, Undo open) since you tapped it
+  startedHidden, \* Start all started a row you had removed (hidden, Undo open) since you tapped it
+  relinkRan    \* a link added again with Add to queue started the download that waited for it
 
 rust == <<st, hold, holdDisk, moved, movedDisk, check>>
 world == <<rule, room, loaded>>
 kotlin == <<marks, marksDisk, adding, removing, ctl, poll, startAll>>
-story == <<queued, by, ran, lost, tookMarked, wentOn, startedHidden>>
+story == <<queued, by, ran, lost, tookMarked, wentOn, startedHidden, relinkRan>>
 vars == <<st, hold, holdDisk, moved, movedDisk, check, rule, room, loaded,
-          marks, marksDisk, adding, removing, ctl, poll, startAll, queued, by, ran, lost, tookMarked, wentOn, startedHidden>>
+          marks, marksDisk, adding, removing, ctl, poll, startAll, queued, by, ran, lost, tookMarked, wentOn, startedHidden,
+          relinkRan>>
 
 NoStartAll == [rows |-> {}, told |-> FALSE, paused |-> FALSE, hidden |-> {}]
 Idle == [op |-> "idle", todo |-> {}, half |-> FALSE]
@@ -97,7 +100,7 @@ TypeOK ==
   /\ startAll \in [rows : SUBSET Items, told : BOOLEAN, paused : BOOLEAN, hidden : SUBSET Items]
   /\ queued \in [Items -> BOOLEAN] /\ ran \in [Items -> BOOLEAN] /\ lost \in [Items -> BOOLEAN]
   /\ by \in [Items -> {"nobody", "hand", "all"}]
-  /\ tookMarked \in BOOLEAN /\ wentOn \in BOOLEAN /\ startedHidden \in BOOLEAN
+  /\ tookMarked \in BOOLEAN /\ wentOn \in BOOLEAN /\ startedHidden \in BOOLEAN /\ relinkRan \in BOOLEAN
   /\ FIXES \subseteq AllFixes /\ WORLD \in {"changes", "still"}
 
 Init ==
@@ -111,7 +114,7 @@ Init ==
   /\ ctl = Idle /\ poll = NoPoll /\ startAll = NoStartAll
   /\ queued = [i \in Items |-> FALSE] /\ by = [i \in Items |-> "nobody"]
   /\ ran = [i \in Items |-> FALSE] /\ lost = [i \in Items |-> FALSE]
-  /\ tookMarked = FALSE /\ wentOn = FALSE /\ startedHidden = FALSE
+  /\ tookMarked = FALSE /\ wentOn = FALSE /\ startedHidden = FALSE /\ relinkRan = FALSE
 
 \* ---- helpers ----
 
@@ -160,7 +163,8 @@ AddNative(i, q) ==
   /\ by' = [by EXCEPT ![i] = "nobody"]
   /\ ran' = [ran EXCEPT ![i] = FALSE]
   /\ lost' = [lost EXCEPT ![i] = FALSE]
-  /\ UNCHANGED <<check, rule, room, loaded, marks, marksDisk, removing, ctl, poll, startAll, tookMarked, wentOn, startedHidden>>
+  /\ UNCHANGED <<check, rule, room, loaded, marks, marksDisk, removing, ctl, poll, startAll, tookMarked, wentOn, startedHidden,
+                 relinkRan>>
 
 \* NotStarted.onAdded: marks a queued add, drops a mark left under the same id for any other, and counts the add.
 AddMark(i) ==
@@ -183,7 +187,7 @@ RustRemoves(i) ==
   /\ by' = [by EXCEPT ![i] = "nobody"]
   /\ ran' = [ran EXCEPT ![i] = FALSE]
   /\ lost' = [lost EXCEPT ![i] = FALSE]
-  /\ UNCHANGED <<check, tookMarked, wentOn, startedHidden>>
+  /\ UNCHANGED <<check, tookMarked, wentOn, startedHidden, relinkRan>>
 
 \* Rust first, then the mark (forgetPausedByAll -> NotStarted.clear). With the fix, the other way round.
 YouRemove(i) ==
@@ -302,7 +306,7 @@ BytesArrive(i) ==
   /\ moved' = [moved EXCEPT ![i] = TRUE]
   /\ ran' = [ran EXCEPT ![i] = queued[i]]
   /\ NoSave
-  /\ UNCHANGED <<st, hold, check, world, kotlin, queued, by, lost, tookMarked, wentOn, startedHidden>>
+  /\ UNCHANGED <<st, hold, check, world, kotlin, queued, by, lost, tookMarked, wentOn, startedHidden, relinkRan>>
 
 \* Another item's change, or the save every 30 seconds, writes the list with what is in memory now.
 ListSaved(i) ==
@@ -318,9 +322,14 @@ StartedBy(i, who) == by' = [by EXCEPT ![i] = IF ~queued[i] \/ @ = "hand" THEN @ 
 
 \* Rust's resume. During a link check it only takes the hold away, in memory. Else it queues the item, or holds it for
 \* room, which ends by itself.
+\* A wait for its link with a pause kept for it (`resume_paused`) only loses that mark, saved: nothing runs before its link.
 ResumeNative(i, who) ==
   /\ check[i] = "no"
-  /\ IF ~InList(i) \/ st[i] \in {"error", "running"} \cup Waiting
+  /\ IF InList(i) /\ st[i] = "needsLinkMarked"
+       THEN /\ st' = [st EXCEPT ![i] = "needsLink"]
+            /\ UNCHANGED <<hold, moved, by>>
+            /\ Saves(i)
+     ELSE IF ~InList(i) \/ st[i] \in {"error", "running"} \cup Waiting
        THEN UNCHANGED <<st, hold, holdDisk, moved, movedDisk, by>>
        ELSE /\ StartedBy(i, who)
             /\ UNCHANGED moved
@@ -348,7 +357,7 @@ StartByHand(i) ==
 YouStart(i) ==
   /\ st[i] \in {"checking", "pausedYou"} \cup Held
   /\ StartByHand(i)
-  /\ UNCHANGED <<startAll, wentOn, startedHidden>>
+  /\ UNCHANGED <<startAll, wentOn, startedHidden, relinkRan>>
 
 \* Start all takes the rows under Not started as they are now...
 YouStartAll ==
@@ -364,7 +373,7 @@ StartAllGoesOn(i) ==
        ELSE /\ startAll' = IF startAll.rows = {i} THEN NoStartAll ELSE [startAll EXCEPT !.rows = @ \ {i}]
             /\ IF InList(i) /\ ~(i \in startAll.hidden /\ "leavingSkipped" \in FIXES)
                  THEN StartByHand(i) /\ wentOn' = (wentOn \/ startAll.paused)
-                      /\ startedHidden' = (startedHidden \/ i \in startAll.hidden)
+                      /\ startedHidden' = (startedHidden \/ i \in startAll.hidden) /\ UNCHANGED relinkRan
                  ELSE UNCHANGED <<rust, world, marks, marksDisk, adding, removing, ctl, poll, story>>
 
 \* You remove a row Start all has not reached yet: it is hidden at once, and deleted when the Undo window ends (YouRemove).
@@ -382,7 +391,7 @@ StartGoesOn(i) ==
         /\ ResumeNative(i, "hand")
         /\ UNCHANGED <<marks, marksDisk>>
   /\ ctl' = Idle
-  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden>>
+  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden, relinkRan>>
 
 \* Rust's retry of a failed item. The hold stays, so a queued add's new check ends paused too.
 RetryNative(i) ==
@@ -404,7 +413,7 @@ YouRetry(i) ==
             /\ StartedBy(i, "hand")
             /\ ctl' = [op |-> "retryClear", todo |-> {i}, half |-> rule \/ room]
             /\ UNCHANGED <<marks, marksDisk>>
-  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden>>
+  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden, relinkRan>>
 
 RetryGoesOn(i) ==
   /\ i \in ctl.todo
@@ -421,7 +430,7 @@ RetryGoesOn(i) ==
         /\ ResumeNative(i, "hand")
         /\ ctl' = Idle
         /\ UNCHANGED <<marks, marksDisk>>
-  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden>>
+  /\ UNCHANGED <<world, adding, removing, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden, relinkRan>>
 
 \* ---- the same link added again while its download waits for it (giveWaitingLink) ----
 
@@ -434,8 +443,13 @@ RetryGoesOn(i) ==
 \* A plain link given to a download you had paused before the restart that lost its link (resume_paused): after the fix
 \* the plain add tells Rust it is a start (`start`), and it starts. Before it, Rust paused it again, as it does for the
 \* app's own page read, and the row was stuck the same way.
-RelinkNative(i, q) ==
-  /\ st' = [st EXCEPT ![i] = IF q /\ "relinkHeld" \in FIXES THEN "pausedYou"
+\* `over`: the wait holds bytes the link it had sent whole with nothing to prove they are the same file (`unproven`), and
+\* this is that same link, so Rust starts over on it from 0 in the same step (`start_over_with`). With the fix, added with
+\* Add to queue it starts over paused by you, marked or not. Before it, only a marked wait (one you had paused before the
+\* restart that lost its link) did; an unmarked one started over and ran.
+RelinkNative(i, q, over) ==
+  /\ st' = [st EXCEPT ![i] = IF q /\ over /\ st[i] = "needsLink" /\ "relinkOverHeld" \notin FIXES THEN "queued"
+                             ELSE IF q /\ "relinkHeld" \in FIXES THEN "pausedYou"
                              ELSE IF ~q /\ hold[i] /\ "relinkPlainStarts" \notin FIXES THEN "stuck"
                              ELSE IF ~q /\ st[i] = "needsLinkMarked" /\ "relinkMarkStarts" \notin FIXES THEN "stuck"
                              ELSE "queued"]
@@ -447,26 +461,30 @@ RelinkNative(i, q) ==
 \* cleared (apply()), then a queued one is paused. With the fix a queued one keeps its mark and is done in Rust's one step,
 \* and a plain one clears its mark on disk (commit()) before Rust starts it. It runs off the Not started lock: the refresh
 \* reads the network.
-YouRelink(i, q) ==
+RelinkTap(i, q, over) ==
   /\ i \in Links /\ st[i] \in Waiting /\ adding[i] = "no" /\ removing[i] = "no"
+  /\ relinkRan' = (relinkRan \/ (q /\ over /\ st[i] = "needsLink" /\ "relinkOverHeld" \notin FIXES))
   /\ IF "relinkKeepsMark" \in FIXES
        THEN IF q
-              THEN /\ RelinkNative(i, TRUE)
+              THEN /\ RelinkNative(i, TRUE, over)
                    /\ adding' = [adding EXCEPT ![i] = IF "relinkHeld" \in FIXES THEN "no" ELSE "relinkPause"]
                    /\ UNCHANGED <<marks, marksDisk, by>>
               ELSE /\ ClearMarkNow(i)
                    /\ StartedBy(i, "hand")
                    /\ adding' = [adding EXCEPT ![i] = "relinkRust"]
                    /\ UNCHANGED <<st, hold, holdDisk, movedDisk>>
-       ELSE /\ RelinkNative(i, q)
+       ELSE /\ RelinkNative(i, q, over)
             /\ IF q THEN UNCHANGED by ELSE StartedBy(i, "hand")
             /\ adding' = [adding EXCEPT ![i] = IF q THEN "relinkClearQ" ELSE "relinkClear"]
             /\ UNCHANGED <<marks, marksDisk>>
   /\ UNCHANGED <<moved, check, world, removing, ctl, poll, startAll, queued, ran, lost, tookMarked, wentOn, startedHidden>>
 
+\* A wait that holds bytes may be on the link it had (`over`, see RelinkNative); one with none never is.
+YouRelink(i, q) == \E over \in IF moved[i] THEN BOOLEAN ELSE {FALSE} : RelinkTap(i, q, over)
+
 RelinkGoesOn(i) ==
   /\ \/ /\ adding[i] = "relinkRust"
-        /\ IF st[i] \in Waiting THEN RelinkNative(i, FALSE) ELSE UNCHANGED <<st, hold, holdDisk, movedDisk>>
+        /\ IF st[i] \in Waiting THEN RelinkNative(i, FALSE, FALSE) ELSE UNCHANGED <<st, hold, holdDisk, movedDisk>>
         /\ adding' = [adding EXCEPT ![i] = "no"]
         /\ UNCHANGED <<marks, marksDisk>>
      \/ /\ adding[i] \in {"relinkClear", "relinkClearQ"}
@@ -494,11 +512,14 @@ YouPause(i) ==
   /\ ctl' = [Idle EXCEPT !.op = "pause", !.todo = {i}]
   /\ UNCHANGED <<rust, world, marks, marksDisk, adding, removing, poll, startAll, story>>
 
-\* Pause all takes every item that works or that a rule holds, as the list shows it. The button in the app also tells a
-\* running Start all (pauseAlls). The one on the notification or the tile goes to Kotlin, and the app isn't told.
+\* Pause all takes every item that works or that a rule holds, as the list shows it, and every link download waiting for
+\* its link: Rust's pause of a wait is the saved mark that keeps a pause (`resume_paused`), so the link it takes next leaves
+\* it paused, unless that link is added again plainly. The button in the app also tells a running Start all (pauseAlls).
+\* The one on the notification or the tile goes to Kotlin, and the app isn't told. Stop Maglev pauses the same way.
+WaitsForLink(i) == InList(i) /\ i \in Links /\ st[i] \in Waiting
 YouPauseAll(inApp) ==
   /\ ctl = Idle
-  /\ LET S == {i \in Items : CanPause(i)}
+  /\ LET S == {i \in Items : CanPause(i) \/ WaitsForLink(i)}
      IN /\ S # {} \/ startAll # NoStartAll
         /\ ctl' = IF S = {} THEN Idle ELSE [Idle EXCEPT !.op = "pause", !.todo = S]
   /\ startAll' = IF startAll = NoStartAll THEN startAll
@@ -514,16 +535,18 @@ PauseGoesOn(i) ==
             /\ ctl' = [ctl EXCEPT !.todo = {i}, !.half = TRUE]
             /\ NoSave
             /\ UNCHANGED st
-       ELSE /\ st' = [st EXCEPT ![i] = IF CanPause(i) THEN "pausedYou" ELSE @]
+       ELSE /\ st' = [st EXCEPT ![i] = IF CanPause(i) THEN "pausedYou" ELSE IF WaitsForLink(i) THEN "needsLinkMarked" ELSE @]
             /\ hold' = [hold EXCEPT ![i] = @ /\ ~CanPause(i)]
             /\ ctl' = IF ctl.todo = {i} THEN Idle ELSE [ctl EXCEPT !.todo = @ \ {i}, !.half = FALSE]
             /\ Saves(i)
   /\ UNCHANGED <<check, world, marks, marksDisk, adding, removing, poll, startAll, story>>
 
-\* Resume all reads the list, then the marks, and picks every item paused by you that doesn't wait for its first start.
+\* Resume all reads the list, then the marks, and picks every item paused by you that doesn't wait for its first start,
+\* and every wait for a link with a pause kept for it, whose mark goes (ResumeNative).
 YouResumeAll ==
   /\ ctl = Idle /\ MayTouchBoth
-  /\ LET S == {i \in Items : InList(i) /\ st[i] = "pausedYou" /\ (DESIGN = "resumeAllTakesAll" \/ ~Waits(i))}
+  /\ LET S == {i \in Items : InList(i) /\ ((st[i] = "pausedYou" /\ (DESIGN = "resumeAllTakesAll" \/ ~Waits(i)))
+                                            \/ (st[i] = "needsLinkMarked" /\ ~Waits(i)))}
      IN S # {} /\ ctl' = [Idle EXCEPT !.op = "resumeAll", !.todo = S]
   /\ UNCHANGED <<rust, world, marks, marksDisk, adding, removing, poll, startAll, story>>
 
@@ -533,7 +556,7 @@ ResumeAllGoesOn(i) ==
   /\ ResumeNative(i, "all")
   /\ tookMarked' = (tookMarked \/ (i \in marks /\ Shown(i)))
   /\ ctl' = IF ctl.todo = {i} THEN Idle ELSE [ctl EXCEPT !.todo = @ \ {i}]
-  /\ UNCHANGED <<world, marks, marksDisk, adding, removing, poll, startAll, queued, ran, lost, wentOn, startedHidden>>
+  /\ UNCHANGED <<world, marks, marksDisk, adding, removing, poll, startAll, queued, ran, lost, wentOn, startedHidden, relinkRan>>
 
 \* ---- the poll (its own thread) ----
 
@@ -580,7 +603,7 @@ MaglevRestarts ==
   /\ lost' = [i \in Items |-> lost[i] \/ (/\ There(i) /\ queued[i] /\ by[i] = "nobody"
                                           /\ i \notin marksDisk
                                           /\ (i \in marks \/ adding[i] = "queued" \/ removing[i] = "rust"))]
-  /\ UNCHANGED <<rule, room, queued, by, ran, tookMarked, wentOn, startedHidden>>
+  /\ UNCHANGED <<rule, room, queued, by, ran, tookMarked, wentOn, startedHidden, relinkRan>>
 
 TorrentsLoad == ~loaded /\ loaded' = TRUE /\ UNCHANGED <<rust, rule, room, kotlin, story>>
 
@@ -631,4 +654,7 @@ RemovedRowNotStarted == ~startedHidden
 
 \* A link added plainly to a download that waited for its link starts it: it is never left paused with no Not started mark.
 PlainRelinkRuns == \A i \in Items : st[i] # "stuck"
+
+\* A link added again with Add to queue never starts the download that waited for it, also when it starts over on it.
+QueuedRelinkStaysPaused == ~relinkRan
 =============================================================================

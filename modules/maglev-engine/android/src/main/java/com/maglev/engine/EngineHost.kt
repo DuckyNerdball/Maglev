@@ -1975,11 +1975,19 @@ object EngineHost {
             val st = d["state"] as? String
             // A download that governance paused (Wi-Fi, battery, offline, ...) is held too, so it can't restart by itself.
             val heldByRule = st == "paused" && d["paused_by"] != null && d["paused_by"] != "user"
-            if (st in setOf("downloading", "queued", "resolving") || heldByRule) {
+            // A download waiting for its link is paused too, by Pause all, Stop Maglev and the pause a stop left for the
+            // next start alike. Nothing runs while it waits, so Rust's pause is a saved mark (`resume_paused`): the link
+            // the app reads again from its page as soon as it opens leaves it paused instead of starting it.
+            val waiting = st == "needs_link"
+            if (st in setOf("downloading", "queued", "resolving") || heldByRule || waiting) {
                 val id = d["id"] as? String ?: continue
                 val key = DownloadNoticeModel.keyOfDownload(id)
                 if (!isOk(call { NativeCore.nativePauseDownload(id) })) {
                     failed++
+                } else if (waiting) {
+                    // Not counted: it wasn't running. A wait this tap marked is Resume all's to clear; one already marked
+                    // (you had paused it before the restart that lost its link) stays your own pause.
+                    if (d["keeps_pause"] != true && !NotStarted.waits(marks, key, d)) stopped.add(key)
                 } else if (!NotStarted.waits(marks, key, d)) {
                     // A Not started row was paused as it should be, but this tap didn't stop it: neither counted nor failed.
                     n++
@@ -1989,17 +1997,6 @@ object EngineHost {
         }
         // A second Pause all adds to the first: both sets wait for the same Resume all.
         if (stopped.isNotEmpty()) savePausedByAll(pausedByAll() + stopped)
-        // The pause a stop left for the next start also reaches a download waiting for its link: the stop couldn't pause
-        // it, so it was saved running and the restart sent it to wait with no pause kept. Rust's pause of such a download
-        // is a saved mark (`resume_paused`), so the link the app reads from its page leaves it paused. Nothing here for
-        // Resume all to start: it only resumes paused rows.
-        if (!byYou) {
-            for (d in Json.list(list["downloads"])) {
-                if (d["state"] != "needs_link") continue
-                val id = d["id"] as? String ?: continue
-                if (!isOk(call { NativeCore.nativePauseDownload(id) })) failed++
-            }
-        }
         pollNow()
         return linkedMapOf("ok" to true, "count" to n, "failed" to failed)
     }
@@ -2183,7 +2180,7 @@ object EngineHost {
         val held = pausedByAll()
         val pausedByYou = torrentRows.filter { it["state"] == "PAUSED" && (it["paused_by"] == null || it["paused_by"] == "user") }
             .mapNotNull { (it["id"] as? String)?.let(DownloadNoticeModel::keyOfTorrent) } +
-            downloadRows.filter { it["state"] == "paused" && (it["paused_by"] == null || it["paused_by"] == "user") }
+            downloadRows.filter { (it["state"] == "paused" && (it["paused_by"] == null || it["paused_by"] == "user")) || keepsPause(it) }
                 .mapNotNull { (it["id"] as? String)?.let(DownloadNoticeModel::keyOfDownload) }
         val only = if (onlyPausedByAll && pausedByYou.any { it in held }) held else null
         for (t in torrentRows) {
@@ -2223,6 +2220,12 @@ object EngineHost {
                 if (only != null && DownloadNoticeModel.keyOfDownload(id) !in only) continue
                 val res = call { NativeCore.nativeResumeDownload(id) }
                 if (isOk(res)) { if (res["held"] != true) n++ else { heldForRoom++; if (res["for_others"] == true) heldForOthers++ } }
+            } else if (keepsPause(d)) {
+                // A wait for its link that Pause all or Stop Maglev marked: Rust's resume takes the mark away, so the link
+                // the app reads from its page runs it. Not counted: nothing runs until that link comes.
+                val id = d["id"] as? String ?: continue
+                if (only != null && DownloadNoticeModel.keyOfDownload(id) !in only) continue
+                call { NativeCore.nativeResumeDownload(id) }
             }
         }
         // Pause all's set is used up either way: what it stopped has started, or was handed back to its rule.
@@ -2232,6 +2235,9 @@ object EngineHost {
         pollNow()
         return linkedMapOf("ok" to true, "count" to n, "held" to heldForRoom, "held_for_others" to heldForOthers)
     }
+
+    /** A download waiting for its link with a pause kept for it (`resume_paused`): Resume and Resume all clear it. */
+    private fun keepsPause(d: Map<String, Any?>): Boolean = d["state"] == "needs_link" && d["keeps_pause"] == true
 
     /** Turns an https .torrent URL into a local file path. Returns (source, failure). */
     /**
