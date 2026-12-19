@@ -69,6 +69,17 @@ class LocalHostTest {
         }
     }
 
+    // The home start is decided from the written address only. A public name never counts, even when it answers with a
+    // home address at re-read time; literal private addresses, loopback, Tailscale 100.64/10 and local names still do.
+    @Test fun homeStartIsDecidedFromTheWrittenAddress() {
+        assertFalse(StreamLinkRefresh.startsAtHome("https://localtest.me/watch"))
+        assertFalse(StreamLinkRefresh.startsAtHome("https://example.com/watch"))
+        assertTrue(StreamLinkRefresh.startsAtHome("http://192.168.1.5/watch"))
+        assertTrue(StreamLinkRefresh.startsAtHome("http://127.0.0.1:8096/watch"))
+        assertTrue(StreamLinkRefresh.startsAtHome("http://100.64.1.2/watch"))
+        assertTrue(StreamLinkRefresh.startsAtHome("http://nas.local/watch"))
+    }
+
     // A page the user opened at home (a media server, a Tailscale address) may refresh its own streams: the request goes out
     // and fails only as a network error, never as a refused address.
     @Test fun streamRefreshOfAPageAtHomeIsRead() {

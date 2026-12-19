@@ -120,6 +120,19 @@ export function parseJson(body: string): any {
   }
 }
 
+/**
+ * True when `url` sits on the same host (and port) as the address the user set for this source. A detail page read from
+ * a result may then reach the own network; any other host a source's answer names stays outside it.
+ */
+export function onUserHost(url: string, userBase: string | undefined): boolean {
+  if (!userBase) return false;
+  try {
+    return new URL(url).host.toLowerCase() === new URL(userBase).host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 export function joinUrl(base: string, path: string): string {
   return base.replace(/\/+$/, '') + path;
 }

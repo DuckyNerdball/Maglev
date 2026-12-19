@@ -59,12 +59,12 @@ function lookup(id: string, extra?: SearchProvider[]): SearchProvider | undefine
  * Gives a result its real magnet and info hash before it is added. Rows that already have a magnet pass through.
  * Throws a ProviderError (for example 'challenge' when the site wants its check again).
  */
-export async function resolveResult<T extends SearchResult>(r: T, signal: AbortSignal, extra?: SearchProvider[]): Promise<T> {
+export async function resolveResult<T extends SearchResult>(r: T, signal: AbortSignal, extra?: SearchProvider[], mirrorOverride?: Record<string, string>): Promise<T> {
   if (r.directUrl && !r.magnet) return r; // a direct file has nothing to resolve
   if (r.magnet) return r.torrentUrl ? { ...r, magnet: withTorrentSource(r.magnet, r.torrentUrl) } : r;
   const p = lookup(r.providerId, extra);
   if (!p?.resolveMagnet) throw new ProviderError('parse', 'No magnet link for this result');
-  const { magnet, infoHash } = await p.resolveMagnet(r, signal);
+  const { magnet, infoHash } = await p.resolveMagnet(r, signal, mirrorOverride?.[r.providerId] || undefined);
   return { ...r, magnet, infoHash };
 }
 
