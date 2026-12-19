@@ -66,7 +66,7 @@ import { startFound } from '../components/browser/startFound';
 import { noteBlockedTotal } from '../utils/stats/blocker';
 import { browserTag, statsOption } from '../utils/stats/tag';
 import { fillPageTitle, isInstaller, isNewDocument, listedFound, mergeFound, pruneToPage } from '../components/browser/foundFilter';
-import { useKnownSizeOf } from '../components/browser/useFoundSize';
+import { useKnownFiles } from '../components/browser/useFoundSize';
 import { dismissAllVisible, dismissIds, restoreIds, visibleFound } from '../components/browser/foundDismiss';
 import { getBrowserPrefs, updateBrowserPrefs, useBrowserPrefs } from '../utils/prefs/browser';
 import { tabStore } from '../utils/browser/tabStore';
@@ -353,10 +353,10 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     const own: FoundItem = { id, url: scanUrl, kind: 'video', mime: null, ext: null, name: scanTitle || 'Video on this page', size: null, width: null, height: null, source: 'page', stream: null, pageUrl: scanUrl, pageTitle: scanTitle };
     return [own, ...list];
   }, [foundAll, dismissed, scanUrl, scanTitle]);
-  // The one count of found files: what the Files list shows by default (Hide small files applied with the sizes the rows
+  // The one count of found files: what the Files list shows by default (Hide small files applied with what the rows
   // looked up). The button, the found note and the list's title all give this number.
-  const knownSizeOf = useKnownSizeOf();
-  const foundCount = useMemo(() => listedFound(found, prefs.hideSmallFiles, knownSizeOf).shown.length, [found, prefs.hideSmallFiles, knownSizeOf]);
+  const knownFiles = useKnownFiles();
+  const foundCount = useMemo(() => listedFound(found, prefs.hideSmallFiles, knownFiles.sizeOf, knownFiles.pageOf).shown.length, [found, prefs.hideSmallFiles, knownFiles]);
   const [trayOpen, setTrayOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const bookmarks = useBookmarks();

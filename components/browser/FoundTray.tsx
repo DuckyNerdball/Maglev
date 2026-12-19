@@ -10,7 +10,7 @@ import { banners, empty, foundTray, notices } from '../../constants/copy';
 import { useBrowserPrefs } from '../../utils/prefs/browser';
 import { PixelIcon, PixelIconName } from '../PixelIcon';
 import { Button, Chip, EmptyBlock, PressableScale, Sheet } from '../ui';
-import { useFoundSize, useKnownSizeOf } from './useFoundSize';
+import { useFoundSize, useKnownFiles } from './useFoundSize';
 import { stripSiteSuffix } from './defaultName';
 import { BATCH_CAP, allSelected, canSelect, selectAllIds, toggleSelected } from './foundBatch';
 import { FILTER_LABEL, chosenFilter, countByKind, defaultFilter, effectiveFilter, foundDetail, foundSizeLabel, isInstaller, pageKeyOf, sortFound, sourceLabel, splitSmall, streamHostLabel, visibleFilters, type FoundFilter } from './foundFilter';
@@ -239,9 +239,9 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
   const [choice, setChoice] = useState<{ key: string; filter: FoundFilter } | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
   const pageKey = useMemo(() => pageKeyOf(items), [items]);
-  // Sizes the rows looked up count too: a page link that only looks like a video is hidden once its size is known.
-  const sizeOf = useKnownSizeOf();
-  const small = useMemo(() => splitSmall(items, sizeOf), [items, sizeOf]);
+  // What the rows looked up counts too: a link that only looks like a video is hidden once its size or page answer is known.
+  const known = useKnownFiles();
+  const small = useMemo(() => splitSmall(items, known.sizeOf, known.pageOf), [items, known]);
   const hiding = prefs.hideSmallFiles && revealed !== pageKey && small.hidden.length > 0;
   const listed = hiding ? small.shown : items;
   const counts = useMemo(() => countByKind(listed), [listed]);

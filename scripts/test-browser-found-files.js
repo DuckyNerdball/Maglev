@@ -242,6 +242,16 @@ async function main() {
     check('network error is null', (await s.fetchContentLength('https://cdn.test/a.mp4', {}, fetchImpl)) === null);
   }
   {
+    const answer = (status, h) => async () => ({ ok: status < 300, status, headers: { get: (k) => h[k.toLowerCase()] ?? null } });
+    const wiki = await s.fetchFileInfo('https://commons.test/wiki/File:Clip.webm', {}, answer(200, { 'content-type': 'text/html; charset=UTF-8' }));
+    check('a link answered with a web page says so, with no size made up', wiki.page === true && wiki.size === null);
+    const sized = await s.fetchFileInfo('https://commons.test/wiki/File:Clip.webm', {}, answer(200, { 'content-type': 'text/html', 'content-length': '15000' }));
+    check('a web page answer keeps its real length', sized.page === true && sized.size === 15000);
+    const film = await s.fetchFileInfo('https://cdn.test/clip.webm', {}, answer(200, { 'content-type': 'video/webm', 'content-length': '9000' }));
+    check('a real file is not a page', film.page === false && film.size === 9000);
+    check('page types', s.isPageType('application/xhtml+xml') && !s.isPageType('video/mp4') && !s.isPageType(null));
+  }
+  {
     const fetchImpl = (url, init) => new Promise((_, reject) => { init.signal.addEventListener('abort', () => reject(new Error('aborted'))); });
     const t0 = Date.now();
     const p = s.createSizeProber({ timeoutMs: 60 });

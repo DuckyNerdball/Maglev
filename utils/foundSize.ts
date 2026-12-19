@@ -31,13 +31,21 @@ const positive = (v: string | null | undefined): number | null => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/** Content-Length from a HEAD request, else the total in Content-Range of a `bytes=0-0` GET. Null when unknown. */
-export async function fetchContentLength(
+/** A web page's type: a link answered with one is a page that only looks like a file by its address. */
+export function isPageType(contentType: string | null | undefined): boolean {
+  return /^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(contentType ?? '');
+}
+
+/**
+ * The size from a HEAD request, else the total in Content-Range of a `bytes=0-0` GET, and whether the answer was a web
+ * page (a wiki page named "File:Clip.webm" answers with HTML). Size null when unknown.
+ */
+export async function fetchFileInfo(
   url: string,
   headers: Record<string, string>,
   fetchImpl: FetchLike = fetch as unknown as FetchLike,
   timeoutMs: number = PROBE_TIMEOUT_MS,
-): Promise<number | null> {
+): Promise<{ size: number | null; page: boolean }> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -45,21 +53,33 @@ export async function fetchContentLength(
       const head = await fetchImpl(url, { method: 'HEAD', headers, signal: ctl.signal });
       if (head.ok) {
         const n = positive(head.headers.get('content-length'));
-        if (n != null) return n;
+        const page = isPageType(head.headers.get('content-type'));
+        if (n != null || page) return { size: n, page };
       }
     } catch {
-      if (ctl.signal.aborted) return null;
+      if (ctl.signal.aborted) return { size: null, page: false };
     }
     const res = await fetchImpl(url, { method: 'GET', headers: { ...headers, Range: 'bytes=0-0' }, signal: ctl.signal });
-    if (res.status === 206) return positive(/\/(\d+)\s*$/.exec(res.headers.get('content-range') ?? '')?.[1]);
+    const page = res.ok && isPageType(res.headers.get('content-type'));
+    if (res.status === 206) return { size: positive(/\/(\d+)\s*$/.exec(res.headers.get('content-range') ?? '')?.[1]), page };
     // A 200 ignored the range: its Content-Length is the whole file.
-    return res.ok ? positive(res.headers.get('content-length')) : null;
+    return { size: res.ok ? positive(res.headers.get('content-length')) : null, page };
   } catch {
-    return null;
+    return { size: null, page: false };
   } finally {
     clearTimeout(timer);
     ctl.abort();
   }
+}
+
+/** Content-Length from a HEAD request, else the total in Content-Range of a `bytes=0-0` GET. Null when unknown. */
+export async function fetchContentLength(
+  url: string,
+  headers: Record<string, string>,
+  fetchImpl: FetchLike = fetch as unknown as FetchLike,
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+): Promise<number | null> {
+  return (await fetchFileInfo(url, headers, fetchImpl, timeoutMs)).size;
 }
 
 /** The biggest quality's estimated size and height from a stream probe, or null when the manifest has no estimate. */

@@ -71,6 +71,9 @@ async function main() {
     check('listed: hide small off lists everything', f.listedFound([page, film], false, looked).shown.length === 2);
     check('listed: a page link whose looked-up size is small is hidden', f.listedFound([page, film], true, looked).shown.map((i) => i.id).join() === 'film');
     check('listed: an unknown size stays listed until it is known', f.listedFound([page, film], true).shown.length === 2);
+    const isPage = (i) => i.id === 'wiki';
+    check('listed: a link that answered with a web page is hidden even with no size', f.listedFound([page, film], true, () => null, isPage).shown.map((i) => i.id).join() === 'film');
+    check('a page answer hides any kind, but never a stream or an address that names a page', f.splitSmall([mk('o', { kind: 'other', ext: 'srt' }), mk('s', { stream: 'hls', ext: 'm3u8' }), mk('h', { kind: 'document', ext: 'html' })], () => null, () => true).hidden.map((i) => i.id).join() === 'o');
   }
   check('hide small is on by default', prefs.defaultBrowserPrefs().hideSmallFiles === true);
   check('hide small can be turned off and survives a parse', prefs.normalizeBrowserPrefs({ hideSmallFiles: false }).hideSmallFiles === false);
@@ -92,14 +95,15 @@ async function main() {
   check('tray shows the source label, not the CDN host', /sourceLabel\(/.test(tray) && !/hostOf\(item\.url\)/.test(tray));
   check('tray reads and writes the pref', /useBrowserPrefs/.test(tray) && /hideSmallFiles/.test(tray));
   check('tray applies splitSmall', /splitSmall\(/.test(tray));
-  check('tray hides small files by the sizes the rows looked up, not only the size the page gave', /splitSmall\(items, sizeOf\)/.test(tray) && /useKnownSizeOf\(\)/.test(tray));
+  check('tray hides small files by what the rows looked up (sizes, web pages), not only the size the page gave', /splitSmall\(items, known\.sizeOf, known\.pageOf\)/.test(tray) && /useKnownFiles\(\)/.test(tray));
   check('tray title counts the rows it lists', /foundTray\.count\(listed\.length\)/.test(tray) && !/foundTray\.count\(items\.length\)/.test(tray));
   {
     const scr = read('app/browser.tsx');
-    check('one count: the screen counts what the list shows by default (Hide small files, looked-up sizes)', /const foundCount = useMemo\(\(\) => listedFound\(found, prefs\.hideSmallFiles, knownSizeOf\)\.shown\.length/.test(scr));
+    check('one count: the screen counts what the list shows by default (Hide small files, looked-up sizes)', /const foundCount = useMemo\(\(\) => listedFound\(found, prefs\.hideSmallFiles, knownFiles\.sizeOf, knownFiles\.pageOf\)\.shown\.length/.test(scr));
     check('one count: the Files button, its label and the found note all use it', /Files · \$\{foundCount\}/.test(scr) && /Files, \$\{foundCount\} found/.test(scr) && /foundHintText\(foundCount\)/.test(scr) && !/found\.length/.test(scr));
     const size = read('components/browser/useFoundSize.ts');
-    check('looked-up sizes re-render the list and the count', /useSyncExternalStore\(prober\.subscribe, prober\.version/.test(size) && /export function useKnownSizeOf/.test(size));
+    check('looked-up sizes re-render the list and the count', /useSyncExternalStore\(prober\.subscribe, prober\.version/.test(size) && /export function useKnownFiles/.test(size));
+    check('a direct file lookup reports a web page answer', /fetchFileInfo\(/.test(size) && /page: info\.page/.test(size));
   }
   check('tray labels come from copy', /foundTray\.hideSmall/.test(tray) && /foundTray\.hidden\(/.test(tray));
   check('hidden control has a 44px target', /minHeight: (?:44|touch\.min)/.test(tray));
