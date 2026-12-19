@@ -564,9 +564,9 @@ async function main() {
 
   // Moved, renamed and merged rows: the index points at the page that shows them, under the visible label.
   for (const [id, page, title] of [
-    ["video-sites-keep-working", "video-sites", "Keep video sites working"],
+    ["video-sites-keep-working", "video-sites", "Update automatically"],
     ["video-sites-update-mobile", "video-sites", "Update on mobile data"],
-    ["video-sites-helper", "video-sites", "Video site helper"],
+    ["video-sites-helper", "video-sites", "Video reader"],
     ["video-sites-type", "video-sites", "Save as"],
     ["browser-hide-small", "browser-more", "Hide small files in Find videos"],
     ["browser-https-first", "browser-more", "Try https first"],

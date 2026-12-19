@@ -1796,7 +1796,7 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "video-sites-keep-working",
-    "Keep video sites working",
+    "Update automatically",
     "video-sites",
     "Video sites",
     [
@@ -1806,12 +1806,15 @@ const ALL_SETTINGS: SettingEntry[] = [
       "video sites",
       "update",
       "automatic",
+      "automatically",
       "daily",
+      "keep video sites working",
+      "video support",
       "instagram",
       "x",
       "twitter",
     ],
-    "Keeping video sites working",
+    "Video support",
   ),
   e(
     "video-sites-update-mobile",
@@ -1828,11 +1831,11 @@ const ALL_SETTINGS: SettingEntry[] = [
       "data",
       "mobile",
     ],
-    "Keeping video sites working",
+    "Video support",
   ),
   e(
     "video-sites-helper",
-    "Video site helper",
+    "Video reader",
     "video-sites",
     "Video sites",
     [
@@ -1850,8 +1853,10 @@ const ALL_SETTINGS: SettingEntry[] = [
       "video site reader",
       "reader",
       "helper",
+      "video site helper",
+      "video support",
     ],
-    "Keeping video sites working",
+    "Video support",
   ),
   e(
     "downloads-close-when-done",
@@ -2955,11 +2960,13 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "video-sites-embed",
-    "Put subtitles, cover and chapters in the video",
+    "Save extras in the video",
     "video-sites",
     "Video sites",
     [
       "embed",
+      "extras",
+      "put subtitles in the video",
       "embed subtitles",
       "soft subtitles",
       "subtitle track",
