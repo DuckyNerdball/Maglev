@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   SORT_CATEGORY_IDS,
   maglevEngine,
@@ -150,6 +150,9 @@ export function useSaveTo(input: SaveToInput = {}): SaveTo {
   // A saved folder is looked at each time it is chosen, not on a timer. A probe that can't answer counts as fine: the
   // add itself still reports a real refusal.
   const folderPath = choice.kind === 'folder' ? choice.path : null;
+  // The folder a person just picked, kept out of Saved folders until it is known to work.
+  const unsavedPick = useRef<string | null>(null);
+  const saveRef = useRef<(path: string) => void>(() => {});
   useEffect(() => {
     if (!folderPath) {
       setProbe(null);
@@ -159,7 +162,14 @@ export function useSaveTo(input: SaveToInput = {}): SaveTo {
     maglevEngine
       .folderWritable(folderPath)
       .then((r) => {
-        if (alive) setProbe(r.ok ? { path: folderPath, writable: r.writable } : null);
+        if (!alive) return;
+        setProbe(r.ok ? { path: folderPath, writable: r.writable } : null);
+        // A folder just picked or named joins Saved folders only once it can be written. One the probe can't judge is
+        // saved by the add that succeeds (`remember`).
+        if (r.ok && r.writable && unsavedPick.current === folderPath) {
+          unsavedPick.current = null;
+          saveRef.current(folderPath);
+        }
       })
       .catch(() => {
         if (alive) setProbe(null);
@@ -191,6 +201,7 @@ export function useSaveTo(input: SaveToInput = {}): SaveTo {
     },
     [updateSettings, neverSaved],
   );
+  saveRef.current = save;
 
   // One place that turns a folder a person named or picked into a choice. The download folder and a type folder are not
   // "their own folders": they select the chip they already have and are not saved.
@@ -210,7 +221,8 @@ export function useSaveTo(input: SaveToInput = {}): SaveTo {
         select({ kind: 'type', id: type });
         return;
       }
-      if (!type) save(path);
+      // Saved once the check says it can be written, so a folder that never worked doesn't end up in the list.
+      unsavedPick.current = type ? null : path;
       select({ kind: 'folder', path });
     },
     [root, typeFolders, followSettings, select, save],

@@ -453,8 +453,10 @@ class MaglevEngineModule : Module() {
             engine(promise) { EngineHost.pauseAll() }
         }
         // Start all on the Not started group, one call so a Pause all from anywhere stops it between two rows.
-        AsyncFunction("startQueued") { rows: List<Map<String, Any?>>, promise: Promise ->
-            val pausesBefore = EngineHost.pauseAllsSoFar()
+        // A call retried after an engine restart is handed the count of the first tap, so a Pause all made during the
+        // restart still stops it.
+        AsyncFunction("startQueued") { rows: List<Map<String, Any?>>, firstTapPauses: Double?, promise: Promise ->
+            val pausesBefore = firstTapPauses?.toLong() ?: EngineHost.pauseAllsSoFar()
             engine(promise) { EngineHost.startQueued(rows, pausesBefore) }
         }
         // Not queued behind a running Start all: a removal made while it walks its rows must reach its next row.

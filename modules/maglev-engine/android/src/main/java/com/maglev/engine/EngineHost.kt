@@ -1837,7 +1837,10 @@ object EngineHost {
      * bridge then starts it and calls again. Counted as failed rows, the answer would be ok and hide the stopped engine.
      */
     fun startQueued(rows: List<Map<String, Any?>>, pauseAllsBefore: Long): Map<String, Any?> {
-        if (!initialized) return Json.failure("NOT_INITIALIZED", "The engine is not running")
+        // An answer that sends the caller to restart the engine carries the count this call was judged against, so the
+        // call that follows the restart is judged against the same tap and not against a later Pause all.
+        fun unavailable(res: Map<String, Any?>): Map<String, Any?> = LinkedHashMap(res).apply { put("pauses_before", pauseAllsBefore) }
+        if (!initialized) return unavailable(Json.failure("NOT_INITIALIZED", "The engine is not running"))
         val skipped = ArrayList<String>()
         var started = 0
         var failed = 0
@@ -1859,7 +1862,7 @@ object EngineHost {
             val res = if (torrent) resumeTorrent(id) else resumeDownload(id)
             // The engine stopped under the call: this row kept its mark (a failed start puts it back), the rows before
             // it started, and a second call after the restart starts the rest.
-            if (res["code"] == "NOT_INITIALIZED" || res["code"] == "ENGINE_UNAVAILABLE") return res
+            if (res["code"] == "NOT_INITIALIZED" || res["code"] == "ENGINE_UNAVAILABLE") return unavailable(res)
             when {
                 !isOk(res) -> failed++
                 res["held"] == true -> {

@@ -1470,6 +1470,21 @@ fn restore_keeps_the_hold_of_an_item_whose_first_check_failed() {
 }
 
 #[test]
+fn a_plain_link_takes_a_leftover_hold_away_and_does_not_pause() {
+    let (rt, dir) = (rt(), tmp("plain_link_hold"));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_plain", State::Queued, |r| r.start_paused = true);
+    put(&d, "dl_queue", State::Queued, |r| r.start_paused = true);
+    d.hold_after_link("dl_plain", false);
+    d.hold_after_link("dl_queue", true);
+    // A plain Download of the link starts it; only Add to queue keeps the pause.
+    assert_eq!(d.update("dl_plain", |r, _| r.start_paused), Some(false));
+    assert_ne!(d.state_of("dl_plain"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.state_of("dl_queue"), Some(State::Paused(PauseReason::User)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_rule_during_the_first_check_pauses_by_you_and_drops_the_hold() {
     let (rt, dir) = (rt(), tmp("rule_first_check"));
     let d = manager(&rt, &dir, &["wifi_only"]);

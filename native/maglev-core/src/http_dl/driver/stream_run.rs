@@ -493,7 +493,7 @@ impl Downloads {
             live.denied = 0;
         });
         self.dispatch(id, Event::NewLink { matches: true });
-        self.hold_after_link(id);
+        self.hold_after_link(id, opts.paused);
         drop(_start);
         self.pump();
         Ok(())
