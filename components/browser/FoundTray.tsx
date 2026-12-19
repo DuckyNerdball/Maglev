@@ -11,7 +11,7 @@ import { useBrowserPrefs } from '../../utils/prefs/browser';
 import { PixelIcon, PixelIconName } from '../PixelIcon';
 import { Button, Chip, EmptyBlock, PressableScale, Sheet } from '../ui';
 import { useFoundSize } from './useFoundSize';
-import { preferredFoundFileName, stripSiteSuffix } from './defaultName';
+import { isMeaninglessFileName, preferredFoundFileName, stripSiteSuffix, usablePageTitle } from './defaultName';
 import { BATCH_CAP, allSelected, canSelect, selectAllIds, toggleSelected } from './foundBatch';
 import { FILTER_LABEL, chosenFilter, countByKind, defaultFilter, effectiveFilter, foundDetail, foundSizeLabel, isInstaller, pageKeyOf, sortFound, sourceLabel, splitSmall, streamHostLabel, visibleFilters, type FoundFilter } from './foundFilter';
 import { matchTransfers } from './foundTransfers';
@@ -73,8 +73,19 @@ function Row({
   const titled = !item.stream && nameFilesAfterPage
     ? preferredFoundFileName({ pageTitle: item.pageTitle, itemName: item.name, pageUrl: item.pageUrl, mime: item.mime, video: item.kind === 'video', titleFirst: true })
     : '';
+  // Until the sheet's probe tells the file's type there may be no extension to add, so the row shows the page title alone.
+  const titleOnly =
+    !item.stream && nameFilesAfterPage && !titled && isMeaninglessFileName(item.name)
+      ? stripSiteSuffix(usablePageTitle(item.pageTitle, item.pageUrl), item.pageUrl)
+      : '';
   // Cleaned the way the download is saved, so the row shows the name the file will get.
-  const shownName = item.stream ? stripSiteSuffix(item.name, item.pageUrl) : titled && titled !== item.name ? sanitizeFileName(titled) : item.name;
+  const shownName = item.stream
+    ? stripSiteSuffix(item.name, item.pageUrl)
+    : titled && titled !== item.name
+      ? sanitizeFileName(titled)
+      : titleOnly
+        ? sanitizeFileName(titleOnly)
+        : item.name;
   const meta = [sizeText, detail, streamHostLabel({ ...item, height: item.height ?? probed.height }), sourceLabel(item, shownName)].filter(Boolean).join(' · ');
   return (
     <View style={styles.rowWrap}>
