@@ -1,283 +1,346 @@
 ------------------------------ MODULE NetworkRelay ------------------------------
-(* The network relay for one download found in Maglev's browser (design: handbook/designs/network-relay.md).
+(* The network relay (design: handbook/designs/network-relay.md).
 
    Some video hosts refuse Maglev's own downloader (Rust) while they serve the same addresses to Maglev's browser.
    When Rust is refused on both HTTP versions, it may ask Android's own network stack (Kotlin, the relay) to fetch
-   the request for it, through a port on 127.0.0.1 that only this run of Maglev holds. The relay is used only for
-   hosts the browser loaded for this download, at most once per host per round, and the answer is remembered for
-   the rest of the round. When the relay is refused too, you see "The site refused this link" (LINK_REFUSED).
+   the request for it, through one port on 127.0.0.1 that this run of Maglev holds and that every download and every
+   quality check shares. The relay is used only for a host the browser loaded, at most once per host per round, and
+   the answer is remembered for the round. When the relay is refused too, you see "The site refused this link".
 
-   One step is one lock: a step changes either Rust's state (one engine lock) or Kotlin's (the relay's table), or
-   both only where one JNI call does both under Rust's lock. *)
+   The model has two downloads and one quality check (the stream sheet's probe) on one host, so it covers the shared
+   port. One step is one lock: Rust's engine lock, or Kotlin's relay table. Kotlin's poll (it copies what each download
+   is doing) and its revoke call (Rust answers under its lock, from what the download is doing now) are separate
+   steps, so Kotlin can act on an old poll. *)
 
 EXTENDS Naturals
 
 CONSTANTS
-  Hosts,     \* the hosts the download needs, e.g. {"p", "s"}: the playlist's host and the segments' host
-  Parts,     \* requests each host gets, e.g. 2 (enough for the second one to use what the first one learned)
-  DESIGN     \* "ships", or a rejected design: "today", "anyHost", "retryForever", "noMemory", "closeFirst",
-             \* "savedGrant" or "grantStarts" (see README.md)
+  Downloads, \* two downloads, e.g. {"a", "b"}
+  Parts,     \* requests each download makes to the host, e.g. 2
+  DESIGN     \* "ships", or a rejected design (see README.md)
 
-Routes == {"direct", "wantRelay", "relay", "refused"}
+H == "h"                    \* the host that serves the video
+Q == "q"                    \* the quality check's grant
+Grants == Downloads \cup {Q}
 
 VARIABLES
-  app,       \* "on", or "off" after Android closed Maglev or you tapped Stop Maglev
-  st,        \* the download: "new", "running", "paused", "refused" (LINK_REFUSED) or "done"; saved on disk
-  youPaused, \* you paused it (or Stop Maglev did) and haven't resumed it; saved on disk
-  loaded,    \* the hosts the browser loaded for this download, saved with it at the add (host names only)
-  left,      \* [host -> requests still to make]; the bytes already written are on disk
-  route,     \* [host -> how Rust reaches it this round]: "direct", "wantRelay", "relay" or "refused"; memory only
-  asks,      \* [host -> relay tries this round]; memory only (it exists so a rule can count them)
-  want,      \* Rust's snapshot asks Kotlin for a relay; memory only
-  rGrant,    \* Rust holds the relay's port and this download's secret; memory only
-  kGrant,    \* Kotlin's side of the grant: "none", "giving", "live" or "revoked"; memory only
-  portOpen,  \* Kotlin's listening socket on 127.0.0.1; memory only
-  why,       \* what refused it, saved with the error: "none", "direct", "relay" or "noRelay"
-  whyHost,   \* the host that was refused, or "none"
-  directOk,  \* the site: hosts that answer Maglev's own requests (one of the two HTTP versions). Never changes.
-  relayOk    \* the site: hosts that answer the relay. Never changes.
+  app,          \* "on", or "off" after Android closed Maglev or you tapped Stop Maglev
+  proxy,        \* a proxy (Tor, Orbot) is set; the setting is saved
+  st,           \* [download -> "new", "running", "paused", "refused" (LINK_REFUSED) or "done"]; saved
+  youPaused,    \* [download -> you paused it and haven't resumed it]; saved
+  loaded,       \* [download -> the browser loaded the host for it]; saved with it (host names only)
+  left,         \* [download -> requests still to make]; the bytes already written are on disk
+  route,        \* [download -> "direct", "wantRelay", "relay" or "refused"]; Rust's memory for this round
+  asks,         \* [download -> relay tries this round]; memory (it exists so a rule can count them)
+  want,         \* [download -> its snapshot asks Kotlin for a grant]; memory
+  rGrant,       \* [download -> Rust holds the port and this download's secret]; memory
+  kGrant,       \* [download or quality check -> Kotlin's side: "none", "giving", "live" or "revoked"]; memory
+  seen,         \* [download -> Kotlin's last poll saw it running]; memory
+  proxyFresh,   \* the proxy changed and Kotlin hasn't revoked its grants yet; memory
+  onPlatform,   \* [download -> the rejected design's stack, picked at the grant: HttpEngine]; memory
+  portOpen,     \* Kotlin's listening socket on 127.0.0.1; memory
+  pst,          \* the quality check: "idle", "first", "wanted" (RELAY_WANTED), "second", "returned" or "done"
+  pLoaded,      \* the browser loaded the host for the item the quality check reads
+  pResult,      \* what the quality check learned, handed to the add: "none", "direct", "relay" or "refused"
+  why,          \* [download -> what refused it: "none", "direct", "relay" or "noRelay"]; saved with the error
+  platformWithProxy, \* HttpEngine sent a request while a proxy was set (it exists so a rule can see it)
+  directOk,     \* the site answers Maglev's own requests. Never changes.
+  relayOk       \* the site answers the relay. Never changes.
 
-vars == <<app, st, youPaused, loaded, left, route, asks, want, rGrant, kGrant, portOpen, why, whyHost, directOk, relayOk>>
-memory == <<route, asks, want, rGrant, kGrant, portOpen>>
+dl == <<st, youPaused, loaded, left, why>>
+mem == <<route, asks, want, rGrant>>
+kt == <<kGrant, seen, proxyFresh, onPlatform, portOpen>>
+probe == <<pst, pLoaded, pResult>>
 site == <<directOk, relayOk>>
+vars == <<app, proxy, dl, mem, kt, probe, platformWithProxy, site>>
 
 TypeOK ==
-  /\ app \in {"on", "off"}
-  /\ st \in {"new", "running", "paused", "refused", "done"}
-  /\ youPaused \in BOOLEAN
-  /\ loaded \subseteq Hosts
-  /\ left \in [Hosts -> 0..Parts]
-  /\ route \in [Hosts -> Routes]
-  /\ asks \in [Hosts -> 0..2]
-  /\ want \in BOOLEAN
-  /\ rGrant \in BOOLEAN
-  /\ kGrant \in {"none", "giving", "live", "revoked"}
+  /\ app \in {"on", "off"} /\ proxy \in BOOLEAN
+  /\ st \in [Downloads -> {"new", "running", "paused", "refused", "done"}]
+  /\ youPaused \in [Downloads -> BOOLEAN] /\ loaded \in [Downloads -> BOOLEAN]
+  /\ left \in [Downloads -> 0..Parts]
+  /\ route \in [Downloads -> {"direct", "wantRelay", "relay", "refused"}]
+  /\ asks \in [Downloads -> 0..2]
+  /\ want \in [Downloads -> BOOLEAN] /\ rGrant \in [Downloads -> BOOLEAN]
+  /\ kGrant \in [Grants -> {"none", "giving", "live", "revoked"}]
+  /\ seen \in [Downloads -> BOOLEAN] /\ proxyFresh \in BOOLEAN /\ onPlatform \in [Downloads -> BOOLEAN]
   /\ portOpen \in BOOLEAN
-  /\ why \in {"none", "direct", "relay", "noRelay"}
-  /\ whyHost \in Hosts \cup {"none"}
-  /\ directOk \subseteq Hosts
-  /\ relayOk \subseteq Hosts
-
-Fresh == [h \in Hosts |-> "direct"]
-NoAsks == [h \in Hosts |-> 0]
+  /\ pst \in {"idle", "first", "wanted", "second", "returned", "done"}
+  /\ pLoaded \in BOOLEAN /\ pResult \in {"none", "direct", "relay", "refused"}
+  /\ why \in [Downloads -> {"none", "direct", "relay", "noRelay"}]
+  /\ platformWithProxy \in BOOLEAN /\ directOk \in BOOLEAN /\ relayOk \in BOOLEAN
 
 Init ==
-  /\ app = "on"
-  /\ st = "new"
-  /\ youPaused = FALSE
-  /\ loaded = {}
-  /\ left = [h \in Hosts |-> Parts]
-  /\ route = Fresh
-  /\ asks = NoAsks
-  /\ want = FALSE
-  /\ rGrant = FALSE
-  /\ kGrant = "none"
-  /\ portOpen = FALSE
-  /\ why = "none"
-  /\ whyHost = "none"
-  /\ directOk \in SUBSET Hosts
-  /\ relayOk \in SUBSET Hosts
+  /\ app = "on" /\ proxy = FALSE
+  /\ st = [d \in Downloads |-> "new"] /\ youPaused = [d \in Downloads |-> FALSE]
+  /\ loaded = [d \in Downloads |-> FALSE] /\ left = [d \in Downloads |-> Parts]
+  /\ route = [d \in Downloads |-> "direct"] /\ asks = [d \in Downloads |-> 0]
+  /\ want = [d \in Downloads |-> FALSE] /\ rGrant = [d \in Downloads |-> FALSE]
+  /\ kGrant = [g \in Grants |-> "none"] /\ seen = [d \in Downloads |-> FALSE]
+  /\ proxyFresh = FALSE /\ onPlatform = [d \in Downloads |-> FALSE] /\ portOpen = FALSE
+  /\ pst = "idle" /\ pLoaded = FALSE /\ pResult = "none"
+  /\ why = [d \in Downloads |-> "none"] /\ platformWithProxy = FALSE
+  /\ directOk \in BOOLEAN /\ relayOk \in BOOLEAN
 
-\* You tap Start in the browser's stream sheet. The add carries the hosts the browser loaded for this video; TLC
-\* tries every set, including none (a link the browser never loaded).
-YouAddFromBrowser ==
-  /\ app = "on" /\ st = "new"
-  /\ \E L \in SUBSET Hosts : loaded' = L
-  /\ st' = "running"
-  /\ UNCHANGED <<app, youPaused, left, memory, why, whyHost, site>>
+On == app = "on"
+OthersHold(g) == \E o \in Grants \ {g} : kGrant[o] # "none"
 
-\* Rust ends the download on LINK_REFUSED and stops asking for a relay, in one step.
-Refuse(h, reason) ==
-  /\ st' = "refused" /\ why' = reason /\ whyHost' = h /\ want' = FALSE
+\* ---- The quality check (the stream sheet's probe: one blocking call, so it can't wait for a poll) ----
 
-\* Rust sends one request to h itself (HTTP/1.1, then HTTP/2 once when refused: one step here).
-RustFetchesDirect(h) ==
-  /\ app = "on" /\ st = "running" /\ left[h] > 0 /\ route[h] = "direct"
-  /\ IF h \in directOk
-       THEN /\ left' = [left EXCEPT ![h] = @ - 1]
-            /\ UNCHANGED <<st, route, why, whyHost, want>>
-       ELSE IF DESIGN = "today" \/ (h \notin loaded /\ DESIGN # "anyHost")
-         \* Maglev 1.6 refuses here whatever the browser loaded. The design refuses only a host the browser never
-         \* loaded for this download.
-         THEN /\ Refuse(h, "direct")
-              /\ UNCHANGED <<left, route>>
-         ELSE /\ route' = [route EXCEPT ![h] = "wantRelay"]
-              /\ UNCHANGED <<st, left, why, whyHost, want>>
-  /\ UNCHANGED <<app, youPaused, loaded, asks, rGrant, kGrant, portOpen, site>>
+YouOpenStreamSheet ==
+  /\ On /\ pst = "idle"
+  /\ pst' = "first" /\ pLoaded' \in BOOLEAN
+  /\ UNCHANGED <<app, proxy, dl, mem, kt, pResult, platformWithProxy, site>>
 
-\* Rust needs the relay and holds no grant: its snapshot says so, and the request waits.
-RustAsksForRelay ==
-  /\ app = "on" /\ st = "running" /\ ~rGrant /\ ~want
-  /\ \E h \in Hosts : route[h] \in {"wantRelay", "relay"} /\ left[h] > 0
-  /\ want' = TRUE
-  /\ UNCHANGED <<app, st, youPaused, loaded, left, route, asks, rGrant, kGrant, portOpen, why, whyHost, site>>
+\* The first call: refused on both versions for a host the browser loaded answers RELAY_WANTED.
+ProbeFirstCall ==
+  /\ On /\ pst = "first"
+  /\ IF directOk THEN pst' = "done" /\ pResult' = "direct"
+     ELSE IF pLoaded THEN pst' = "wanted" /\ UNCHANGED pResult
+     ELSE pst' = "done" /\ pResult' = "refused"
+  /\ UNCHANGED <<app, proxy, dl, mem, kt, pLoaded, platformWithProxy, site>>
 
-\* Kotlin's poll sees the ask, opens the port on 127.0.0.1 if it is closed and makes a secret for this download.
-KotlinOpensRelay ==
-  /\ app = "on" /\ want /\ kGrant = "none"
-  /\ kGrant' = "giving" /\ portOpen' = TRUE
-  /\ UNCHANGED <<app, st, youPaused, loaded, left, route, asks, want, rGrant, why, whyHost, site>>
+\* Kotlin makes a grant for the check (opening the shared port if needed) and calls it once more with it.
+KotlinGrantsCheck ==
+  /\ On /\ pst = "wanted" /\ kGrant[Q] = "none"
+  /\ kGrant' = [kGrant EXCEPT ![Q] = "live"] /\ portOpen' = TRUE
+  /\ pst' = "second"
+  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, onPlatform, pLoaded, pResult, platformWithProxy, site>>
 
-\* Rust asks again while Kotlin still holds this download's grant (Rust stopped waiting, then you tapped Retry):
-\* Kotlin gives the same port and secret again.
-KotlinGivesAgain ==
-  /\ app = "on" /\ want /\ kGrant = "live"
-  /\ kGrant' = "giving"
-  /\ UNCHANGED <<app, st, youPaused, loaded, left, route, asks, want, rGrant, portOpen, why, whyHost, site>>
+\* The second call goes straight to the relay; it can't ask again. Kotlin picks the stack for this request.
+ProbeSecondCall ==
+  /\ On /\ pst = "second"
+  /\ pst' = "returned"
+  /\ pResult' = IF relayOk THEN "relay" ELSE "refused"
+  /\ UNCHANGED <<app, proxy, dl, mem, kt, pLoaded, platformWithProxy, site>>
 
-\* Kotlin couldn't open a port and says so (nativeRelayGrant with no grant). Rust, under its lock, ends the wait.
-KotlinCantOpenRelay ==
-  /\ app = "on" /\ want /\ kGrant = "none"
-  /\ want' = FALSE
-  /\ IF st = "running"
-       THEN \E h \in Hosts : route[h] = "wantRelay" /\ Refuse(h, "noRelay")
-       ELSE UNCHANGED <<st, why, whyHost>>
-  /\ UNCHANGED <<app, youPaused, loaded, left, route, asks, rGrant, kGrant, portOpen, site>>
+\* The call returned: Kotlin revokes the check's grant, and closes the port only when no other grant is left.
+KotlinRevokesCheck ==
+  /\ On /\ pst = "returned"
+  /\ kGrant' = [kGrant EXCEPT ![Q] = "none"]
+  /\ portOpen' = IF DESIGN = "closeWhileShared" THEN FALSE ELSE OthersHold(Q)
+  /\ pst' = "done"
+  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, onPlatform, pLoaded, pResult, platformWithProxy, site>>
 
-\* Rust gets the port and secret (nativeRelayGrant). It keeps them only while it still wants them, and it never
-\* changes the download's state: a paused download stays paused.
-RustTakesGrant ==
-  /\ app = "on" /\ kGrant = "giving"
-  /\ kGrant' = "live"
-  /\ rGrant' = (rGrant \/ want)
-  /\ want' = FALSE
-  /\ IF DESIGN = "grantStarts" /\ want /\ st = "paused"
-       THEN st' = "running"
-       ELSE UNCHANGED st
-  /\ UNCHANGED <<app, youPaused, loaded, left, route, asks, portOpen, why, whyHost, site>>
+\* ---- Downloads ----
 
-\* Rust waited for a grant too long (the poll never answered). It stops waiting and shows the refusal.
-RustStopsWaiting ==
-  /\ app = "on" /\ st = "running" /\ want /\ ~rGrant
-  /\ want' = FALSE
-  /\ \E h \in Hosts : route[h] = "wantRelay" /\ Refuse(h, "noRelay")
-  /\ UNCHANGED <<app, youPaused, loaded, left, route, asks, rGrant, kGrant, portOpen, site>>
+\* You tap Start. A check that needed the relay hands that over, so the download starts on the relay.
+YouAddFromBrowser(d) ==
+  /\ On /\ st[d] = "new"
+  /\ st' = [st EXCEPT ![d] = "running"]
+  /\ IF pst = "done" /\ pResult = "relay"
+       THEN loaded' = [loaded EXCEPT ![d] = TRUE] /\ route' = [route EXCEPT ![d] = "wantRelay"]
+       ELSE (\E l \in BOOLEAN : loaded' = [loaded EXCEPT ![d] = l]) /\ UNCHANGED route
+  /\ UNCHANGED <<app, proxy, youPaused, left, why, asks, want, rGrant, kt, probe, platformWithProxy, site>>
 
-\* Rust sends one request for h to the relay, which fetches it with Android's network stack.
-RustFetchesViaRelay(h) ==
-  /\ app = "on" /\ st = "running" /\ rGrant /\ left[h] > 0
-  /\ route[h] \in {"wantRelay", "relay"}
-  /\ asks[h] < 2
-  /\ asks' = IF route[h] = "wantRelay" THEN [asks EXCEPT ![h] = @ + 1] ELSE asks
-  /\ IF h \in relayOk
-       THEN /\ left' = [left EXCEPT ![h] = @ - 1]
-            \* The design remembers the relay for h for the rest of the round. The rejected one forgets.
-            /\ route' = [route EXCEPT ![h] = IF DESIGN = "noMemory" THEN "direct" ELSE "relay"]
-            /\ UNCHANGED <<st, why, whyHost, want>>
+Refuse(d, reason) ==
+  /\ st' = [st EXCEPT ![d] = "refused"] /\ why' = [why EXCEPT ![d] = reason]
+  /\ want' = [want EXCEPT ![d] = FALSE]
+
+\* Rust sends one request itself (HTTP/1.1, then HTTP/2 once: one step). The first refusal switches the host.
+RustFetchesDirect(d) ==
+  /\ On /\ st[d] = "running" /\ left[d] > 0 /\ route[d] = "direct"
+  /\ IF directOk
+       THEN left' = [left EXCEPT ![d] = @ - 1] /\ UNCHANGED <<st, why, want, route>>
+       ELSE IF DESIGN = "today" \/ (~loaded[d] /\ DESIGN # "anyHost")
+         THEN Refuse(d, "direct") /\ UNCHANGED <<left, route>>
+         ELSE route' = [route EXCEPT ![d] = "wantRelay"] /\ UNCHANGED <<st, left, why, want>>
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, asks, rGrant, kt, probe, platformWithProxy, site>>
+
+RustAsksForRelay(d) ==
+  /\ On /\ st[d] = "running" /\ ~rGrant[d] /\ ~want[d] /\ left[d] > 0
+  /\ route[d] \in {"wantRelay", "relay"}
+  /\ want' = [want EXCEPT ![d] = TRUE]
+  /\ UNCHANGED <<app, proxy, dl, route, asks, rGrant, kt, probe, platformWithProxy, site>>
+
+\* Kotlin's poll: it copies what each download is doing. Kotlin acts on this copy later.
+KotlinPolls ==
+  /\ On
+  /\ seen' = [d \in Downloads |-> st[d] = "running"]
+  /\ UNCHANGED <<app, proxy, dl, mem, kGrant, proxyFresh, onPlatform, portOpen, probe, platformWithProxy, site>>
+
+KotlinOpensRelay(d) ==
+  /\ On /\ want[d] /\ kGrant[d] = "none"
+  /\ kGrant' = [kGrant EXCEPT ![d] = "giving"] /\ portOpen' = TRUE
+  /\ onPlatform' = [onPlatform EXCEPT ![d] = (DESIGN = "stackKept" /\ ~proxy)]
+  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, probe, platformWithProxy, site>>
+
+KotlinGivesAgain(d) ==
+  /\ On /\ want[d] /\ kGrant[d] = "live"
+  /\ kGrant' = [kGrant EXCEPT ![d] = "giving"]
+  /\ UNCHANGED <<app, proxy, dl, mem, seen, proxyFresh, onPlatform, portOpen, probe, platformWithProxy, site>>
+
+KotlinCantOpenRelay(d) ==
+  /\ On /\ want[d] /\ kGrant[d] = "none"
+  /\ IF st[d] = "running" /\ route[d] = "wantRelay"
+       THEN Refuse(d, "noRelay")
+       ELSE want' = [want EXCEPT ![d] = FALSE] /\ UNCHANGED <<st, why>>
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, left, route, asks, rGrant, kt, probe, platformWithProxy, site>>
+
+\* nativeRelayGrant: Rust keeps the grant only while it wants one, and never changes the download's state.
+RustTakesGrant(d) ==
+  /\ On /\ kGrant[d] = "giving"
+  /\ kGrant' = [kGrant EXCEPT ![d] = "live"]
+  /\ rGrant' = [rGrant EXCEPT ![d] = @ \/ want[d]]
+  /\ want' = [want EXCEPT ![d] = FALSE]
+  /\ IF DESIGN = "grantStarts" /\ want[d] /\ st[d] = "paused"
+       THEN st' = [st EXCEPT ![d] = "running"] ELSE UNCHANGED st
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, left, why, route, asks, seen, proxyFresh, onPlatform, portOpen, probe, platformWithProxy, site>>
+
+RustStopsWaiting(d) ==
+  /\ On /\ st[d] = "running" /\ want[d] /\ ~rGrant[d] /\ route[d] = "wantRelay"
+  /\ Refuse(d, "noRelay")
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, left, route, asks, rGrant, kt, probe, platformWithProxy, site>>
+
+\* One request through the relay. Kotlin picks the stack for each request: HttpEngine only with no proxy set.
+RustFetchesViaRelay(d) ==
+  /\ On /\ st[d] = "running" /\ rGrant[d] /\ left[d] > 0
+  /\ route[d] \in {"wantRelay", "relay"} /\ asks[d] < 2
+  /\ asks' = IF route[d] = "wantRelay" THEN [asks EXCEPT ![d] = @ + 1] ELSE asks
+  /\ platformWithProxy' = (platformWithProxy \/ (proxy /\ DESIGN = "stackKept" /\ onPlatform[d]))
+  /\ IF relayOk
+       THEN /\ left' = [left EXCEPT ![d] = @ - 1]
+            /\ route' = [route EXCEPT ![d] = IF DESIGN = "noMemory" THEN "direct" ELSE "relay"]
+            /\ UNCHANGED <<st, why, want>>
        ELSE IF DESIGN = "retryForever"
-         THEN /\ route' = [route EXCEPT ![h] = "wantRelay"]
-              /\ UNCHANGED <<st, left, why, whyHost, want>>
-         ELSE /\ route' = [route EXCEPT ![h] = "refused"]
-              /\ Refuse(h, "relay")
-              /\ UNCHANGED left
-  /\ UNCHANGED <<app, youPaused, loaded, rGrant, kGrant, portOpen, site>>
+         THEN UNCHANGED <<st, left, why, want, route>>
+         ELSE route' = [route EXCEPT ![d] = "refused"] /\ Refuse(d, "relay") /\ UNCHANGED left
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, rGrant, kt, probe, site>>
 
-DownloadFinishes ==
-  /\ app = "on" /\ st = "running"
-  /\ \A h \in Hosts : left[h] = 0
-  /\ st' = "done"
-  /\ UNCHANGED <<app, youPaused, loaded, left, memory, why, whyHost, site>>
+\* The relay's workers are all busy: it answers 503 "Maglev-Relay: busy". The design waits and sends again (nothing
+\* changes, so it is no step here); the rejected design takes it for the site's refusal.
+RelayBusy(d) ==
+  /\ DESIGN = "busyIsRefusal"
+  /\ On /\ st[d] = "running" /\ rGrant[d] /\ left[d] > 0 /\ route[d] \in {"wantRelay", "relay"}
+  /\ route' = [route EXCEPT ![d] = "refused"] /\ Refuse(d, "relay")
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, left, asks, rGrant, kt, probe, platformWithProxy, site>>
 
-YouPause ==
-  /\ app = "on" /\ st = "running"
-  /\ st' = "paused" /\ youPaused' = TRUE
-  /\ UNCHANGED <<app, loaded, left, memory, why, whyHost, site>>
+DownloadFinishes(d) ==
+  /\ On /\ st[d] = "running" /\ left[d] = 0
+  /\ st' = [st EXCEPT ![d] = "done"]
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, left, why, mem, kt, probe, platformWithProxy, site>>
 
-YouResume ==
-  /\ app = "on" /\ st = "paused"
-  /\ st' = "running" /\ youPaused' = FALSE
-  /\ UNCHANGED <<app, loaded, left, memory, why, whyHost, site>>
+YouPause(d) ==
+  /\ On /\ st[d] = "running"
+  /\ st' = [st EXCEPT ![d] = "paused"] /\ youPaused' = [youPaused EXCEPT ![d] = TRUE]
+  /\ UNCHANGED <<app, proxy, loaded, left, why, mem, kt, probe, platformWithProxy, site>>
 
-\* Retry on a refused download starts a new round: every host is tried directly again, with one relay try each.
-YouRetry ==
-  /\ app = "on" /\ st = "refused"
-  /\ st' = "running"
-  /\ route' = Fresh /\ asks' = NoAsks
-  /\ why' = "none" /\ whyHost' = "none"
-  /\ UNCHANGED <<app, youPaused, loaded, left, want, rGrant, kGrant, portOpen, site>>
+YouResume(d) ==
+  /\ On /\ st[d] = "paused"
+  /\ st' = [st EXCEPT ![d] = "running"] /\ youPaused' = [youPaused EXCEPT ![d] = FALSE]
+  /\ UNCHANGED <<app, proxy, loaded, left, why, mem, kt, probe, platformWithProxy, site>>
 
-\* Kotlin's poll sees a download that holds a grant and isn't running. The design asks Rust first
-\* (nativeRelayRevoke): Rust, under its lock, forgets the port and secret unless the download runs again.
-KotlinRevokes ==
-  /\ app = "on" /\ kGrant = "live" /\ st # "running"
-  /\ kGrant' = "revoked"
+YouRetry(d) ==
+  /\ On /\ st[d] = "refused"
+  /\ st' = [st EXCEPT ![d] = "running"] /\ why' = [why EXCEPT ![d] = "none"]
+  /\ route' = [route EXCEPT ![d] = "direct"] /\ asks' = [asks EXCEPT ![d] = 0]
+  /\ UNCHANGED <<app, proxy, youPaused, loaded, left, want, rGrant, kt, probe, platformWithProxy, site>>
+
+\* Kotlin, from its last poll, asks Rust to revoke (nativeRelayRevoke). Rust answers from what the download is
+\* doing now: revoked:false when it runs again. CloseFirst closes the port before asking.
+KotlinAsksRevoke(d) ==
+  /\ On /\ kGrant[d] = "live" /\ ~seen[d]
   /\ IF DESIGN = "closeFirst"
-       THEN /\ portOpen' = FALSE
-            /\ UNCHANGED <<rGrant, want>>
-       ELSE /\ rGrant' = FALSE /\ want' = FALSE
-            /\ UNCHANGED portOpen
-  /\ UNCHANGED <<app, st, youPaused, loaded, left, route, asks, why, whyHost, site>>
+       THEN kGrant' = [kGrant EXCEPT ![d] = "revoked"] /\ portOpen' = OthersHold(d) /\ UNCHANGED <<rGrant, want>>
+       ELSE IF st[d] = "running"
+         THEN UNCHANGED <<kGrant, rGrant, want, portOpen>>  \* revoked:false; Kotlin keeps the secret
+         ELSE /\ kGrant' = [kGrant EXCEPT ![d] = "revoked"]
+              /\ rGrant' = [rGrant EXCEPT ![d] = FALSE] /\ want' = [want EXCEPT ![d] = FALSE]
+              /\ UNCHANGED portOpen
+  /\ seen' = [seen EXCEPT ![d] = TRUE]   \* Kotlin asks once per poll
+  /\ UNCHANGED <<app, proxy, dl, route, asks, proxyFresh, onPlatform, probe, platformWithProxy, site>>
 
-\* Then Kotlin drops the secret and closes the port, since nothing else holds a grant.
-KotlinCloses ==
-  /\ app = "on" /\ kGrant = "revoked"
-  /\ kGrant' = "none"
+\* Revoked: Kotlin drops the secret, and closes the port when no other grant is left.
+KotlinCloses(d) ==
+  /\ On /\ kGrant[d] = "revoked"
+  /\ kGrant' = [kGrant EXCEPT ![d] = "none"]
   /\ IF DESIGN = "closeFirst"
-       THEN /\ rGrant' = FALSE /\ want' = FALSE
-            /\ UNCHANGED portOpen
-       ELSE /\ portOpen' = FALSE
+       THEN rGrant' = [rGrant EXCEPT ![d] = FALSE] /\ want' = [want EXCEPT ![d] = FALSE] /\ UNCHANGED portOpen
+       ELSE /\ portOpen' = (IF DESIGN = "closeWhileShared" THEN FALSE ELSE OthersHold(d))
             /\ UNCHANGED <<rGrant, want>>
-  /\ UNCHANGED <<app, st, youPaused, loaded, left, route, asks, why, whyHost, site>>
+  /\ UNCHANGED <<app, proxy, dl, route, asks, seen, proxyFresh, onPlatform, probe, platformWithProxy, site>>
+
+\* You turn a proxy on (once is enough: turning it on is the change that matters). Rust applies the setting under its lock and forgets every grant and every route
+\* (a new round for each download); the rejected design keeps them.
+YouChangeProxy ==
+  /\ On /\ ~proxy
+  /\ proxy' = TRUE
+  /\ IF DESIGN = "stackKept"
+       THEN UNCHANGED <<route, asks, want, rGrant, proxyFresh>>
+       ELSE /\ route' = [d \in Downloads |-> IF route[d] = "refused" THEN "refused" ELSE "direct"]
+            /\ asks' = [d \in Downloads |-> 0] /\ want' = [d \in Downloads |-> FALSE]
+            /\ rGrant' = [d \in Downloads |-> FALSE] /\ proxyFresh' = TRUE
+  /\ UNCHANGED <<app, dl, kGrant, seen, onPlatform, portOpen, probe, platformWithProxy, site>>
+
+\* Kotlin then revokes every download's grant through Rust (nativeRelayRevokeAll): Rust forgets them all under its
+\* lock, including one it took after the change, and only then may Kotlin close the port.
+KotlinRevokesAll ==
+  /\ On /\ proxyFresh
+  /\ kGrant' = [g \in Grants |-> IF g # Q /\ kGrant[g] # "none" THEN "revoked" ELSE kGrant[g]]
+  /\ rGrant' = [d \in Downloads |-> FALSE] /\ want' = [d \in Downloads |-> FALSE]
+  /\ proxyFresh' = FALSE
+  /\ UNCHANGED <<app, proxy, dl, route, asks, seen, onPlatform, portOpen, probe, platformWithProxy, site>>
 
 Forget ==
-  /\ route' = Fresh /\ asks' = NoAsks /\ want' = FALSE
-  /\ kGrant' = "none" /\ portOpen' = FALSE
-  \* The rejected design saves the grant with the download, so it outlives the port it names.
-  /\ rGrant' = IF DESIGN = "savedGrant" THEN rGrant ELSE FALSE
+  /\ route' = [d \in Downloads |-> IF route[d] = "refused" THEN "refused" ELSE "direct"]
+  /\ asks' = [d \in Downloads |-> 0] /\ want' = [d \in Downloads |-> FALSE]
+  /\ rGrant' = IF DESIGN = "savedGrant" THEN rGrant ELSE [d \in Downloads |-> FALSE]
+  /\ kGrant' = [g \in Grants |-> "none"] /\ seen' = [d \in Downloads |-> FALSE]
+  /\ proxyFresh' = FALSE /\ onPlatform' = [d \in Downloads |-> FALSE] /\ portOpen' = FALSE
+  \* A quality check in flight dies with the process; the sheet starts again.
+  /\ pst' = IF pst \in {"idle", "done"} THEN pst ELSE "idle"
+  /\ UNCHANGED <<pLoaded, pResult>>
 
-\* Android closes Maglev. Memory is lost; a running download runs again when Maglev starts.
 AndroidKillsMaglev ==
-  /\ app = "on"
-  /\ app' = "off"
-  /\ Forget
-  /\ UNCHANGED <<st, youPaused, loaded, left, why, whyHost, site>>
+  /\ On /\ app' = "off" /\ Forget
+  /\ UNCHANGED <<proxy, dl, platformWithProxy, site>>
 
-\* You tap Stop Maglev in the notification: the engine stops and a running download stays paused.
 YouStopMaglev ==
-  /\ app = "on"
-  /\ app' = "off"
-  /\ Forget
-  /\ IF st = "running" THEN st' = "paused" /\ youPaused' = TRUE ELSE UNCHANGED <<st, youPaused>>
-  /\ UNCHANGED <<loaded, left, why, whyHost, site>>
+  /\ On /\ app' = "off" /\ Forget
+  /\ st' = [d \in Downloads |-> IF st[d] = "running" THEN "paused" ELSE st[d]]
+  /\ youPaused' = [d \in Downloads |-> youPaused[d] \/ st[d] = "running"]
+  /\ UNCHANGED <<proxy, loaded, left, why, platformWithProxy, site>>
 
 MaglevStarts ==
-  /\ app = "off"
-  /\ app' = "on"
-  /\ UNCHANGED <<st, youPaused, loaded, left, memory, why, whyHost, site>>
-
-\* Nothing left to do (finished, or refused and you leave it): a real end, not a deadlock.
-Done ==
-  /\ st \in {"done", "refused"} /\ kGrant = "none"
-  /\ UNCHANGED vars
+  /\ app = "off" /\ app' = "on"
+  /\ UNCHANGED <<proxy, dl, mem, kt, probe, platformWithProxy, site>>
 
 Next ==
-  \/ YouAddFromBrowser
-  \/ \E h \in Hosts : RustFetchesDirect(h) \/ RustFetchesViaRelay(h)
-  \/ RustAsksForRelay \/ RustTakesGrant \/ RustStopsWaiting
-  \/ KotlinOpensRelay \/ KotlinGivesAgain \/ KotlinCantOpenRelay \/ KotlinRevokes \/ KotlinCloses
-  \/ DownloadFinishes \/ YouPause \/ YouResume \/ YouRetry
+  \/ YouOpenStreamSheet \/ ProbeFirstCall \/ KotlinGrantsCheck \/ ProbeSecondCall \/ KotlinRevokesCheck
+  \/ \E d \in Downloads :
+       \/ YouAddFromBrowser(d) \/ RustFetchesDirect(d) \/ RustAsksForRelay(d) \/ KotlinOpensRelay(d)
+       \/ KotlinGivesAgain(d) \/ KotlinCantOpenRelay(d) \/ RustTakesGrant(d) \/ RustStopsWaiting(d)
+       \/ RustFetchesViaRelay(d) \/ RelayBusy(d) \/ DownloadFinishes(d) \/ YouPause(d) \/ YouResume(d)
+       \/ YouRetry(d) \/ KotlinAsksRevoke(d) \/ KotlinCloses(d)
+  \/ KotlinPolls \/ YouChangeProxy \/ KotlinRevokesAll
   \/ AndroidKillsMaglev \/ YouStopMaglev \/ MaglevStarts
-  \/ Done
 
 Spec == Init /\ [][Next]_vars
 
 \* Rules.
 
-\* The relay is asked only for hosts the browser loaded for this download.
-OnlyBrowserHosts == \A h \in Hosts : route[h] \in {"wantRelay", "relay"} => h \in loaded
+\* The relay is asked only for a host the browser loaded for this download.
+OnlyBrowserHosts == \A d \in Downloads : route[d] \in {"wantRelay", "relay"} => loaded[d]
 
 \* At most one relay try per host per round; a host that worked through the relay keeps using it.
-OneRelayTryPerHost == \A h \in Hosts : asks[h] <= 1
+OneRelayTryPerHost == \A d \in Downloads : asks[d] <= 1
 
-\* Rust sends a relay request only to a port this run of Maglev holds open, so no other app can be listening there.
-RelayPortIsOurs == rGrant => portOpen
+\* Rust, and a quality check's second call, send relay requests only to a port this run of Maglev holds open.
+RelayPortIsOurs == /\ \A d \in Downloads : rGrant[d] => portOpen
+                   /\ pst = "second" => portOpen
 
-\* The port is open only while Kotlin holds a grant for some download.
-PortOnlyWhileGranted == portOpen => kGrant # "none"
+\* The port is open only while Kotlin holds a grant.
+PortOnlyWhileGranted == portOpen => \E g \in Grants : kGrant[g] # "none"
 
 \* A download you paused never runs until you resume it, whatever the relay does.
-PausedStaysPaused == youPaused => st # "running"
+PausedStaysPaused == \A d \in Downloads : youPaused[d] => st[d] # "running"
 
 \* "The site refused this link" for a host the browser loaded comes only after the relay was tried or couldn't start.
-RelayTriedFirst == (st = "refused" /\ why = "direct") => whyHost \notin loaded
+RelayTriedFirst == \A d \in Downloads : (st[d] = "refused" /\ why[d] = "direct") => ~loaded[d]
+
+\* A refusal blamed on the relay is the site's: a busy relay is never a refusal.
+RefusedOnlyBySite == \A d \in Downloads : (st[d] = "refused" /\ why[d] = "relay") => ~relayOk
+
+\* HttpEngine (which has no proxy option) never sends a request while a proxy is set.
+NoPlatformWithProxy == ~platformWithProxy
 =============================================================================
