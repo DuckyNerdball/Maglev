@@ -683,7 +683,7 @@ jobs:
           cd android
           bash ../scripts/ci/gradle-retry.sh :maglev-engine:testDebugUnitTest --stacktrace
 
-      # Only NewApi and InlinedApi (plugins/withNewApiLint.js): a call or constant newer than minSdk 24 with no
+      # Only NewApi (plugins/withNewApiLint.js): a call newer than minSdk 24 with no
       # Build.VERSION.SDK_INT guard fails here instead of crashing an Android 7 to 10 phone.
       - name: Android Lint (calls newer than minSdk 24)
         run: |

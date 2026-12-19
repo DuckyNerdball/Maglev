@@ -1,11 +1,13 @@
 // Expo config plugin: Android Lint fails the build on a call that needs a newer Android than minSdk (24).
-// Needed because `expo prebuild --clean` regenerates android/ on every CI run. Only NewApi and InlinedApi are
-// checked: they are the two that break Android 7 to 10 phones at run time, and every other lint category would turn
-// a green build red for reasons that have nothing to do with old phones. The engine module has the same settings in
+// Needed because `expo prebuild --clean` regenerates android/ on every CI run. Only NewApi is checked: it is the one
+// that crashes Android 7 to 10 phones, and every other lint category would turn a green build red for reasons that
+// have nothing to do with old phones. InlinedApi is left out on purpose: it flags constants such as
+// POST_NOTIFICATIONS or the AV1 profile ids, which the compiler copies in as plain numbers and strings, and every
+// use here is already gated on the SDK level at run time. The engine module has the same settings in
 // its own build.gradle (it is committed, so no plugin is needed there); the Expo and React Native modules in
 // node_modules are not ours to fix and are not linted.
 const MARKER = 'maglev-newapi-lint';
-const CHECKS = ['NewApi', 'InlinedApi'];
+const CHECKS = ['NewApi'];
 
 const lintBlock = () => `
     // ${MARKER}
