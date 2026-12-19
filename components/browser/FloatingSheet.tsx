@@ -127,7 +127,12 @@ function FloatingSheetContent({
       <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View ref={kbRef} style={styles.root}>
         <Animated.View style={[styles.scrim, scrimStyle]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+          <Pressable // design-exception: backdrop scrim
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          />
         </Animated.View>
         <Animated.View style={[styles.fill, kbPadStyle]} pointerEvents="box-none">
         <Animated.View
