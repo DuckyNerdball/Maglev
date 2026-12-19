@@ -78,7 +78,9 @@ vars == <<proc, enabled, have, ver, bad, shown, disk, active, job, todo, staged,
           zombie, tries, kills, page, pageEng, pageLists, pageOff>>
 
 NoEngine == [st |-> "none", lists |-> {}, vers |-> Zero, dud |-> FALSE]
-NoZombie == [on |-> FALSE, eng |-> NoEngine, staged |-> {}]
+\* held: the running job's compile, of a download or an update, waits for this
+\* zombie to end before it starts (one compile at a time), for a capped time.
+NoZombie == [on |-> FALSE, eng |-> NoEngine, staged |-> {}, held |-> FALSE]
 
 \* The lists that came with the app: in the APK, so on the phone from the
 \* first launch. "downloadFirst" ships no list text and fetches at first launch.
@@ -94,7 +96,7 @@ TypeOK ==
   /\ job \in {"idle", "fetch", "compile", "test"}
   /\ todo \subseteq Lists /\ staged \subseteq Lists /\ want \subseteq Lists
   /\ stagedDud \in BOOLEAN
-  /\ zombie.on \in BOOLEAN /\ zombie.staged \subseteq Lists
+  /\ zombie.on \in BOOLEAN /\ zombie.staged \subseteq Lists /\ zombie.held \in BOOLEAN
   /\ tries \in 0..MaxTries /\ kills \in 0..MaxKills
   /\ page \in {"none", "waiting", "loading", "held"} /\ pageEng \in {"none", "partial", "whole"}
   /\ pageLists \subseteq Lists /\ pageOff \subseteq Lists
@@ -143,7 +145,8 @@ FloorCompile == staged = {} /\ have = FirstHave /\ ver = Zero
 
 \* A job that is given up but keeps compiling in Rust: it becomes the zombie.
 GiveUp == IF job \in {"compile", "test"} /\ DESIGN # "buildInPlace"
-            THEN zombie' = [on |-> TRUE, eng |-> IF job = "test" THEN fresh ELSE Build(want), staged |-> staged]
+            THEN zombie' = [on |-> TRUE, eng |-> IF job = "test" THEN fresh ELSE Build(want), staged |-> staged,
+                            held |-> FALSE]
             ELSE UNCHANGED zombie
 
 \* Start a compile of the stored texts for the switched-on lists. Anything
@@ -317,7 +320,13 @@ Fetch(l, outcome) ==
                  THEN /\ have' = have \cup {l} /\ bad' = bad \cup {l} /\ ver' = [ver EXCEPT ![l] = ver[l] + 1]
                  ELSE UNCHANGED <<have, ver, bad>>
             /\ UNCHANGED <<stagedDud, shown>>
-  /\ UNCHANGED <<proc, enabled, disk, active, zombie, tries, kills>>
+  \* The compile of what was fetched waits for a given-up compile still running
+  \* in Rust, so the two don't hold every list's rules in memory at once. Only
+  \* this compile waits: no page waits for it. The compile at start, the APK's
+  \* texts and a rebuild after a switch never wait.
+  /\ zombie' = IF DESIGN = "generation" /\ job' = "compile" /\ staged' # {} /\ zombie.on
+                 THEN [zombie EXCEPT !.held = TRUE] ELSE zombie
+  /\ UNCHANGED <<proc, enabled, disk, active, tries, kills>>
   /\ UNCHANGED PageVars
 
 \* "saveThenCheck": the check after the write finds the text bad and deletes it.
@@ -336,6 +345,7 @@ DeleteBad(l) ==
 CompileStep ==
   /\ job = "compile"
   /\ fresh.st = "none"
+  /\ ~zombie.held
   /\ ~TooBig(want)
   /\ IF DESIGN = "buildInPlace" /\ active.st = "whole"
        THEN active' = [active EXCEPT !.st = "partial"]
@@ -356,6 +366,7 @@ RebuildFails ==
   /\ proc = "up"
   /\ job = "compile"
   /\ fresh.st = "none"
+  /\ ~zombie.held
   /\ ~FloorCompile
   /\ IF active.st = "none"
        THEN ToFloor /\ UNCHANGED enabled
@@ -431,6 +442,15 @@ ZombieEnds ==
             /\ shown' = [l \in Lists |-> IF l \in zombie.staged THEN zombie.eng.vers[l] ELSE shown[l]]
        ELSE UNCHANGED <<active, disk, have, ver, shown>>
   /\ UNCHANGED <<proc, enabled, bad, job, todo, staged, stagedDud, want, fresh, tries, kills>>
+  /\ UNCHANGED PageVars
+
+\* The wait for a given-up compile has a cap (the zombie may never end): then
+\* the waiting compile starts beside it.
+ZombieWaitEnds ==
+  /\ zombie.held
+  /\ zombie' = [zombie EXCEPT !.held = FALSE]
+  /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
+                 tries, kills>>
   /\ UNCHANGED PageVars
 
 \* You switch a list in Settings, at any time, even while the first engine is
@@ -530,7 +550,7 @@ Next ==
   \/ Start \/ Load \/ FirstFetch \/ Die \/ CompileKilled \/ EngineFileBreaks \/ StartUpdate
   \/ \E l \in Lists, o \in {"same", "good", "dud", "corrupt"} : Fetch(l, o)
   \/ \E l \in Lists : DeleteBad(l)
-  \/ CompileStep \/ RebuildFails \/ Swap \/ CanaryFails \/ ZombieEnds
+  \/ CompileStep \/ RebuildFails \/ Swap \/ CanaryFails \/ ZombieEnds \/ ZombieWaitEnds
   \/ \E l \in Lists : Toggle(l)
   \/ RequestPage \/ OpenPage \/ PageTimeOut \/ PageDone
 
@@ -545,6 +565,7 @@ Fairness ==
   /\ WF_vars(Swap) /\ WF_vars(CanaryFails)
   /\ WF_vars(\E l \in Lists, o \in {"same", "good", "dud", "corrupt"} : Fetch(l, o))
   /\ WF_vars(OpenPage \/ PageTimeOut)
+  /\ WF_vars(ZombieWaitEnds)
 
 LiveSpec == Spec /\ Fairness
 
