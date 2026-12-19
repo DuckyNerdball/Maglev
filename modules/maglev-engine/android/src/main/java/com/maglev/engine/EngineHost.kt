@@ -1062,6 +1062,15 @@ object EngineHost {
     /** The mark of the whole-link set last copied into `KeptLinkStore` (`nativeKeptLinks`); -1 at every start. */
     @Volatile private var keptLinksGen = -1L
 
+    /** A kept link that opened late goes back to its waiting download, off the poll thread: the refresh reads the network. */
+    private fun giveKeptLink(id: String, link: String) {
+        ioScope.launch {
+            val res = call { NativeCore.nativeRefreshDownloadUrl(id, link, """{"kept_link":true}""") }
+            if (!isOk(res)) Log.w(TAG, "a kept link did not go back to its download: ${res["code"]}")
+            pollNow()
+        }
+    }
+
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = pollScope.launch {
@@ -1133,7 +1142,7 @@ object EngineHost {
             return
         }
         lastPollAt = SystemClock.elapsedRealtime()
-        ctx?.let { keptLinksGen = com.maglev.engine.links.KeptLinkStore.sync(it, keptLinksGen) }
+        ctx?.let { keptLinksGen = com.maglev.engine.links.KeptLinkStore.sync(it, keptLinksGen, ::giveKeptLink) }
         NoticePoster.onGoodPoll()
         ctx?.let { heartbeat(it) }
         boost?.poll()

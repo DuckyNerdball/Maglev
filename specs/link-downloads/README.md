@@ -36,13 +36,15 @@ A TorBox direct link with `?token=`, or any signed link with no cookie or sign-i
 - The store first, then Maglev closes: the store holds a link the list doesn't know yet (or no longer knows). Nothing takes it, and the first poll after the start, which always copies the whole set, deletes it.
 - A download whose link changed (Paste new link) before Kotlin copied the new one: the store still holds the old link. At the start a download takes a stored link only when its scheme, host and path are the ones the list saved, so a link to another file never goes on writing these bytes.
 - The Keystore key is gone (a restore onto another phone, cleared data): nothing opens, and the downloads wait for their link with their bytes.
+- The Keystore fails for a moment at the start (after boot): the download waits, but the store keeps its link while it does (Rust lists it as `waiting`), and Kotlin gives it back once it opens (`refreshDownloadUrl` with `kept_link`, which Rust takes only for that wait and the saved path). A hiccup never loses a good link.
 
 The model is a helper module in this folder; it has its own rules and rejected designs (the `Kept*.cfg` files).
 
 | Rule | In plain words |
 |---|---|
 | `BytesMatchLink` | A download only goes on writing the file its bytes came from: a stored link is taken only for its own path. |
-| `StoreMatchesWhenSettled` | Once Kotlin has caught up, the store holds exactly the whole links of downloads that still need them: nothing for a removed or finished download, nothing left from before a restart. |
+| `StoreMatchesWhenSettled` | Once Kotlin has caught up, the store holds the whole links of downloads that still need them, or the link a download waiting for its lost link may still get back, and nothing else: nothing for a removed or finished download, nothing left from before a restart. |
+| `GoodLinkKept` | A link the Keystore failed to open for a moment is not lost: the store keeps it while its download waits for it. |
 | `ListHasNoToken` | The saved list holds a path, never a token. |
 | `RunsOnlyWithWholeLink` | A download never runs on a link it lost: without its whole link it waits for one, with its bytes. |
 
@@ -51,15 +53,17 @@ The model is a helper module in this folder; it has its own rules and rejected d
 | `KeptLink.cfg` | The design above. | All rules hold. |
 | `KeptNoLinkCheck.cfg` | The start gives a download whatever link the store holds for it. | `BytesMatchLink` breaks in 8 steps: a link to file a is stored, you paste a link to file b and start over, b's bytes are written, Android closes Maglev before Kotlin copied the new link, and the start resumes b's bytes from a. |
 | `KeptForgetOnRemove.cfg` | Kotlin stores a link after an add and deletes it after a remove call, instead of copying Rust's whole set. | `StoreMatchesWhenSettled` breaks in 6 steps: the link is stored, you remove the download, Android closes Maglev before Kotlin deletes it, and nothing ever does. |
+| `KeptPrunesUnopened.cfg` | A link the Keystore failed to open at the start is deleted at the next sync like any other (the first version). | `GoodLinkKept` breaks in 8 steps: the link is stored, Android closes Maglev, the Keystore fails for a moment at the start, the download waits, and the next sync deletes the good link for good. |
 | `KeptNoSyncAtStart.cfg` | The first poll after a start copies only a change. | `StoreMatchesWhenSettled` breaks in 5 steps: the link is stored, you remove the download, Maglev closes before the copy, and after the start nothing changes, so the link stays. |
 
 | Action | Code |
 |---|---|
 | `YouAdd`, `YouGiveLink` (the `keep_link` mark) | `native/maglev-core/src/http_dl/driver/actions.rs` `add`, `driver.rs` `NewLinkBind::apply` (`keeps_whole_link`) |
 | `SaveList` | `driver/manager.rs` `save` (`persisted` cuts the query; the set's fingerprint moves `kept_gen`) |
-| `SyncRead`, `SyncWrite` | `EngineHost.kt` `pollLocked` → `links/KeptLinkStore.kt` `sync` (`nativeKeptLinks`, `kept_links_since`) and `replaceAll` |
+| `SyncRead`, `SyncWrite` | `EngineHost.kt` `pollLocked` → `links/KeptLinkStore.kt` `sync` (`nativeKeptLinks`, `kept_links_since`: `links` and `waiting`) and `replaceAll` (keeps what it holds for `waiting`; a failure waits 5 s, doubling to 5 minutes) |
 | `Start` | `EngineHost.kt` `startEngine`: `KeptLinkStore.handToEngine` (`nativeSetKeptLinks`) before `nativeInit`; `driver/manager.rs` `restore` takes the link only when `safe_url` of it equals the saved link, else `SecretsLost` with `not_kept_info` |
-| `KeyLost` | `KeptLinkStore` `readAllLocked`: a ciphertext the Keystore can never open is left out (and deleted at the next copy) |
+| `KeyLost` | `KeptLinkStore` `readAllLocked`: a ciphertext the Keystore can never open is left out (and deleted at the next copy, or by `giveBackWaiting`) |
+| `KotlinGivesBack` | `KeptLinkStore.giveBackWaiting` → `EngineHost.giveKeptLink` → `refreshDownloadUrl` with `kept_link`; `driver/actions.rs` `refresh_url` refuses it unless `lost_kept_link` and the saved path, then takes it like a pasted link to the same file |
 | `Write` | the transfer, started after `dispatch` saved the state change that starts it |
 
 ## States

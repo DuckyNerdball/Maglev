@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.os.SystemClock
 import android.util.Log
 import com.maglev.engine.NativeCore
 import org.json.JSONObject
@@ -29,7 +30,9 @@ import javax.crypto.spec.GCMParameterSpec
  * Rust owns which links are kept. [sync] copies its set here on every poll that finds it changed, and makes the store
  * exactly that set, so a link goes when its download finishes or is removed, and one left over from a restart (Maglev
  * closed between the list's save and this copy) goes at the first poll after the start ([specs/link-downloads],
- * KeptLink). [handToEngine] gives every link back to Rust before `nativeInit` reads the list.
+ * KeptLink). [handToEngine] gives every link back to Rust before `nativeInit` reads the list. A link the Keystore
+ * failed to open for a moment then is not lost: its download waits, the store keeps the link while it does, and [sync]
+ * gives it back once it opens.
  *
  * Links are never logged, and never leave this store except to Rust.
  */
@@ -139,23 +142,83 @@ object KeptLinkStore {
         }
     }
 
+    /** Downloads a restart left waiting for their kept link, as Rust last said (`waiting` in `nativeKeptLinks`). */
+    private var waiting: Set<String> = emptySet()
+
+    /** Waiting downloads whose stored link was already given back once in this process. */
+    private val givenBack = mutableSetOf<String>()
+
+    /** A Keystore or write failure waits before the next try, doubling from 5 s up to 5 minutes. */
+    private var failures = 0
+    private var nextTryAt = 0L
+    private const val FIRST_WAIT_MS = 5_000L
+    private const val LONGEST_WAIT_MS = 5 * 60_000L
+
+    private fun failed() {
+        failures = (failures + 1).coerceAtMost(16)
+        nextTryAt = SystemClock.elapsedRealtime() + (FIRST_WAIT_MS shl (failures - 1)).coerceAtMost(LONGEST_WAIT_MS)
+    }
+
     /**
-     * Copies Rust's set of whole links into the store when it changed since [since] (`nativeKeptLinks`). Returns the
-     * mark to pass next time: [since] again when nothing could be read or written, so the next poll tries again.
+     * Copies Rust's set of whole links into the store when it changed since [since] (`nativeKeptLinks`), then gives a
+     * waiting download its stored link once it opens ([giveBack] runs `refreshDownloadUrl` with `kept_link` off this
+     * thread). Returns the mark to pass next time: [since] again when nothing could be read or written, so a later poll
+     * tries again, after the backoff.
      */
-    fun sync(c: Context, since: Long): Long {
-        if (!NativeCore.loaded) return since
+    fun sync(c: Context, since: Long, giveBack: (id: String, link: String) -> Unit): Long = synchronized(lock) {
+        if (!NativeCore.loaded || SystemClock.elapsedRealtime() < nextTryAt) return since
         val reply = try { JSONObject(NativeCore.nativeKeptLinks(since)) } catch (_: Throwable) { return since }
         if (!reply.optBoolean("ok")) return since
         val gen = reply.optLong("gen", since)
-        val links = reply.optJSONObject("links") ?: return gen
-        val want = linkedMapOf<String, String>()
-        for (id in links.keys()) links.optString(id).takeIf { it.isNotEmpty() }?.let { want[id] = it }
-        return if (replaceAll(c, want)) gen else since
+        val links = reply.optJSONObject("links")
+        if (links != null) {
+            val want = linkedMapOf<String, String>()
+            for (id in links.keys()) links.optString(id).takeIf { it.isNotEmpty() }?.let { want[id] = it }
+            val wait = reply.optJSONArray("waiting")
+            waiting = (0 until (wait?.length() ?: 0)).mapNotNull { wait?.optString(it)?.takeIf { s -> s.isNotEmpty() } }.toSet()
+            givenBack.retainAll(waiting)
+            if (!replaceAll(c, want, waiting)) {
+                failed()
+                return since
+            }
+        }
+        if (!giveBackWaiting(c, giveBack)) {
+            failed()
+            return gen
+        }
+        failures = 0
+        gen
     }
 
-    /** Makes the store exactly [links]: new and changed links are written, every other one deleted. False when it failed. */
-    private fun replaceAll(c: Context, links: Map<String, String>): Boolean = synchronized(lock) {
+    /**
+     * A download the restart left waiting whose link is still stored: the Keystore failed for a moment at the start, so
+     * Rust never got it. Gives it once it opens; a link that can never open is deleted. False when the Keystore failed.
+     */
+    private fun giveBackWaiting(c: Context, giveBack: (id: String, link: String) -> Unit): Boolean {
+        val p = prefs(c)
+        val due = waiting.filter { it !in givenBack && p.contains(LINK_PREFIX + it) }
+        if (due.isEmpty()) return true
+        val key = try { secretKey() } catch (_: Exception) { return false }
+        var ok = true
+        for (id in due) {
+            val packed = p.getString(LINK_PREFIX + id, null) ?: continue
+            when (val o = decrypt(key, packed)) {
+                is Open.Link -> {
+                    givenBack += id
+                    giveBack(id, o.plain)
+                }
+                Open.Dead -> p.edit().remove(LINK_PREFIX + id).commit()
+                Open.Later -> ok = false
+            }
+        }
+        return ok
+    }
+
+    /**
+     * Makes the store [links], plus what it holds for [keep] (downloads waiting for a link that may only have failed to
+     * open): new and changed links are written, every other one deleted. False when it failed.
+     */
+    private fun replaceAll(c: Context, links: Map<String, String>, keep: Set<String>): Boolean {
         try {
             val p = prefs(c)
             val had = written ?: readAllLocked(c)
@@ -167,15 +230,17 @@ object KeptLinkStore {
                 edit.putString(LINK_PREFIX + id, encrypt(k, link))
             }
             for (name in p.all.keys) {
-                if (name.startsWith(LINK_PREFIX) && !links.containsKey(name.removePrefix(LINK_PREFIX))) edit.remove(name)
+                if (!name.startsWith(LINK_PREFIX)) continue
+                val id = name.removePrefix(LINK_PREFIX)
+                if (!links.containsKey(id) && id !in keep) edit.remove(name)
             }
             // commit, not apply: the poll runs off the main thread, and a link written late is a download that waits.
             if (!edit.commit()) return false
             written = links.toMap()
-            true
+            return true
         } catch (_: Throwable) {
             Log.w(TAG, "could not save the kept links")
-            false
+            return false
         }
     }
 }

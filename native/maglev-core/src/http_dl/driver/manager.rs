@@ -31,11 +31,19 @@ fn kept_set(records: &BTreeMap<String, DlRecord>) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// A short fingerprint of `kept_set`, so a save can tell Kotlin the set changed without holding the links twice.
-fn kept_print(set: &BTreeMap<String, String>) -> u64 {
+/// The downloads a restart left waiting for a kept link (`lost_kept_link`). Kotlin keeps their stored links, which may
+/// only have failed to open for a moment, and gives them back once they open.
+fn waiting_set(records: &BTreeMap<String, DlRecord>) -> std::collections::BTreeSet<String> {
+    records.values().filter(|r| lost_kept_link(r)).map(|r| r.id.clone()).collect()
+}
+
+/// A short fingerprint of `kept_set` and `waiting_set`, so a save can tell Kotlin they changed without holding the links
+/// twice.
+fn kept_print(records: &BTreeMap<String, DlRecord>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    set.hash(&mut h);
+    kept_set(records).hash(&mut h);
+    waiting_set(records).hash(&mut h);
     h.finish()
 }
 
@@ -224,16 +232,17 @@ impl Downloads {
         self.save();
     }
 
-    /// What Kotlin copies into the phone's encrypted store (`nativeKeptLinks`): `{gen}` when the set is the one Kotlin read
-    /// at `since`, else `{gen, links}` with every whole link to keep, by download id. Kotlin makes the store exactly
-    /// `links`, so a link goes once its download finishes, is removed or loses it. The links are never logged.
+    /// What Kotlin copies into the phone's encrypted store (`nativeKeptLinks`): `{gen}` when nothing changed since
+    /// `since`, else `{gen, links, waiting}`: every whole link to keep, by download id, and the downloads a restart left
+    /// waiting for their kept link. Kotlin keeps exactly `links` plus what it holds for `waiting`, so a link goes once
+    /// its download finishes, is removed or takes another link. The links are never logged.
     pub fn kept_links_since(&self, since: i64) -> Value {
         let gen = self.kept_gen.load(Ordering::SeqCst) as i64;
         if gen == since {
             return json!({ "gen": gen });
         }
-        let links = kept_set(&self.inner.lock().records);
-        json!({ "gen": gen, "links": links })
+        let inner = self.inner.lock();
+        json!({ "gen": gen, "links": kept_set(&inner.records), "waiting": waiting_set(&inner.records) })
     }
 
     /// Keeps the newest 3 `maglev-downloads.corrupt-*` copies.
@@ -254,7 +263,7 @@ impl Downloads {
         *self.last_save.lock() = Instant::now();
         let (downloads, print) = {
             let inner = self.inner.lock();
-            (inner.records.values().map(persisted).collect(), kept_print(&kept_set(&inner.records)))
+            (inner.records.values().map(persisted).collect(), kept_print(&inner.records))
         };
         // Kotlin reads the whole links again only when this moves (`kept_links_since`).
         if std::mem::replace(&mut *self.kept_print.lock(), print) != print {

@@ -903,10 +903,6 @@ export function mobileDataCountLine(onMetered: boolean, wifiOnly: boolean, n: nu
   return `You're on mobile data. ${n} ${n === 1 ? 'link' : 'links'}. Each size is known once it's checked.`;
 }
 /**
- * Settings > Interface > Font. Each description is linted by scripts/test-copy-voice.js like a
- * banner body: at most 16 words, ends with a period. The sample is a made-up file shown in each style.
- */
-/**
  * A link download whose link had only a private key in it (a TorBox direct link with a token): Maglev keeps such links
  * on the phone, encrypted, so a restart resumes them. When it couldn't bring one back (the phone was restored, or Maglev
  * closed before it saved it), the download waits with its bytes for the link again.
@@ -917,6 +913,10 @@ export const keptLinkCopy = {
   body: "Maglev couldn't bring this link back after it closed. Paste it again, or a fresh one, to carry on from where it stopped.",
 } as const;
 
+/**
+ * Settings > Interface > Font. Each description is linted by scripts/test-copy-voice.js like a
+ * banner body: at most 16 words, ends with a period. The sample is a made-up file shown in each style.
+ */
 export const fontStyleCopy = {
   label: 'Font',
   hint: 'Applies as soon as you pick it.',

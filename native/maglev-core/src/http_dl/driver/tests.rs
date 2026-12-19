@@ -1664,6 +1664,15 @@ fn restore_gives_a_kept_link_back_and_waits_for_one_it_cannot_give() {
     let first = d.kept_links_since(-1);
     assert_eq!(first["links"], json!({ "dl_k1": "https://cdn.test/a.bin?token=SECRET1" }));
     assert!(d.kept_links_since(first["gen"].as_i64().unwrap()).get("links").is_none(), "unchanged: no links sent");
+    // The two that wait: Kotlin keeps what it holds for them (a link the Keystore failed to open for a moment).
+    assert_eq!(first["waiting"], json!(["dl_k2", "dl_k3"]));
+    // Given back later, a kept link fits only its own wait and its own path; anything else changes nothing.
+    let kept = r#"{"kept_link":true}"#;
+    for (id, url) in [("dl_k3", "https://cdn.test/other.bin?token=SECRET3"), ("dl_k1", "https://cdn.test/a.bin?token=SECRET1")] {
+        let e = rt.block_on(d.refresh_url(id, url, kept)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidState, "{id}");
+    }
+    assert_eq!(d.state_of("dl_k3"), Some(State::NeedsLink));
     // The list never holds a token; the restore took every handed link out of memory.
     let saved = std::fs::read_to_string(dir.join(STORE_FILE)).unwrap();
     assert!(!saved.contains("SECRET") && !saved.contains("token="), "{saved}");

@@ -504,6 +504,13 @@ impl Downloads {
         if opts.restart && !paused {
             return Err(EngineError::new(ErrorCode::InvalidState, "Only a paused download can start over with a new link"));
         }
+        // A kept link given back late (the Keystore failed for a moment at the start): only to the wait it was kept for,
+        // and only for the saved path, so a link left from an older link of this download never points it elsewhere.
+        if opts.kept_link
+            && !self.update(id, |r, _| lost_kept_link(r) && safe_url(clean.as_str()) == r.url).unwrap_or(false)
+        {
+            return Err(EngineError::new(ErrorCode::InvalidState, "This download doesn't wait for that link"));
+        }
         if opts.restart && is_stream {
             // A stream's segments are proven one by one, so it never starts over; it takes a fresh link, as `retry`.
             return Err(EngineError::new(ErrorCode::InvalidState, "A video stream takes a new link; it doesn't start over"));
