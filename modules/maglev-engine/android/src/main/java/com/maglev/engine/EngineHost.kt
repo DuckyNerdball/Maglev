@@ -101,6 +101,13 @@ object EngineHost {
     private const val KEY_ALIVE_AT = "last_alive_at"
     private const val KEY_USER_SHUTDOWN = "user_shutdown"
     private const val KEY_USER_PAUSED_ALL = "user_paused_all"
+    /** Stop Maglev found no engine and did not start one: the next engine start pauses what it restores first. */
+    private const val KEY_STOP_PENDING = "stop_pending"
+    /**
+     * Ids of the playlist queues and video jobs Stop Maglev holds: none of them runs until you resume it on its row, or
+     * Resume all. Video work you start after the stop isn't held.
+     */
+    private const val KEY_VIDEO_HELD = "video_held_ids"
     /** Keys (`t:<id>`, `d:<id>`) of what Pause all stopped: the only ones the notification's Resume all starts. */
     private const val KEY_PAUSED_BY_ALL = "paused_by_all"
     private const val KEY_LIMIT_DOWN = "limitDownBps"
@@ -260,6 +267,18 @@ object EngineHost {
     private var net: NetworkGovernanceManager? = null
     /** True while a [restartEngine] runs. A second call fails with INVALID_STATE. */
     private val restarting = AtomicBoolean(false)
+    /** A Stop Maglev is running: a second tap, a feed drain or an app open must not act on half-stopped state. */
+    private val stopping = AtomicBoolean(false)
+    /**
+     * Each feed add judges the hold and adds under this, and Stop Maglev passes it before it pauses: an add that was
+     * judged before the stop began lands before the pause, and one judged after sees [stopping].
+     */
+    private val feedAddGate = Any()
+    /**
+     * The engine runs but Rust keeps its startup hold, because the pause Stop Maglev left for this start failed twice.
+     * Opening Maglev tries that pause again. Touched under [lifecycleLock].
+     */
+    @Volatile private var startupHeldForStop = false
     /** Whether the running session was built network-off (no DHT, no listener) because the VPN rule blocked at the time. */
     @Volatile private var networkOffApplied = false
     private var networkOffJob: Job? = null
@@ -446,14 +465,20 @@ object EngineHost {
         lastPushedLimits = null
         scheduleLimitApplied = false
         scheduleIdleSince = 0L
+        // Stop Maglev found no engine and saved the stop instead of starting one. Its pause runs here, while the startup
+        // hold still keeps every restored transfer from running, so nothing that was stopped moves on this start. When
+        // it fails the hold stays, with stop_pending, until the pause works: opening Maglev tries it again.
+        startupHeldForStop = !runPendingStop(c)
         // Rust holds every restored transfer ("startup") until this pass has judged the rules; only then do they run.
         evaluateGovernance(force = true)
-        call { NativeCore.nativeSetTransfersAllowed(true, REASON_STARTUP) }
+        if (startupHeldForStop) Log.w(TAG, "the pause Stop Maglev left failed; restored transfers stay held")
+        else call { NativeCore.nativeSetTransfersAllowed(true, REASON_STARTUP) }
         startPolling()
         pollNow()
         val st = storageStatus(probeTypes = true)
         emit("onStorageStatus", st)
-        // A playlist queue or a background video job left on disk carries on now that the engine runs.
+        // A playlist queue or a background video job left on disk carries on now that the engine runs, unless Stop
+        // Maglev holds them (VideoWork.resume asks).
         com.maglev.engine.videosites.VideoWork.resume(c)
         resumeTakeOvers(c)
         return LinkedHashMap(res).apply { put("storage", st) }
@@ -535,7 +560,7 @@ object EngineHost {
         }
         // "Not wanted" used to stop the restart outright. It still does: a count of 0 vetoes the restart.
         // Video work on disk (a playlist queue, a Quick card's Download) is work too, or it would wait for the next app open.
-        val videoWork = com.maglev.engine.videosites.VideoWork.busy(c)
+        val videoWork = videoBusy(c)
         val wanted = p.getBoolean(KEY_WANTED, false) || videoWork
         val intent = RestartInput(
             userShutdown = p.getBoolean(KEY_USER_SHUTDOWN, false),
@@ -595,6 +620,101 @@ object EngineHost {
     }
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * The pause a Stop Maglev left for the next start (stop_pending), tried twice. True when nothing is owed: none was
+     * saved, or it paused everything. A list that failed, or a single pause that failed, leaves stop_pending set.
+     * Runs under [lifecycleLock], with the engine up and Rust's startup hold still on.
+     */
+    private fun runPendingStop(c: Context): Boolean {
+        val p = prefs(c)
+        if (!p.getBoolean(KEY_STOP_PENDING, false)) return true
+        repeat(2) { attempt ->
+            // A short wait before the second try: a pause the engine refused is often one it is still setting up.
+            if (attempt > 0) Thread.sleep(PENDING_STOP_RETRY_MS)
+            val res = pauseAll()
+            if (isOk(res) && (res["failed"] as? Int ?: 0) == 0) {
+                p.edit().remove(KEY_STOP_PENDING).apply()
+                return true
+            }
+        }
+        return false
+    }
+
+    /** The wait between the two tries of [runPendingStop]. */
+    private const val PENDING_STOP_RETRY_MS = 300L
+
+    /**
+     * The startup hold kept for a stop's failed pause: try that pause again, and lift the hold once it worked. Opening
+     * Maglev and Resume all both ask, so the hold never outlasts the next thing you do.
+     */
+    private fun retryHeldStart() {
+        val c = ctx ?: return
+        synchronized(lifecycleLock) {
+            if (!initialized || !startupHeldForStop) return
+            if (!runPendingStop(c)) return
+            startupHeldForStop = false
+            call { NativeCore.nativeSetTransfersAllowed(true, REASON_STARTUP) }
+        }
+        pollNow()
+    }
+
+    /** The queues and jobs Stop Maglev holds (see [KEY_VIDEO_HELD]). */
+    fun videoHeldIds(c: Context): Set<String> = prefs(c).getStringSet(KEY_VIDEO_HELD, null)?.toSet() ?: emptySet()
+
+    /** Stop Maglev holds queue or job [id]: nothing starts it until you resume it, or Resume all. */
+    fun videoHeld(c: Context, id: String): Boolean = id in videoHeldIds(c)
+
+    /** Video work that keeps the service up and counts as wanted: what Stop Maglev holds is left out. */
+    fun videoBusy(c: Context): Boolean = com.maglev.engine.videosites.VideoWork.busy(c, videoHeldIds(c))
+
+    /** Writes the held set. Under VideoWork.lock, like every change to it. Commit: a stop closes the app right after. */
+    private fun saveVideoHeld(c: Context, ids: Set<String>) {
+        val e = prefs(c).edit()
+        if (ids.isEmpty()) e.remove(KEY_VIDEO_HELD) else e.putStringSet(KEY_VIDEO_HELD, HashSet(ids))
+        e.commit()
+    }
+
+    /** Stop Maglev: every queue and job with work left is held. Queues and jobs are no transfers pauseAll can pause. */
+    private fun holdVideoWork(c: Context) {
+        synchronized(com.maglev.engine.videosites.VideoWork.lock) {
+            val live = com.maglev.engine.videosites.VideoWork.liveIds(c)
+            if (live.isNotEmpty()) saveVideoHeld(c, videoHeldIds(c) + live)
+        }
+    }
+
+    /**
+     * Asked under VideoWork.lock right before queue or job [id] adds to the engine; true means don't add, and the item
+     * stays as it is on disk. A read takes seconds, so an add can be on its way when Stop Maglev is tapped. The stop takes
+     * the same lock before its pause: an add that got the lock first lands before that pause and is paused by it, and
+     * one after it sees [stopping] and joins the held items (Paused, with Resume), so it is neither saved running between
+     * the pause and the shutdown nor shown failed against the stopped engine.
+     */
+    fun videoAddHeld(c: Context, id: String): Boolean {
+        val held = videoHeldIds(c)
+        if (id in held) return true
+        if (!stopping.get()) return false
+        saveVideoHeld(c, held + id)
+        return true
+    }
+
+    /** Takes [id] (null: every item) out of the held set, without starting anything. True when something was held. */
+    fun unholdVideo(c: Context, id: String? = null): Boolean = synchronized(com.maglev.engine.videosites.VideoWork.lock) {
+        val held = videoHeldIds(c)
+        val next = if (id == null) emptySet() else held - id
+        if (next.size == held.size) return@synchronized false
+        saveVideoHeld(c, next)
+        true
+    }
+
+    /**
+     * You resumed a held queue or job ([id]), or tapped Resume all (null): it carries on. Resuming one row leaves the
+     * others held.
+     */
+    fun releaseVideoHold(c: Context, id: String? = null) {
+        if (!unholdVideo(c, id)) return
+        ioScope.launch { com.maglev.engine.videosites.VideoWork.resume(c) }
+    }
 
     private fun setWanted(c: Context, wanted: Boolean) {
         val p = prefs(c)
@@ -765,6 +885,7 @@ object EngineHost {
         net?.stop(); net = null
         power?.stop(); power = null
         holdForPaused = false
+        startupHeldForStop = false
         // Taking the poll lock waits for an in-flight poll. Later polls see initialized == false and return.
         val res = synchronized(pollLock) { call { NativeCore.nativeShutdown() } }
         // What is saved so far is told once, whatever is still on the way. Only now: a poll already running when shutdown
@@ -784,19 +905,58 @@ object EngineHost {
     /** Shutdown requested from the notification or by auto-exit: stop everything, tell JS, close the app task. */
     private fun shutdownAndExit(userStop: Boolean = false) {
         scope.launch {
-            val c = ctx
-            if (userStop) {
-                com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: pausing every download so they stay stopped on reopen")
-                // Rust resumes what was running when the engine starts again, so the stop has to leave them paused.
-                // After a process death the notification's tap arrives with no engine: start it just to pause, or the
-                // persisted running set would come back on the next open.
-                if (engineReadyForAction("stop")) pauseAll()
-                c?.let { AutoRetry.cancelAll(it) }
+            try {
+                val c = ctx
+                if (userStop) {
+                    c?.let { AutoRetry.cancelAll(it) }
+                    // A feed add judged before this stop began finishes first, so the pause below covers it. Later
+                    // ones see `stopping` and leave their matches queued.
+                    synchronized(feedAddGate) {}
+                    // One lock for the decision, the pause and the shutdown: no start can slip in between them, and a
+                    // Resume all that is starting the engine has finished, so the decision sees the engine it started.
+                    val stopped = synchronized(lifecycleLock) {
+                        val shut = c?.let { prefs(it).getBoolean(KEY_USER_SHUTDOWN, false) } ?: false
+                        val action = StopPolicy.onStopTap(initialized, shut)
+                        if (action == StopAction.Ignore) {
+                            com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: already stopped")
+                            // This tap's own service start (never a foreground one) goes again.
+                            if (!initialized) stopService()
+                            false
+                        } else {
+                            // Queues and video jobs wait for you. Taken before the pause: an add a queue or job had
+                            // already begun lands first, and the pause below covers it.
+                            c?.let { holdVideoWork(it) }
+                            if (action == StopAction.PauseNow) {
+                                com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: pausing every download so they stay stopped on reopen")
+                                // Rust resumes what was running when the engine starts again, so the stop has to leave them paused.
+                                val paused = pauseAll()
+                                // A pause the engine refused leaves that transfer saved as running: the next start pauses
+                                // first, as after a stop that found no engine.
+                                if (!isOk(paused) || (paused["failed"] as? Int ?: 0) > 0) {
+                                    c?.let { prefs(it).edit().putBoolean(KEY_STOP_PENDING, true).commit() }
+                                }
+                            } else {
+                                com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: no engine, the next start pauses first")
+                                // Starting the engine just to pause would first resume everything saved as running. Saved
+                                // with commit: the app's tasks close right after, and the next start must find it.
+                                c?.let {
+                                    prefs(it).edit().putBoolean(KEY_STOP_PENDING, true).putBoolean(KEY_USER_PAUSED_ALL, true).commit()
+                                }
+                            }
+                            shutdownEngineLocked()
+                            true
+                        }
+                    }
+                    if (!stopped) return@launch
+                } else {
+                    shutdownEngine()
+                }
+                com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: engine shut down, finishing app tasks")
+                emit("onNotificationAction", mapOf("action" to "shutdown"))
+                finishAppTasks()
+            } finally {
+                if (userStop) stopping.set(false)
             }
-            shutdownEngine()
-            com.maglev.engine.debug.PrDebugHooks.stopLog(c, "stop: engine shut down, finishing app tasks")
-            emit("onNotificationAction", mapOf("action" to "shutdown"))
-            finishAppTasks()
         }
     }
 
@@ -828,6 +988,16 @@ object EngineHost {
         onForegroundHealth()
         startForegroundScans()
         val p = prefs(c)
+        if (!stopping.get()) {
+            // Opening Maglev is starting it again, so an earlier Stop Maglev no longer holds back feed matches. What
+            // the stop also saved (user_paused_all, service_wanted off) still keeps a headless restart from bringing
+            // back what it paused.
+            if (p.getBoolean(KEY_USER_SHUTDOWN, false)) p.edit().putBoolean(KEY_USER_SHUTDOWN, false).apply()
+            // Matches that waited (for Stop Maglev, a refused background start, or a failed add) are added now.
+            if (FeedStore.pending(c).isNotEmpty()) drainFeedAdds()
+            // The pause a stop left failed at the engine's start, so the startup hold stayed: try it again.
+            if (startupHeldForStop) scope.launch { retryHeldStart() }
+        }
         if (p.getBoolean(KEY_FGS_TIMEOUT, false)) {
             scope.launch {
                 if (!initialized) {
@@ -946,7 +1116,7 @@ object EngineHost {
             ctx?.let { DebridWait.sync(it, DebridWait.state(debridJobs, downloads, serviceHolds), appInForeground) }
             notifyDebridStops(debridJobs)
         }
-        val items = DownloadNoticeModel.items(torrents, downloads, ctx?.let { com.maglev.engine.videosites.VideoWork.readingJobs(it) } ?: emptyList())
+        val items = DownloadNoticeModel.items(torrents, downloads, ctx?.let { c -> val held = videoHeldIds(c); com.maglev.engine.videosites.VideoWork.readingJobs(c).filter { it.id !in held } } ?: emptyList())
         val summary = summarize(transfers, res["streaming"] == true)
             .copy(pausedByAll = DownloadNoticeModel.pausedByAllCount(items, pausedByAll()))
         lastSummary = summary
@@ -1384,7 +1554,7 @@ object EngineHost {
      */
     fun hasRealWork(c: Context): Boolean {
         val s = if (initialized) lastSummary else null
-        return (s != null && (s.busy > 0 || s.pausedByRules > 0)) || com.maglev.engine.videosites.VideoWork.busy(c)
+        return (s != null && (s.busy > 0 || s.pausedByRules > 0)) || videoBusy(c)
     }
 
     /** Summary for the Quick Settings tile, or null when the engine is not running. */
@@ -1459,7 +1629,7 @@ object EngineHost {
         val timedOut = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FGS_TIMEOUT, false)
         if (s.active == 0 && s.pausedByUser == 0) holdForPaused = false
         val svc = MaglevTorrentService.instance
-        val realWork = s.busy > 0 || s.pausedByRules > 0 || com.maglev.engine.videosites.VideoWork.busy(c)
+        val realWork = s.busy > 0 || s.pausedByRules > 0 || videoBusy(c)
         // A download the user chose to follow and then paused keeps the service up as long as it stays followed: its notice,
         // and so its Resume button, exists only while the service runs, and opening the app must not take it away. One
         // that only shows because of the big-download rule or One per download is not held: after opening the app, user
@@ -1689,17 +1859,43 @@ object EngineHost {
     }
 
     fun resumeAllFromNotification() {
+        val c = ctx
+        // Resume all is you starting Maglev again. Cleared at the tap, before the engine starts: a Stop Maglev tapped
+        // while it starts is a new stop, not a tap on a Maglev that is already stopped.
+        c?.let { val p = prefs(it); if (p.getBoolean(KEY_USER_SHUTDOWN, false)) p.edit().putBoolean(KEY_USER_SHUTDOWN, false).apply() }
+        val epoch = shutdownEpoch.get()
         scope.launch {
-            if (!engineReadyForAction("resume_all")) return@launch
-            // Only what Pause all stopped: a download you paused by hand stays paused.
-            resumeAll(onlyPausedByAll = true)
+            // The start and the resume are one lifecycleLock section, like Stop Maglev's. A stop since the tap wins.
+            val resumed = synchronized(lifecycleLock) {
+                if (shutdownEpoch.get() != epoch) {
+                    // A service started only for this tap goes again.
+                    if (!initialized) stopService()
+                    false
+                } else if (!engineReadyForAction("resume_all")) {
+                    false
+                } else {
+                    // Only what Pause all stopped: a download you paused by hand stays paused.
+                    resumeAll(onlyPausedByAll = true)
+                    true
+                }
+            }
+            if (!resumed) return@launch
             holdForPaused = false
             emit("onNotificationAction", mapOf("action" to "resume_all"))
             pollNow()
         }
     }
 
-    fun shutdownFromNotification() = shutdownAndExit(userStop = true)
+    /**
+     * Stop Maglev, from the notification or the Settings row. A second tap while a stop runs, or once Maglev is already
+     * stopped, does nothing: running the stop again would only bring the service back to take it down.
+     */
+    fun shutdownFromNotification() {
+        // A second tap while a stop runs does nothing: that stop's pause and shutdown are on the way. Whether Maglev is
+        // already stopped is decided under lifecycleLock, in shutdownAndExit.
+        if (!stopping.compareAndSet(false, true)) return
+        shutdownAndExit(userStop = true)
+    }
 
     /** True while the engine session runs. The service's watchdog uses it to tell a started service with nothing to do. */
     fun isRunning(): Boolean = initialized
@@ -1717,6 +1913,8 @@ object EngineHost {
         val (list, marks) = listWithMarks()
         if (!isOk(list)) return list
         var n = 0
+        // Pauses the engine refused: Stop Maglev's pause at the next start counts as done only with none.
+        var failed = 0
         // What this tap stops, so Resume all can start exactly that. Something you had paused by hand is left out.
         val stopped = HashSet<String>()
         // A row added with Add to queue is never running, at most still being looked up: it is paused like the rest, but it
@@ -1725,7 +1923,10 @@ object EngineHost {
             if ((t["state"] as? String) in setOf("DOWNLOADING", "SEEDING", "QUEUED", "INITIALIZING") || heldByRule(t) || parkedSeed(t)) {
                 val id = t["id"] as? String ?: continue
                 val key = DownloadNoticeModel.keyOfTorrent(id)
-                if (isOk(call { NativeCore.nativePause(id) }) && !NotStarted.waits(marks, key, t)) {
+                if (!isOk(call { NativeCore.nativePause(id) })) {
+                    failed++
+                } else if (!NotStarted.waits(marks, key, t)) {
+                    // A Not started row was paused as it should be, but this tap didn't stop it: neither counted nor failed.
                     n++
                     stopped.add(key)
                 }
@@ -1738,7 +1939,10 @@ object EngineHost {
             if (st in setOf("downloading", "queued", "resolving") || heldByRule) {
                 val id = d["id"] as? String ?: continue
                 val key = DownloadNoticeModel.keyOfDownload(id)
-                if (isOk(call { NativeCore.nativePauseDownload(id) }) && !NotStarted.waits(marks, key, d)) {
+                if (!isOk(call { NativeCore.nativePauseDownload(id) })) {
+                    failed++
+                } else if (!NotStarted.waits(marks, key, d)) {
+                    // A Not started row was paused as it should be, but this tap didn't stop it: neither counted nor failed.
                     n++
                     stopped.add(key)
                 }
@@ -1747,7 +1951,7 @@ object EngineHost {
         // A second Pause all adds to the first: both sets wait for the same Resume all.
         if (stopped.isNotEmpty()) savePausedByAll(pausedByAll() + stopped)
         pollNow()
-        return linkedMapOf("ok" to true, "count" to n)
+        return linkedMapOf("ok" to true, "count" to n, "failed" to failed)
     }
 
     /** The keys Pause all stopped and nothing has started since. */
@@ -1907,6 +2111,8 @@ object EngineHost {
      * Start all in Transfers, or their own Resume, starts those.
      */
     fun resumeAll(onlyPausedByAll: Boolean = false): Map<String, Any?> {
+        // A startup hold kept for a stop's failed pause would leave everything below held: try that pause again first.
+        retryHeldStart()
         // The list and the marks are read together under the lock an add holds over Rust's part and its mark, so an item
         // that is added right now is either not in the list yet or already marked.
         val (list, marks) = listWithMarks()
@@ -1967,6 +2173,8 @@ object EngineHost {
         }
         // Pause all's set is used up either way: what it stopped has started, or was handed back to its rule.
         savePausedByAll(emptySet())
+        // Resume all is you starting Maglev again: queues and video jobs Stop Maglev held carry on too.
+        ctx?.let { releaseVideoHold(it) }
         pollNow()
         return linkedMapOf("ok" to true, "count" to n, "held" to heldForRoom, "held_for_others" to heldForOthers)
     }
@@ -2049,12 +2257,21 @@ object EngineHost {
     }
 
     fun addTorrent(source: String, options: Map<String, Any?>): Map<String, Any?> {
-        val c = requireCtx()
         // Counted before the fetch below, which can take most of a minute: a Pause all tapped meanwhile pauses this add.
         val pausesBefore = pauseAlls.get()
         // A .torrent at a web address is fetched here, before the lock below, so a slow server holds up nothing else.
         val (src, failure) = localizeSource(source)
         if (failure != null) return failure
+        return addLocalTorrent(src, options, pausesBefore)
+    }
+
+    /**
+     * [addTorrent] for a source [localizeSource] has already read: a magnet, or a .torrent's local path. A feed drain
+     * reads its match before the gate a stop waits at, and adds it here under that gate without reading it again.
+     * [pausesBefore] is the Pause all count from before that read.
+     */
+    private fun addLocalTorrent(src: String, options: Map<String, Any?>, pausesBefore: Long): Map<String, Any?> {
+        val c = requireCtx()
         val opts = LinkedHashMap(Json.snakeify(options) as Map<String, Any?>)
         val queued = takeQueued(opts)
         val explicitFolder = (opts["output_folder"] as? String)?.trim()?.isNotEmpty() == true
@@ -3120,15 +3337,20 @@ object EngineHost {
     /**
      * Service action ACTION_DRAIN_FEED_ADDS: starts the engine if needed, then adds every queued match through
      * the normal add path. A duplicate counts as done. Network and disk failures stay queued for the next drain.
+     * [byUser] is a tap on the matches' "Tap to download" notice; opening the app drains too.
      */
-    fun drainFeedAdds() {
+    fun drainFeedAdds(byUser: Boolean = false) {
         val epoch = shutdownEpoch.get()
         scope.launch {
             val c = ctx ?: return@launch
-            // A feed check that ran after Stop Maglev must not start the engine again: the matches stay queued until the
-            // user opens the app or starts something.
-            if (RestartPolicy.decide(RestartPrefs.input(c).copy(activeTorrents = RestartPolicy.UNKNOWN_COUNT)) == RestartDecision.StayStopped) {
-                stopService()
+            val saved = prefs(c)
+            // The tap is the user starting Maglev again, so an earlier Stop Maglev no longer holds.
+            if (byUser && saved.getBoolean(KEY_USER_SHUTDOWN, false)) saved.edit().putBoolean(KEY_USER_SHUTDOWN, false).apply()
+            // A feed check after Stop Maglev must not start the engine again. The matches stay queued and say so in
+            // their notice; tapping it or opening the app adds them.
+            if (StopPolicy.holdsFeedMatches(initialized, stopping.get(), saved.getBoolean(KEY_USER_SHUTDOWN, false), byUser)) {
+                Notifications.notifyFeedMatches(c, FeedStore.pending(c))
+                if (!initialized) stopService()
                 return@launch
             }
             if (!initialized) {
@@ -3146,6 +3368,7 @@ object EngineHost {
                 val feedUrls = FeedStore.config(c).feeds.associate { it.id to it.url }
                 val config = savedConfig()
                 val direct = config != null && (config["proxy_url"] as? String).isNullOrBlank()
+                var held = false
                 for (p in pending) {
                     val feedUrl = feedUrls[p.feedId]
                     // An outside feed may not name a host that turns out to be on the user's own network. Literal addresses
@@ -3159,9 +3382,28 @@ object EngineHost {
                         continue
                     }
                     val fits = feedFits(p.source)
-                    val res = addTorrent(p.source, mapOf("paused" to (p.startPaused || !fits)))
-                    // A match that does not fit is kept, paused, and marked as out of space.
-                    if (!fits && isOk(res)) (res["id"] as? String)?.let { setHealth(it, "storage_full") }
+                    // Fetched before the gate: a stop waits at the gate and must not wait for a download. Pause all
+                    // counted first, as addTorrent does, so one tapped during the fetch pauses the add.
+                    val pausesBefore = pauseAlls.get()
+                    val (src, failure) = localizeSource(p.source)
+                    val res = failure ?: synchronized(feedAddGate) {
+                        // Judged again for each add, under the gate a stop passes before its pause: an add that starts here
+                        // ends before that pause, and one after it sees the stop and leaves its match queued.
+                        if (StopPolicy.holdsFeedMatches(initialized, stopping.get(), prefs(c).getBoolean(KEY_USER_SHUTDOWN, false), byUser)) {
+                            null
+                        } else {
+                            addLocalTorrent(src, mapOf("paused" to (p.startPaused || !fits)), pausesBefore).also { r ->
+                                // A match that does not fit is kept, paused, and marked as out of space.
+                                if (!fits && isOk(r)) (r["id"] as? String)?.let { setHealth(it, "storage_full") }
+                            }
+                        }
+                    }
+                    if (res == null) {
+                        // The match stays queued and is read again when it is added; this copy goes.
+                        if (src != p.source && isTempCopy(p.source)) File(src).delete()
+                        held = true
+                        break
+                    }
                     val code = res["code"]
                     when {
                         isOk(res) -> { added++; done.add(p) }
@@ -3171,8 +3413,9 @@ object EngineHost {
                 }
                 FeedStore.remove(c, done)
                 // Their "Tap to download" notices go only once nothing is left to add: a match kept for retry, or an
-                // engine that didn't start, still needs that prompt.
+                // engine that didn't start, still needs that prompt. Matches a stop held keep theirs, up to date.
                 if (FeedStore.pending(c).isEmpty()) Notifications.cancelFeedMatches(c)
+                else if (held) Notifications.notifyFeedMatches(c, FeedStore.pending(c))
                 FeedStore.addedDone(c, added)
                 pollNow()
             }

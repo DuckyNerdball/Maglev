@@ -11,7 +11,7 @@ import { isPostLink, videoSiteErrorMessage } from '../../utils/videoSites';
 import { isSignInCode } from '../../utils/signIn';
 import { openBrowser } from '../../utils/browser/openBrowser';
 import type { TransferFilter } from './model';
-import { batchCanUndo, listStoppedLine, queueAllAdded, queueLive, type VideoWork } from './useVideoWork';
+import { batchCanUndo, listStoppedLine, queueAllAdded, queueLive, queuePaused, type VideoWork } from './useVideoWork';
 
 type Tone = 'muted' | 'download' | 'warning' | 'danger';
 
@@ -27,6 +27,8 @@ export interface WorkRow {
   key: string;
   /** Still working (adding, reading, removing): shown under Active. The rest ended with something to fix. */
   working: boolean;
+  /** Held by Stop Maglev: shown as Paused, with Resume. Neither working nor an error. */
+  paused?: boolean;
   name: string;
   line: string;
   tone: Tone;
@@ -39,10 +41,11 @@ export interface WorkRow {
 
 /**
  * Which rows a filter pill shows: work still going under Downloading, work that needs you under Errors. Seeding,
- * Paused and Done show none (a batch that finished well is a toast, not a row).
+ * Paused shows the rows Stop Maglev holds; Seeding and Done show none (a batch that finished well is a toast, not a row).
  */
-export function rowShown(working: boolean, filter: TransferFilter): boolean {
+export function rowShown(working: boolean, filter: TransferFilter, paused = false): boolean {
   if (filter === 'all') return true;
+  if (paused) return filter === 'paused';
   if (filter === 'downloading') return working;
   if (filter === 'errors') return !working;
   return false;
@@ -61,6 +64,22 @@ export function useWorkRows(work: VideoWork): WorkRow[] {
     const rows: WorkRow[] = [];
     queues.forEach((q) => {
       if (queueAllAdded(q)) return;
+      // Held by Stop Maglev: nothing runs, so it says Paused (not Adding) until Resume or Resume all.
+      if (queuePaused(q)) {
+        rows.push({
+          key: 'q:' + q.id,
+          working: false,
+          paused: true,
+          name: q.title || (q.batch ? workRowCopy.links : C.title),
+          line: workRowCopy.paused,
+          tone: 'muted',
+          progress: null,
+          indeterminate: false,
+          buttons: [{ label: workRowCopy.resume, variant: 'secondary', onPress: () => void work.resume(q.id), disabled: !!busy[q.id] }],
+          onPress: () => openQueue(q.id),
+        });
+        return;
+      }
       // Still adding, or taking back what Undo removes: that is on the message bar, with its buttons.
       if (queueLive(q) || q.state === 'undoing') return;
       const off = !!busy[q.id];
@@ -119,7 +138,7 @@ export function useWorkRows(work: VideoWork): WorkRow[] {
 /** The rows the filter pill and the name filter leave, the way they filter transfers. */
 export function filterRows(rows: readonly WorkRow[], filter: TransferFilter, query: string): WorkRow[] {
   const q = query.trim().toLowerCase();
-  return rows.filter((r) => rowShown(r.working, filter) && (!q || r.name.toLowerCase().includes(q)));
+  return rows.filter((r) => rowShown(r.working, filter, r.paused) && (!q || r.name.toLowerCase().includes(q)));
 }
 
 function jobFix(j: VideoJob, router: ReturnType<typeof useRouter>): RowButton | null {
@@ -146,6 +165,22 @@ function jobFix(j: VideoJob, router: ReturnType<typeof useRouter>): RowButton | 
 
 function jobRow(j: VideoJob, router: ReturnType<typeof useRouter>, work: VideoWork): WorkRow {
   const name = j.title || j.url;
+  if (j.state === 'paused') {
+    return {
+      key: 'j:' + j.id,
+      working: false,
+      paused: true,
+      name,
+      line: workRowCopy.paused,
+      tone: 'muted',
+      progress: null,
+      indeterminate: false,
+      buttons: [
+        { label: workRowCopy.resume, variant: 'secondary', onPress: () => void work.resume(j.id), disabled: !!work.busy[j.id] },
+        { label: C.cancelJob, variant: 'secondary', onPress: () => void work.cancel(j.id) },
+      ],
+    };
+  }
   if (j.state !== 'failed') {
     // A share that started at once has no card to take it back once its bar is gone: Cancel stops it here.
     return {

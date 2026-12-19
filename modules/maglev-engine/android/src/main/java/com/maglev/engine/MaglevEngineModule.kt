@@ -1241,6 +1241,12 @@ class MaglevEngineModule : Module() {
             videoWork(promise) { com.maglev.engine.videosites.VideoWork.list(it) }
         }
 
+        // Resume on a queue or job that Stop Maglev left paused: video work carries on (Resume all does the same).
+        // A row's Resume passes its id and carries on that one only; no id carries on every held item.
+        AsyncFunction("videoWorkResume") { id: String?, promise: Promise ->
+            videoWork(promise) { com.maglev.engine.videosites.VideoWork.resumeHeld(it, id) }
+        }
+
         AsyncFunction("videoWorkDismiss") { id: String, promise: Promise ->
             videoWork(promise) {
                 val r = com.maglev.engine.videosites.VideoWork.dismiss(it, id)

@@ -384,7 +384,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
     check('an add remembers its download for Undo, and a video already in Transfers by page link is not added again',
       /remember\(id, it\)/.test(jobs) && /if \(inTransfers\(url, audio != null\)\) \{ alreadyIn\(c, id, audio != null\)/.test(jobs) && /private fun alreadyIn[\s\S]{0,400}VideoWork\.delete\(c, id\)/.test(jobs));
     check('the duplicate check runs again inside the lock right before the add, and Undo measures its window from the tap, not from getting the lock',
-      /state"\) != "adding"\) return false[\s\S]{0,400}inTransfers\(url, audio != null\)[\s\S]{0,200}AudioAdd\.add/.test(jobs) && /val tapped = System\.currentTimeMillis\(\)[\s\S]{0,200}synchronized\(VideoWork\.lock\)[\s\S]{0,900}tapped - it\.at < RECENT_ADD_MS/.test(jobs));
+      /state"\) != "adding"\) return false[\s\S]{0,600}inTransfers\(url, audio != null\)[\s\S]{0,200}AudioAdd\.add/.test(jobs) && /val tapped = System\.currentTimeMillis\(\)[\s\S]{0,200}synchronized\(VideoWork\.lock\)[\s\S]{0,900}tapped - it\.at < RECENT_ADD_MS/.test(jobs));
     check('a remembered add is kept past the Undo window, so another job\'s add cannot drop it while Undo waits for the lock', /recentAdds\.entries\.removeIf \{ now - it\.value\.at > RECENT_ADD_MS \* 4 \}/.test(jobs));
     check('a waiting job starts its read only while fewer reads than Active downloads run',
       /awaitReadSlot\(c, id\) \|\| !startRead\(c, id\)/.test(jobs) && /max_active_downloads/.test(jobs));
@@ -862,8 +862,8 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
   const copySrc = read('constants/copy.ts');
   const chooseSrc = read('app/choose-videos.tsx');
   check('queue: one add takes at most 500 videos, in Kotlin and on the Choose videos screen, and the screen says so', queueSrc.includes('MAX_ENTRIES = 500') && queueSrc.includes('.take(MAX_ENTRIES)') && copySrc.includes('addLimit: 500') && chooseSrc.includes('.slice(0, C.addLimit)') && chooseSrc.includes('C.capNote('));
-  check('queue: the runner looks again after it lets go, so a queue saved as it left is not left waiting', /drained = loop\(c\)/.test(queueSrc) && /if \(drained && nextRunning\(c\) != null\) kick\(c\)/.test(queueSrc) && /return true/.test(queueSrc));
-  check('job: the runner looks again after it lets go, so a Try again as it left is not left waiting', /if \(clean && .*in BUSY.*kick\(c, id\)/.test(jobsSrc));
+  check('queue: the runner looks again after it lets go, so a queue saved as it left is not left waiting', /drained = loop\(c\)/.test(queueSrc) && /if \(drained && nextRunning\(c\) != null\) kick\(c(, byUser = false)?\)/.test(queueSrc) && /return true/.test(queueSrc));
+  check('job: the runner looks again after it lets go, so a Try again as it left is not left waiting', /if \(clean && [^\n]*in BUSY[\s\S]{0,60}kick\(c, id(, byUser = false)?\)/.test(jobsSrc));
   check('queue: every result after a Stop is written only while the queue runs (Stop wins over a read that finishes late)', /private fun update\([\s\S]*?\): Boolean = synchronized\(VideoWork\.lock\) \{[^}]*optString\("state"\) !in states\) return false/s.test(queueSrc) && /val RUNNING = setOf\("running"\)/.test(queueSrc) && /private fun commit\([\s\S]*?synchronized\(VideoWork\.lock\) \{[\s\S]*?optString\("state"\) != "running"\) return@synchronized null/.test(queueSrc) && /private fun claim\([\s\S]*?optString\("state"\) != "running"\) return false/.test(queueSrc));
   const mp3Src = read(`${ktDir}storage/Mp3Route.kt`);
   check('mp3: the final name is claimed with an exclusive create just before the rename, so another file is never overwritten', mp3Src.includes('output.createNewFile()') && mp3Src.indexOf('output.createNewFile()') < mp3Src.indexOf('tmp.renameTo(output)'));

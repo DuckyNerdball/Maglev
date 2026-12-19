@@ -202,12 +202,13 @@ object VideoJobs {
         return mapOf("ok" to true)
     }
 
-    /** Runs every job on disk that still has work. Safe to call any number of times. */
+    /** Runs every job on disk that still has work, except those Stop Maglev holds. Safe to call any number of times. */
     fun resume(c: Context) {
         val ids = synchronized(VideoWork.lock) {
-            VideoWork.all(c).filter { it.optString("kind") == "job" && it.optString("state") in BUSY }.map { it.optString("id") }
+            val held = EngineHost.videoHeldIds(c)
+            VideoWork.all(c).filter { it.optString("kind") == "job" && it.optString("state") in BUSY && it.optString("id") !in held }.map { it.optString("id") }
         }
-        ids.forEach { kick(c, it) }
+        ids.forEach { kick(c, it, byUser = false) }
     }
 
     /** The notification's Try again: a failed job reads again (past the read cache). */
@@ -228,8 +229,12 @@ object VideoJobs {
 
     private val BUSY = setOf("waiting", "reading", "adding")
 
-    /** One runner thread per job; a job already running here isn't started twice. */
-    private fun kick(c: Context, id: String) {
+    /**
+     * One runner thread per job; a job already running here isn't started twice. [byUser]: you started the job or tapped
+     * Try again, so a hold Stop Maglev put on this job ends; other held jobs stay held.
+     */
+    private fun kick(c: Context, id: String, byUser: Boolean = true) {
+        if (byUser) EngineHost.unholdVideo(c, id)
         if (!running.add(id)) return
         Thread({
             var clean = false
@@ -249,16 +254,21 @@ object VideoJobs {
             // A Try again that landed while this thread was leaving had its `kick` refused (the id still counted as
             // running). Looking again after the id is released closes that gap. Only after a clean run, so a failure
             // that could not be saved can't loop.
-            if (clean && synchronized(VideoWork.lock) { (VideoWork.load(c, id)?.optString("state") ?: "") in BUSY }) kick(c, id)
+            if (clean && !EngineHost.videoHeld(c, id) && synchronized(VideoWork.lock) { (VideoWork.load(c, id)?.optString("state") ?: "") in BUSY }) {
+                kick(c, id, byUser = false)
+            }
         }, "maglev-job").start()
     }
 
     private fun run(c: Context, id: String) {
+        // Stop Maglev holds this job: it stays as it is on disk, and the engine is never started again for it.
+        if (EngineHost.videoHeld(c, id)) return
         if (!QuickShareAdd.startEngine(c)) {
             fail(c, id, "ENGINE_UNAVAILABLE")
             return
         }
         while (true) {
+            if (EngineHost.videoHeld(c, id)) return
             val j = synchronized(VideoWork.lock) { VideoWork.load(c, id) } ?: return
             val cutOff = j.optString("proc") != PROC
             when (j.optString("state")) {
@@ -405,6 +415,8 @@ object VideoJobs {
         // (every photo and video), so both go to the playlist queue instead of one video. Audio was asked for: one sound stays.
         val hasVideo = info?.options?.any { !it.audioOnly } == true
         if (info != null && info.photos.isNotEmpty() && (!hasVideo || (info.mixed && quality != "audio"))) {
+            // A Stop Maglev since the read holds the job here, as at the add below: its photos aren't handed on.
+            if (synchronized(VideoWork.lock) { EngineHost.videoAddHeld(c, id) }) return false
             return addPhotos(c, id, url, info, withVideos = info.mixed && hasVideo, queued = j.optBoolean("queued"))
         }
         val hold: Map<String, Any?> = if (j.optBoolean("queued")) mapOf("paused" to true, "queued" to true) else emptyMap()
@@ -423,6 +435,8 @@ object VideoJobs {
             synchronized(VideoWork.lock) {
                 val fresh = VideoWork.load(c, id) ?: return false
                 if (fresh.optString("state") != "adding") return false
+                // Stop Maglev, tapped during the read: the job stays at `adding` (EngineHost.videoAddHeld).
+                if (EngineHost.videoAddHeld(c, id)) return false
                 // Another job for this page link may have added it since the check above: one live job at a time is not
                 // enough when a failed job is retried beside a new share, so look again right before the add.
                 if (inTransfers(url, audio != null)) { alreadyIn(c, id, audio != null); return false }
