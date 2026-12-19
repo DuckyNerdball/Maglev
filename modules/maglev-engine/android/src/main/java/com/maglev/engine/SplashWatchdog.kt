@@ -149,8 +149,12 @@ class SplashWatchdog : ReactActivityLifecycleListener {
     }
 
     companion object {
-        /** Past the 15 s the app itself waits for the engine before it shows the engine error, so this never cuts that short. */
-        const val STALL_MS = 20_000L
+        /**
+         * The app's own 15 s engine wait (app/_layout.tsx) starts only once its navigation has mounted, which on a slow
+         * phone's first start after an update comes well after the activity resumes. This counts from the resume, so it
+         * leaves 15 s more for that late start and never cuts the app's own wait short.
+         */
+        const val STALL_MS = 30_000L
     }
 }
 

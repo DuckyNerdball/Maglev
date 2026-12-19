@@ -906,6 +906,7 @@ export const errorScreenCopy = {
   about: {
     title: 'Crash report',
     subtitle: 'Saved on this phone only. Nothing is sent.',
+    copySlowStart: 'Copy slow start report',
     clear: 'Clear crash log',
   },
 } as const;

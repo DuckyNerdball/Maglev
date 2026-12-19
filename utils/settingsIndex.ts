@@ -3240,6 +3240,13 @@ const ALL_SETTINGS: SettingEntry[] = [
     ["crash", "error", "log", "report", "bug", "copy", "problem"],
   ),
   e(
+    "about-copy-slow-start-report",
+    "Copy slow start report",
+    "about",
+    "About",
+    ["slow", "start", "splash", "stuck", "log", "report", "bug", "copy", "problem"],
+  ),
+  e(
     "feeds-rule-skip-episodes",
     "Skip episodes I already have",
     "feeds",

@@ -22,6 +22,11 @@ export interface CrashEntry {
   source: CrashSource;
 }
 
+/** A start-up note is a slow start the splash check saw, not a crash: About and the report count it apart. */
+export function isCrash(entry: CrashEntry): boolean {
+  return entry.source !== 'startup';
+}
+
 export interface CrashEnv {
   appVersion: string;
   androidVersion: string;
@@ -176,13 +181,17 @@ export function formatReport(entries: CrashEntry[], env: CrashEnv = envProvider(
     `App version: ${env.appVersion}`,
     `Android: ${env.androidVersion}`,
     `Device: ${env.deviceModel}`,
-    `Crashes: ${entries.length}`,
+    `Crashes: ${entries.filter(isCrash).length}`,
   ];
+  const slow = entries.filter((c) => !isCrash(c)).length;
+  if (slow > 0) head.push(`Slow starts: ${slow}`);
   const body = entries.map((c, i) =>
     [
       '',
-      `#${i + 1} ${c.time}${c.isFatal ? ' (fatal)' : ''}`,
-      `Version: ${c.appVersion}  Screen: ${c.route || 'unknown'}  Caught by: ${c.source}`,
+      `#${i + 1} ${isCrash(c) ? '' : 'Slow start '}${c.time}${c.isFatal ? ' (fatal)' : ''}`,
+      isCrash(c)
+        ? `Version: ${c.appVersion}  Screen: ${c.route || 'unknown'}  Caught by: ${c.source}`
+        : `Version: ${c.appVersion}`,
       `${c.name}: ${c.message}`,
       c.stack,
     ].join('\n'),
