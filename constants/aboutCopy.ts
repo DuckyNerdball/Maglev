@@ -14,6 +14,11 @@ export const aboutExtrasCopy = {
   privacy: { title: 'Privacy policy', hint: 'Opens the privacy policy in your browser' },
   reddit: { title: 'Reddit community', subtitle: 'r/MaglevDownloader', hint: 'Opens the Maglev community on Reddit' },
   sections: { help: 'Help', community: 'Community', legal: 'Legal' },
+  help: {
+    title: 'Help and guides',
+    subtitle: 'The user guide, every setting and error messages',
+    hint: 'Opens the Maglev docs in your browser',
+  },
   releaseNotes: 'Release notes',
   openFailed: "Couldn't open that link. Try again in a browser.",
   releaseNotesFor: (version: string) => `Release notes for ${version}`,
