@@ -19,6 +19,32 @@ import org.junit.rules.TemporaryFolder
 import org.junit.Test
 
 class VideoSitesTest {
+    @Test fun onePageSpelledTwoWaysIsOnePage() {
+        val watch = VideoWork.PageLink("https://www.youtube.com/watch?v=abc123")
+        assertTrue(watch.matches("https://youtu.be/abc123?si=XyZ"))
+        assertTrue(watch.matches("https://music.youtube.com/watch?v=abc123&feature=share"))
+        assertTrue(watch.matches("https://m.youtube.com/watch?v=abc123&list=PL1&index=3"))
+        assertFalse(watch.matches("https://www.youtube.com/watch?v=other"))
+        val track = VideoWork.PageLink("https://soundcloud.com/forss/flickermood")
+        assertTrue(track.matches("https://soundcloud.com/forss/flickermood?in=forss/sets/soulhack"))
+        assertTrue(track.matches("https://soundcloud.com/forss/flickermood/"))
+        assertFalse(track.matches("https://soundcloud.com/forss/soulhack"))
+        assertFalse(VideoWork.PageLink("https://vimeo.com/1?id=2").matches("https://vimeo.com/1?id=3"))
+    }
+
+    @Test fun aFailedOrRemovedDownloadIsNotAlreadyInMaglev() {
+        val link = VideoWork.PageLink("https://soundcloud.com/forss/flickermood")
+        fun row(state: String, sound: Boolean = true) = mapOf<String, Any?>("page_url" to link.url, "state" to state, "sound" to sound)
+        for (state in listOf("finished", "downloading", "paused", "queued", "verifying", "needs_link")) {
+            assertTrue(state, PlaylistQueue.copyInMaglev(listOf(row(state)), link, sound = true))
+        }
+        // Adding the playlist again is how a failed video is got back: it is added anew.
+        assertFalse(PlaylistQueue.copyInMaglev(listOf(row("error")), link, sound = true))
+        assertFalse(PlaylistQueue.copyInMaglev(listOf(row("gone")), link, sound = true))
+        // The other kind (the video of a page whose sound is there) is a new add.
+        assertFalse(PlaylistQueue.copyInMaglev(listOf(row("finished", sound = true)), link, sound = false))
+    }
+
     @Test fun anAnonymousYoutubeReadWithTheEngineLeavesOutTheSlowTvClient() {
         val opt = "youtube:player_client=default,-tv_samsung"
         for (url in listOf(

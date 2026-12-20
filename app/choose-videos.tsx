@@ -16,7 +16,7 @@ import { useBrowserPrefs } from '../utils/prefs/browser';
 import { isMusicLink, isVideoSiteErrorCode, videoSiteErrorAction, videoSiteErrorMessage, type VideoSiteErrorDetails, type VideoSiteErrorStep } from '../utils/videoSites';
 import { openBrowser } from '../utils/browser/openBrowser';
 import {
-  PLAYLIST_QUALITIES, addedCount, buildVideoPlaylistInfo, canTryWithAccount, defaultPlaylistQuality, needAccountCount, entryResultLabel, formatPlaylistDuration,
+  PLAYLIST_QUALITIES, addedCount, alreadyCount, buildVideoPlaylistInfo, canTryWithAccount, defaultPlaylistQuality, needAccountCount, entryResultLabel, formatPlaylistDuration,
   blocksRetry, notAddedCount, playlistNumber, rangeIndexes, retryableEntries, type PlaylistQuality, type VideoPlaylistEntry,
 } from '../utils/videoPlaylist';
 import { batchDone, listStoppedLine } from '../components/transfers/useVideoWork';
@@ -616,6 +616,8 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
   }
 
   const added = isBatch ? queue.counts?.added ?? addedCount(queue.entries) : addedCount(queue.entries);
+  // Already in Maglev is said apart from what this list added (a batch's summary counts it its own way).
+  const already = isBatch ? 0 : alreadyCount(queue.entries);
   const needAccount = isBatch ? 0 : needAccountCount(queue);
   const sites = Object.keys(queue.stoppedSites ?? {});
   const stoppedLine = isBatch ? (sites.length ? sites.map((site) => BC.siteStopped(site)).join(' ') : null) : listStoppedLine(queue);
@@ -633,10 +635,10 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
     : running
       ? C.adding(Math.min(queue.done + 1, queue.total), queue.total)
       : queue.state === 'full'
-        ? C.summary.full(added, queue.total)
+        ? C.summary.full(added, queue.total, already)
         : queue.state === 'stopped'
-          ? C.summary.stopped(added, queue.total)
-          : C.summary.done(added, queue.total, notAddedCount(queue.entries));
+          ? C.summary.stopped(added, queue.total, already)
+          : C.summary.done(added, queue.total, notAddedCount(queue.entries), already);
 
   return (
     <Screen title={isBatch ? BC.detailsTitle : queue.title || C.title} onBack={onClose}>

@@ -2066,14 +2066,17 @@ export const PLAYLIST_COPY = {
     reading: 'Reading…',
     adding: 'Adding…',
   },
-  /** The line on Transfers and the top of the result list once a queue has ended. */
+  /**
+   * The line on Transfers and the top of the result list once a queue has ended. `added` is only what this queue added;
+   * `already` is what was in Maglev before, said apart so adding the same list again never reads as new downloads.
+   */
   summary: {
-    done: (added: number, total: number, notAdded: number) =>
-      notAdded > 0
-        ? `Added ${added} of ${total}. ${notAdded} couldn't be downloaded.`
-        : `Added ${added} of ${total}.`,
-    full: (added: number, total: number) => `Storage full. Added ${added} of ${total}.`,
-    stopped: (added: number, total: number) => `Stopped. Added ${added} of ${total}.`,
+    done: (added: number, total: number, notAdded: number, already = 0) =>
+      `Added ${added} of ${total}.${already > 0 ? ` ${already} already in Maglev.` : ''}${notAdded > 0 ? ` ${notAdded} couldn't be downloaded.` : ''}`,
+    full: (added: number, total: number, already = 0) =>
+      `Storage full. Added ${added} of ${total}.${already > 0 ? ` ${already} already in Maglev.` : ''}`,
+    stopped: (added: number, total: number, already = 0) =>
+      `Stopped. Added ${added} of ${total}.${already > 0 ? ` ${already} already in Maglev.` : ''}`,
   },
   showDetails: 'Show details',
   dismiss: 'Dismiss',

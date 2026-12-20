@@ -35,6 +35,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - The engine never refuses an add for space (on a full disk it adds the download paused with `storage_full`), so the
  *   queue checks first: a `storage_full` pause before each entry, and the free space before adding one whose size is
  *   known. Either stops the queue: every entry left is `no_space`.
+ * - Before an entry is marked `adding` it is looked up in Transfers by its page link and kind (sound or picture): there
+ *   it ends `duplicate` ("Already in Maglev") and is never added, so adding the same playlist again adds only what is new.
  * - After Android closed Maglev, an entry left at `adding` is looked up in Transfers by its page link first (compared
  *   the way the engine saves it, [VideoWork.pageLinkMatches]): there it's `added`; otherwise it's read and added again.
  *   So nothing is added twice.
@@ -965,6 +967,15 @@ object PlaylistQueue {
      * The option every add of a batch carries: the mark recovery and Undo find the add by. Whether the add waits paused is
      * not here: it is read from the queue under the lock (`holdOf`), so a Start all is seen by an add that was already prepared.
      */
+    /**
+     * True when [downloads] hold [link]'s page of the given kind (sound or picture) still in Maglev: any state but a failed
+     * (`error`) or removed (`gone`) one. Waiting for a new link (`needs_link`) counts: its bytes are kept and it goes on.
+     */
+    internal fun copyInMaglev(downloads: List<Map<String, Any?>>, link: VideoWork.PageLink, sound: Boolean): Boolean =
+        downloads.any { d -> d["state"] !in NOT_IN_MAGLEV && VideoJobs.isSound(d) == sound && link.matches(d["page_url"] as? String) }
+
+    private val NOT_IN_MAGLEV = setOf("error", "gone")
+
     private fun batchExtra(q: JSONObject, qid: String, eid: String): Map<String, Any?> =
         if (!q.optBoolean("batch")) emptyMap() else linkedMapOf("origin" to BatchRules.mark(qid, eid))
 
@@ -1342,8 +1353,15 @@ object PlaylistQueue {
         // An entry left at "adding" when Android closed Maglev may have reached the engine just before: look first.
         if (e.optString("result") == "adding") {
             val mark = BatchRules.mark(qid, eid)
-            // A batch finds its own add by its mark, so the same link added from elsewhere meanwhile is not taken as ours.
-            val found = Json.list(iterSnap["downloads"]).firstOrNull { if (batch) it["origin"] == mark else VideoWork.pageLinkMatches(it["page_url"] as? String, url) }
+            val list = Json.list(iterSnap["downloads"])
+            // Every queue finds its own add by its mark, so the same link added from elsewhere meanwhile is not taken as ours.
+            // A playlist entry written at `adding` by an older build has no mark on its add: it is found by page link, of the
+            // kind the entry was going to save (sound or picture) when the entry says, and only a copy still in Maglev.
+            val found = list.firstOrNull { it["origin"] == mark } ?: if (batch) null else {
+                val link = VideoWork.PageLink(url)
+                val sound = if (e.has("sound")) e.optBoolean("sound") else null
+                list.firstOrNull { d -> d["origin"] == null && (sound == null || VideoJobs.isSound(d) == sound) && copyInMaglev(listOf(d), link, VideoJobs.isSound(d)) }
+            }
             if (found != null) {
                 updateMemory(c, qid, eid, settled = true) { _, x -> x.put("result", "added"); (found["id"] as? String)?.let { x.put("downloadId", it) } }
                 return
@@ -1359,12 +1377,15 @@ object PlaylistQueue {
         currentQueue = qid
         val timedOut = AtomicBoolean(false)
         val limit = timer.schedule({ timedOut.set(true); VideoSites.cancel(holder) }, if (quiet) PAGE_GUESS_MS else ENTRY_LIMIT_MS, TimeUnit.MILLISECONDS)
+        // A failed download of this page was added from an earlier read, whose file links the engine refuses to take twice:
+        // the page is read afresh (not from the read cache), so adding the list again gets that video back.
+        val failedCopy = !isPhoto(q, e) && Json.list(iterSnap["downloads"]).any { d -> d["state"] == "error" && VideoWork.pageLinkMatches(d["page_url"] as? String, url) }
         val json: String? = try {
             // The queue's `signIn` and its id: a read that needs your account may use it only for a listed site or a site the
             // queue has a grant for, checked again where the cookies file is written.
             // A photo reads its post without the place, so the read cache answers every photo of one post after the first.
             val readUrl = if (isPhoto(q, e)) VideoHosts.postLink(url) else url
-            VideoSites.read(c, readUrl, holder, false, null, q.optString("signIn", VideoSites.SIGN_IN_AUTO), qid).json
+            VideoSites.read(c, readUrl, holder, failedCopy, null, q.optString("signIn", VideoSites.SIGN_IN_AUTO), qid).json
         } catch (x: VideoSites.VideoSitesException) {
             when {
                 timedOut.get() -> update(c, qid, eid, settled = true) { _, y -> y.put("result", "timeout") }
@@ -1401,28 +1422,33 @@ object PlaylistQueue {
         val need = audio?.needBytes ?: option?.estBytes
         if (need != null && QuickShareAdd.lowSpace(need) != null) { storageFull(c, qid); return }
         // Ownership is decided in the same step as `adding` using one fresh post-read snapshot, reused by commit's refreshedOther.
-        val claimSnap = if (batch) snapshot() else null
-        val marked = if (batch) {
-            // A copy of the same page that is the other kind (sound or picture) is a request to add it, as on the Quick card.
-            // Undo still spares what was there (see `settle`).
-            val wantsSound = audio != null
-            claim(
-                c,
-                qid,
-                eid,
-                there = { snap -> Json.list(snap["downloads"]).any { d -> VideoWork.pageLinkMatches(d["page_url"] as? String, url) && VideoJobs.isSound(d) == wantsSound } },
-                snap = claimSnap,
-                extra = { x -> if (readTitle != null) x.put("title", readTitle) },
-            )
-        } else {
-            updateAdding(c, qid, eid)
-        }
+        // A playlist is looked up too, as the model's MarkAdding has it: a video already in Maglev ends "Already in Maglev"
+        // and is not added again, so adding the same playlist twice adds only what is new (and never a "(1)" copy). So is a
+        // Quick card job of the same page still on its way. A download that failed (`error`) is not "in Maglev": adding the
+        // playlist again is how its videos are got back, so it is added anew (its failed row stays until you remove it).
+        val claimSnap = snapshot()
+        // A copy of the same page that is the other kind (sound or picture) is a request to add it, as on the Quick card.
+        // Undo still spares what was there (see `settle`).
+        val wantsSound = audio != null
+        val link = VideoWork.PageLink(url)
+        val marked = claim(
+            c,
+            qid,
+            eid,
+            // Runs under the lock, so a job written meanwhile is seen.
+            there = { snap -> copyInMaglev(Json.list(snap["downloads"]), link, wantsSound) || VideoJobs.liveJobFor(c, link, wantsSound) },
+            snap = claimSnap,
+            // The kind is kept with the entry so a restart at `adding` looks for the same kind.
+            extra = { x -> x.put("sound", wantsSound); if (readTitle != null) x.put("title", readTitle) },
+        )
         if (!marked) return
         // The picture is fetched before the lock Stop takes, so a slow thumbnail never delays a Stop.
         val cover = if (audio?.wantsCover == true) CoverFetch.fetch(c, info.thumbnail) else null
-        val extra = batchExtra(q, qid, eid) + playlistExtra(q, e)
+        // A playlist's video carries the mark too, so a restart at `adding` finds this add and never another copy.
+        val extra = linkedMapOf<String, Any?>("origin" to BatchRules.mark(qid, eid)) + playlistExtra(q, e)
         val folder = folderOf(q)
         var full: Boolean? = null
+        var answer: Map<String, Any?>? = null
         try {
             val tag = batchOf(qid)
             val hidden = q.optBoolean("noSite", false)
@@ -1432,17 +1458,32 @@ object PlaylistQueue {
             full = commit(c, qid, eid, snap = claimSnap) { fresh ->
                 // The hold is read from the copy loaded under the lock, so a Start all that landed meanwhile is seen.
                 val add = extra + holdOf(fresh)
-                if (audio != null) {
+                val res: Map<String, Any?> = if (audio != null) {
                     AudioAdd.add(info, audio, url, folder, cover, tag, add + trackExtra(q, info, e), hidden)
                 } else {
                     val row = option!!
                     if (row.stream != null) VideoStreams.add(info, row, url, folder, add, batch = tag, noSite = hidden) else EngineHost.addDownload(row.video.url, VideoSiteInfo.addOptions(info, row, url, folder, tag, named = named, noSite = hidden) + add)
                 }
+                answer = res
+                res
             }
         } finally {
             CoverFetch.delete(c, cover)
         }
-        if (full == true) storageFull(c, qid)
+        if (full == true) storageFull(c, qid) else retakeFailed(c, qid, eid, answer, claimSnap)
+    }
+
+    /**
+     * The engine refused the add as the same link as a download of this page that failed (a fresh read can still give the
+     * same links): that download is tried again instead, outside the lock, and the entry says it went in. It was there
+     * first, so it is marked `preexisting` and a batch's Undo leaves it.
+     */
+    private fun retakeFailed(c: Context, qid: String, eid: String, res: Map<String, Any?>?, snap: Map<String, Any?>) {
+        if (res == null || res["ok"] == true || res["code"] != "DUPLICATE") return
+        val id = res["id"] as? String ?: return
+        if (Json.list(snap["downloads"]).none { it["id"] == id && it["state"] == "error" }) return
+        if (EngineHost.retryDownload(id)["ok"] != true) return
+        update(c, qid, eid, settled = true) { _, y -> y.put("result", "added").put("downloadId", id).put("preexisting", true) }
     }
 
     /**

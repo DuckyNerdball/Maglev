@@ -358,7 +358,7 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
     const PLb = await import('../utils/videoPlaylist.ts');
     const blockedQueue = [{ result: 'failed', code: 'SITE_BLOCKS_READER' }, { result: 'failed', code: 'SITE_FAILED' }, { result: 'timeout' }];
     check('a song or video the site blocked is never offered Try again in a list, one by one or all failed', PLb.retryableEntries(blockedQueue, 'done').length === 2 && PLb.retryableEntries(blockedQueue, 'stopped').length === 2 && /!blocksRetry\(item\.code\)/.test(choose));
-    check('a list whose songs the site blocked still says they couldn\'t be downloaded', PLb.notAddedCount(blockedQueue) === 3 && /C\.summary\.done\(added, q\.total, notAddedCount\(q\.entries\)\)/.test(read('components/transfers/WorkRows.tsx')) && /C\.summary\.done\(added, queue\.total, notAddedCount\(queue\.entries\)\)/.test(choose));
+    check('a list whose songs the site blocked still says they couldn\'t be downloaded', PLb.notAddedCount(blockedQueue) === 3 && /C\.summary\.done\(added, q\.total, notAddedCount\(q\.entries\)(, already)?\)/.test(read('components/transfers/WorkRows.tsx')) && /C\.summary\.done\(added, queue\.total, notAddedCount\(queue\.entries\)(, already)?\)/.test(choose));
     // The bulk "Try again N failed" goes through Kotlin's retry, and the Transfers row counts what it offers: both skip a blocked read.
     const pqSrc = read('modules/maglev-engine/android/src/main/java/com/maglev/engine/videosites/PlaylistQueue.kt');
     const rowsSrc = read('components/transfers/WorkRows.tsx');
@@ -989,6 +989,32 @@ const fixture = (n) => JSON.parse(read(`scripts/fixtures/video-sites/${n}.json`)
       /synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return@synchronized null/.test(fnBody(queueSrc, 'internal fun commitWithStore(')) &&
       /claimWithStore\(VideoWork\.store, VideoWork\.dirOf\(c\), addLock/.test(fnBody(queueSrc, 'private fun claim(')) &&
       /synchronized\(lock\) \{[\s\S]*?optString\("state"\) != "running"\) return false/.test(fnBody(queueSrc, 'internal fun claimWithStore(')));
+    // Adding the same playlist again once made "(1)" copies: the look-up in Transfers before `adding` ran for a batch only.
+    const runVideoSrc = fnBody(queueSrc, 'private fun runVideo(');
+    check('queue: a playlist video already in Maglev (same page, however spelled, same kind, not failed) or on its way in a Quick card job is "Already in Maglev", never added again',
+      /val marked = claim\(\s*c,\s*qid,\s*eid,[^\n]*\n[^\n]*\n\s*there = \{ snap -> copyInMaglev\(Json\.list\(snap\["downloads"\]\), link, wantsSound\) \|\| VideoJobs\.liveJobFor\(c, link, wantsSound\) \}/.test(runVideoSrc) &&
+      // A failed (or removed) download is not "in Maglev": adding the playlist again gets that video back.
+      /private val NOT_IN_MAGLEV = setOf\("error", "gone"\)/.test(queueSrc) && /d\["state"\] !in NOT_IN_MAGLEV && VideoJobs\.isSound\(d\) == sound && link\.matches/.test(queueSrc) &&
+      // A restart at `adding` finds the playlist's own add by its mark, and an older entry only by the same kind.
+      /"origin" to BatchRules\.mark\(qid, eid\)\) \+ playlistExtra\(q, e\)/.test(runVideoSrc) && /x\.put\("sound", wantsSound\)/.test(runVideoSrc) &&
+      /VideoJobs\.isSound\(d\) == sound\) && copyInMaglev\(listOf\(d\), link/.test(runVideoSrc) &&
+      // A failed copy's page is read afresh, and a refusal as that failed download's link tries it again instead.
+      /VideoSites\.read\(c, readUrl, holder, failedCopy,/.test(runVideoSrc) && /else retakeFailed\(c, qid, eid, answer, claimSnap\)/.test(runVideoSrc) &&
+      /it\["state"\] == "error" \}\) return\s*if \(EngineHost\.retryDownload\(id\)\["ok"\] != true\) return/.test(fnBody(queueSrc, 'private fun retakeFailed(')) &&
+      !/if \(batch\) snapshot\(\)/.test(runVideoSrc) && !/updateAdding\(/.test(runVideoSrc) &&
+      /duplicate: 'Already in Maglev'/.test(copySrc));
+    // ...and its results header counts only what the queue added, with what was already in Maglev said apart.
+    const PLc = (await import('../utils/videoPlaylist.ts'));
+    const Sc = (await import('../constants/copy.ts')).PLAYLIST_COPY.summary;
+    const again = Array.from({ length: 11 }, () => ({ result: 'duplicate' }));
+    check('queue: adding a playlist again reads "Added 0 of 11. 11 already in Maglev." on the results, Transfers and the notice',
+      PLc.addedCount(again) === 0 && PLc.alreadyCount(again) === 11 &&
+      Sc.done(PLc.addedCount(again), 11, 0, PLc.alreadyCount(again)) === 'Added 0 of 11. 11 already in Maglev.' &&
+      Sc.done(2, 5, 1, 2) === "Added 2 of 5. 2 already in Maglev. 1 couldn't be downloaded." && Sc.done(3, 3, 0) === 'Added 3 of 3.' &&
+      /C\.summary\.done\(added, queue\.total, notAddedCount\(queue\.entries\), already\)/.test(chooseSrc) &&
+      /C\.summary\.done\(added, q\.total, notAddedCount\(q\.entries\), already\)/.test(read('components/transfers/WorkRows.tsx')) &&
+      /addedCount\(q\.entries\) \+ alreadyCount\(q\.entries\) === q\.total/.test(read('components/transfers/useVideoWork.ts')) &&
+      /val alreadyLine = if \(!batch && n\.already > 0\) " \$\{n\.already\} already in Maglev\."/.test(read(`${ktDir}videosites/VideoNotices.kt`)));
   }
   const mp3Src = read(`${ktDir}storage/Mp3Route.kt`);
   check('mp3: the final name is claimed with an exclusive create just before the rename, so another file is never overwritten', mp3Src.includes('output.createNewFile()') && mp3Src.indexOf('output.createNewFile()') < mp3Src.indexOf('tmp.renameTo(output)'));
