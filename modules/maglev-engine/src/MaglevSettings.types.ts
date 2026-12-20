@@ -84,9 +84,6 @@ export interface NetworkSettings {
   vpnOnly: boolean;
   /** Keep seeding on mobile data. Default false: seeding waits for Wi-Fi. */
   seedOnMobileData: boolean;
-  ssidWhitelistEnabled: boolean;
-  allowedSsids: string[];
-  currentSsid?: string;
   networkType: 'WIFI' | 'CELLULAR' | 'NONE';
   upnpEnabled: boolean;
   portForwardingStatus: PortForwardingStatus;
@@ -312,10 +309,7 @@ export const DEFAULT_SETTINGS: MaglevSettings = {
     wifiOnly: false,
     vpnOnly: false,
     seedOnMobileData: false,
-    ssidWhitelistEnabled: false,
-    allowedSsids: [],
     networkType: 'WIFI',
-    currentSsid: 'Home-5G',
     upnpEnabled: true,
     portForwardingStatus: 'MAPPED',
     listeningPort: DEFAULT_LISTEN_PORT,

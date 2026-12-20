@@ -64,9 +64,6 @@ export function reasonFor(key: string | null | undefined, ctx: BlockContext = {}
   const block = ctx.blocks?.find((b) => b.tag === key);
   switch (key) {
     case 'wifi_only': {
-      if (block?.cause === 'ssid') {
-        return fixed(key, 'Waiting for an allowed Wi-Fi', 'Waiting for an allowed Wi-Fi', "This Wi-Fi isn't in your allowed networks.", { label: 'Allowed Wi-Fi networks', route: '/settings/network' }, false);
-      }
       // Metered is not always mobile data (hotspot, metered Wi-Fi). The short form stays short.
       return fixed(key, 'Waiting for Wi-Fi', 'Waiting for Wi-Fi', 'Wi-Fi only is on, and this connection is metered.', { label: 'Wi-Fi only', route: '/settings/network' }, true);
     }

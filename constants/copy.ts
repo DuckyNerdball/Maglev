@@ -671,7 +671,7 @@ export const partsRow = {
   chipDefault: (n: number) => `${n} default`,
   decided: {
     sizeUnknown: 'size unknown',
-    oneServer: 'this server allows only one',
+    oneServer: "this server can't be split safely",
     small: 'small file',
   },
   /** Screen reader text: the row reads as one sentence, and Change stays its own button. */

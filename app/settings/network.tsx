@@ -1,19 +1,16 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { useSettings } from '../../context/SettingsContext';
-import { IconButton, ListRow, Toggle } from '../../components/ui';
-import { Caption, Card, InputSheet, SettingsPage } from '../../components/settings/SettingsParts';
+import { ListRow, Toggle } from '../../components/ui';
+import { Card, SettingsPage } from '../../components/settings/SettingsParts';
 import { NetworkRestartBanner, useNetworkStatus } from '../../components/settings/NetworkRestartBanner';
 import { networkAdvancedCopy as advanced } from '../../constants/copy';
-
-type Field = 'ssid';
 
 export default function NetworkSettings() {
   const { settings, updateSettings } = useSettings();
   const router = useRouter();
   const { restartPending, busy, restart } = useNetworkStatus();
   const n = settings.network;
-  const [field, setField] = useState<Field | null>(null);
 
   const set = (patch: Partial<typeof n>) => updateSettings((prev) => ({ network: { ...prev.network, ...patch } }));
   const sw = (label: string, value: boolean, onValueChange: (v: boolean) => void) => (
@@ -41,32 +38,7 @@ export default function NetworkSettings() {
           subtitle="Pauses when no VPN is connected."
           accessory={sw('Only download over a VPN', n.vpnOnly, (v) => set({ vpnOnly: v }))}
         />
-        <ListRow
-          title="Only on these networks"
-          subtitle="Limit downloads to Wi-Fi names you list."
-          accessory={sw('Only on these networks', n.ssidWhitelistEnabled, (v) => set({ ssidWhitelistEnabled: v }))}
-        />
-        {n.ssidWhitelistEnabled ? (
-          <>
-            {n.allowedSsids.map((name) => (
-              <ListRow
-                key={name}
-                title={name}
-                accessory={
-                  <IconButton
-                    icon="close"
-                    size={16}
-                    accessibilityLabel={`Remove ${name}`}
-                    onPress={() => set({ allowedSsids: n.allowedSsids.filter((x) => x !== name) })}
-                  />
-                }
-              />
-            ))}
-            <ListRow icon="plus" title="Add network name" onPress={() => setField('ssid')} />
-          </>
-        ) : null}
       </Card>
-      {n.ssidWhitelistEnabled ? <Caption tone="warning">Needs location permission to work</Caption> : null}
 
       <Card>
         <ListRow
@@ -75,21 +47,6 @@ export default function NetworkSettings() {
           onPress={() => router.push('/settings/network-advanced' as never)}
         />
       </Card>
-      <InputSheet
-        visible={field === 'ssid'}
-        title="Add network name"
-        subtitle="Type the Wi-Fi name exactly as it appears."
-        initial=""
-        validate={(r) =>
-          !r ? 'Enter a network name.' : n.allowedSsids.includes(r) ? 'That network is already in the list.' : null
-        }
-        submitLabel="Add"
-        onClose={() => setField(null)}
-        onSubmit={(r) => {
-          set({ allowedSsids: [...n.allowedSsids, r] });
-          setField(null);
-        }}
-      />
     </SettingsPage>
   );
 }
