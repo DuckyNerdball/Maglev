@@ -21,5 +21,3 @@ export const HELP_LINKS = {
   /** How to send a useful bug report without leaking private data. */
   reportBug: `${DOCS_URL}/troubleshooting/report-a-bug`,
 } as const;
-
-export type HelpLinkKey = keyof typeof HELP_LINKS;
