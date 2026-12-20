@@ -355,6 +355,8 @@ object PlaylistQueue {
                 val why = q.optString("stoppedWhy")
                 val again = list.filter { x ->
                     val r = x.optString("result")
+                    // A site that blocks the reader blocks the next read too: a retry can't fix it, so it never runs again here.
+                    if (x.optString("code") == VideoSites.BLOCKS_READER) return@filter false
                     val needsAccount = r == "failed" && x.optString("code") in NEEDS_ACCOUNT
                     if (entryId != null) x.optString("id") == entryId && (r == "failed" || r == "timeout")
                     else if (r == "failed" || r == "timeout") withAccount || !needsAccount

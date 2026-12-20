@@ -73,8 +73,8 @@ export function QueueSection() {
           typing={countTyping('Sharing at once')}
         />
         <ChipGroup
-          label="Give up on a stuck torrent after"
-          caption="It stops and frees its place. Keep trying brings it back."
+          label="Stop a stuck torrent after"
+          caption="It stops and frees its place in the queue. Maglev tries it again every hour and when the network comes back, or tap Keep trying."
           options={PEER_TIMEOUTS}
           value={b.peerTimeoutMins}
           onChange={(v) => updateSettings((prev) => ({ bandwidth: { ...prev.bandwidth, peerTimeoutMins: v } }))}

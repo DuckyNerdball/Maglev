@@ -68,6 +68,9 @@ object FilterCatalog {
     /** A catalog list's id: `ubo:` and uBlock Origin's id lower-cased. The prefix is what keeps it apart from every id above. */
     private val CATALOG_ID = Regex("^ubo:[a-z0-9_-]{1,64}$")
 
+    /** Whether [id] has a catalog list's shape, whether or not that list is switched on now. */
+    fun isCatalogId(id: String): Boolean = CATALOG_ID.matches(id)
+
     /** The fewest rules a list from uBlock Origin's catalog may have: they range from a few dozen rules to hundreds of thousands. */
     private const val CATALOG_FLOOR = 10
 
