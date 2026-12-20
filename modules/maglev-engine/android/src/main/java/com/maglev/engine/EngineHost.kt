@@ -4361,7 +4361,10 @@ object EngineHost {
             }
         } else {
             val firstFailure = copyFailedAt.put(id, SystemClock.elapsedRealtime()) == null
-            if (cutOffBig) copyNoAutoRetry.add(id)
+            if (cutOffBig) {
+                copyNoAutoRetry.add(id)
+                Log.i(TAG, "a cut-off copy over 4 GB waits for the folder to be picked again")
+            }
             lastCopyError = error
             forceEmit = true
             if (firstFailure) announceCopyFailed(c, DownloadNoticeModel.keyOfTorrent(id), id, (detail["snapshot"] as? Map<*, *>)?.get("name") as? String ?: id)
@@ -4472,7 +4475,10 @@ object EngineHost {
             try { StorageManager.freeStagedDownload(c, folder, name, copiedRel) } catch (t: Throwable) { Log.w(TAG, "staged cleanup failed", t) }
         } else {
             val firstFailure = copyFailedAt.put(key, SystemClock.elapsedRealtime()) == null
-            if (outcome.notWhole && source.length() > FAT32_MAX_FILE) copyNoAutoRetry.add(key)
+            if (outcome.notWhole && source.length() > FAT32_MAX_FILE) {
+                copyNoAutoRetry.add(key)
+                Log.i(TAG, "a cut-off copy over 4 GB waits for the folder to be picked again")
+            }
             lastCopyError = error ?: "Copy failed"
             forceEmit = true
             if (firstFailure) announceCopyFailed(c, DownloadNoticeModel.keyOfDownload(key.removePrefix(DL_PREFIX)), key.removePrefix(DL_PREFIX), name)

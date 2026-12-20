@@ -751,14 +751,33 @@ object SafStorageManager {
                 out.flush()
                 syncOut(out)
             } ?: return Written("Couldn't write $label in your folder.")
-            when (landed(context, doc.uri, source.length())) {
+            val found = landed(context, doc.uri, source.length())
+            if (found != Landed.WHOLE) android.util.Log.w(LOG_TAG, "copy check after the write: $found")
+            when (found) {
                 Landed.WHOLE -> Written(null)
                 Landed.SHORT -> Written(notWhole(label), short = true)
                 Landed.UNREADABLE -> Written(unreadable(label))
             }
         } catch (e: Exception) {
-            Written(e.message ?: "Copy failed for $label")
+            // A write or sync that stopped part way (a FAT32 card at 4 GB answers EFBIG or EIO) leaves a copy that is
+            // cut off: said so, so the caller doesn't write the whole file to that folder again every minute.
+            val after = landed(context, doc.uri, source.length())
+            android.util.Log.w(LOG_TAG, "copy into the folder failed: ${e.javaClass.simpleName} errno=${errnoOf(e)} copy=$after")
+            Written(e.message ?: "Copy failed for $label", short = after == Landed.SHORT)
         }
+    }
+
+    private const val LOG_TAG = "MaglevSaf"
+
+    /** The errno of the first ErrnoException in [e]'s causes, or null. */
+    private fun errnoOf(e: Throwable): Int? {
+        var t: Throwable? = e
+        var depth = 0
+        while (t != null && depth++ < 8) {
+            if (t is android.system.ErrnoException) return t.errno
+            t = t.cause
+        }
+        return null
     }
 
     /**
@@ -796,12 +815,25 @@ object SafStorageManager {
             when {
                 android.system.Os.fstat(fd).st_size != expected -> Landed.SHORT
                 expected == 0L -> Landed.WHOLE
-                android.system.Os.pread(fd, ByteArray(1), 0, 1, expected - 1) == 1 -> Landed.WHOLE
-                else -> Landed.SHORT
+                else -> lastByte(fd, expected)
             }
         } ?: Landed.UNREADABLE
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        android.util.Log.w(LOG_TAG, "copy check could not read: ${e.javaClass.simpleName} errno=${errnoOf(e)}")
         Landed.UNREADABLE
+    }
+
+    /**
+     * Reads the last byte of a file meant to be [expected] long. Past the end (0 bytes), or an offset the drive can't
+     * hold (EINVAL, EFBIG, EOVERFLOW, ENXIO: a FAT32 card asked for a byte past 4 GB), it is cut off.
+     */
+    private fun lastByte(fd: java.io.FileDescriptor, expected: Long): Landed = try {
+        if (android.system.Os.pread(fd, ByteArray(1), 0, 1, expected - 1) == 1) Landed.WHOLE else Landed.SHORT
+    } catch (e: android.system.ErrnoException) {
+        val pastEnd = e.errno == android.system.OsConstants.EINVAL || e.errno == android.system.OsConstants.EFBIG ||
+            e.errno == android.system.OsConstants.EOVERFLOW || e.errno == android.system.OsConstants.ENXIO
+        android.util.Log.w(LOG_TAG, "copy check: last byte errno=${e.errno}")
+        if (pastEnd) Landed.SHORT else Landed.UNREADABLE
     }
 
     /** The old direct write: create [name] and fill it. Used when the provider can't rename. Deletes only what it made. */

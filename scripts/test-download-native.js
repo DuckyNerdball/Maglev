@@ -47,8 +47,8 @@ check('EngineHost removes only the temp documents it recorded, in the background
 const landed = saf.match(/fun landed\([\s\S]*?\n    }\n/)?.[0] ?? '';
 check('a copy into the folder is checked through a fresh read handle before the phone copy is freed',
   /openFileDescriptor\(uri, "r"\)/.test(landed) && /Os\.fstat\(fd\)\.st_size != expected -> Landed\.SHORT/.test(landed)
-  && /Os\.pread\(fd, ByteArray\(1\), 0, 1, expected - 1\) == 1 -> Landed\.WHOLE/.test(landed)
-  && /when \(landed\(context, doc\.uri, source\.length\(\)\)\)/.test(saf)
+  && /Os\.pread\(fd, ByteArray\(1\), 0, 1, expected - 1\) == 1\) Landed\.WHOLE else Landed\.SHORT/.test(saf)
+  && /val found = landed\(context, doc\.uri, source\.length\(\)\)/.test(saf)
   && /val found = landed\(context, placedUri, source\.length\(\)\)/.test(saf)
   && /landed\(context, done\.uri, source\.length\(\)\) == Landed\.WHOLE/.test(saf)
   && /android\.system\.Os\.fsync\(fd\)/.test(saf)
@@ -57,8 +57,9 @@ check('a copy into the folder is checked through a fresh read handle before the 
 // folder to be picked again, a remove or a download again.
 check('a cut-off copy over 4 GB waits for the folder to be picked again',
   /if \(copyNoAutoRetry\.contains\(id\)\) continue/.test(host) && /if \(copyNoAutoRetry\.contains\(key\)\) continue/.test(host)
-  && /if \(outcome\.notWhole && source\.length\(\) > FAT32_MAX_FILE\) copyNoAutoRetry\.add\(key\)/.test(host)
-  && /if \(cutOffBig\) copyNoAutoRetry\.add\(id\)/.test(host)
+  && /if \(outcome\.notWhole && source\.length\(\) > FAT32_MAX_FILE\) \{\s*copyNoAutoRetry\.add\(key\)/.test(host)
+  && /if \(cutOffBig\) \{\s*copyNoAutoRetry\.add\(id\)/.test(host)
+  && /short = after == Landed\.SHORT/.test(saf)
   && (read(kt + 'MaglevEngineModule.kt').match(/EngineHost\.forgetCopyNoAutoRetry\(\)/g) || []).length === 2);
 
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
