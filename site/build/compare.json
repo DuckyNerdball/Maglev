@@ -1153,7 +1153,7 @@
       "id": "wifi",
       "group": "Control",
       "label": "Wi-Fi only option",
-      "help": "Holds downloads until connected to Wi-Fi (Maglev can also lock to named Wi-Fi networks).",
+      "help": "Holds downloads until connected to Wi-Fi.",
       "values": {
         "maglev": "Yes",
         "libretorrent": "Yes",
