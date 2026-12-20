@@ -137,7 +137,12 @@ export const isUpgradeLoop = (pendingHost: string | null | undefined, redirectUr
 export const FOUND_HINT_MS = 6000;
 export type FoundHintState = 'idle' | 'shown' | 'done';
 
-/** The hint is due once per page: files found, the tray not opened, not shown yet. */
-export const foundHintDue = (count: number, state: FoundHintState, trayOpen: boolean): boolean => count > 0 && state === 'idle' && !trayOpen;
+/**
+ * The hint is due once per page: files found, the tray not opened, not shown yet, and the page done loading. The page
+ * is read for links only once it has loaded, so a note shown earlier would count the first file or two and be gone
+ * before the rest arrive.
+ */
+export const foundHintDue = (count: number, state: FoundHintState, trayOpen: boolean, loading = false): boolean =>
+  count > 0 && state === 'idle' && !trayOpen && !loading;
 
 export const foundHintText = (count: number): string => `Maglev found ${count} ${count === 1 ? 'file' : 'files'} on this page`;

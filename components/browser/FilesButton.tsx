@@ -29,7 +29,10 @@ export interface FilesButtonProps {
 }
 
 const EDGE = spacing.md;
-/** How long the button must be held before it lifts. */
+/**
+ * How long the button must be held before it lifts. React Native gives no access to the system "Touch & hold delay"
+ * setting, so this is fixed at 400 ms: longer than a tap or scroll start, short enough not to feel stuck.
+ */
 const HOLD_MS = 400;
 const NONE: Size = { w: 0, h: 0 };
 const same = (a: FilesButtonSpot | null, b: FilesButtonSpot) => !!a && a.side === b.side && a.y === b.y;
@@ -161,6 +164,12 @@ export function FilesButton({ label, accessibilityLabel, showButton, spot, onMov
       // Say where it went: the side as seen on screen.
       AccessibilityInfo.announceForAccessibility(foundTray.buttonMoved(otherSide(place.side)));
     }
+    // Up and down move a quarter of the free height, so a screen reader user can reach any spot without a drag.
+    if (e.nativeEvent.actionName === 'moveUp' || e.nativeEvent.actionName === 'moveDown') {
+      const up = e.nativeEvent.actionName === 'moveUp';
+      onMove({ side: spot.side, y: Math.min(1, Math.max(0, Math.round((spot.y + (up ? -0.25 : 0.25)) * 1000) / 1000)) });
+      AccessibilityInfo.announceForAccessibility(foundTray.buttonMovedVertical(up ? 'up' : 'down'));
+    }
   };
 
   const groupStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value }] }));
@@ -215,6 +224,8 @@ export function FilesButton({ label, accessibilityLabel, showButton, spot, onMov
               accessibilityActions={[
                 { name: 'activate', label: foundTray.buttonOpen },
                 { name: 'moveSide', label: foundTray.buttonMoveSide },
+                { name: 'moveUp', label: foundTray.buttonMoveUp },
+                { name: 'moveDown', label: foundTray.buttonMoveDown },
               ]}
               onAccessibilityAction={onAction}
               style={styles.holder}

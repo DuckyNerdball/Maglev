@@ -483,7 +483,7 @@ async function main() {
     "Parts per download",
     "Video stream parts at once",
     "Retry failed downloads",
-    "Never give up",
+    "Retry with no limit",
     "Read the license",
     "Built with",
     "Open-source license",

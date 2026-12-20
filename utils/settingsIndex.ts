@@ -2571,10 +2571,10 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "downloads-keep-trying",
-    "Never give up",
+    "Retry with no limit",
     "downloads",
     "Adding and finishing",
-    ["keep trying", "never stop", "retry", "keep", "tries", "forever", "stop", "no peers", "after 3 tries"],
+    ["keep trying", "never give up", "never stop", "retry", "keep", "tries", "forever", "unlimited", "stop", "after 3 tries"],
     "Link downloads",
   ),
   e(

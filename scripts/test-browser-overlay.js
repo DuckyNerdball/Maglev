@@ -23,14 +23,14 @@ const overlay = styleBlock(scr, 'overlay');
 check('the overlay fills the page area the Files button moves in', /overlay: \{ \.\.\.StyleSheet\.absoluteFill \}/.test(scr));
 check('the overlay lets touches through to the page', /styles\.overlay\} pointerEvents="box-none"/.test(scr));
 check('the overlay sits inside the body, above the web view', scr.indexOf('<TabWebView') < scr.indexOf('styles.overlay}') && scr.indexOf('styles.overlay}') < scr.indexOf('<FoundTray'));
-check('Files label and accessibility label are unchanged', /label=\{`Files · \$\{found\.length\}`\}/.test(scr) && /accessibilityLabel=\{`Files, \$\{found\.length\} found`\}/.test(scr));
+check('Files label and accessibility label give the one found count', /label=\{`Files · \$\{foundCount\}`\}/.test(scr) && /accessibilityLabel=\{`Files, \$\{foundCount\} found`\}/.test(scr));
 
 console.log('files button');
 const fb = read('components/browser/FilesButton.tsx');
 check('the overlay draws the Files button with the remembered spot and the setting', /<FilesButton\b/.test(scr) && /showButton=\{prefs\.showFilesButton\}/.test(scr) && /spot=\{prefs\.filesButtonSpot\}/.test(scr) && /updateBrowserPrefs\(\{ filesButtonSpot \}\)/.test(scr));
 check('the button is dragged with a pan and opened with a tap', /usePanGesture\(/.test(fb) && /useTapGesture\(/.test(fb) && /useExclusiveGestures\(pan, tap\)/.test(fb));
 check('a hold of 400 ms picks it up; a swipe before that never moves it', /activateAfterLongPress: HOLD_MS/.test(fb) && /HOLD_MS = 400/.test(fb) && !/activeOffset/.test(fb));
-check('held: tint and border, hint says long-press', /styles\.lifted/.test(fb) && /Long-press and drag to move it/.test(read('constants/copy.ts')));
+check('held: tint and border', /styles\.lifted/.test(fb));
 check('a drop snaps to a side and is stored', /pointToSpot\(/.test(fb) && /live\.current\.onMove\(to\)/.test(fb));
 check('Reduce Motion: no slide', /useMotion\(\)/.test(fb) && /if \(still\.value\) \{\s*x\.value = at\.x;/.test(fb));
 const panCfg = fb.slice(fb.indexOf('usePanGesture({'), fb.indexOf('useTapGesture({'));
@@ -40,7 +40,7 @@ check('the spot maths the drag calls are worklets', ['otherSide', 'span', 'spotT
 check('placement is laid out left to right in every language, the side mirrored in right-to-left', /area: \{ \.\.\.StyleSheet\.absoluteFill, direction: 'ltr' \}/.test(fb) && /const RTL = I18nManager\.isRTL/.test(fb) && /RTL \? \{ side: otherSide\(to\.side\)/.test(fb));
 check('the found-files note shows with the button turned off too', /\{hint && rest && placed && !dragging \?/.test(fb) && /const placed = showButton \? ready : !!rest;/.test(fb) && /const startDrag = useCallback\(/.test(fb) && /const dropped = useCallback\(/.test(fb) && !/hint && showButton/.test(fb));
 check('screen readers can open and move it', /name: 'activate'/.test(fb) && /name: 'moveSide'/.test(fb) && /accessibilityRole="button"/.test(fb));
-check('the screen reader hint says how to pick it up, and a move says the new side', /Long-press and drag to move it/.test(read('constants/copy.ts').match(/buttonHint: '[^']*'/)[0]) && /announceForAccessibility\(foundTray\.buttonMoved\(/.test(fb));
+check('the screen reader hint only says how to open the list; moves are actions (side, up, down) that announce the result', !/drag|long-press/i.test(read('constants/copy.ts').match(/buttonHint: '[^']*'/)[0]) && /name: 'moveUp'/.test(fb) && /name: 'moveDown'/.test(fb) && /buttonMovedVertical\(/.test(fb) && /announceForAccessibility\(foundTray\.buttonMoved\(/.test(fb));
 check('the button keeps the 44 dp Button and no hex or shadow', /<Button label=\{label\} icon="file" variant="secondary" \/>/.test(fb) && !HEX.test(fb) && !/shadow|elevation/.test(fb));
 check('the setting row exists in Found files', /prefs\.showFilesButton/.test(read('app/settings/browser-more.tsx')));
 const menuStart = scr.indexOf('<IconActionRow');
