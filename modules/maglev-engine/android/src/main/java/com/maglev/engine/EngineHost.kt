@@ -129,6 +129,8 @@ object EngineHost {
     private const val SERVICE_RETRY_MS = 10_000L
     private const val TILE_REFRESH_MS = 2_000L
     private const val COPY_RETRY_MS = 60_000L
+    /** The biggest file a FAT32 card can hold (4 GiB less one byte). */
+    private const val FAT32_MAX_FILE = 0xFFFF_FFFFL
     /** How long a finished staged download may wait for its copy to start before the row says the copy failed. */
     private const val COPY_START_GRACE_MS = 45_000L
     /** Prefix of link-download ids in the copy markers and sets, so they never collide with torrent ids. */
@@ -303,6 +305,17 @@ object EngineHost {
 
     private val copying = ConcurrentHashMap.newKeySet<String>()
     private val copyFailedAt = ConcurrentHashMap<String, Long>()
+    /**
+     * Copies that were cut off and are over a FAT32 card's 4 GB limit: trying again every [COPY_RETRY_MS] would write
+     * up to 4 GB to the card each time for nothing, so they wait for the person to pick the folder again, remove the
+     * item or download it again. Kept for this run of the app only, so a restart tries once more.
+     */
+    private val copyNoAutoRetry: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The download folder was picked again or changed: every copy held back by [copyNoAutoRetry] is tried once more. */
+    fun forgetCopyNoAutoRetry() {
+        copyNoAutoRetry.clear()
+    }
     /** When a finished staged download was first seen waiting for a copy that has not started. */
     private val copyPendingSince = ConcurrentHashMap<String, Long>()
     private val safSweepStarted = AtomicBoolean(false)
@@ -2475,6 +2488,7 @@ object EngineHost {
             ctx?.let { StorageManager.clearCopied(it, id) }
             if (copying.contains(id)) cancelledCopies.add(id)
             copyFailedAt.remove(id)
+            copyNoAutoRetry.remove(id)
             dropPausedByAll(DownloadNoticeModel.keyOfTorrent(id))
             dropFinishedNotice(DownloadNoticeModel.keyOfTorrent(id), id)
         }
@@ -3947,6 +3961,7 @@ object EngineHost {
         StorageManager.clearCopied(c, key)
         mediaScanned.remove(key)
         copyFailedAt.remove(key)
+        copyNoAutoRetry.remove(key)
         val res = call { NativeCore.nativeRetryDownload(id, false) }
         if (isOk(res)) missingDownloads.remove(id)
         pollNow()
@@ -4016,6 +4031,7 @@ object EngineHost {
                 if (deleteFiles) deleteCopyTargets.add(key)
             }
             copyFailedAt.remove(key)
+            copyNoAutoRetry.remove(key)
             copyPendingSince.remove(key)
             mediaScanned.remove(key)
             missingDownloads.remove(id)
@@ -4277,6 +4293,7 @@ object EngineHost {
             if (!StorageManager.isStagingPath(c, folder) || StorageManager.isCopied(c, id, folder, treeStr)) continue
             val failedAt = copyFailedAt[id]
             if (failedAt != null && SystemClock.elapsedRealtime() - failedAt < COPY_RETRY_MS) continue
+            if (copyNoAutoRetry.contains(id)) continue
             if (!copying.add(id)) continue
             ioScope.launch {
                 try {
@@ -4295,6 +4312,7 @@ object EngineHost {
         val treeStr = tree.toString()
         val (prefix, fellBack) = SafStorageManager.prepareSubfolderInTree(c, tree, sortedInto, cache)
         var error: String? = null
+        var cutOffBig = false
         val copiedRels = ArrayList<String>()
         // Where an earlier run of this copy saved each file. Only those files may be skipped or replaced.
         // A record made for another folder is not used here: a same-named file in this folder is the user's.
@@ -4314,7 +4332,11 @@ object EngineHost {
                 },
                 cache = cache,
             )
-            if (r.error != null) { error = r.error; break }
+            if (r.error != null) {
+                error = r.error
+                cutOffBig = r.notWhole && File(folder, rel).length() > FAT32_MAX_FILE
+                break
+            }
             val written = r.writtenRel ?: destRel
             if (recordedTarget != written) {
                 StorageManager.recordCopiedFile(c, id, rel, written, treeStr)
@@ -4329,6 +4351,7 @@ object EngineHost {
                 StorageManager.markSortFallback(c, id)
                 forceEmit = true
             }
+            copyNoAutoRetry.remove(id)
             if (copyFailedAt.remove(id) != null) Notifications.cancel(c, Notifications.copyFailedId(id))
             lastCopyError = null
             // Only when the tree resolves to a real path. Otherwise the document provider indexes it itself.
@@ -4338,6 +4361,10 @@ object EngineHost {
             }
         } else {
             val firstFailure = copyFailedAt.put(id, SystemClock.elapsedRealtime()) == null
+            if (cutOffBig) {
+                copyNoAutoRetry.add(id)
+                Log.i(TAG, "a cut-off copy over 4 GB waits for the folder to be picked again")
+            }
             lastCopyError = error
             forceEmit = true
             if (firstFailure) announceCopyFailed(c, DownloadNoticeModel.keyOfTorrent(id), id, (detail["snapshot"] as? Map<*, *>)?.get("name") as? String ?: id)
@@ -4365,6 +4392,7 @@ object EngineHost {
             if (!StorageManager.isStagingPath(c, folder) || StorageManager.isCopied(c, key, folder, treeStr)) continue
             val failedAt = copyFailedAt[key]
             if (failedAt != null && SystemClock.elapsedRealtime() - failedAt < COPY_RETRY_MS) continue
+            if (copyNoAutoRetry.contains(key)) continue
             if (!copying.add(key)) continue
             ioScope.launch {
                 try {
@@ -4437,6 +4465,7 @@ object EngineHost {
                     }
                 }
             }
+            copyNoAutoRetry.remove(key)
             if (copyFailedAt.remove(key) != null) Notifications.cancel(c, Notifications.copyFailedId(downloadId))
             lastCopyError = null
             val treePath = SafStorageManager.treeToPosixPath(tree)
@@ -4446,6 +4475,10 @@ object EngineHost {
             try { StorageManager.freeStagedDownload(c, folder, name, copiedRel) } catch (t: Throwable) { Log.w(TAG, "staged cleanup failed", t) }
         } else {
             val firstFailure = copyFailedAt.put(key, SystemClock.elapsedRealtime()) == null
+            if (outcome.notWhole && source.length() > FAT32_MAX_FILE) {
+                copyNoAutoRetry.add(key)
+                Log.i(TAG, "a cut-off copy over 4 GB waits for the folder to be picked again")
+            }
             lastCopyError = error ?: "Copy failed"
             forceEmit = true
             if (firstFailure) announceCopyFailed(c, DownloadNoticeModel.keyOfDownload(key.removePrefix(DL_PREFIX)), key.removePrefix(DL_PREFIX), name)
