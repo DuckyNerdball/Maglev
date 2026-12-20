@@ -122,3 +122,10 @@ jobs:
         id: retry
         if: steps.first.outcome == 'failure'
         uses: actions/deploy-pages@v5
+
+      # The landing page deploys even when the docs build fails, but the run must not look green without /docs.
+      - name: Fail the run when the docs build failed
+        if: always() && steps.docs.outcome != 'success'
+        run: |
+          echo "::error::The docs site did not build, so /docs was left out of this deploy. The rest of the site was published."
+          exit 1

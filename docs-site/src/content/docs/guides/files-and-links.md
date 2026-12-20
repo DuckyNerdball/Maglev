@@ -13,7 +13,7 @@ Maglev handles ordinary file links alongside video pages and torrents. When you 
 
 ## Parts
 
-**Parts** is how many pieces Maglev downloads at the same time for one link. It shows on the add screen for a file link, and it starts at your default from **Settings → Downloads → Parts per download**. Tap **Change** to pick another number for this download only; your default stays as it is.
+**Parts** is how many pieces Maglev downloads at the same time for one link. It shows on the add screen for a file link, and it starts at your default from **Settings → Adding and finishing → Parts per download**. Tap **Change** to pick another number for this download only; your default stays as it is.
 
 Some downloads show one part and the row says why: **size unknown**, **small file**, or **this server can't be split safely**. Maglev picks one part there on purpose, because splitting could give you a broken file.
 
