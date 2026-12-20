@@ -714,7 +714,7 @@ object SafStorageManager {
                 val doneSub = dir.findFile(pending)
                 val doneRoot = if (doneSub == null && dir != root) root.findFile(pending) else null
                 val done = doneSub ?: doneRoot
-                if (done != null && done.isFile && done.length() == source.length()) {
+                if (done != null && done.isFile && copyLanded(context, done.uri, source.length())) {
                     return CopyOutcome(null, done.uri, done.name ?: pending, fellBack || doneRoot != null, if (doneRoot != null) null else actualSub)
                 }
                 StorageManager.clearPendingFinal(context, pendingKey)
@@ -733,17 +733,42 @@ object SafStorageManager {
         false
     }
 
-    /** Streams [source] into the document at [uri] and returns null when the written size matches. */
+    /** Streams [source] into the document at [uri] and returns null when the copy is really all there ([copyLanded]). */
     private fun writeVerified(context: Context, doc: DocumentFile, source: File, label: String): String? {
         return try {
             context.contentResolver.openOutputStream(doc.uri, "wt")?.use { out ->
                 source.inputStream().use { it.copyTo(out, 256 * 1024) }
                 out.flush()
             } ?: return "Couldn't write $label in your folder."
-            if (doc.length() != source.length()) "Copy of $label didn't finish. Maglev will try again." else null
+            if (!copyLanded(context, doc.uri, source.length())) notWhole(label) else null
         } catch (e: Exception) {
             e.message ?: "Copy failed for $label"
         }
+    }
+
+    /** A copy that isn't all there: the folder (a FAT32 card stops at 4 GB) couldn't hold it, and the phone copy stays. */
+    private fun notWhole(label: String) = "Your folder couldn't hold all of $label, so it stays on the phone."
+
+    /**
+     * True only when the document at [uri] really holds [expected] bytes: a fresh read handle reports that size, and
+     * the last byte reads back. Android's file layer can cut a write off at a FAT32 card's 4 GB limit with no error
+     * while the document's own size (DocumentFile.length(), the provider's size column) still says the full size, so
+     * those are not trusted. Anything that can't be read counts as not there, so the phone copy is never freed on a
+     * guess.
+     */
+    fun copyLanded(context: Context, uri: Uri, expected: Long): Boolean = try {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            val fd = pfd.fileDescriptor
+            if (android.system.Os.fstat(fd).st_size != expected) {
+                false
+            } else if (expected == 0L) {
+                true
+            } else {
+                android.system.Os.pread(fd, ByteArray(1), 0, 1, expected - 1) == 1
+            }
+        } ?: false
+    } catch (_: Exception) {
+        false
     }
 
     /** The old direct write: create [name] and fill it. Used when the provider can't rename. Deletes only what it made. */
@@ -861,6 +886,12 @@ object SafStorageManager {
             val renamed = try { DocumentsContract.renameDocument(context.contentResolver, tmp.uri, target) } catch (_: Exception) { null }
             if (renamed != null) {
                 StorageManager.forgetTemp(context, tmpKey)
+                // Checked again under its final name before the caller frees the phone copy or marks it copied.
+                if (!copyLanded(context, renamed, source.length())) {
+                    deleteDocument(context, renamed)
+                    cache?.invalidateChildren(dirKey)
+                    return CopyOutcome(notWhole(target), null, null)
+                }
                 val finalDoc = DocumentFile.fromSingleUri(context, renamed)
                 val finalName = finalDoc?.name ?: target
                 cache?.removeChild(dirKey, actualTmpName)
@@ -872,6 +903,11 @@ object SafStorageManager {
             val nowName = now?.name
             if (now != null && nowName != null && !SafCopyTemp.isTempName(nowName)) {
                 StorageManager.forgetTemp(context, tmpKey)
+                if (!copyLanded(context, now.uri, source.length())) {
+                    deleteDocument(context, now.uri)
+                    cache?.invalidateChildren(dirKey)
+                    return CopyOutcome(notWhole(nowName), null, null)
+                }
                 cache?.removeChild(dirKey, actualTmpName)
                 cache?.putChild(dirKey, nowName, now)
                 return CopyOutcome(null, now.uri, nowName)

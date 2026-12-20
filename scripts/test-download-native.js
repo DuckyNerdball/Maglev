@@ -42,6 +42,16 @@ check('EngineHost removes only the temp documents it recorded, in the background
   && host.includes('SafStorageManager.sweepRecordedTemps(')
   && host.includes('startSafTempSweep(c)')
   && !saf.includes('fun sweepTempFiles('));
+// A copy cut off at a FAT32 card's 4 GB still reports the full size, so a copy counts only when a fresh read handle
+// sees the full size and its last byte: after the write, under the final name, and for an earlier run's finished copy.
+const landed = saf.match(/fun copyLanded\([\s\S]*?\n    }\n/)?.[0] ?? '';
+check('a copy into the folder is checked through a fresh read handle before the phone copy is freed',
+  /openFileDescriptor\(uri, "r"\)/.test(landed) && /Os\.fstat\(fd\)\.st_size != expected/.test(landed)
+  && /Os\.pread\(fd, ByteArray\(1\), 0, 1, expected - 1\) == 1/.test(landed)
+  && /if \(!copyLanded\(context, doc\.uri, source\.length\(\)\)\) notWhole\(label\)/.test(saf)
+  && /if \(!copyLanded\(context, renamed, source\.length\(\)\)\)/.test(saf)
+  && /copyLanded\(context, done\.uri, source\.length\(\)\)/.test(saf)
+  && !/doc\.length\(\) != source\.length\(\)/.test(saf));
 
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nAll download-native checks passed');
