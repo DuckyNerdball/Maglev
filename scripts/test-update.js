@@ -207,6 +207,14 @@ const release = (tag, over = {}) => ({
   const idx = fs.readFileSync(require('path').join(__dirname, '../utils/update/index.ts'), 'utf8');
   check('telemetry carries plain and stream downloads in `downloads`, and the updater reads that field', /interface TelemetryEvent \{[^}]*downloads\?: DownloadSnapshot\[\]/s.test(types) && /downloads: e\.downloads \?\? \[\]/.test(idx) && /safeToInstall\(\{[^}]*\.\.\.telemetry/.test(idx));
   check('every running download state blocks an install', ['resolving', 'downloading', 'verifying'].every((state) => !r.safeToInstall(facts({ downloads: [{ state }] }))));
+  // A tick at the very end of the quiet window once cleared the timer set for it and set none, since the window had
+  // ended, while the install already read as safe on that tick: nothing woke the automatic install again.
+  const wake = (over = {}) => r.quietWake({ waiting: true, lastUploadAt: 0, now: 59_000, timerFor: null, ...over });
+  check('the quiet-window timer: set a little after the window ends, kept by a tick at its very end, set again for a new upload',
+    wake() === 1_250 && wake({ now: 60_000, timerFor: 0 }) === 'keep' && wake({ now: 60_100, timerFor: 0 }) === 'keep' &&
+    wake({ lastUploadAt: 60_000, now: 60_000, timerFor: 0 }) === 60_250 &&
+    wake({ waiting: false, timerFor: 0 }) === 'clear' && wake({ lastUploadAt: null }) === 'clear' && wake({ now: 61_000 }) === 'clear' &&
+    /if \(wake !== 'keep'\) \{\s*if \(quietTimer\) clearTimeout\(quietTimer\);/.test(idx) && /timerFor: quietTimer \? quietTimerFor : null/.test(idx) && /quietTimerFor = lastUploadAt;/.test(idx));
   check('paused and finished transfers are safe', r.safeToInstall(facts({ torrents: [{ state: 'PAUSED' }, { state: 'COMPLETED' }], downloads: [{ state: 'paused' }, { state: 'finished' }] })));
 
   console.log('\n[prefs]');

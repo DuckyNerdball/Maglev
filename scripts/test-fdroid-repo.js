@@ -32,6 +32,11 @@ check('F-Droid step is skipped when the keystore secret is missing', /if:\s*env\
 check('reads the three secrets', ['FDROID_KEYSTORE_B64', 'FDROID_KEYSTORE_PASS', 'FDROID_KEY_ALIAS'].every((s) => wf.includes(`secrets.${s}`)));
 check('checks out full history, so the pulled list can check manifests with every key earlier releases pinned',
   /actions\/checkout@v\d+\s*\n\s*with:\s*\n(?:\s*#[^\n]*\n)*\s*fetch-depth:\s*0/.test(wf));
+// The docs build may fail without stopping the F-Droid refresh: the help-link check after it runs only on a good build
+// and never fails the job itself, and the run turns red at the end instead.
+check('a docs failure never stops the F-Droid refresh (the help-link check runs only after a good build and fails the run last)',
+  /- name: Check app help links\s*\n\s*id: links\s*\n\s*if: steps\.docs\.outcome == 'success'\s*\n\s*continue-on-error: true/.test(wf) &&
+  /if: always\(\) && steps\.docs\.outcome == 'failure'/.test(wf) && /if: always\(\) && steps\.links\.outcome == 'failure'/.test(wf));
 check('F-Droid repo is built before the site is uploaded',
   wf.indexOf('build-fdroid-repo.sh') > -1 && wf.indexOf('build-fdroid-repo.sh') < wf.indexOf('upload-pages-artifact'));
 

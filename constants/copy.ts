@@ -1159,6 +1159,8 @@ export const statsCopy = {
   title: 'Stats',
   ranges: { week: 'Week', month: 'Month', year: 'Year', all: 'All' },
   allTitle: 'All time',
+  /** The city readout when the week, month or year on screen has nothing: "Nothing downloaded this week", "… in October". */
+  emptyRange: { title: (period: string) => `Nothing downloaded ${period}`, body: 'When a download finishes, its building goes up' },
   sections: { overview: 'Overview', cargo: 'Where from', saved: 'Saved', speed: 'Speed', blocker: 'Blocker', records: 'Records' },
   sectionBarLabel: 'Stats sections',
   hero: {

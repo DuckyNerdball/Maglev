@@ -25,10 +25,10 @@ import {
   isRefused,
   isUploading,
   networkAllows,
+  quietWake,
   RECHECK_ON,
   safeToInstall,
   type UpdateNet,
-  UPLOAD_QUIET_MS,
 } from './rules.ts';
 import { auditArgs, type UpdateTrigger } from './audit.ts';
 import { getUpdatePrefs, updateUpdatePrefs } from '../prefs/update.ts';
@@ -43,6 +43,8 @@ let started = false;
 let lastUploadAt: number | null = null;
 // Wakes an install that is only waiting for the 60 s upload quiet window to pass.
 let quietTimer: ReturnType<typeof setTimeout> | null = null;
+// The upload time the pending quietTimer was set for.
+let quietTimerFor: number | null = null;
 let telemetry: { torrents: { state: string; upBps?: number }[]; downloads: { state: string }[] } = { torrents: [], downloads: [] };
 let signer: 'release' | 'foreign' | 'unknown' = 'unknown';
 let wifiSub: (() => void) | null = null;
@@ -813,16 +815,24 @@ export function startUpdates(): () => void {
       if (!wasSafe && state.kind === 'readyAsk' && getUpdatePrefs().updateMode === 'auto') void routeReady();
       // The quiet window ends by the clock, not by a telemetry tick, and a tick that arrives after it already reads
       // as safe. So wake up once when it ends instead of relying on a tick that sees the change.
-      if (quietTimer) clearTimeout(quietTimer);
-      quietTimer = null;
-      if (lastUploadAt !== null && state.kind === 'readyAsk' && getUpdatePrefs().updateMode === 'auto') {
-        const left = lastUploadAt + UPLOAD_QUIET_MS - Date.now();
-        if (left > 0) {
-          quietTimer = setTimeout(() => {
-            quietTimer = null;
-            if (state.kind === 'readyAsk' && getUpdatePrefs().updateMode === 'auto') void routeReady();
-          }, left + 250);
-        }
+      const wake = quietWake({
+        waiting: state.kind === 'readyAsk' && getUpdatePrefs().updateMode === 'auto',
+        lastUploadAt,
+        now: Date.now(),
+        timerFor: quietTimer ? quietTimerFor : null,
+      });
+      if (wake !== 'keep') {
+        if (quietTimer) clearTimeout(quietTimer);
+        quietTimer = null;
+        quietTimerFor = null;
+      }
+      if (typeof wake === 'number') {
+        quietTimerFor = lastUploadAt;
+        quietTimer = setTimeout(() => {
+          quietTimer = null;
+          quietTimerFor = null;
+          if (state.kind === 'readyAsk' && getUpdatePrefs().updateMode === 'auto') void routeReady();
+        }, wake);
       }
     }),
   );
@@ -836,6 +846,7 @@ export function startUpdates(): () => void {
     subs.forEach((s) => s());
     if (quietTimer) clearTimeout(quietTimer);
     quietTimer = null;
+    quietTimerFor = null;
     stopWifiWatch();
     started = false;
   };

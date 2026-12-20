@@ -102,7 +102,7 @@ if (entryPath) {
   try {
     const { execFileSync } = await import('node:child_process');
     const gitRoot = new URL('../../../../', import.meta.url).pathname;
-    const out = execFileSync('git', ['-C', gitRoot, 'log', '-1', '--format=%cI', '--', `docs-site/${entryPath}`], { encoding: 'utf8' }).trim();
+    const out = execFileSync('git', ['-C', gitRoot, 'log', '-1', '--format=%cI', '--', `docs-site/${entryPath}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     if (out) dateModified = out;
   } catch {
     // No git (a tarball build): leave the date out rather than guess.

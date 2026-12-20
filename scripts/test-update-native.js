@@ -165,7 +165,7 @@ check('available is persisted on check, restored and re-routed at startup', /ava
 check('startup cleanup keeps the pending or available sha', /cleanupUpdates\(keep\.pending\?\.path \?\? null, \(keep\.pending\?\.info \?\? keep\.available\)\?\.sha256 \?\? null\)/.test(idx));
 check('notifiedVersion stops a restored update from posting again', /notifiedVersion === key\) return/.test(idx) && /updateUpdatePrefs\(\{ notifiedVersion: key \}\)/.test(idx));
 check('the ready notice carries the file so Install starts the install', /notify\('ready', next\.info\.version, \{ path: next\.path, sha256: next\.info\.sha256 \}\)/.test(idx));
-check('an automatic install waiting on the upload quiet window wakes when it ends', /quietTimer = setTimeout/.test(idx) && /UPLOAD_QUIET_MS/.test(idx));
+check('an automatic install waiting on the upload quiet window wakes when it ends', /quietTimer = setTimeout/.test(idx) && /quietWake\(\{/.test(idx));
 check('setPlayerOpen exists and feeds safeToInstall', /export function setPlayerOpen\(open: boolean\)/.test(idx) && (idx.match(/playerOpen, \.\.\.telemetry/g) || []).length === 2);
 check('there is no in-app player screen to call it from (playback goes to another app), so no route calls it', !fs.readdirSync(path.join(root, 'app'), { recursive: true }).some((f) => /player/i.test(String(f))));
 check('checkNow returns whether a check started, and Updates opens the card only for that', /Promise<boolean>/.test(idx) && /checkNow\(\{ manual: true \}\)\.then\(\(started\) =>/.test(updates) && /if \(!started\) return;/.test(updates) && !/pending\.current/.test(updates));

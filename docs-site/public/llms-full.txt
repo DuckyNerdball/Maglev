@@ -5,21 +5,6 @@
 
 ---
 
-# Page not found
-
-URL: https://harshdayal.dev/maglev/docs/404
-
-This page does not exist. Search the docs, or start from a page that does.
-
-- [Docs home](/maglev/docs): The four ways into the documentation.
-  - [Install Maglev](/maglev/docs/start/install): Pick the right file and keep it updated.
-  - [Fix a problem](/maglev/docs/troubleshooting): The diagnosis checklist and common symptoms.
-  - [Error messages](/maglev/docs/errors): Find the exact message Maglev showed.
-  - [All settings](/maglev/docs/settings): Every Settings screen and option, explained.
-  - [Maglev website](https://harshdayal.dev/maglev): Download the app, compare it, or read the privacy policy.
-
----
-
 # Contribute to the docs
 
 URL: https://harshdayal.dev/maglev/docs/contribute
@@ -1000,8 +985,6 @@ Change the theme, accent, font style, download page look, tab bar and app icon.
 
 **Quick answer:** **Settings → Appearance** changes the theme, accent, font, download page look, tabs and app icon, all immediately.
 
-  ![Appearance settings: Mode on OLED, the eight accent swatches with Lime selected, and the Font cards for Clean, Retro and Mono.](/maglev/docs/screens/appearance-01-theme.webp)
-
 Everything on this page is under **Settings → Appearance**, and every change applies immediately.
 
 ## Theme and colour
@@ -1145,8 +1128,6 @@ URL: https://harshdayal.dev/maglev/docs/guides/browser
 Use Maglev's built-in browser to open pages, find videos and files, manage tabs, bookmarks and history.
 
 **Quick answer:** Open the page in the **Browser** tab, play the video, then pick it in **Find videos**. Ads are blocked by default.
-
-  ![The Browser tab on a new install: the address bar, one tab, and the start page with No bookmarks yet.](/maglev/docs/screens/browser-01-start.webp)
 
 Maglev's **Browser** tab is a browser built around downloading: it blocks ads and trackers by default and watches pages for videos, streams and files you can save.
 
@@ -1543,8 +1524,6 @@ Keep downloads going with the screen off, choose how notifications look, and use
 
 Maglev runs downloads in a foreground service with an ongoing notification. Android requires that notification for work to continue when you leave the app or turn the screen off.
 
-  ![Notifications settings: a preview of the summary notice with Pause all and Stop Maglev, the One summary and One per download choice, Own notification for big downloads, Finished-download alerts and Live progress in status bar.](/maglev/docs/screens/notifications-and-background-01.webp)
-
 ## Choose how notifications look
 
 Open **Settings → Notifications**:
@@ -1740,8 +1719,6 @@ Search the sources you turned on, sort and filter results, and connect Jackett o
 
 **Quick answer:** Type a title in the **Search** tab. Maglev asks every source you turned on and merges the results.
 
-  ![The Search tab: the name field, All, Movies, TV, Anime and Music chips, and Search 6 sources at once with Add sources.](/maglev/docs/screens/search-01-empty.webp)
-
 The **Search** tab searches the torrent sources you enabled in **Settings → Search sources**.
 
 ## Search and filter
@@ -1913,8 +1890,6 @@ See what you downloaded, when, and how much, and choose what Maglev keeps.
 
 **Quick answer:** Stats adds up what you downloaded on this phone: bytes, time, sources, speeds, blocked ads and records. Nothing leaves the phone.
 
-  ![Stats on Week and Overview: 0 B downloaded, the pixel-city chart with the train on today, and the Finished, Time spent, Top place and Blocked tiles.](/maglev/docs/screens/stats-01-overview.webp)
-
 Stats is the record of your downloads on this phone: how much came in, from where, how quickly, and what the browser blocked. It is read from local tables, and nothing is sent anywhere.
 
 ## What Stats counts
@@ -1982,8 +1957,6 @@ If it is not there:
 
 **Settings → Storage** shows the current Download folder and the type folder names.
 
-  ![Storage settings: Download/Maglev, Change folder, Sort by type on, and the type folders Videos, Music, Documents, Archives, Apps, Images and Other.](/maglev/docs/screens/storage-and-folders-01.webp)
-
 ## Default folder
 
 Downloads go to `Download/Maglev` in internal storage. On a new install, **Sort by type** is on too, so finished files also go into a folder for their kind: **Videos**, **Music**, **Documents**, **Archives**, **Apps**, **Images** or **Other**. Turn it off, or rename its folders, in **Settings → Storage**.
@@ -2002,7 +1975,7 @@ Maglev checks free space and pauses downloads before your phone fills up. When t
 
 ## Why can't I save to my SD card?
 
-An SD card formatted as **FAT32** cannot hold a single file larger than **4 GB**, so a bigger download is refused with `FILE_TOO_LARGE`. Save it to internal storage (`Download/Maglev`) or an exFAT card. Also check that Android still gives Maglev access to the folder you picked on the card.
+An SD card formatted as **FAT32** cannot hold a single file larger than **4 GB**. Maglev doesn't refuse a bigger download when it starts, so you find out late. Most cards get each file as a copy when its download finishes: that copy fails, Maglev keeps the finished file on your phone and shows **Couldn't save to your folder**, and it tries the copy again when you pick the folder again or Maglev restarts. When Maglev writes to the card directly, the download stops at 4 GB with **File is too large for this storage** instead. Save big files to internal storage (`Download/Maglev`) or use a card formatted exFAT. Also check that Android still gives Maglev access to the folder you picked on the card.
 
 - **The file is over 4 GB:** the limit is per file, not per card. Use internal storage or a card formatted exFAT.
 - **The card was removed or access was taken away:** Maglev pauses the download and offers **Pick folder again**.
@@ -2135,8 +2108,6 @@ What a Transfers card shows, and how to filter, sort, pause, remove and queue yo
 
 **Quick answer:** The **Transfers** tab lists every download and torrent. Filter, sort, swipe, select, pause all, or queue what should start later.
 
-  ![The Transfers tab after setup: an empty list with Add a link, Open a .torrent file, and the Search and Browser shortcuts.](/maglev/docs/screens/transfers-01-empty.webp)
-
 The **Transfers** tab lists everything you have added: torrents, link downloads and debrid jobs, in one list. Tap a card to open its page.
 
 ## What a card shows
@@ -2203,8 +2174,6 @@ Update Maglev itself, video support and the lists it uses, and choose what happe
 
 **Quick answer:** **Settings → Updates** holds app updates, video support and the lists. Check now, or let Maglev check once a day.
 
-  ![Updates settings: app version 1.7, Check for updates (up to date), the three update modes with Download on Wi-Fi selected, and the automatic check switches.](/maglev/docs/screens/updates-01-app.webp)
-
 Maglev updates in three separate ways. Each has its own row in **Settings → Updates**.
 
 ## The app
@@ -2248,8 +2217,6 @@ URL: https://harshdayal.dev/maglev/docs/guides/video-and-audio
 Choose video qualities, sound languages, Audio only formats (Original, Opus, M4A, MP3), tags, cover art, and video-support updates.
 
 **Quick answer:** Share or paste a video link, pick a quality or **Audio only**, and tap **Download**. Music links open on Audio.
-
-  ![Video sites settings: When you share a link, Save as Video or Audio, Video quality chips with 1080p selected, and Sound language.](/maglev/docs/screens/video-and-audio-01-video-sites.webp)
 
 Maglev reads public video and music pages using video support (yt-dlp). When you share or paste a link, a quick card opens over your current app so you can pick a quality and start downloading without leaving what you were doing. Tap **More options** when you want full control over format, sound language, file name, or folder.
 
@@ -3421,10 +3388,6 @@ What each tab in Maglev does and how to customize tabs and search Settings.
 
 Maglev organizes everything into a bottom tab bar. You can hide or reorder tabs in **Settings → Appearance → Tabs**.
 
-    ![The Settings tab: the search box, the battery notice, About 1.7, Updates, Stats, Tips, and the General rows starting with Appearance and Assistant.](/maglev/docs/screens/find-your-way-01-settings.webp)
-
-    ![Settings search for video sites: results for Video sites, Video site helper, Keep video sites working, Sites that use your account and Video quality.](/maglev/docs/screens/find-your-way-02-settings-search.webp)
-
 ## Tabs
 
 | Tab | What it does |
@@ -3571,16 +3534,6 @@ When you open Maglev for the first time, a few short screens set up notification
 
 ## What the screens look like
 
-    ![First launch: Download almost any link, with Get started and Skip setup.](/maglev/docs/screens/permissions-01-welcome.webp)
-
-    ![The notifications step: Know when it is done, with Allow and Not now.](/maglev/docs/screens/permissions-02-notifications.webp)
-
-    ![The download folder step: Download/Maglev, with Use this folder, Choose another… and Skip.](/maglev/docs/screens/permissions-03-folder.webp)
-
-    ![The keep-running step: Keep running, with Allow and Skip.](/maglev/docs/screens/permissions-04-background.webp)
-
-    ![The mobile data step: Wi-Fi only or Wi-Fi and mobile data, with Continue.](/maglev/docs/screens/permissions-05-mobile-data.webp)
-
 ## If you tap Not now or Skip
 
 - Notifications: Maglev cannot show download progress or finished notices, and Android does not show its download service notification. Downloads still run while the app is open, but Android is more likely to stop them in the background.
@@ -3711,8 +3664,6 @@ URL: https://harshdayal.dev/maglev/docs/troubleshooting/report-a-bug
 How to send a useful bug report without sharing private information.
 
 Before opening a new issue, search [existing GitHub issues](https://github.com/Kaos599/Maglev/issues) to see if someone already reported it.
-
-  ![The About screen: the Maglev wordmark, the star card, Support Maglev, and the Help rows Release notes, Report a bug and Export debug log.](/maglev/docs/screens/about-01-help.webp)
 
 ## How to report
 

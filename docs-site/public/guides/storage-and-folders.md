@@ -37,7 +37,7 @@ Maglev checks free space and pauses downloads before your phone fills up. When t
 
 ## Why can't I save to my SD card?
 
-An SD card formatted as **FAT32** cannot hold a single file larger than **4 GB**, so a bigger download is refused with `FILE_TOO_LARGE`. Save it to internal storage (`Download/Maglev`) or an exFAT card. Also check that Android still gives Maglev access to the folder you picked on the card.
+An SD card formatted as **FAT32** cannot hold a single file larger than **4 GB**. Maglev doesn't refuse a bigger download when it starts, so you find out late. Most cards get each file as a copy when its download finishes: that copy fails, Maglev keeps the finished file on your phone and shows **Couldn't save to your folder**, and it tries the copy again when you pick the folder again or Maglev restarts. When Maglev writes to the card directly, the download stops at 4 GB with **File is too large for this storage** instead. Save big files to internal storage (`Download/Maglev`) or use a card formatted exFAT. Also check that Android still gives Maglev access to the folder you picked on the card.
 
 - **The file is over 4 GB:** the limit is per file, not per card. Use internal storage or a card formatted exFAT.
 - **The card was removed or access was taken away:** Maglev pauses the download and offers **Pick folder again**.

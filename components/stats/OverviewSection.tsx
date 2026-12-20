@@ -16,7 +16,7 @@ import { type SectionKey, type SectionProps, useStatsStyles } from './cards';
 import { allBuckets } from '../../utils/stats/slice';
 import { hourReady, mergeLive, vsPrevious } from '../../utils/stats/delight';
 import { bucketsFor, busiestBucket, firstBucketIndex, mostInOneRange, rangeHolds, type StatsRange } from '../../utils/stats/insights';
-import { bucketReadout, durationParts, fmtCount, fmtDuration, fmtSize, rangeCaption, rangeTitle, shortDate } from '../../utils/stats/format';
+import { bucketReadout, durationParts, fmtCount, fmtDuration, fmtSize, periodPhrase, rangeCaption, rangeTitle, shortDate } from '../../utils/stats/format';
 import type { LiveCounts } from '../../utils/stats/recorder';
 
 export interface OverviewProps extends SectionProps {
@@ -69,8 +69,8 @@ export function OverviewSection({ slice, cards, today, kind, range, live, off, o
     r1 = C.off.title;
     r2 = C.off.body;
   } else if (cards.empty) {
-    r1 = kind === 'all' ? empty.statsAll.title : `Nothing downloaded in ${title}`;
-    r2 = kind === 'all' ? empty.statsAll.body : 'When a download finishes, its building goes up';
+    r1 = range ? C.emptyRange.title(periodPhrase(range, today)) : empty.statsAll.title;
+    r2 = range ? C.emptyRange.body : empty.statsAll.body;
   } else if (b) {
     r1 = `${b.label}${b.current ? ' · so far' : ''}${sel === busiest ? ` · busiest ${b.noun}` : ''}`;
     r2 = bucketReadout(b);

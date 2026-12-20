@@ -308,7 +308,15 @@ object PlaylistQueue {
             return saveFailure(t, "videos")
         }
         var started = 0
-        for ((torrent, d) in ids) if ((if (torrent) EngineHost.resumeTorrent(d) else EngineHost.resumeDownload(d))["ok"] == true) started++
+        for ((torrent, d, retake) in ids) {
+            val res = when {
+                torrent -> EngineHost.resumeTorrent(d)
+                // Still failed: tried again. Already going (you tried it again by hand meanwhile): resumed as any other.
+                retake -> EngineHost.retryDownload(d).takeIf { it["ok"] == true } ?: EngineHost.resumeDownload(d)
+                else -> EngineHost.resumeDownload(d)
+            }
+            if (res["ok"] == true) started++
+        }
         return mapOf("ok" to true, "started" to started)
     }
 
@@ -414,9 +422,14 @@ object PlaylistQueue {
         if (q != null) VideoNotices.queueEnded(c, q)
     }
 
-    /** What Start all resumes for an added entry: its id, and whether it is a torrent (resumed as a torrent). Null when it was not added or has no id. */
-    private fun resumeTarget(e: JSONObject): Pair<Boolean, String>? =
-        if (e.optString("result") != "added") null else e.optString("downloadId").ifEmpty { null }?.let { (e.optString("kind") == "torrent") to it }
+    /**
+     * What Start all resumes for an added entry: whether it is a torrent (resumed as a torrent), its id, and whether it is a
+     * failed download the queue found again while it waited (`retake`, tried again rather than resumed). Null when it was
+     * not added or has no id.
+     */
+    private fun resumeTarget(e: JSONObject): Triple<Boolean, String, Boolean>? =
+        if (e.optString("result") != "added") null
+        else e.optString("downloadId").ifEmpty { null }?.let { Triple(e.optString("kind") == "torrent", it, e.optBoolean("retake", false)) }
 
     /** `videoQueueStop`: kills the read in flight and gives every entry left `stopped`. */
     fun stop(c: Context, id: String): Map<String, Any?> {
@@ -1475,15 +1488,31 @@ object PlaylistQueue {
 
     /**
      * The engine refused the add as the same link as a download of this page that failed (a fresh read can still give the
-     * same links): that download is tried again instead, outside the lock, and the entry says it went in. It was there
-     * first, so it is marked `preexisting` and a batch's Undo leaves it.
+     * same links): that download is tried again instead, and the entry says it went in. It was there first, so it is
+     * marked `preexisting` and a batch's Undo leaves it. The retry starts a download, so it is an add like any other: it
+     * runs under [addLock] on the queue as it is now, only while the queue runs, as in `commit`. Held by Stop Maglev, the
+     * entry goes back to waiting and is read again when you resume the queue. In a queue that waits for Start all (Add to
+     * queue, a restore) the download is left as it is and the entry keeps `retake`, so Start all tries it again.
      */
     private fun retakeFailed(c: Context, qid: String, eid: String, res: Map<String, Any?>?, snap: Map<String, Any?>) {
         if (res == null || res["ok"] == true || res["code"] != "DUPLICATE") return
         val id = res["id"] as? String ?: return
         if (Json.list(snap["downloads"]).none { it["id"] == id && it["state"] == "error" }) return
-        if (EngineHost.retryDownload(id)["ok"] != true) return
-        update(c, qid, eid, settled = true) { _, y -> y.put("result", "added").put("downloadId", id).put("preexisting", true) }
+        synchronized(addLock) {
+            val fresh = VideoWork.load(c, qid) ?: return
+            if (fresh.optString("state") != "running") return
+            when {
+                EngineHost.videoAddHeld(c, qid) -> update(c, qid, eid) { _, y -> y.put("result", "waiting").remove("preexisting") }
+                fresh.optBoolean("paused", false) -> update(c, qid, eid, settled = true) { _, y ->
+                    y.put("result", "added").put("downloadId", id).put("preexisting", true).put("retake", true)
+                }
+                EngineHost.retryDownload(id)["ok"] == true -> update(c, qid, eid, settled = true) { _, y ->
+                    y.put("result", "added").put("downloadId", id).put("preexisting", true)
+                }
+                // The retry was refused: the entry keeps what the add wrote (Already in Maglev).
+                else -> Unit
+            }
+        }
     }
 
     /**

@@ -70,9 +70,13 @@ jobs:
           npm ci
           npm run build
 
-      # Proves every URL in utils/helpLinks.ts exists in the built docs, anchors included.
-      # Skips itself until the app's help links land.
+      # Proves every URL in utils/helpLinks.ts exists in the built docs, anchors included. Only after a good build: with no
+      # dist it would fail and stop the signing, the F-Droid refresh and the deploy. A failure here is a docs failure too,
+      # so it never stops them either, and the last step turns the run red.
       - name: Check app help links
+        id: links
+        if: steps.docs.outcome == 'success'
+        continue-on-error: true
         working-directory: docs-site
         run: node scripts/check-app-links.mjs
 
@@ -131,7 +135,13 @@ jobs:
 
       # The landing page deploys even when the docs build fails, but the run must not look green without /docs.
       - name: Fail the run when the docs build failed
-        if: always() && steps.docs.outcome != 'success'
+        if: always() && steps.docs.outcome == 'failure'
         run: |
           echo "::error::The docs site did not build, so /docs was left out of this deploy. The rest of the site was published."
+          exit 1
+
+      - name: Fail the run when an app help link is missing from the docs
+        if: always() && steps.links.outcome == 'failure'
+        run: |
+          echo "::error::A help link in the app points at a docs page or heading that does not exist. The site was published."
           exit 1
