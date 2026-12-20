@@ -1,7 +1,10 @@
 ---
 // Copy-as-Markdown controls. The inline script mounts them after the page
 // title and every h2/h3, and hides them when the page has no Markdown copy.
+import PixelIcon from './PixelIcon.astro';
 ---
+
+<template id="maglev-copy-icon"><PixelIcon name="copy" size={12} /></template>
 
 <div
   class="maglev-md-tools"
@@ -10,11 +13,11 @@
   style="display: none"
 >
   <button type="button" class="maglev-md-btn" data-md-action="page">
-    <svg class="maglev-md-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /></svg>
+    <PixelIcon name="copy" size={14} class="maglev-md-icon" />
     <span class="maglev-md-label">Copy page</span>
   </button>
   <button type="button" class="maglev-md-btn" data-md-action="prompt">
-    <svg class="maglev-md-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" /><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" /></svg>
+    <PixelIcon name="assistant" size={14} class="maglev-md-icon" />
     <span class="maglev-md-label">Copy prompt</span>
   </button>
   <span
@@ -193,8 +196,8 @@
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'maglev-md-btn maglev-md-copy';
-            button.innerHTML =
-              '<svg class="maglev-md-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /></svg>';
+            const iconTemplate = document.getElementById('maglev-copy-icon');
+            if (iconTemplate) button.append(iconTemplate.content.cloneNode(true));
             button.setAttribute('aria-label', `Copy ${text} as Markdown`);
             button.addEventListener('click', () => {
               const section = extractSection(markdown, level, index, text);

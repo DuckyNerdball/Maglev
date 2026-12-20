@@ -17,7 +17,8 @@ hero:
       variant: minimal
 ---
 
-import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { CardGrid } from '@astrojs/starlight/components';
+import PixelIcon from '../../components/PixelIcon.astro';
 
 <div class="maglev-release-line">
   <span>Latest: <strong>1.7</strong>. Copied link bar, open finished torrents, better file names.</span>
@@ -37,84 +38,71 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 ## Get started
 
 <CardGrid>
-  <LinkCard
-    title="First launch"
-    description="Notifications, download folder and battery, and how to change them later."
-    href="/maglev/docs/start/permissions"
-  />
-  <LinkCard
-    title="Save a video or file"
-    description="Share a link to Maglev, pick a quality or Audio only, and find where it lands."
-    href="/maglev/docs/start/first-download"
-  />
-  <LinkCard
-    title="Download a torrent"
-    description="What magnet links and torrents are, how to pick files, and how to stop sharing."
-    href="/maglev/docs/guides/torrents"
-  />
-  <LinkCard
-    title="Use the browser"
-    description="Open any page, block ads and save videos, streams and files."
-    href="/maglev/docs/guides/browser"
-  />
+  <a class="icon-card" href="/maglev/docs/start/permissions">
+    <span class="icon-tile"><PixelIcon name="about" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">First launch</span><span class="icon-desc">Notifications, download folder and battery, and how to change them later.</span></span>
+  </a>
+  <a class="icon-card" href="/maglev/docs/start/first-download">
+    <span class="icon-tile"><PixelIcon name="download" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Save a video or file</span><span class="icon-desc">Share a link to Maglev, pick a quality or Audio only, and find where it lands.</span></span>
+  </a>
+  <a class="icon-card" href="/maglev/docs/guides/torrents">
+    <span class="icon-tile"><PixelIcon name="magnet" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Download a torrent</span><span class="icon-desc">What magnet links and torrents are, how to pick files, and how to stop sharing.</span></span>
+  </a>
+  <a class="icon-card" href="/maglev/docs/guides/browser">
+    <span class="icon-tile"><PixelIcon name="browser" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Use the browser</span><span class="icon-desc">Open any page, block ads and save videos, streams and files.</span></span>
+  </a>
 </CardGrid>
 
 ## Manage and fix
 
 <CardGrid>
-  <LinkCard
-    title="Manage your downloads"
-    description="Filter, sort, pause, remove and queue everything in Transfers."
-    href="/maglev/docs/guides/transfers"
-  />
-  <LinkCard
-    title="Fix a problem"
-    description="A short checklist for stuck downloads, background stops, and error messages."
-    href="/maglev/docs/troubleshooting"
-  />
-  <LinkCard
-    title="Update Maglev"
-    description="App updates, video support and the lists that keep sites working."
-    href="/maglev/docs/guides/updates"
-  />
+  <a class="icon-card" href="/maglev/docs/guides/transfers">
+    <span class="icon-tile"><PixelIcon name="transfers" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Manage your downloads</span><span class="icon-desc">Filter, sort, pause, remove and queue everything in Transfers.</span></span>
+  </a>
+  <a class="icon-card" href="/maglev/docs/troubleshooting">
+    <span class="icon-tile"><PixelIcon name="warning" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Fix a problem</span><span class="icon-desc">A short checklist for stuck downloads, background stops, and error messages.</span></span>
+  </a>
+  <a class="icon-card" href="/maglev/docs/guides/updates">
+    <span class="icon-tile"><PixelIcon name="retry" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Update Maglev</span><span class="icon-desc">App updates, video support and the lists that keep sites working.</span></span>
+  </a>
 </CardGrid>
 
 ## Ask and learn
 
 <CardGrid>
-  <LinkCard
-    title="Use an AI assistant"
-    description="Copy a ready prompt and let your assistant walk you through Maglev."
-    href="/maglev/docs/for-ai"
-  />
-  <LinkCard
-    title="All settings"
-    description="Every Settings screen and option, explained, on one page."
-    href="/maglev/docs/settings"
-  />
+  <a class="icon-card" href="/maglev/docs/for-ai">
+    <span class="icon-tile"><PixelIcon name="assistant" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Use an AI assistant</span><span class="icon-desc">Copy a ready prompt and let your assistant walk you through Maglev.</span></span>
+  </a>
+  <a class="icon-card" href="/maglev/docs/settings">
+    <span class="icon-tile"><PixelIcon name="settings" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">All settings</span><span class="icon-desc">Every Settings screen and option, explained, on one page.</span></span>
+  </a>
 </CardGrid>
 
 ## Community
 
 <CardGrid>
-  <LinkCard
-    title="Reddit"
-    description="Questions and chat with other Maglev users on r/MaglevDownloader."
-    href="https://www.reddit.com/r/MaglevDownloader/"
-  />
-  <LinkCard
-    title="GitHub"
-    description="Source code, issues and every release."
-    href="https://github.com/Kaos599/Maglev"
-  />
-  <LinkCard
-    title="Contribute to the docs"
-    description="Fix a page, or send a change to the app."
-    href="/maglev/docs/contribute"
-  />
-  <LinkCard
-    title="Support Maglev"
-    description="Sponsor, or buy the maintainer a coffee."
-    href="https://harshdayal.dev/maglev/sponsor"
-  />
+  <a class="icon-card" href="https://www.reddit.com/r/MaglevDownloader/">
+    <span class="icon-tile"><PixelIcon name="network" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Reddit</span><span class="icon-desc">Questions and chat with other Maglev users on r/MaglevDownloader.</span></span>
+  </a>
+  <a class="icon-card" href="https://github.com/Kaos599/Maglev">
+    <span class="icon-tile"><PixelIcon name="github" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">GitHub</span><span class="icon-desc">Source code, issues and every release.</span></span>
+  </a>
+  <a class="icon-card" href="/maglev/docs/contribute">
+    <span class="icon-tile"><PixelIcon name="pencil" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Contribute to the docs</span><span class="icon-desc">Fix a page, or send a change to the app.</span></span>
+  </a>
+  <a class="icon-card" href="https://harshdayal.dev/maglev/sponsor">
+    <span class="icon-tile"><PixelIcon name="heart" size={20} /></span>
+    <span class="icon-body"><span class="icon-title">Support Maglev</span><span class="icon-desc">Sponsor, or buy the maintainer a coffee.</span></span>
+  </a>
 </CardGrid>
