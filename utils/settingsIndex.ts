@@ -136,11 +136,8 @@ const ALL_SETTINGS: SettingEntry[] = [
       "manual",
       "user guide",
       "support",
-      "website",
       "read",
-      "ai",
-      "assistant",
-      "markdown",
+      "how to",
     ],
   ),
   e(

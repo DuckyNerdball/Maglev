@@ -1,13 +1,14 @@
 # Settings reference
 
-_Index of all 39 Settings screens and 244 options in Maglev for Android._
+_Index of all 39 Settings screens and 245 options in Maglev for Android._
 
-Use the search box at the top of the **Settings** tab in Maglev to jump directly to any option and highlight it. This page lists all 244 options across 39 screens.
+Use the search box at the top of the **Settings** tab in Maglev to jump directly to any option and highlight it. This page lists all 245 options across 39 screens.
 
 ## About
 
 | Option | Section | Notes |
 |---|---|---|
+| Help and guides | General | Opens the Maglev user guide in your browser. |
 | Report a bug | General | Opens GitHub's bug form with the app version and phone details filled in. Include the debug log or crash report when you can. |
 | Export debug log | General | Makes a debug log and opens the share sheet, after a warning that it can include file names and website addresses. Use it when you report a bug, and share it only with someone you trust. |
 | Built by Kaos | General | Credits the developer, Kaos, and opens the Maglev source code on GitHub. |

@@ -17,6 +17,8 @@ about-export-debug-log:
   summary: Makes a debug log and opens the share sheet, after a warning that it
     can include file names and website addresses.
   when: Use it when you report a bug, and share it only with someone you trust.
+about-help:
+  summary: Opens the Maglev user guide in your browser.
 about-open-source-licence:
   summary: Shows GPL-3.0 and opens the licenses page.
 about-privacy:
