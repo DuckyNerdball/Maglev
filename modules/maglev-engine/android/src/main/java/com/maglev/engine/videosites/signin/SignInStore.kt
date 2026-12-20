@@ -307,8 +307,8 @@ object SignInStore {
 
     /**
      * The imported cookies, decrypted. A file that can't be opened for good (`AEADBadTagException`,
-     * `KeyPermanentlyInvalidatedException`, or the key is gone) is deleted, `cookies.json` says `unreadable: true`, and this
-     * throws `SIGN_IN_FILE_UNREADABLE`. Any other Keystore or I/O error is `SIGN_IN_UNAVAILABLE` and the file is kept.
+     * `KeyPermanentlyInvalidatedException`) is deleted, `cookies.json` says `unreadable: true`, and this
+     * throws `SIGN_IN_FILE_UNREADABLE`. Any other Keystore error (a key that is missing or unreadable for now included) or I/O error is `SIGN_IN_UNAVAILABLE` and the file is kept.
      * No file at all is an empty list.
      */
     fun readFileCookies(c: Context): List<Cookie> {
