@@ -290,16 +290,37 @@ object StorageManager {
 
     private fun pendingFinalKey(id: String) = "pending_final:$id"
 
-    /** The final name a link copy is about to rename its verified temp to, so a retry after process death can adopt it. */
-    fun markPendingFinal(context: Context, id: String, name: String) {
-        prefs(context).edit().putString(pendingFinalKey(id), name).commit()
+    private fun pendingFolderKey(id: String) = "pending_final_folder:$id"
+    private fun pendingDocKey(id: String) = "pending_final_doc:$id"
+
+    /**
+     * A link copy Maglev made in the user's folder and hasn't marked copied yet: its [name], the [folder] document it
+     * was made in and the [doc] itself. A retry after process death checks only that document in that folder. A mark
+     * saved by an older build holds only the name (both others null) and is never acted on.
+     */
+    data class PendingFinal(val name: String, val folder: String?, val doc: String?)
+
+    fun markPendingFinal(context: Context, id: String, name: String, folder: String, doc: String) {
+        prefs(context).edit()
+            .putString(pendingFinalKey(id), name)
+            .putString(pendingFolderKey(id), folder)
+            .putString(pendingDocKey(id), doc)
+            .commit()
     }
 
-    fun pendingFinal(context: Context, id: String): String? = prefs(context).getString(pendingFinalKey(id), null)
+    fun pendingFinal(context: Context, id: String): PendingFinal? {
+        val p = prefs(context)
+        val name = p.getString(pendingFinalKey(id), null) ?: return null
+        return PendingFinal(name, p.getString(pendingFolderKey(id), null), p.getString(pendingDocKey(id), null))
+    }
 
     fun clearPendingFinal(context: Context, id: String) {
         val p = prefs(context)
-        if (p.contains(pendingFinalKey(id))) p.edit().remove(pendingFinalKey(id)).apply()
+        val keys = listOf(pendingFinalKey(id), pendingFolderKey(id), pendingDocKey(id))
+        if (keys.none { p.contains(it) }) return
+        val ed = p.edit()
+        keys.forEach { ed.remove(it) }
+        ed.apply()
     }
 
     private const val KEY_COPIED_FILES = "copied_files:"

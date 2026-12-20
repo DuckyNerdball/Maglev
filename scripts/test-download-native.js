@@ -46,13 +46,32 @@ check('EngineHost removes only the temp documents it recorded, in the background
 // sees the full size and its last byte: after the write, under the final name, and for an earlier run's finished copy.
 const landed = saf.match(/fun landed\([\s\S]*?\n    }\n/)?.[0] ?? '';
 check('a copy into the folder is checked through a fresh read handle before the phone copy is freed',
-  /openFileDescriptor\(uri, "r"\)/.test(landed) && /Os\.fstat\(fd\)\.st_size != expected -> Landed\.SHORT/.test(landed)
+  /openFileDescriptor\(uri, "r"\)/.test(landed) && /st\.st_size != expected -> Landed\.SHORT/.test(saf)
   && /Os\.pread\(fd, ByteArray\(1\), 0, 1, expected - 1\) == 1\) Landed\.WHOLE else Landed\.SHORT/.test(saf)
   && /val found = landed\(context, doc\.uri, source\.length\(\)\)/.test(saf)
   && /val found = landed\(context, placedUri, source\.length\(\)\)/.test(saf)
-  && /landed\(context, done\.uri, source\.length\(\)\) == Landed\.WHOLE/.test(saf)
+  && /when \(landed\(context, done\.uri, source\.length\(\)\)\)/.test(saf)
   && /android\.system\.Os\.fsync\(fd\)/.test(saf)
   && !/doc\.length\(\) != source\.length\(\)/.test(saf));
+// A folder provider can hand out a pipe for reads: its size says nothing and it can't read at an offset, so its bytes
+// are counted. A copy that can't be read back may well be whole: it is never deleted and never counts as cut off.
+check('a streamed folder is checked by counting its bytes, and a copy that can\'t be read back stays',
+  /OsConstants\.S_ISREG\(st\.st_mode\)/.test(saf)
+  && /e\.errno == android\.system\.OsConstants\.ESPIPE -> null/.test(saf)
+  && /return byHandle \?: countedLength\(context, uri, expected\)/.test(landed)
+  && /pfd\.checkError\(\)/.test(saf) && /total < expected -> Landed\.SHORT/.test(saf)
+  && /if \(found == Landed\.SHORT && deleteDocument\(context, placedUri\)\)/.test(saf)
+  && /if \(!written\.unreadable\) \{/.test(saf)
+  && /Landed\.UNREADABLE -> return CopyOutcome\(unreadable\(pending\.name\), null, null\)/.test(saf));
+// An earlier run's copy is found by the exact document Maglev made and the folder it made it in, never by name, so a
+// file of the user's with the same name, or one in a folder picked since, is never adopted or deleted.
+const storageMgr = read(kt + 'storage/StorageManager.kt');
+check('an earlier run\'s copy is checked only at the document Maglev made, in the same folder',
+  /data class PendingFinal\(val name: String, val folder: String\?, val doc: String\?\)/.test(storageMgr)
+  && /pending\.doc\?\.takeIf \{ sameFolder \}/.test(saf)
+  && /markPendingFinal\(context, pendingKey, placed\.name \?: first, dir\.uri\.toString\(\), placedUri\.toString\(\)\)/.test(saf)
+  && /markPendingFinal\(context, pendingKey, actualName, dir\.uri\.toString\(\), target\.uri\.toString\(\)\)/.test(saf)
+  && !/findFile\(pending/.test(saf));
 // A cut-off copy over 4 GB is not retried every minute (each try would write up to 4 GB to the card): it waits for the
 // folder to be picked again, a remove or a download again.
 check('a cut-off copy over 4 GB waits for the folder to be picked again',
