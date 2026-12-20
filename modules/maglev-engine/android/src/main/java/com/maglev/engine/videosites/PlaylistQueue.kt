@@ -1509,6 +1509,8 @@ object PlaylistQueue {
                 EngineHost.retryDownload(id)["ok"] == true -> update(c, qid, eid, settled = true) { _, y ->
                     y.put("result", "added").put("downloadId", id).put("preexisting", true)
                 }
+                // The retry was refused: the entry keeps what the add wrote (Already in Maglev).
+                else -> Unit
             }
         }
     }
