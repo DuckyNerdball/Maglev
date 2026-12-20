@@ -14,7 +14,7 @@ export const SETTINGS_TITLE = 'Subtitles';
 export const SETTINGS_SWITCH_SUBTITLE = 'Show Find subtitles on videos';
 export const HEARING_OPTIONS = { both: 'Show both', prefer: 'Prefer', avoid: 'Avoid' } as const;
 export const PRIVACY_LINE =
-  "Looking up subtitles sends the video's file name and a fingerprint of the file to the source you use. Nothing is sent until you tap Find subtitles.";
+  "Looking up subtitles sends the video's file name and a short code that identifies the exact file to the source you use. The source can see what you're watching. Nothing is sent until you tap Find subtitles.";
 export const TURNED_OFF_BY_MAGLEV = 'Turned off by Maglev';
 
 export const FIND_SUBTITLES = 'Find subtitles…';
@@ -82,7 +82,7 @@ export function alreadyHasCopy(language: string): string {
 
 /** One-time notice before the first lookup. `names` are the sources that are on. */
 export function privacyNotice(names: readonly string[]): string {
-  return `Finding subtitles sends this video's file name and a fingerprint of the file to the sources you have on (${names.join(', ')}). They can see what you're watching.`;
+  return `Finding subtitles sends this video's file name and a short code that identifies the exact file to the sources you have on (${names.join(', ')}). They can see what you're watching.`;
 }
 
 const AMBIGUOUS_PACK = "This file has subtitles for several episodes and Maglev can't tell which one is yours.";
@@ -239,7 +239,7 @@ export const ROW_BUTTONS = {
   review: 'Review',
   getSubtitles: 'Get subtitles',
 } as const;
-export const rowSaved = (language: string): string => `${languageName(language)} · fits this release`;
+export const rowSaved = (language: string): string => `${languageName(language)} · saved`;
 export const rowSavedNoLanguage = 'Saved';
 export const rowHasAlready = (language: string | null): string => (language ? `Already has ${languageName(language)} subtitles` : 'Already has subtitles');
 /** Season pack: "8 of 10 saved · 2 need you". */

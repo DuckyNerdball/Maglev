@@ -99,6 +99,13 @@ object VideoSites {
      * can't fix that, so it is never reported as [OUTDATED].
      */
     const val JS_ENGINE_FAILED = "SITE_JS_ENGINE_FAILED"
+    /**
+     * The site answered with a check page meant to keep programs out (Bandcamp's "Client Challenge", a Cloudflare
+     * anti-bot page), and yt-dlp could only get past it by posing as a desktop browser, which Maglev's yt-dlp can't do.
+     * A second read gets the same page and a newer yt-dlp doesn't change that, so it is never [FAILED] or [OUTDATED].
+     */
+    const val BLOCKS_READER = "SITE_BLOCKS_READER"
+    private const val BLOCKS_READER_MESSAGE = "This site isn't letting Maglev read this page right now. Open it in Maglev's browser instead."
     private const val JS_ENGINE_FAILED_MESSAGE = "YouTube needs a part of Maglev that doesn't run on this phone. Reinstalling Maglev may fix it."
 
     @Volatile
@@ -924,7 +931,7 @@ object VideoSites {
     private fun keepsPhotos(url: String): Boolean = VideoHosts.isInstagram(url) || VideoHosts.isPinterest(url)
 
     /** The read's errors that can mean "a post of photos" on a site [PhotoReader] reads. */
-    private val PHOTO_FALLBACK = setOf(NO_VIDEO, NOT_SUPPORTED, FAILED, OUTDATED, "SITE_NO_FORMAT")
+    private val PHOTO_FALLBACK = setOf(NO_VIDEO, NOT_SUPPORTED, FAILED, OUTDATED, BLOCKS_READER, "SITE_NO_FORMAT")
 
     /**
      * The read on a site with photo posts: yt-dlp first (it reads the videos); when it finds no video, the site's own
@@ -1280,6 +1287,7 @@ object VideoSites {
             m.contains("--cookies") -> signIn { it.contains("--cookies") }
             UNAVAILABLE_HINTS.any { m.contains(it) } -> failed(VIDEO_UNAVAILABLE, "It may be private, removed or blocked where you are.")
             UPCOMING_HINTS.any { m.contains(it) } -> failed(UPCOMING, "Try again once it's out.")
+            BLOCKS_READER_HINTS.any { m.contains(it) } -> failed(BLOCKS_READER, BLOCKS_READER_MESSAGE)
             LOGIN_HINTS.any { m.contains(it) } -> signIn { line -> LOGIN_HINTS.any { line.contains(it) } }
             else -> failed(FAILED, "Couldn't read this video. Try again.")
         }
@@ -1297,6 +1305,14 @@ object VideoSites {
         // X on a photo picked by its place ("Media #1 is not a video"), Imgur and Flickr on a photo.
         "is not a video",
     )
+
+    /**
+     * What yt-dlp says when a site keeps its reader out with a check page: "The extractor is attempting impersonation, but
+     * no impersonate target is available", "Got client challenge webpage response", or a Cloudflare "anti-bot challenge;
+     * try again with --extractor-args generic:impersonate". Whole phrases only: a page name such as "the-impersonators"
+     * sits in the same `ERROR:` line. Read after the unavailable words, so a removed video stays removed.
+     */
+    private val BLOCKS_READER_HINTS = listOf("attempting impersonation", "impersonate target", "client challenge webpage", "anti-bot challenge")
 
     private val DRM_HINTS = listOf("drm protected", "widevine", "is drm", "drm-protected")
 

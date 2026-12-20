@@ -43,7 +43,7 @@ export const btsow: SearchProvider = {
   mirrors: ['https://btsow.live'],
   categories: ['other'],
   nsfw: false,
-  unsafeReason: 'A search over the public DHT. Nobody checks what gets listed, so fake and harmful files turn up. Check the name and size before opening anything.',
+  unsafeReason: 'Anyone can list files here and nobody checks them, so fake and harmful files turn up. Check the name and size before opening anything.',
   enabledByDefault: false,
   method: 'json',
   canPage: false,

@@ -1530,7 +1530,7 @@ const ALL_SETTINGS: SettingEntry[] = [
     "Advanced",
     "network",
     "Network",
-    ["advanced", "port", "proxy", "dht", "upnp", "blocklist", "torrent", "peers"],
+    ["advanced", "port", "encryption", "peer finding", "proxy", "dht", "upnp", "blocklist", "block list", "torrent", "peers"],
   ),
   e(
     "network-port",
@@ -2209,7 +2209,7 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "speed-peer-timeout",
-    "Give up on a stuck torrent after",
+    "Stop a stuck torrent after",
     "speed",
     "Speed and sharing",
     [
@@ -2221,6 +2221,8 @@ const ALL_SETTINGS: SettingEntry[] = [
       "no one sharing",
       "never starts",
       "give up",
+      "give up on a stuck torrent after",
+      "keep trying",
       "queue",
       "stop waiting for peers after",
       "stop waiting",
@@ -2267,7 +2269,7 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "speed-upload-until-shared",
-    "Share until I have uploaded N× the size",
+    "Share until I have uploaded this many times the size",
     "speed",
     "Speed and sharing",
     [
@@ -2421,7 +2423,7 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "downloads-add-without-asking",
-    "Add without asking",
+    "Start shared links right away",
     "downloads",
     "Adding and finishing",
     [
@@ -2433,6 +2435,9 @@ const ALL_SETTINGS: SettingEntry[] = [
     "skip",
     "shared links",
     "file links",
+    "add without asking",
+    "right away",
+    "no card",
   ],
     "Adding downloads",
   ),
@@ -2522,10 +2527,10 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "downloads-offer-links",
-    "Offer to download copied links",
+    "Ask about copied links",
     "downloads",
     "Adding and finishing",
-    ["clipboard", "copied", "copy", "paste", "links", "magnet", "share", "ask"],
+    ["offer to download copied links", "clipboard", "copied", "copy", "paste", "links", "magnet", "share", "ask"],
     "Adding downloads",
   ),
   e(
@@ -2538,10 +2543,10 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "downloads-stream-chunks",
-    "Video stream chunks at once",
+    "Video stream parts at once",
     "downloads",
     "Adding and finishing",
-    ["stream", "chunks", "segments", "hls", "dash", "video", "faster", "speed", "memory", "parallel"],
+    ["video stream chunks at once", "video pieces at once", "chunks", "stream", "chunks", "segments", "hls", "dash", "video", "faster", "speed", "memory", "parallel"],
     "Link downloads",
   ),
   e(
@@ -2566,10 +2571,10 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "downloads-keep-trying",
-    "Keep trying",
+    "Never give up",
     "downloads",
     "Adding and finishing",
-    ["retry", "keep", "tries", "forever", "stop", "no peers", "after 3 tries"],
+    ["keep trying", "never stop", "retry", "keep", "tries", "forever", "stop", "no peers", "after 3 tries"],
     "Link downloads",
   ),
   e(
@@ -3122,10 +3127,13 @@ const ALL_SETTINGS: SettingEntry[] = [
   ),
   e(
     "browser-https-first",
-    "Try https first",
+    "Use https when possible",
     "browser-more",
     "Browser · Found files and security",
     [
+      "try https first",
+      "try secure sites first",
+      "https first",
       "https",
       "secure",
       "ssl",

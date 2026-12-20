@@ -1344,8 +1344,8 @@ export const snapchatCopy = {
 /** The card that floats over the app you shared from. Mirrored in share/QuickShareText.kt; scripts/test-quick-share.js keeps them equal. */
 export const quickShareCopy = {
   setting: {
-    title: 'Add without asking',
-    subtitle: 'Shared magnets, torrent files and file links start with all their files. Web pages, and torrents opened from a file manager, still ask.',
+    title: 'Start shared links right away',
+    subtitle: 'Magnet links, torrent files and file links from other apps start downloading with all their files, with no card first. With a default debrid service, magnets go to it without asking. Web pages, and torrents opened from a file manager, still ask.',
   },
   gettingDetails: 'Getting details…',
   magnetName: 'Magnet link',
@@ -1466,6 +1466,7 @@ export const quickShareCopy = {
       NETWORK: "You're offline",
       VIDEO_SITES_OUTDATED: 'Video support needs an update',
       SITE_JS_ENGINE_FAILED: "Can't read YouTube on this phone",
+      SITE_BLOCKS_READER: 'This site is blocking Maglev',
       PLAYLIST_EMPTY: 'Nothing to download in this playlist',
       LAN_ADDRESS: 'This address is on your own network',
       SITE_FAILED: "Couldn't read this video",
@@ -1502,7 +1503,7 @@ export const watchCopy = {
   every: 'Check every',
   backgroundNote: 'Checks can run a little late. Force-stopping Maglev pauses them.',
   riskyRow: 'Download from risky sources',
-  riskyHint: 'Off: a new copy only on a source known for fakes or malware opens Search, where you see the warning.',
+  riskyHint: 'Off: if a new copy turns up only on a risky source, Maglev opens Search so you see the warning first.',
   riskyHintNoWarnings: 'Turn on "Warn about risky sources" in Settings, Search sources first.',
   /** The Add screen banner for a copy a watch found only on risky sources. Same words as the Search row. */
   riskyBanner: (names: string) => `Risky source: ${names}`,
@@ -1815,7 +1816,7 @@ export const highlightCopy = {
 /** app/settings/network.tsx, app/settings/network-advanced.tsx, components/settings/NetworkRestartBanner.tsx, utils/networkStatus.ts */
 export const networkAdvancedCopy = {
   rowTitle: 'Advanced',
-  rowSubtitle: 'Port, encryption, peer finding, proxy and block list.',
+  rowSubtitle: 'Connection port, encryption, proxy, blocked addresses and how torrents find sources.',
   pageTitle: 'Advanced network',
   restartTitle: 'Restart the downloader to apply these changes',
   restartAction: 'Restart',
@@ -2068,14 +2069,17 @@ export const PLAYLIST_COPY = {
     reading: 'Reading…',
     adding: 'Adding…',
   },
-  /** The line on Transfers and the top of the result list once a queue has ended. */
+  /**
+   * The line on Transfers and the top of the result list once a queue has ended. `added` is only what this queue added;
+   * `already` is what was in Maglev before, said apart so adding the same list again never reads as new downloads.
+   */
   summary: {
-    done: (added: number, total: number, notAdded: number) =>
-      notAdded > 0
-        ? `Added ${added} of ${total}. ${notAdded} couldn't be downloaded.`
-        : `Added ${added} of ${total}.`,
-    full: (added: number, total: number) => `Storage full. Added ${added} of ${total}.`,
-    stopped: (added: number, total: number) => `Stopped. Added ${added} of ${total}.`,
+    done: (added: number, total: number, notAdded: number, already = 0) =>
+      `Added ${added} of ${total}.${already > 0 ? ` ${already} already in Maglev.` : ''}${notAdded > 0 ? ` ${notAdded} couldn't be downloaded.` : ''}`,
+    full: (added: number, total: number, already = 0) =>
+      `Storage full. Added ${added} of ${total}.${already > 0 ? ` ${already} already in Maglev.` : ''}`,
+    stopped: (added: number, total: number, already = 0) =>
+      `Stopped. Added ${added} of ${total}.${already > 0 ? ` ${already} already in Maglev.` : ''}`,
   },
   showDetails: 'Show details',
   dismiss: 'Dismiss',
@@ -2278,6 +2282,8 @@ export function videoReadErrorTitle(code: string | null | undefined, post = fals
       return "Video sites aren't available";
     case 'SITE_JS_ENGINE_FAILED':
       return "Can't read YouTube on this phone";
+    case 'SITE_BLOCKS_READER':
+      return 'This site is blocking Maglev';
     case 'LAN_ADDRESS':
       return empty.addDownload.badLink.title;
     default:
@@ -2505,6 +2511,8 @@ export const queueCopy = {
   addToQueue: 'Add to queue',
   added: 'Added to queue',
   view: 'View',
+  /** The row's own status line, the same words as the group header above it. */
+  rowStatus: 'Not started',
   groupTitle: (n: number) => `Not started · ${n}`,
   startAll: 'Start all',
   startAllLabel: (n: number) => (n === 1 ? 'Start the 1 download that has not started' : `Start all ${n} downloads that have not started`),

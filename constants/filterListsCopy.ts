@@ -65,6 +65,8 @@ export const filterListsCopy = {
     couldntDownloadRetry: "Couldn't download this list yet. Maglev tries again with the next update.",
     unusable: "Couldn't use the file it sent. Turn it on to try again.",
     unusableRetry: "Couldn't use the file it sent. Maglev tries again with the next update.",
+    /** Downloaded, but your phone couldn't load it with the other lists on; the switch went back off. */
+    couldntLoad: "Your phone couldn't load this list. Turn it on to try again.",
   },
   updateNow: 'Update now',
   /** Under the button while a list that is on is waiting for its first download. */

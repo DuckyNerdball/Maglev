@@ -3,7 +3,7 @@ import { useIsFocused } from 'expo-router';
 import { maglevEngine, type VideoJob, type VideoQueue } from 'maglev-engine';
 import { linkBatchCopy, messageBarCopy, signInCopy } from '../../constants/copy';
 import { useEngineActions } from '../../context/EngineContext';
-import { addedCount, retryableEntries } from '../../utils/videoPlaylist';
+import { addedCount, alreadyCount, retryableEntries } from '../../utils/videoPlaylist';
 import { UNDO_BASE_MS, batchUndoWindowMs } from '../../utils/undoWindow';
 import { refreshBatchUndoTimeout } from '../../utils/batchUndoNative';
 import { markSeenQueues, seenQueues } from '../../utils/prefs/seenQueues';
@@ -39,7 +39,7 @@ export function queueAllAdded(q: VideoQueue): boolean {
     const c = q.counts;
     return q.state === 'undone' || (q.state === 'done' && (c?.failed ?? 0) + (c?.timeout ?? 0) === 0 && Object.keys(q.stoppedSites ?? {}).length === 0);
   }
-  return q.state === 'done' && q.total > 0 && addedCount(q.entries) === q.total && retryableEntries(q.entries, q.state).length === 0;
+  return q.state === 'done' && q.total > 0 && addedCount(q.entries) + alreadyCount(q.entries) === q.total && retryableEntries(q.entries, q.state).length === 0;
 }
 
 /** Held by Stop Maglev: it does not run until Resume all or Resume. It is not ended, and not a problem to fix. */

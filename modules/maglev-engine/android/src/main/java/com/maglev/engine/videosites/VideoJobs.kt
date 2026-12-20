@@ -543,6 +543,14 @@ object VideoJobs {
 
     private val AUDIO_EXTS = setOf("m4a", "mp3", "opus", "ogg", "oga", "flac", "wav", "aac", "weba")
 
+    /**
+     * True when a Quick card job for [link]'s page of the same kind (sound or picture) is still waiting, reading or adding:
+     * a playlist queue then leaves that video to the job instead of adding a second copy. Called under [VideoWork.lock].
+     */
+    internal fun liveJobFor(c: Context, link: VideoWork.PageLink, sound: Boolean): Boolean = VideoWork.all(c).any {
+        it.optString("kind") == "job" && it.optString("state") in BUSY && (it.optString("quality") == "audio") == sound && link.matches(it.optString("url"))
+    }
+
     /** True when Transfers already has a download of [url] of the same kind (sound or picture). */
     private fun inTransfers(url: String, audio: Boolean): Boolean {
         val list = try { EngineHost.call { NativeCore.nativeListTorrents() } } catch (t: Throwable) { return false }

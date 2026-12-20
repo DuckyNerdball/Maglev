@@ -9,7 +9,7 @@ import { useUpdatePrefs } from '../../utils/prefs/update';
 import { getVideoSitesReport, type VideoSitesReport } from '../../utils/videoSitesStatus';
 import { relativeTime } from '../../utils/feeds';
 
-/** The library's version name already reads "yt-dlp 2026.11.23"; keep only the number so the copy says yt-dlp once. */
+/** The library's version name already reads "yt-dlp 2026.11.23"; keep only the number, since Settings never names the library. */
 const bareVersion = (v: string | null | undefined): string | null => (v ? v.replace(/^yt-dlp\s+/i, '') : null);
 
 /** Notice text for the video site reader's Check now button. A failure says which kind, from the updater's record. */

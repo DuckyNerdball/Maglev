@@ -125,7 +125,7 @@ export default function VideoSitesSettings() {
       <Card>
         <ChipGroup
           label="Video quality"
-          caption="Or the closest one below it. HDR is never picked for you."
+          caption="Or the closest one below it. Picks a normal (SDR) version when there is one."
           options={QUALITIES}
           value={prefs.streamQuality}
           onChange={(streamQuality) => setPrefs({ streamQuality })}

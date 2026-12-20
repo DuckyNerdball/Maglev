@@ -29,7 +29,7 @@ Run it before a release; it takes a few minutes.
 ## test-share-handoffs.sh
 
 Replays every known way another app hands a link to the share card, exactly as that app sends it, and checks the
-card shows up. Soul Browser, for one, sends no action at all: just the link and a type. Turn "Add without asking" off
+card shows up. Soul Browser, for one, sends no action at all: just the link and a type. Turn "Start shared links right away" off
 first; the script only opens the card and presses Back, so nothing is added.
 
     scripts/device/test-share-handoffs.sh
