@@ -1,5 +1,6 @@
 package com.maglev.engine.videosites.signin
 
+import com.maglev.engine.existingSecretKey
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -274,7 +275,7 @@ object SignInStore {
     private fun secretKey(create: Boolean): SecretKey {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = try {
-            ks.getKey(ALIAS, null) as? SecretKey
+            existingSecretKey(ks, ALIAS)
         } catch (e: UnrecoverableKeyException) {
             // A key that is lost for good: importing again starts a new one.
             if (!create) throw e
