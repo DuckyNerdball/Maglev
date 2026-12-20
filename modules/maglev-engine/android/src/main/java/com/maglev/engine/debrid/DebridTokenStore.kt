@@ -72,20 +72,28 @@ object DebridTokenStore {
 
     private fun secretKey(c: Context): SecretKey = KeystoreKey.obtain(ALIAS, hasSealed(c)) { newKey() }
 
-    /** For a save the user asked for: a key that stays unreadable is replaced, and the keys sealed with it are dropped. */
-    private fun saveKey(c: Context): SecretKey = KeystoreKey.obtainForSave(ALIAS, hasSealed(c), { newKey() }) {
-        val e = prefs(c).edit()
-        for (name in prefs(c).all.keys) if (name.startsWith(KEY_PREFIX) || name.startsWith(BAD_PREFIX)) e.remove(name)
-        e.commit()
-    }
+    /** For a save the user asked for: a key that stays unreadable is replaced. */
+    private fun saveKey(c: Context, service: DebridService): SecretKey =
+        KeystoreKey.obtainForSave(ALIAS, hasSealed(c), { newKey() }) {
+            // One Keystore key seals every service's key, so a new key leaves the others unopenable. They are not
+            // dropped: each is marked, so Settings says "Sign in again" for it instead of "connected".
+            val p = prefs(c)
+            val e = p.edit()
+            for (name in p.all.keys) {
+                if (!name.startsWith(KEY_PREFIX)) continue
+                val wire = name.removePrefix(KEY_PREFIX)
+                if (wire == service.wire) e.remove(name) else e.putBoolean(BAD_PREFIX + wire, true)
+            }
+            e.commit()
+        }
 
     /** iv (12 bytes) followed by the ciphertext, base64 without wrapping. */
     internal fun pack(iv: ByteArray, ciphertext: ByteArray): String =
         Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
 
-    private fun encrypt(c: Context, plain: String): String {
+    private fun encrypt(c: Context, service: DebridService, plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORM)
-        cipher.init(Cipher.ENCRYPT_MODE, saveKey(c))
+        cipher.init(Cipher.ENCRYPT_MODE, saveKey(c, service))
         return pack(cipher.iv, cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
     }
 
@@ -121,7 +129,7 @@ object DebridTokenStore {
     fun save(c: Context, service: DebridService, token: String): Boolean = synchronized(lock) {
         val t = token.trim()
         if (t.isEmpty()) return false
-        val packed = try { encrypt(c, t) } catch (_: Exception) { return false }
+        val packed = try { encrypt(c, service, t) } catch (_: Exception) { return false }
         prefs(c).edit().putString(KEY_PREFIX + service.wire, packed).remove(BAD_PREFIX + service.wire).apply()
         true
     }
