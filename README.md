@@ -82,6 +82,8 @@ On Windows, compare `Get-FileHash <file> -Algorithm SHA256` against `SHA256SUMS`
 
 </details>
 
+The full user guide, every setting and every error message are in [Maglev Docs](https://harshdayal.dev/maglev/docs).
+
 ## Features
 
 **Videos and photos**

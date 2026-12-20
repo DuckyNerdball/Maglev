@@ -55,7 +55,7 @@ expo-env.d.ts
 /screens/
 
 # Internal planning docs (kept local, not public)
-docs/
+/docs/
 LEDGER.md
 .claude/
 scripts/eval-assistant/out/

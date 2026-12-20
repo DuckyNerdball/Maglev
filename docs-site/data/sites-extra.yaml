@@ -1,0 +1,6 @@
+photo_sites: |
+  Maglev can save photos from public posts on **Instagram**, **X**, **Bluesky**, **Pinterest**, **Tumblr**, and **Flickr**. Switch between **Photo**, **Video**, **Audio**, and **All** on the download options sheet.
+cloud_shares: |
+  Maglev recognizes public share links from **Google Drive**, **OneDrive**, **SharePoint**, and **MediaFire**. Private or rate-limited links may require opening them in a browser.
+sign_in_note: |
+  For sites that ask you to sign in, open **Settings → Video sites → Sites that use your account**. Private browsing blocks account cookies. Never share cookies or a backup containing them.

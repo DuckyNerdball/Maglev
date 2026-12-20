@@ -1,0 +1,72 @@
+# Shot list for the docs screenshots.
+# Captured on an Android 16 emulator (1080 x 2400) with the 1.7 build installed as com.maglev,
+# OLED theme, Lime accent, Clean font, English, default text size.
+# Files live in docs-site/public/screens/ as WebP, 540 x 1200, quality 90.
+#
+# Re-shoot when a release changes the screen. Screens that need a download or a torrent are still wanted.
+
+captured:
+  - page: start/permissions
+    file: permissions-01-welcome.webp
+    shows: Onboarding welcome
+  - page: start/permissions
+    file: permissions-02-notifications.webp
+    shows: Onboarding notifications step
+  - page: start/permissions
+    file: permissions-03-folder.webp
+    shows: Onboarding download folder step
+  - page: start/permissions
+    file: permissions-04-background.webp
+    shows: Onboarding keep running step
+  - page: start/permissions
+    file: permissions-05-mobile-data.webp
+    shows: Onboarding mobile data step
+  - page: guides/transfers
+    file: transfers-01-empty.webp
+    shows: Transfers with nothing added
+  - page: start/find-your-way
+    file: find-your-way-01-settings.webp
+    shows: Settings tab
+  - page: start/find-your-way
+    file: find-your-way-02-settings-search.webp
+    shows: Settings search for "video sites"
+  - page: troubleshooting/report-a-bug
+    file: about-01-help.webp
+    shows: About, Help section
+  - page: guides/updates
+    file: updates-01-app.webp
+    shows: Updates settings
+  - page: guides/stats
+    file: stats-01-overview.webp
+    shows: Stats, Week and Overview
+  - page: guides/appearance-and-tabs
+    file: appearance-01-theme.webp
+    shows: Appearance settings
+  - page: guides/video-and-audio
+    file: video-and-audio-01-video-sites.webp
+    shows: Video sites settings
+  - page: guides/browser
+    file: browser-01-start.webp
+    shows: Browser start page
+  - page: guides/search
+    file: search-01-empty.webp
+    shows: Search tab, empty
+  - page: guides/notifications-and-background
+    file: notifications-and-background-01.webp
+    shows: Notifications settings
+  - page: guides/storage-and-folders
+    file: storage-and-folders-01.webp
+    shows: Storage settings and type folders
+  - page: start/find-your-way
+    file: tips-01-deck.webp
+    shows: Tips deck
+
+wanted:
+  - Quick share card over another app
+  - Download options with the quality list
+  - Transfers with a running download and a finished torrent
+  - Torrent detail, Files tab with folders
+  - Add torrent with a file list
+  - Storage settings and Free up space
+  - The downloader error screen
+  - Notification shade with the ongoing notice

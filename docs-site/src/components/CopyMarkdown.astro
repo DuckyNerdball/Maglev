@@ -1,0 +1,239 @@
+---
+// Copy-as-Markdown controls. The inline script mounts them after the page
+// title and every h2/h3, and hides them when the page has no Markdown copy.
+import PixelIcon from './PixelIcon.astro';
+---
+
+<template id="maglev-copy-icon"><PixelIcon name="copy" size={12} /></template>
+
+<div
+  class="maglev-md-tools"
+  data-md-base={import.meta.env.BASE_URL.replace(/\/+$/, '')}
+  hidden
+  style="display: none"
+>
+  <button type="button" class="maglev-md-btn" data-md-action="page">
+    <PixelIcon name="copy" size={14} class="maglev-md-icon" />
+    <span class="maglev-md-label">Copy page</span>
+  </button>
+  <button type="button" class="maglev-md-btn" data-md-action="prompt">
+    <PixelIcon name="assistant" size={14} class="maglev-md-icon" />
+    <span class="maglev-md-label">Copy prompt</span>
+  </button>
+  <span
+    class="maglev-md-live"
+    role="status"
+    aria-live="polite"
+    style="position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0"
+  ></span>
+</div>
+
+<script is:inline>
+  (() => {
+    const start = () => {
+      const tools = document.querySelector('.maglev-md-tools');
+      if (!tools) return;
+
+      const live = tools.querySelector('.maglev-md-live');
+      const pageButton = tools.querySelector('[data-md-action="page"]');
+      const promptButton = tools.querySelector('[data-md-action="prompt"]');
+      const timers = new Map();
+      let markdown = '';
+
+      // A page at /maglev/docs/guides/torrents has its copy at
+      // /maglev/docs/guides/torrents.md; the home page is /maglev/docs/index.md.
+      function markdownPath() {
+        const base = (tools.dataset.mdBase || '').replace(/\/+$/, '');
+        let pathname = window.location.pathname.replace(/\/+$/, '');
+        if (!pathname) pathname = '/';
+        const home = base || '/';
+        if (pathname === home) return `${home === '/' ? '' : home}/index.md`;
+        return `${pathname}.md`;
+      }
+
+      const mdPath = markdownPath();
+      const mdUrl = new URL(mdPath, window.location.origin).href;
+
+      function promptText() {
+        return `You are helping me use Maglev, the Android downloader. Read ${mdUrl} and use it to answer my questions about Maglev. Keep answers short and practical. My question: `;
+      }
+
+      function announce(message) {
+        live.textContent = '';
+        window.setTimeout(() => {
+          live.textContent = message;
+        }, 20);
+      }
+
+      async function copyText(text) {
+        if (!text) return false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+          }
+        } catch {
+          // Fall through to the textarea method.
+        }
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-1000px';
+        area.style.opacity = '0';
+        document.body.append(area);
+        area.select();
+        area.setSelectionRange(0, area.value.length);
+        let ok = false;
+        try {
+          ok = document.execCommand('copy');
+        } catch {
+          ok = false;
+        }
+        area.remove();
+        return ok;
+      }
+
+      function flash(button) {
+        const label = button.querySelector('.maglev-md-label');
+        if (label) {
+          if (!label.dataset.mdLabel) label.dataset.mdLabel = label.textContent;
+          label.textContent = 'Copied';
+        }
+        button.classList.add('is-copied');
+        window.clearTimeout(timers.get(button));
+        timers.set(
+          button,
+          window.setTimeout(() => {
+            button.classList.remove('is-copied');
+            if (label) label.textContent = label.dataset.mdLabel;
+          }, 1500),
+        );
+      }
+
+      async function copyButton(button, text, message) {
+        if (await copyText(text)) {
+          flash(button);
+          announce(message);
+        } else {
+          announce('Could not copy');
+        }
+      }
+
+      // Headings outside fenced code, in document order.
+      function headingsIn(source) {
+        const lines = source.split('\n');
+        const headings = [];
+        let fence = null;
+        for (let i = 0; i < lines.length; i += 1) {
+          const line = lines[i];
+          const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+          if (fenceMatch) {
+            const marker = fenceMatch[1][0];
+            if (!fence) fence = marker;
+            else if (marker === fence) fence = null;
+            continue;
+          }
+          if (fence) continue;
+          const match = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*$/);
+          if (match) {
+            headings.push({
+              level: match[1].length,
+              line: i,
+              text: match[2].replace(/\s+#+$/, '').trim(),
+            });
+          }
+        }
+        return { lines, headings };
+      }
+
+      function normalize(text) {
+        return text
+          .toLowerCase()
+          .replace(/[`*_[\]]|\([^)]*\)/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+
+      // The DOM heading and the Markdown heading are matched by level and
+      // order, not by formatting, so inline styles do not matter.
+      function extractSection(source, level, index, text) {
+        const { lines, headings } = headingsIn(source);
+        const ofLevel = headings.filter((heading) => heading.level === level);
+        let heading = ofLevel[index - 1];
+        if (!heading) {
+          const wanted = normalize(text);
+          heading = headings.find((candidate) => normalize(candidate.text) === wanted);
+        }
+        if (!heading) return `${'#'.repeat(level)} ${text}`;
+        const next = headings.find((candidate) => candidate.line > heading.line && candidate.level <= level);
+        return lines
+          .slice(heading.line, next ? next.line : lines.length)
+          .join('\n')
+          .trim();
+      }
+
+      function mount() {
+        const content = document.querySelector('.sl-markdown-content');
+        const h1 =
+          (content && content.querySelector('h1')) ||
+          document.querySelector('main h1') ||
+          document.querySelector('h1');
+
+        if (h1) h1.insertAdjacentElement('afterend', tools);
+        else (content || document.querySelector('main') || document.body).prepend(tools);
+        tools.hidden = false;
+        tools.style.removeProperty('display');
+
+        if (content) {
+          const counts = { 2: 0, 3: 0 };
+          for (const heading of content.querySelectorAll('h2, h3')) {
+            const level = Number(heading.tagName.slice(1));
+            counts[level] += 1;
+            const index = counts[level];
+            const text = (heading.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!text) continue;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'maglev-md-btn maglev-md-copy';
+            const iconTemplate = document.getElementById('maglev-copy-icon');
+            if (iconTemplate) button.append(iconTemplate.content.cloneNode(true));
+            button.setAttribute('aria-label', `Copy ${text} as Markdown`);
+            button.addEventListener('click', () => {
+              const section = extractSection(markdown, level, index, text);
+              copyButton(button, section, 'Section copied as Markdown');
+            });
+            // After the anchor, so the heading reads text, #, copy.
+            const anchor = heading.parentElement && heading.parentElement.querySelector('.sl-anchor-link');
+            (anchor || heading).insertAdjacentElement('afterend', button);
+          }
+        }
+
+        pageButton.addEventListener('click', () => copyButton(pageButton, markdown, 'Page copied as Markdown'));
+        promptButton.addEventListener('click', () => copyButton(promptButton, promptText(), 'Prompt copied'));
+      }
+
+      fetch(mdPath, { credentials: 'same-origin' })
+        .then((response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.text();
+        })
+        .then((text) => {
+          // A server that answers unknown paths with its HTML shell is not a Markdown copy.
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('Not Markdown');
+          markdown = text;
+          mount();
+        })
+        .catch(() => {
+          // No generated Markdown: never show a dead control.
+          tools.remove();
+        });
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', start, { once: true });
+    } else {
+      start();
+    }
+  })();
+</script>
