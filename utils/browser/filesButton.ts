@@ -2,6 +2,8 @@
  * Where the browser's floating Files button rests. It sits on the left or right edge of the page area, at a share of the
  * free height (0 = top, 1 = bottom), so it lands in the same place on any screen size and moves up with the page area
  * when the keyboard opens instead of hiding behind it.
+ *
+ * Everything here runs on the UI thread too (the drag is a worklet), so each function is marked 'worklet'.
  */
 export type FilesButtonSide = 'left' | 'right';
 
@@ -27,24 +29,49 @@ export function normalizeFilesButtonSpot(v: unknown): FilesButtonSpot {
   return { side, y };
 }
 
+/** The other side. In a right-to-left layout the stored side is mirrored, so the default still sits where lines end. */
+export function otherSide(side: FilesButtonSide): FilesButtonSide {
+  'worklet';
+  return side === 'left' ? 'right' : 'left';
+}
+
+/**
+ * The range the button's top-left corner can take along one axis: `edge` px in from both ends when it fits. When the page
+ * area is too small for that (landscape with the keyboard open, very large text) the margin shrinks so the button stays
+ * inside, and when even the button is too big it is pinned to the start.
+ */
+function span(area: number, size: number, edge: number): { lo: number; hi: number } {
+  'worklet';
+  const lo = Math.min(edge, Math.max(0, (area - size) / 2));
+  return { lo, hi: Math.max(lo, area - size - lo) };
+}
+
 /** The top-left corner of the button for a spot, `edge` px in from the sides it touches. */
 export function spotToPoint(spot: FilesButtonSpot, area: Size, size: Size, edge: number): { x: number; y: number } {
-  const free = Math.max(0, area.h - size.h - 2 * edge);
-  const x = spot.side === 'left' ? edge : Math.max(edge, area.w - size.w - edge);
-  return { x, y: edge + spot.y * free };
+  'worklet';
+  const sx = span(area.w, size.w, edge);
+  const sy = span(area.h, size.h, edge);
+  return { x: spot.side === 'left' ? sx.lo : sx.hi, y: sy.lo + spot.y * (sy.hi - sy.lo) };
 }
 
 /** Keeps a dragged button inside the page area. */
 export function clampPoint(x: number, y: number, area: Size, size: Size, edge: number): { x: number; y: number } {
-  const maxX = Math.max(edge, area.w - size.w - edge);
-  const maxY = Math.max(edge, area.h - size.h - edge);
-  return { x: Math.min(maxX, Math.max(edge, x)), y: Math.min(maxY, Math.max(edge, y)) };
+  'worklet';
+  const sx = span(area.w, size.w, edge);
+  const sy = span(area.h, size.h, edge);
+  return { x: Math.min(sx.hi, Math.max(sx.lo, x)), y: Math.min(sy.hi, Math.max(sy.lo, y)) };
 }
 
-/** Where a dropped button settles: the nearer side, at the height it was let go (rounded so the stored value stays short). */
-export function pointToSpot(x: number, y: number, area: Size, size: Size, edge: number): FilesButtonSpot {
+/**
+ * Where a dropped button settles: the nearer side, at the height it was let go (rounded so the stored value stays short).
+ * With no free height to move in, the height says nothing, so the saved share `keepY` is kept for when there is room again.
+ */
+export function pointToSpot(x: number, y: number, area: Size, size: Size, edge: number, keepY: number): FilesButtonSpot {
+  'worklet';
   const side: FilesButtonSide = x + size.w / 2 < area.w / 2 ? 'left' : 'right';
-  const free = area.h - size.h - 2 * edge;
-  const share = free > 0 ? (y - edge) / free : 1;
+  const sy = span(area.h, size.h, edge);
+  const free = sy.hi - sy.lo;
+  if (free < 1) return { side, y: keepY };
+  const share = (y - sy.lo) / free;
   return { side, y: Math.round(Math.min(1, Math.max(0, share)) * 1000) / 1000 };
 }
