@@ -24,7 +24,24 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
   <a href="/maglev/docs/changelog#v1-7">Read release notes</a>
 </div>
 
+<nav class="maglev-quick-links" aria-label="Quick reference">
+  <span class="maglev-quick-label">Quick reference</span>
+  <a href="/maglev/docs/reference/supported-sites">Supported sites</a>
+  <a href="/maglev/docs/errors">Error messages</a>
+  <a href="/maglev/docs/guides/storage-and-folders">Where files go</a>
+  <a href="/maglev/docs/reference/glossary">Glossary</a>
+  <a href="/maglev/docs/faq/general">FAQ</a>
+  <a href="/maglev/docs/changelog">Changelog</a>
+</nav>
+
+## Get started
+
 <CardGrid>
+  <LinkCard
+    title="First launch"
+    description="Notifications, download folder and battery, and how to change them later."
+    href="/maglev/docs/start/permissions"
+  />
   <LinkCard
     title="Save a video or file"
     description="Share a link to Maglev, pick a quality or Audio only, and find where it lands."
@@ -36,14 +53,19 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
     href="/maglev/docs/guides/torrents"
   />
   <LinkCard
-    title="Manage your downloads"
-    description="Filter, sort, pause, remove and queue everything in Transfers."
-    href="/maglev/docs/guides/transfers"
-  />
-  <LinkCard
     title="Use the browser"
     description="Open any page, block ads and save videos, streams and files."
     href="/maglev/docs/guides/browser"
+  />
+</CardGrid>
+
+## Manage and fix
+
+<CardGrid>
+  <LinkCard
+    title="Manage your downloads"
+    description="Filter, sort, pause, remove and queue everything in Transfers."
+    href="/maglev/docs/guides/transfers"
   />
   <LinkCard
     title="Fix a problem"
@@ -51,15 +73,15 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
     href="/maglev/docs/troubleshooting"
   />
   <LinkCard
-    title="First launch"
-    description="Notifications, download folder and battery, and how to change them later."
-    href="/maglev/docs/start/permissions"
-  />
-  <LinkCard
     title="Update Maglev"
     description="App updates, video support and the lists that keep sites working."
     href="/maglev/docs/guides/updates"
   />
+</CardGrid>
+
+## Ask and learn
+
+<CardGrid>
   <LinkCard
     title="Use an AI assistant"
     description="Copy a ready prompt and let your assistant walk you through Maglev."
@@ -72,12 +94,27 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
   />
 </CardGrid>
 
-<nav class="maglev-quick-links" aria-label="Quick reference">
-  <span class="maglev-quick-label">Quick reference</span>
-  <a href="/maglev/docs/reference/supported-sites">Supported sites</a>
-  <a href="/maglev/docs/errors">Error messages</a>
-  <a href="/maglev/docs/guides/storage-and-folders">Where files go</a>
-  <a href="/maglev/docs/reference/glossary">Glossary</a>
-  <a href="/maglev/docs/faq/general">FAQ</a>
-  <a href="/maglev/docs/changelog">Changelog</a>
-</nav>
+## Community
+
+<CardGrid>
+  <LinkCard
+    title="Reddit"
+    description="Questions and chat with other Maglev users on r/MaglevDownloader."
+    href="https://www.reddit.com/r/MaglevDownloader/"
+  />
+  <LinkCard
+    title="GitHub"
+    description="Source code, issues and every release."
+    href="https://github.com/Kaos599/Maglev"
+  />
+  <LinkCard
+    title="Contribute to the docs"
+    description="Fix a page, or send a change to the app."
+    href="/maglev/docs/contribute"
+  />
+  <LinkCard
+    title="Support Maglev"
+    description="Sponsor, or buy the maintainer a coffee."
+    href="https://harshdayal.dev/maglev/sponsor"
+  />
+</CardGrid>
