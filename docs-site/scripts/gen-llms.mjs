@@ -1,73 +1,8 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { DOCS_OUT, DOCS_SITE_ROOT, writeOrCheck } from './lib.mjs';
+import { BASE_URL, parseDoc, walk } from './markdown.mjs';
 
 const CHECK = process.argv.includes('--check');
-const BASE_URL = 'https://harshdayal.dev/maglev/docs';
-const installFacts = JSON.parse(fs.readFileSync(path.join(DOCS_SITE_ROOT, 'src', 'data', 'install-facts.json'), 'utf8'));
-const apkLines = installFacts.apkFiles
-  .map((a) => `- \`Maglev-v${installFacts.version}-${a.kind}.apk\`: ${a.label}`)
-  .join('\n');
-
-function walk(dir) {
-  const out = [];
-  if (!fs.existsSync(dir)) return out;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...walk(p));
-    else if (/\.(md|mdx)$/.test(entry.name)) out.push(p);
-  }
-  return out.sort();
-}
-
-function parseDoc(filePath) {
-  const raw = fs.readFileSync(filePath, 'utf8');
-  let title = '';
-  let description = '';
-  let body = raw;
-
-  if (raw.startsWith('---\n')) {
-    const end = raw.indexOf('\n---\n', 4);
-    if (end !== -1) {
-      const fm = raw.slice(4, end);
-      body = raw.slice(end + 5);
-      const t = fm.match(/^title:\s*(.+)$/m);
-      const d = fm.match(/^description:\s*(.+)$/m);
-      if (t) title = t[1].trim().replace(/^["']|["']$/g, '');
-      if (d) description = d[1].trim().replace(/^["']|["']$/g, '');
-    }
-  }
-
-  // Strip generated comments, ESM imports, JSX wrappers, and simple HTML noise for clean LLM ingestion.
-  body = body
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/^import\s.+?;?\s*$/gm, '')
-    .replace(/\{install\.apkFiles\.map\([\s\S]*?\)\)\}/g, apkLines)
-    .replace(/\{install\.version\}/g, installFacts.version)
-    .replace(/<\/?(?:strong|b)(?:\s[^>]*)?>/g, '**')
-    .replace(/<\/?(?:em|i)(?:\s[^>]*)?>/g, '_')
-    .replace(/<\/?(?:Steps|CardGrid|details|summary|div|nav|span|p|pre|code|table|thead|tbody|tr|th|td|a)(?:\s[^>]*)?>/g, (tag) => {
-      if (/^<summary>/.test(tag)) return '### ';
-      if (/^<\/summary>/.test(tag)) return '\n';
-      if (/^<p>|^<\/p>|^<br\s*\/?>/.test(tag)) return '\n';
-      if (/^<pre>|^<\/pre>/.test(tag)) return '\n```\n';
-      return '';
-    })
-    .replace(/<h([1-6])[^>]*>(.*?)<\/h\1>/g, (_, lvl, text) => `${'#'.repeat(Number(lvl))} ${text}`)
-    .replace(/<LinkCard\s+title="([^"]+)"\s+description="([^"]+)"\s+href="([^"]+)"\s*\/>/g, '- [$1]($3): $2')
-    .replace(/\{install\.fingerprint\}/g, installFacts.fingerprint)
-    .replace(/[ \t]+$/gm, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-  const rel = path.relative(DOCS_OUT, filePath).replace(/\\/g, '/');
-  const slug = rel
-    .replace(/\.(md|mdx)$/, '')
-    .replace(/(^|\/)index$/, '');
-  const url = slug ? `${BASE_URL}/${slug}` : BASE_URL;
-
-  return { rel, slug, url, title, description, body };
-}
 
 const docs = walk(DOCS_OUT).map(parseDoc);
 
@@ -91,6 +26,11 @@ const indexLines = [
   '- Source code: https://github.com/Kaos599/Maglev',
   '- Privacy policy: https://harshdayal.dev/maglev/privacy',
   '- Comparison: https://harshdayal.dev/maglev/compare',
+  '',
+  'How to read this site:',
+  '- Every page is also plain Markdown: add .md to the page URL, for example https://harshdayal.dev/maglev/docs/guides/torrents.md. The home page is https://harshdayal.dev/maglev/docs/index.md.',
+  '- llms-full.txt is every page in one file, with the changelog last.',
+  '- Pages are grouped below; the URL in each list item is the canonical one.',
   '',
 ];
 

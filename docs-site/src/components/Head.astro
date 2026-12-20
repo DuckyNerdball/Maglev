@@ -13,6 +13,8 @@ const section = pathname.split('/')[3];
 const ogImageUrl = section && SECTION_OG.has(section) ? `${DOCS_URL}/og/${section}.png` : `${DOCS_URL}/og.png`;
 const isHome = pathname === '/maglev/docs';
 const isNotFound = pathname.endsWith('/404');
+// Every page also exists as plain Markdown, for assistants and other readers.
+const markdownUrl = isHome ? `${DOCS_URL}/index.md` : `${pathname}.md`;
 const pageTitle = Astro.locals.starlightRoute?.entry?.data?.title;
 const title = isHome
   ? 'Maglev Docs — Android Video, File & Torrent Downloader Guide'
@@ -167,6 +169,7 @@ const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': grap
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
 <link rel="alternate" type="text/plain" title="llms.txt" href={`${DOCS_URL}/llms.txt`} />
 <link rel="alternate" type="text/plain" title="llms-full.txt" href={`${DOCS_URL}/llms-full.txt`} />
+<link rel="alternate" type="text/markdown" title="Markdown" href={markdownUrl} />
 <meta property="og:image" content={ogImageUrl} />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />

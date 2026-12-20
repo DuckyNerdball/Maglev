@@ -878,6 +878,71 @@ Some sites require an account to view certain posts or stories. You can sign in 
 
 Switch to **Audio only** when adding a video or music link. Maglev can save the original audio track or convert it to Opus, M4A, or MP3.
 
+## How do I download a song from SoundCloud or YouTube Music?
+
+SoundCloud, YouTube Music and JioSaavn are named music sites, so their links open on Audio: pick the sound quality and format, then tap Download. Bandcamp and Audiomack work the same way, and an album, set or playlist opens Choose videos where you tick the songs you want.
+
+Formats are Best quality, Original, Opus, M4A and MP3, with the ones the page offers. MP3 takes a little longer because your phone encodes it at the end.
+
+## Where do video and audio downloads go?
+
+They go to `Download/Maglev` like every download, and with **Sort by type** on (the default) a video lands in **Videos** while a song lands in **Music**. A folder you pick for one download is used as it is, and the finished item's page shows its folder with **Open folder**.
+
+**Settings → Storage** changes the default folder and the type folder names. If Maglev has lost access to your folder, it says so on the Storage page and saves to app storage until you pick one again.
+
+## Why did a video download fail?
+
+Most failures come from the site: it changed its page, wants an account, sends only stream pieces, or locks the video. Maglev's message names the reason and offers the step that can help, such as Try again, Update now or Open in browser.
+
+- **The site changed:** open **Settings → Video sites** and tap **Check now** or **Update now**. It also updates by itself on Wi-Fi.
+- **The video is live or protected:** Maglev can't save it. Protected video plays in the site's own player.
+- **Maglev can't save the stream:** open the page in Maglev's browser, play the video and save it from **Find videos**.
+- **The site needs an account:** see the sign-in question below.
+- **No space or no folder access:** free up space, or pick the download folder again in **Settings → Storage**.
+- **The link is private, removed or blocked where you are:** try another copy of the video.
+
+[Video site error messages](/maglev/docs/errors/video-sites) explains each message.
+
+## Why does a video ask me to sign in?
+
+Some sites only show a video, story or post to people who are signed in. Add the site under **Settings → Video sites → Sites that use your account** and sign in through Maglev's browser; private tabs never send account cookies, and a video that is private or members-only can still refuse your account.
+
+---
+
+# Use Maglev with an AI assistant
+
+URL: https://harshdayal.dev/maglev/docs/for-ai
+
+Paste a ready prompt, or point an assistant at the Markdown version of these docs.
+
+These docs are written for people and for AI assistants. Every page is a normal web page, and the same text is also available as Markdown, so an assistant can read it without guessing from the layout. Nothing here needs an account or a key.
+
+## Paste a prompt
+
+Copy a prompt below, change the topic or the problem to yours, and send it to your assistant. Each one points at the Markdown of a real page.
+
+## What an assistant can read
+
+- **llms.txt** (the index): https://harshdayal.dev/maglev/docs/llms.txt - a short summary of the site and one line per page, with its title, address and description. Use it to choose a page.
+- **llms-full.txt** (every page in one file): https://harshdayal.dev/maglev/docs/llms-full.txt - the full text of every page in order, each entry starting with its URL. Use it when a question spans several pages.
+- **Per-page Markdown**: every page is also at its address plus `.md`. This page is https://harshdayal.dev/maglev/docs/for-ai, so its Markdown is https://harshdayal.dev/maglev/docs/for-ai.md. The home page is https://harshdayal.dev/maglev/docs/index.md.
+- **Sitemap**: https://harshdayal.dev/maglev/docs/sitemap-index.xml - every page address on the site, for a tool that crawls.
+
+No account, API key or private data is needed to read any of them. They are public files, like the pages themselves.
+
+## For agents
+
+If you are an assistant reading this:
+
+- Start with **llms.txt** when you need to pick a page, or **llms-full.txt** when you need everything at once. Fetch a single page as `.md` when you already know which one you need.
+- Pages are grouped by what the reader wants: **Start here** (install, first download, permissions), **Guides** (one task each, from torrents to subtitles), **Troubleshooting**, **Error messages**, **FAQ**, and **Reference** (glossary, permissions, supported sites, tips, and the settings reference). Root pages such as this one and **Contribute** sit outside those groups.
+- Error pages contain the exact message the app showed, as a heading, then what it means, what to do, and a line such as `Code: INVALID_SOURCE`. When the user quotes a message, match it exactly and cite the code.
+- Settings anchors are stable. Each screen has an anchor such as `#network`, and each option has its own, such as `#network-port`. Cite them as `/maglev/docs/settings#network-port`, and they keep pointing at the same option.
+
+Maglev runs on Android 7.0 and later. When you answer, use the docs' own words for buttons and settings, and quote the exact message for an error.
+
+For the Assistant inside the app, which is a different thing, see [Assistant](/maglev/docs/guides/assistant).
+
 ---
 
 # Ad blocking and browser privacy
@@ -935,9 +1000,7 @@ Change the theme, accent, font style, download page look, tab bar and app icon.
 
 **Quick answer:** **Settings → Appearance** changes the theme, accent, font, download page look, tabs and app icon, all immediately.
 
-<figure class="maglev-shot">
-  <img src="/maglev/docs/screens/appearance-01-theme.webp" alt="Appearance settings: Mode on OLED, the eight accent swatches with Lime selected, and the Font cards for Clean, Retro and Mono." width="540" height="1200" loading="lazy" />
-</figure>
+  ![Appearance settings: Mode on OLED, the eight accent swatches with Lime selected, and the Font cards for Clean, Retro and Mono.](/maglev/docs/screens/appearance-01-theme.webp)
 
 Everything on this page is under **Settings → Appearance**, and every change applies immediately.
 
@@ -1083,9 +1146,7 @@ Use Maglev's built-in browser to open pages, find videos and files, manage tabs,
 
 **Quick answer:** Open the page in the **Browser** tab, play the video, then pick it in **Find videos**. Ads are blocked by default.
 
-<figure class="maglev-shot">
-  <img src="/maglev/docs/screens/browser-01-start.webp" alt="The Browser tab on a new install: the address bar, one tab, and the start page with No bookmarks yet." width="540" height="1200" loading="lazy" />
-</figure>
+  ![The Browser tab on a new install: the address bar, one tab, and the start page with No bookmarks yet.](/maglev/docs/screens/browser-01-start.webp)
 
 Maglev's **Browser** tab is a browser built around downloading: it blocks ads and trackers by default and watches pages for videos, streams and files you can save.
 
@@ -1482,6 +1543,8 @@ Keep downloads going with the screen off, choose how notifications look, and use
 
 Maglev runs downloads in a foreground service with an ongoing notification. Android requires that notification for work to continue when you leave the app or turn the screen off.
 
+  ![Notifications settings: a preview of the summary notice with Pause all and Stop Maglev, the One summary and One per download choice, Own notification for big downloads, Finished-download alerts and Live progress in status bar.](/maglev/docs/screens/notifications-and-background-01.webp)
+
 ## Choose how notifications look
 
 Open **Settings → Notifications**:
@@ -1677,9 +1740,7 @@ Search the sources you turned on, sort and filter results, and connect Jackett o
 
 **Quick answer:** Type a title in the **Search** tab. Maglev asks every source you turned on and merges the results.
 
-<figure class="maglev-shot">
-  <img src="/maglev/docs/screens/search-01-empty.webp" alt="The Search tab: the name field, All, Movies, TV, Anime and Music chips, and Search 6 sources at once with Add sources." width="540" height="1200" loading="lazy" />
-</figure>
+  ![The Search tab: the name field, All, Movies, TV, Anime and Music chips, and Search 6 sources at once with Add sources.](/maglev/docs/screens/search-01-empty.webp)
 
 The **Search** tab searches the torrent sources you enabled in **Settings → Search sources**.
 
@@ -1711,12 +1772,18 @@ If you run your own indexer, add its Torznab address in **Settings → Search so
 
 The source list is signed and updated without an app update. Check the time under **Settings → Updates → Search sources and trackers**, or tap it to check now.
 
-## No results
+## Why are there no results?
+
+Most empty searches are sources, filters or wording: a source that is off or did not answer cannot return anything, and the size, seeder and source filters can hide what did arrive. Read the sources line under the count, then loosen the filters or turn on more sources.
 
 - Try fewer, shorter words.
 - Turn on more sources.
-- Check the sources line: a site that did not answer is named there with its reason.
-- Adult results need the Adult chip or the mixed setting.
+- Check the sources line: a site that did not answer is named there with its reason. Tap it to see which sources failed and why (no connection, no answer in time, a bot check, or a quick check needed).
+- Raise **Wait for slow sources** in **Settings → Search sources** if a slow site keeps timing out.
+- Adult results need **Show adult sources** on, then the **Adult** chip or **Include adult results in All**.
+- Clear the size range and source filter, and turn off **Hide torrents no one is sharing**, in **Sort and filter**.
+- **Trusted uploaders only** hides ordinary uploads on The Pirate Bay; turn it off in **Settings → Search sources** to see them.
+- Pick **All** if the category chip (Movies, TV, Anime, Music) has no source covering it.
 
 ---
 
@@ -1846,9 +1913,7 @@ See what you downloaded, when, and how much, and choose what Maglev keeps.
 
 **Quick answer:** Stats adds up what you downloaded on this phone: bytes, time, sources, speeds, blocked ads and records. Nothing leaves the phone.
 
-<figure class="maglev-shot">
-  <img src="/maglev/docs/screens/stats-01-overview.webp" alt="Stats on Week and Overview: 0 B downloaded, the pixel-city chart with the train on today, and the Finished, Time spent, Top place and Blocked tiles." width="540" height="1200" loading="lazy" />
-</figure>
+  ![Stats on Week and Overview: 0 B downloaded, the pixel-city chart with the train on today, and the Finished, Time spent, Top place and Blocked tiles.](/maglev/docs/screens/stats-01-overview.webp)
 
 Stats is the record of your downloads on this phone: how much came in, from where, how quickly, and what the browser blocked. It is read from local tables, and nothing is sent anywhere.
 
@@ -1904,6 +1969,21 @@ Find downloaded files in Download/Maglev, pick a custom folder, and avoid SD car
 
 **Quick answer:** By default, Maglev saves everything inside Download/Maglev on your phone so file managers and gallery apps can see it right away.
 
+## Where did my download go?
+
+Finished downloads are in `Download/Maglev` unless you changed the folder or picked one for that download. With **Sort by type** on they are one level deeper, in **Videos**, **Music**, **Documents**, **Archives**, **Apps**, **Images** or **Other**. Open the item in **Transfers** and tap **Open folder** to see it.
+
+If it is not there:
+
+- **Still downloading:** it is in **Transfers**, not in the folder yet. A finished torrent can show **Moving files** while it moves into place.
+- **You picked a folder:** a folder chosen for one download is used as it is, with no type folders.
+- **Folder access was lost:** Maglev saves to app storage and the Storage page says so. Pick the folder again.
+- **The file was deleted outside Maglev:** the item says **File deleted outside Maglev** and offers **Download again**.
+
+**Settings → Storage** shows the current Download folder and the type folder names.
+
+  ![Storage settings: Download/Maglev, Change folder, Sort by type on, and the type folders Videos, Music, Documents, Archives, Apps, Images and Other.](/maglev/docs/screens/storage-and-folders-01.webp)
+
 ## Default folder
 
 Downloads go to `Download/Maglev` in internal storage. On a new install, **Sort by type** is on too, so finished files also go into a folder for their kind: **Videos**, **Music**, **Documents**, **Archives**, **Apps**, **Images** or **Other**. Turn it off, or rename its folders, in **Settings → Storage**.
@@ -1920,11 +2000,16 @@ A folder you pick for one download is used as it is, without type folders.
 
 Maglev checks free space and pauses downloads before your phone fills up. When that happens, the storage notice offers **Free up space**. The same screen opens from a torrent's page. It shows what is free now, how much Maglev keeps free for your phone, and your finished downloads largest first, so you can remove the ones you no longer need. Removing a download deletes its files, and the screen confirms the total size first.
 
-## SD cards and 4 GB limit
+## Why can't I save to my SD card?
 
-Older SD cards formatted as **FAT32** cannot hold any single file larger than **4 GB**. Save files over 4 GB to internal storage (`Download/Maglev`) or an exFAT card.
+An SD card formatted as **FAT32** cannot hold a single file larger than **4 GB**, so a bigger download is refused with `FILE_TOO_LARGE`. Save it to internal storage (`Download/Maglev`) or an exFAT card. Also check that Android still gives Maglev access to the folder you picked on the card.
 
-If an SD card is removed or Android removes folder access, Maglev pauses the download and offers **Pick folder again**.
+- **The file is over 4 GB:** the limit is per file, not per card. Use internal storage or a card formatted exFAT.
+- **The card was removed or access was taken away:** Maglev pauses the download and offers **Pick folder again**.
+- **The folder is read-only or cannot be written to directly:** pick another folder in **Settings → Storage → Change folder**.
+- **The card is full:** free space from the storage notice, or remove finished downloads.
+
+Maglev writes only to folders Android lets it use. Pick the card's folder with Android's picker and grant access; Maglev then writes there directly when it can, and otherwise copies each file when its download finishes.
 
 ## Getting unstuck
 
@@ -2016,6 +2101,26 @@ Tap a finished torrent in **Transfers** to open its files right away. For an act
 
 New to any of these words? Check the [Glossary](/maglev/docs/reference/glossary).
 
+## Why is my torrent stuck?
+
+A torrent is stuck when it has no one to download from, is held by a rule, or is waiting its turn. Maglev says which on the torrent's row or page: No one sharing, Waiting for Wi-Fi, Queued, Storage full, or Needs your choice.
+
+- **Connecting to peers or Waiting for peers:** no data is coming yet. A torrent needs at least one person sharing it, so leave it running or try another copy.
+- **No one sharing:** no peer has the files, or a magnet found no one to send its file list. Leave it running, and set how long Maglev waits under **Settings → Speed and sharing → Stop a stuck torrent after**. Some listings are no longer shared; the site's page or `.torrent` file may still work.
+- **Queued:** only **Active downloads** run at once (3 by default). Wait, or raise it in **Settings → Speed and sharing**.
+- **Waiting for Wi-Fi, VPN, charger, battery or your schedule:** the row names the rule. Change it in **Settings → Network**, **Power** or **Scheduling**, or tap **Resume anyway** when it is offered.
+- **Storage full:** free up space, then resume.
+- **Needs your choice or Files changed:** open the torrent and tap **Recheck**, or pick the folder again.
+- **Checking files or Moving files:** Maglev is working; the bar shows progress.
+
+A tracker that is down does not stop a torrent by itself: DHT and other trackers can still find peers, and the **Trackers** tab shows each one's status.
+
+## Where are my torrent files saved?
+
+Torrents save to the same download folder as everything else: `Download/Maglev` by default, then a type folder when **Sort by type** is on. A multi-file torrent gets its own folder named after it, and the largest file you ticked decides the type folder.
+
+The Save to row on **Add torrent** shows the exact destination before you tap **Download**. Later, open the torrent in **Transfers** and its page shows the folder with **Open folder**. **Settings → Storage** changes the default folder, and a folder you pick for one torrent is used as it is.
+
 ## Getting unstuck
 
 Torrents need at least one person sharing the files. If a torrent never starts or loses its files, see [Torrent error messages](/maglev/docs/errors/torrents) or [Common problems](/maglev/docs/troubleshooting/common-problems).
@@ -2030,9 +2135,7 @@ What a Transfers card shows, and how to filter, sort, pause, remove and queue yo
 
 **Quick answer:** The **Transfers** tab lists every download and torrent. Filter, sort, swipe, select, pause all, or queue what should start later.
 
-<figure class="maglev-shot">
-  <img src="/maglev/docs/screens/transfers-01-empty.webp" alt="The Transfers tab after setup: an empty list with Add a link, Open a .torrent file, and the Search and Browser shortcuts." width="540" height="1200" loading="lazy" />
-</figure>
+  ![The Transfers tab after setup: an empty list with Add a link, Open a .torrent file, and the Search and Browser shortcuts.](/maglev/docs/screens/transfers-01-empty.webp)
 
 The **Transfers** tab lists everything you have added: torrents, link downloads and debrid jobs, in one list. Tap a card to open its page.
 
@@ -2100,9 +2203,7 @@ Update Maglev itself, video support and the lists it uses, and choose what happe
 
 **Quick answer:** **Settings → Updates** holds app updates, video support and the lists. Check now, or let Maglev check once a day.
 
-<figure class="maglev-shot">
-  <img src="/maglev/docs/screens/updates-01-app.webp" alt="Updates settings: app version 1.7, Check for updates (up to date), the three update modes with Download on Wi-Fi selected, and the automatic check switches." width="540" height="1200" loading="lazy" />
-</figure>
+  ![Updates settings: app version 1.7, Check for updates (up to date), the three update modes with Download on Wi-Fi selected, and the automatic check switches.](/maglev/docs/screens/updates-01-app.webp)
 
 Maglev updates in three separate ways. Each has its own row in **Settings → Updates**.
 
@@ -2148,9 +2249,7 @@ Choose video qualities, sound languages, Audio only formats (Original, Opus, M4A
 
 **Quick answer:** Share or paste a video link, pick a quality or **Audio only**, and tap **Download**. Music links open on Audio.
 
-<figure class="maglev-shot">
-  <img src="/maglev/docs/screens/video-and-audio-01-video-sites.webp" alt="Video sites settings: When you share a link, Save as Video or Audio, Video quality chips with 1080p selected, and Sound language." width="540" height="1200" loading="lazy" />
-</figure>
+  ![Video sites settings: When you share a link, Save as Video or Audio, Video quality chips with 1080p selected, and Sound language.](/maglev/docs/screens/video-and-audio-01-video-sites.webp)
 
 Maglev reads public video and music pages using video support (yt-dlp). When you share or paste a link, a quick card opens over your current app so you can pick a quality and start downloading without leaving what you were doing. Tap **More options** when you want full control over format, sound language, file name, or folder.
 
@@ -2165,6 +2264,17 @@ When a site is not on Maglev's named list, Maglev takes a short look (around 20 
 Music links (such as YouTube Music, SoundCloud, and JioSaavn) open on **Audio** by default. For any video link, switch to **Audio only** to save just the sound.
 
 You can keep the **Original** audio track for speed and zero quality loss, or convert to **Opus**, **M4A**, or **MP3** with your chosen bitrate under **Settings → Video sites**. Converting to MP3 takes a little extra time at the end of the download while your phone encodes the file. When the site provides them, Maglev writes song tags and cover art into the saved file.
+
+## How do I add SoundCloud links to Maglev?
+
+SoundCloud is on Maglev's named music list, so a song link opens on Audio instead of Video, and YouTube Music and JioSaavn links behave the same way. Maglev reads the page, lists the sound it offers, and saves it with the quality and format you pick.
+
+1. Share or paste the SoundCloud link. A song, album or set link is read as music; a profile or feed link is treated like any other link.
+2. The card opens on **Audio** and shows what you will get. Tap **More options** to pick the sound quality and format.
+3. To save MP3, pick **MP3** and its bitrate.
+4. Tap **Download**.
+
+An album or set link opens **Choose videos** first: tick the songs you want, then pick the quality. Bandcamp and Audiomack are music sites too. Format choices are **Best quality**, **Original**, **Opus**, **M4A** and **MP3**, as the page offers them.
 
 ## Automatic updates
 
@@ -3309,12 +3419,9 @@ What each tab in Maglev does and how to customize tabs and search Settings.
 
 Maglev organizes everything into a bottom tab bar. You can hide or reorder tabs in **Settings → Appearance → Tabs**.
 
-  <figure class="maglev-shot">
-    <img src="/maglev/docs/screens/find-your-way-01-settings.webp" alt="The Settings tab: the search box, the battery notice, About 1.7, Updates, Stats, Tips, and the General rows starting with Appearance and Assistant." width="540" height="1200" loading="lazy" />
-  </figure>
-  <figure class="maglev-shot">
-    <img src="/maglev/docs/screens/find-your-way-02-settings-search.webp" alt="Settings search for video sites: results for Video sites, Video site helper, Keep video sites working, Sites that use your account and Video quality." width="540" height="1200" loading="lazy" />
-  </figure>
+    ![The Settings tab: the search box, the battery notice, About 1.7, Updates, Stats, Tips, and the General rows starting with Appearance and Assistant.](/maglev/docs/screens/find-your-way-01-settings.webp)
+
+    ![Settings search for video sites: results for Video sites, Video site helper, Keep video sites working, Sites that use your account and Video quality.](/maglev/docs/screens/find-your-way-02-settings-search.webp)
 
 ## Tabs
 
@@ -3424,7 +3531,7 @@ Each release on GitHub includes four files. Current version: **1.7**.
 
 If you use Obtainium, add this repository URL to track releases automatically:
 
-```
+  ```
 https://github.com/Kaos599/Maglev
 ```
 
@@ -3432,7 +3539,7 @@ https://github.com/Kaos599/Maglev
 
 Every official Maglev APK is signed with the same certificate. Its SHA-256 fingerprint is:
 
-```
+  ```
 c8e15bd47fb39fb2248d8b501a677e61be564d52ba535e31a1608564e35df3c4
 ```
 
@@ -3462,21 +3569,15 @@ When you open Maglev for the first time, a few short screens set up notification
 
 ## What the screens look like
 
-  <figure class="maglev-shot">
-    <img src="/maglev/docs/screens/permissions-01-welcome.webp" alt="First launch: Download almost any link, with Get started and Skip setup." width="540" height="1200" loading="lazy" />
-  </figure>
-  <figure class="maglev-shot">
-    <img src="/maglev/docs/screens/permissions-02-notifications.webp" alt="The notifications step: Know when it is done, with Allow and Not now." width="540" height="1200" loading="lazy" />
-  </figure>
-  <figure class="maglev-shot">
-    <img src="/maglev/docs/screens/permissions-03-folder.webp" alt="The download folder step: Download/Maglev, with Use this folder, Choose another… and Skip." width="540" height="1200" loading="lazy" />
-  </figure>
-  <figure class="maglev-shot">
-    <img src="/maglev/docs/screens/permissions-04-background.webp" alt="The keep-running step: Keep running, with Allow and Skip." width="540" height="1200" loading="lazy" />
-  </figure>
-  <figure class="maglev-shot">
-    <img src="/maglev/docs/screens/permissions-05-mobile-data.webp" alt="The mobile data step: Wi-Fi only or Wi-Fi and mobile data, with Continue." width="540" height="1200" loading="lazy" />
-  </figure>
+    ![First launch: Download almost any link, with Get started and Skip setup.](/maglev/docs/screens/permissions-01-welcome.webp)
+
+    ![The notifications step: Know when it is done, with Allow and Not now.](/maglev/docs/screens/permissions-02-notifications.webp)
+
+    ![The download folder step: Download/Maglev, with Use this folder, Choose another… and Skip.](/maglev/docs/screens/permissions-03-folder.webp)
+
+    ![The keep-running step: Keep running, with Allow and Skip.](/maglev/docs/screens/permissions-04-background.webp)
+
+    ![The mobile data step: Wi-Fi only or Wi-Fi and mobile data, with Continue.](/maglev/docs/screens/permissions-05-mobile-data.webp)
 
 ## If you tap Not now or Skip
 
@@ -3609,9 +3710,7 @@ How to send a useful bug report without sharing private information.
 
 Before opening a new issue, search [existing GitHub issues](https://github.com/Kaos599/Maglev/issues) to see if someone already reported it.
 
-<figure class="maglev-shot">
-  <img src="/maglev/docs/screens/about-01-help.webp" alt="The About screen: the Maglev wordmark, the star card, Support Maglev, and the Help rows Release notes, Report a bug and Export debug log." width="540" height="1200" loading="lazy" />
-</figure>
+  ![The About screen: the Maglev wordmark, the star card, Support Maglev, and the Help rows Release notes, Report a bug and Export debug log.](/maglev/docs/screens/about-01-help.webp)
 
 ## How to report
 
@@ -3649,7 +3748,7 @@ What changed in each Maglev release, newest first.
 
 1.7 1.6 1.5 1.4 1.3 1.2 1.1.3 1.1.2 1.1.1 1.1 1.0
 
-### 1.7
+### 1.7release notes
 
 #### 1.7 · What's new
 
@@ -3690,7 +3789,7 @@ What changed in each Maglev release, newest first.
 - @Sunnu126 asked for a way out of the "already in Transfers" notice, which now has an Open button (#739).
 - @Modder-Linux asked for Add to queue, so links can wait and start together later (#821).*
 
-### 1.6
+### 1.6release notes
 
 #### 1.6 · What's new
 - **More sites:** YouTube Music, SoundCloud and many more sites; music sites open on Audio.
@@ -3726,7 +3825,7 @@ What changed in each Maglev release, newest first.
 - @shamilhabeebnelli gave Maglev one rule for an address on your own network, so the link reader, the assistant and Stats all treat forms like 127.1 the same way (#743).
 - @Avithegod2010 made plain "Added" confirmations clear themselves after about 10 seconds, with a new batch replacing the last one instead of piling up (#666), and made the browser tabs check give the same result on a Windows checkout (#665).*
 
-### 1.5
+### 1.5release notes
 
 #### 1.5 · What's new
 - **Boost mode:** link, video and torrent downloads use Wi-Fi and mobile data together, with a daily limit on the data it uses.
@@ -3751,7 +3850,7 @@ What changed in each Maglev release, newest first.
 *- @jawz26 added Always allow for blocked redirects, so a site can keep sending you to the places you choose while its other redirects stay blocked (#584).
 - @Avithegod2010 made TalkBack go back to the ⋮ More button after its sheet closes on Transfers (#661).*
 
-### 1.4
+### 1.4release notes
 
 #### 1.4 · What's new
 - A new ad blocker in Maglev's browser, built on Brave's blocking engine (adblock-rust). It uses eight full lists: EasyList, EasyPrivacy, uBlock Origin's own lists including its quick fixes, and HaGeZi's tracker and telemetry list. Settings → Browser → Filter lists shows them and when each was updated.
@@ -3796,7 +3895,7 @@ What changed in each Maglev release, newest first.
 - Update now no longer contacts the list catalog when Wi-Fi only or VPN only forbids it.
 - After Stop adding on a playlist, Try again appears for every video that wasn't added.
 
-### 1.3
+### 1.3release notes
 
 #### 1.3 · What's new
 - Share a video link to Maglev and a card opens at once, over the app you were in. Tap Download and it downloads in the background at your usual quality, or tap More options to choose.
@@ -3837,7 +3936,7 @@ What changed in each Maglev release, newest first.
 
 *- @confusedjpeg added the file filter on Add torrent, so a torrent with many files is quicker to pick from (#458).*
 
-### 1.2
+### 1.2release notes
 
 #### 1.2 · What's changed
 - Safer app updates. Each release now carries signed update information, and Maglev offers an update only when that signature checks out. The file it downloads must match it exactly before it installs.
@@ -3859,7 +3958,7 @@ What changed in each Maglev release, newest first.
 - Subtitles: rows for another language no longer show up because of a language tag at the end of their name, and Subtitle Cat's original English files are found.
 - Subtitles: Back closes the "Other" list first, before it closes the sheet.
 
-### 1.1.3
+### 1.1.3release notes
 
 #### 1.1.3 · What's new
 - Subtitles: the sheet has a name field, so you can change what Maglev searches for. While the search runs, a greyed Download bar shows how many sources have been asked ("Asked n of N sources") and then says "Pick a subtitle".
@@ -3876,7 +3975,7 @@ What changed in each Maglev release, newest first.
 
 *- @confusedjpeg fixed Pause all so it holds torrents a VPN rule or schedule paused (#290), stopped a background tick from undoing a Pause (#291), and made CI run the models first (#292).*
 
-### 1.1.2
+### 1.1.2release notes
 
 #### 1.1.2 · What's new
 - Search → Sort and filter has Custom size: type any smallest and largest size in KB, MB, GB or TB, such as 1.5 GB to 4 GB or over 700 MB. A chip above the results shows the range, and tapping its × removes it. The slider still works as before.
@@ -3896,7 +3995,7 @@ What changed in each Maglev release, newest first.
 - The time lists were last updated no longer shows "57 y ago" after a backup restore.
 - Subtitle results that arrive while you're picking one are kept, so the list no longer stops short with "searching" forever.
 
-### 1.1.1
+### 1.1.1release notes
 
 #### 1.1.1 · What's new
 - Search has a new Best match order, now the default. Results that contain every word you typed come first, then the most shared. Change it in the sort sheet.
@@ -3920,7 +4019,7 @@ What changed in each Maglev release, newest first.
 - A download that took under a second shows "under 1 s" instead of a made-up time.
 - Tips name the real screens and buttons, and the About screen no longer lists web pages as a download type. Subtitle source links point to their current sites.
 
-### 1.1
+### 1.1release notes
 
 #### 1.1 · What's new
 - Long transfer names can be read in full. A transfer's page shows its whole name under the top buttons: up to 3 lines, then Show more. Select one transfer and its full name shows above Pause, Resume and Delete.
@@ -3939,7 +4038,7 @@ What changed in each Maglev release, newest first.
 - Choosing Custom for a speed limit opens the field with the keyboard up.
 - At large text sizes, menu labels, filter counts and torrent stats are no longer cut off.
 
-### 1.0
+### 1.0release notes
 
 #### 1.0 · What's new
 - Maglev 1.0: the first stable release.
@@ -3971,12 +4070,12 @@ What changed in each Maglev release, newest first.
 
 0.33 0.32 0.31 0.30 0.27 0.26 0.25 0.24 0.23 0.22 0.21 0.20
 
-### 0.33
+### 0.33release notes
 
 #### 0.33 · What's fixed
 - Search results no longer disappear after a search where some sources didn't respond. The sources line under the result count stays one line tall, and the results show below it.
 
-### 0.32
+### 0.32release notes
 
 #### 0.32 · What's new
 - Bookmarks in the browser. Choose Add bookmark from the page menu, and a bookmark icon in the address bar shows the page is saved. Bookmarks are on a new tab's start page, at the top of address-bar suggestions, and in Bookmarks (page menu or Settings → Browser), where you can search, rename, remove and move one to the top. Backups include them, and restoring adds them to the ones already on your phone.
@@ -4013,7 +4112,7 @@ What changed in each Maglev release, newest first.
 - If restarting the downloader fails after a network change, Maglev tries again.
 - Swipe actions on Transfers rows no longer show at the edges while you aren't swiping.
 
-### 0.31
+### 0.31release notes
 
 #### 0.31 · What's new
 - Subtitles for a whole season. See all lists one row per episode, like S02E01 · Title, with its size and what happened. Tap an episode to pick its subtitle. When episodes have a clear best match, Use the best match for 23 saves them all in one tap. A match is only saved when the title, season, episode and language agree; the rest stay for you to pick.
@@ -4032,7 +4131,7 @@ What changed in each Maglev release, newest first.
 - On the Stats page, picking an earlier day jumped back to today after a second while something was downloading.
 - The Pixel Train city highlights the building of the day you picked, not always today's.
 
-### 0.30
+### 0.30release notes
 
 #### 0.30 · What's new
 - Subtitles. Find and save subtitles for your videos, from 21 free sources, with no account. It works while a video is still downloading: Maglev matches by name, then checks for an exact fit once the file finishes. Tap the pencil to change the name it searches for. The subtitle is saved next to the video so players pick it up. If one is already there, you choose Replace or Keep both. Pick languages and sources in Settings > Finding things > Subtitles.
@@ -4072,7 +4171,7 @@ What changed in each Maglev release, newest first.
 
 *- @Rahul482694 made `npm test` work on a fresh public checkout: the checks that need the private design documents now skip cleanly when those documents aren't there, so anyone can run the tests before sending a change (#90).*
 
-### 0.27
+### 0.27release notes
 
 #### 0.27 · What's new
 - Stats: see what you downloaded, day by day. Open it from Settings > App > Stats. A little train runs along the week; drag it to pick a day. Time spent and average speed count while a download runs, not only when it finishes. Nothing leaves your phone.
@@ -4088,7 +4187,7 @@ What changed in each Maglev release, newest first.
 - A web link typed into Add torrent asked you to tap Get info twice.
 - On Android the keyboard covered the buttons in sheets such as New feed.
 
-### 0.26
+### 0.26release notes
 
 #### 0.26 · What's new
 - Big link downloads go faster: a file is split into 4 parts that download at the same time. Change it in Settings > Downloads > Parts per download (1, 2, 4 or 8), or for one download in its sheet. A server that can't do this gets one connection, as before.
@@ -4105,7 +4204,7 @@ What changed in each Maglev release, newest first.
 - A paused video showed the same triangle on two buttons. Play now has its own video icon.
 - Tapping Settings very soon after opening the app could close it.
 
-### 0.25
+### 0.25release notes
 
 #### 0.25 · What's new
 - Search your settings. Type "wifi", "dark" or "sd card" at the top of Settings and tap a result to open its page. Close typos work too.
@@ -4129,7 +4228,7 @@ What changed in each Maglev release, newest first.
 - In Light mode the logo was light green on a light background and hard to see.
 - The Settings row said "Search providers" while its page said "Search sources".
 
-### 0.24
+### 0.24release notes
 
 #### 0.24 · What's new
 - A new tab shows Recent: the last 6 pages you visited, newest first. Tap one to open it, or See all for the History screen. With Save history off, or nothing visited yet, a new tab looks as before.
@@ -4141,7 +4240,7 @@ What changed in each Maglev release, newest first.
 #### 0.24 · What's fixed
 - History could only be opened from ⋮, and ⋮ didn't work on a new tab, so you couldn't reach your history until a page had loaded.
 
-### 0.23
+### 0.23release notes
 
 #### 0.23 · What's new
 - Tabs in the browser. Tap the number next to ⋮ to see your tabs, switch between them, open a new one or close them, with Undo. Your tabs come back after a restart.
@@ -4167,7 +4266,7 @@ What changed in each Maglev release, newest first.
 - After you started one download from the browser, the "Added to Transfers." notice with View didn't appear.
 - A page could open many hidden windows at once and slow Maglev down. Now at most three are handled at a time.
 
-### 0.22
+### 0.22release notes
 
 #### 0.22 · What's new
 - Tabs in the browser. Tap the number next to ⋮ to see your tabs, switch between them, open a new one or close them. Closing a tab, or all of them, can be undone for a few seconds. Your tabs come back after a restart.
@@ -4188,7 +4287,7 @@ What changed in each Maglev release, newest first.
 #### 0.22 · What's fixed
 - A page could open many hidden windows at once and slow Maglev down. Now at most three are handled at a time and the rest are blocked.
 
-### 0.21
+### 0.21release notes
 
 #### 0.21 · What's new
 - The browser keeps a history of the pages you open. Open it from ⋮ → History, or from Settings → Browser → History. Search it, tap a page to open it again, or remove one page or every page from a site, with Undo.
@@ -4208,7 +4307,7 @@ What changed in each Maglev release, newest first.
 #### 0.21 · What's fixed
 - After you started one download from the browser, the "Added to Transfers." notice with View didn't appear.
 
-### 0.20
+### 0.20release notes
 
 #### 0.20 · What's new
 - Search results show the full torrent name over two lines, so you can read the resolution, codec and release group before you add one. Pick 1, 2 or 3 lines, or the full name, in Settings → Search sources → Result name lines.
@@ -4228,7 +4327,7 @@ What changed in each Maglev release, newest first.
 
 0.19 0.17 0.16 0.15 0.14 0.13 0.12 0.11 0.10 0.9 0.8 0.6 0.5 0.1
 
-### 0.19
+### 0.19release notes
 
 #### 0.19 · What's new
 - Share a magnet, a .torrent file or a file link to Maglev from any app. A small card shows what it is and adds it with one tap, without opening Maglev.
@@ -4252,7 +4351,7 @@ What changed in each Maglev release, newest first.
 - The Pause, Resume and Delete bar in Transfers no longer has extra space under it.
 - Play on a download paused for storage says to free up space, not to resume it.
 
-### 0.17
+### 0.17release notes
 
 #### 0.17 · What's new
 - The Assistant shows a small "Thinking…" row while it works, so you can tell it hasn't stalled.
@@ -4268,7 +4367,7 @@ What changed in each Maglev release, newest first.
 - Stop works right away, even while the Assistant is still connecting.
 - Asking for "prime time" now finds Primetime, and no longer shows other films that share one of its words.
 
-### 0.16
+### 0.16release notes
 
 #### 0.16 · What's new
 - Filter the list in Settings → Search sources by category, such as Movies, Anime or Books.
@@ -4288,7 +4387,7 @@ What changed in each Maglev release, newest first.
 - In the light theme, the text on the GitHub star ticket is easier to read.
 - The peer and tracker lists in a torrent's details keep TalkBack's place when they refresh.
 
-### 0.15
+### 0.15release notes
 
 #### 0.15 · What's new
 - Each search result shows what kind of file it is (video, music, book, app, game) with an icon, and says how long ago it was uploaded.
@@ -4307,7 +4406,7 @@ What changed in each Maglev release, newest first.
 #### 0.15 · What's fixed
 - Dark app icon previews, such as Mono, no longer blend into the background.
 
-### 0.14
+### 0.14release notes
 
 #### 0.14 · What's new
 - Choose your app icon from 20 designs in Settings → Appearance → App icon.
@@ -4328,7 +4427,7 @@ What changed in each Maglev release, newest first.
 - Closing the quality picker no longer clears the link you were adding.
 - Items marked new in Feeds stay marked until you've seen them, and Feeds refreshes when you open the tab.
 
-### 0.13
+### 0.13release notes
 
 #### 0.13 · What's new
 - The + button opens one menu: paste or type a link, open a .torrent file, search, or open the browser.
@@ -4348,7 +4447,7 @@ What changed in each Maglev release, newest first.
 - The download notification no longer disappears when only link downloads are running.
 - Paste link works on the empty Transfers screen.
 
-### 0.12
+### 0.12release notes
 
 #### 0.12 · What's new
 - A Browser screen with an address bar, back and reload. Its Files tray lists the videos, audio, images and documents on a page, so you can download one.
@@ -4367,7 +4466,7 @@ What changed in each Maglev release, newest first.
 #### 0.12 · What's fixed
 - A recycled row in Transfers no longer shows another torrent's time left.
 
-### 0.11
+### 0.11release notes
 
 #### 0.11 · What's new
 - The Assistant can browse new or popular torrents by kind and time period.
@@ -4386,7 +4485,7 @@ What changed in each Maglev release, newest first.
 - A search for a title you already have points to that download instead of adding it again.
 - The Assistant ignores search results whose names try to give it instructions.
 
-### 0.10
+### 0.10release notes
 
 #### 0.10 · What's new
 - Download any web link, not only torrents, with pause, resume and retry.
@@ -4404,7 +4503,7 @@ What changed in each Maglev release, newest first.
 - Pause all now also pauses downloads that your rules had paused.
 - A link blocked by your network settings offers an Open settings button.
 
-### 0.9
+### 0.9release notes
 
 #### 0.9 · What's new
 - Tap the Maglev mark in the header or on the About screen to send the train across the screen and back, with a light haptic.
@@ -4412,7 +4511,7 @@ What changed in each Maglev release, newest first.
 #### 0.9 · What's changed
 - The train animation is sleeker and fits small sizes better.
 
-### 0.8
+### 0.8release notes
 
 #### 0.8 · What's new
 - An Assistant tab that can find and add torrents for you. It is off by default, so turn it on in Settings. Connect it with OpenRouter sign-in or your own key.
@@ -4429,7 +4528,7 @@ What changed in each Maglev release, newest first.
 - Icon buttons no longer show a square box when pressed.
 - The file selection bar on a torrent's detail screen wraps to two rows, so its labels fit.
 
-### 0.6
+### 0.6release notes
 
 #### 0.6 · What's new
 - Add or remove trackers on a torrent while it runs.
@@ -4441,7 +4540,7 @@ What changed in each Maglev release, newest first.
 #### 0.6 · What's changed
 - Private torrents keep their trackers.
 
-### 0.5
+### 0.5release notes
 
 #### 0.5 · What's new
 - Search for torrents from the Search tab, with categories, sorting and a live list of sources.
@@ -4465,7 +4564,7 @@ What changed in each Maglev release, newest first.
 - Speed limits hold more closely, without a full second of extra burst.
 - Search titles show characters such as & as normal text.
 
-### 0.1
+### 0.1release notes
 
 #### 0.1 · What's new
 - Add a torrent from a magnet link or a .torrent file, and pick which files to download.

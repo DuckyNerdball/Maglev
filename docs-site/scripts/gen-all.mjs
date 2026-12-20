@@ -15,6 +15,7 @@ const scripts = [
   'gen-install.mjs',
   'gen-guides.mjs',
   'gen-llms.mjs',
+  'gen-markdown.mjs',
 ];
 
 let failed = false;
