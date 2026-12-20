@@ -1264,6 +1264,18 @@ impl MaglevEngine {
         self.run(limit, self.downloads.probe_stream(url, options_json))?
     }
 
+    /// The connection test of pull request builds: one request for a found file over each protocol of the downloader
+    /// (`http_dl::driver::conn_test`). Nothing is stored. Kotlin calls it only when the build has debug hooks.
+    pub fn test_connection(
+        &self,
+        url: &str,
+        options_json: &str,
+        timeout_ms: i64,
+    ) -> Result<crate::http_dl::driver::ConnTest, EngineError> {
+        let limit = Duration::from_millis(timeout_ms.clamp(1_000, 90_000) as u64);
+        self.run(limit, self.downloads.test_connection(url, options_json))?
+    }
+
     /// Kotlin joined (or failed to join) the video and audio parts of a stream download. An empty `message` is none.
     pub fn finish_mux(&self, id: &str, ok: bool, message: &str) -> Result<(), EngineError> {
         self.downloads.finish_mux(id, ok, if message.is_empty() { None } else { Some(message) })
@@ -1341,6 +1353,11 @@ impl MaglevEngine {
 
     pub fn refresh_download_url(&self, id: &str, url: &str, options_json: &str) -> Result<(), EngineError> {
         self.run(Duration::from_secs(60), self.downloads.refresh_url(id, url, options_json))?
+    }
+
+    /// The whole links the phone should keep, for Kotlin's encrypted store (`nativeKeptLinks`).
+    pub fn kept_links(&self, since: i64) -> serde_json::Value {
+        self.downloads.kept_links_since(since)
     }
 
     pub fn set_download_limits(&self, id: &str, json: &str) -> Result<(), EngineError> {

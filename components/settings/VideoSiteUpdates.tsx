@@ -9,7 +9,7 @@ import { useUpdatePrefs } from '../../utils/prefs/update';
 import { getVideoSitesReport, type VideoSitesReport } from '../../utils/videoSitesStatus';
 import { relativeTime } from '../../utils/feeds';
 
-/** The library's version name already reads "yt-dlp 2026.11.23"; keep only the number so the copy says yt-dlp once. */
+/** The library's version name already reads "yt-dlp 2026.11.23"; keep only the number, since Settings never names the library. */
 const bareVersion = (v: string | null | undefined): string | null => (v ? v.replace(/^yt-dlp\s+/i, '') : null);
 
 /** Notice text for the video site reader's Check now button. A failure says which kind, from the updater's record. */
@@ -45,9 +45,9 @@ async function readReport(): Promise<VideoSitesReport> {
   return { version: r.version, lastCheckAt: r.lastCheckAt, result: null, error: null, errorKind: null, builtIn: false };
 }
 
-const VIDEO_SITES_CAPTION = "The part that reads video links from YouTube, X, Instagram and more. Some sites may fail. It downloads yt-dlp's newest release from GitHub in the background.";
+const VIDEO_SITES_CAPTION = 'Sites change often, so Maglev gets the newest video reader from GitHub.';
 
-/** "Keeping video sites working": the reader behind video page links changes often, so the app keeps it current. */
+/** "Video support": the reader behind video page links changes often, so the app keeps it current. */
 export function VideoSiteUpdates() {
   const { showNotice } = useEngineActions();
   const [prefs, setPrefs] = useUpdatePrefs();
@@ -77,23 +77,22 @@ export function VideoSiteUpdates() {
     : ' ';
   return (
     <>
-      <SectionHeader title="Keeping video sites working" />
+      <SectionHeader title="Video support" />
       <Caption>{VIDEO_SITES_CAPTION}</Caption>
       <Card>
         <ListRow
-          title="Keep video sites working"
-          subtitle="Update the reader once a day, in the background, on Wi-Fi."
+          title="Update automatically"
+          subtitle={prefs.videoSitesMobile ? 'Once a day.' : 'Once a day on Wi-Fi.'}
           accessory={
             <Toggle
               value={prefs.videoSitesAuto}
               onValueChange={(videoSitesAuto) => setPrefs({ videoSitesAuto })}
-              accessibilityLabel="Keep video sites working"
+              accessibilityLabel="Update the video reader automatically"
             />
           }
         />
         <ListRow
           title="Update on mobile data"
-          subtitle="Also update when you are not on Wi-Fi."
           accessory={
             <Toggle
               value={prefs.videoSitesMobile}
@@ -103,7 +102,7 @@ export function VideoSiteUpdates() {
           }
         />
         <ListRow
-          title="Video site helper"
+          title="Video reader"
           subtitle={subtitle}
           accessory={
             <Button
@@ -111,7 +110,7 @@ export function VideoSiteUpdates() {
               variant="secondary"
               loading={checking}
               onPress={() => void check()}
-              accessibilityLabel="Check now: Video site helper"
+              accessibilityLabel="Check now: Video reader"
             />
           }
         />

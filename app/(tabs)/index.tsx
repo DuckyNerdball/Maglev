@@ -973,25 +973,7 @@ export default function TransfersScreen() {
         </ProgressMotionContext.Provider>
       )}
 
-      {selectionMode ? (
-        <BulkBar
-          disabled={false}
-          name={selectedName}
-          onHeight={setBulkBarHeight}
-          onPause={() => void bulk('Paused', pauseTorrent, pauseDownload, undefined, (r) => debrid.setPaused(r, true))}
-          onResume={() =>
-            // A torrent held by a file health tag needs Recheck, so Resume skips it.
-            void bulk('Resumed', resumeTorrent, resumeDownload, (id) => {
-              const t = all.find((x) => x.id === id);
-              return !!t && isHeldByFiles(t);
-            }, (r) => debrid.setPaused(r, false))
-          }
-          onDelete={() => {
-            haptic('warn');
-            setDeleteOpen(true);
-          }}
-        />
-      ) : (
+      {!selectionMode ? (
         <>
           <FloatingActionButton buttonRef={addFabRef} onPress={() => setAddMenuOpen(true)} />
           <AddMenuSheet
@@ -1007,7 +989,25 @@ export default function TransfersScreen() {
             onBrowse={() => openBrowser(router)}
           />
         </>
-      )}
+      ) : null}
+      <BulkBar
+        visible={selectionMode}
+        disabled={false}
+        name={selectedName}
+        onHeight={setBulkBarHeight}
+        onPause={() => void bulk('Paused', pauseTorrent, pauseDownload, undefined, (r) => debrid.setPaused(r, true))}
+        onResume={() =>
+          // A torrent held by a file health tag needs Recheck, so Resume skips it.
+          void bulk('Resumed', resumeTorrent, resumeDownload, (id) => {
+            const t = all.find((x) => x.id === id);
+            return !!t && isHeldByFiles(t);
+          }, (r) => debrid.setPaused(r, false))
+        }
+        onDelete={() => {
+          haptic('warn');
+          setDeleteOpen(true);
+        }}
+      />
 
       <SubtitleSheet target={subtitleTarget} onClose={() => setSubtitleTarget(null)} />
       <ClearFinishedSheet

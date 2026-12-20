@@ -10,7 +10,7 @@ import { ThemeColors, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { PLAYLIST_COPY, empty, linkBatchCopy as C, mobileDataCountLine, notices } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
-import { Banner, Button, ButtonPair, Chip, EmptyBlock, MorphButton, PressableScale, Screen, Sheet, useMorphSettle } from '../components/ui';
+import { Banner, Button, ButtonPair, Chip, EmptyBlock, MorphButton, PressableScale, Screen, SelectionRow, Sheet, useMorphSettle } from '../components/ui';
 import { SaveToCard, SaveBlockedBanner } from '../components/add/SaveToCard';
 import { useSaveTo } from '../components/add/useSaveTo';
 import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
@@ -19,7 +19,6 @@ import { PLAYLIST_QUALITIES, defaultPlaylistQuality, type PlaylistQuality } from
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
 import { refreshBatchUndoTimeout } from '../utils/batchUndoNative';
 import { PixelIcon, type PixelIconName } from '../components/PixelIcon';
-import { Checkbox } from '../components/detail/Checkbox';
 import { MAX_LINKS, MAX_TEXT_BYTES, buildQueueEntries, extractLinks, isSafeShareId, matchTransfers, type FoundKind, type FoundLink } from '../utils/linkBatch';
 import { takeLinkBatch } from '../utils/linkBatchHandoff';
 import { useDebugControls } from '../utils/debug/debugControls';
@@ -202,7 +201,6 @@ export default function AddLinksScreen() {
 
   const toggle = useCallback(
     (key: string, on: boolean) => {
-      haptic('select');
       const next = new Set(tickedNow);
       if (on && next.size >= MAX_LINKS) return;
       if (on) next.add(key);
@@ -279,29 +277,29 @@ export default function AddLinksScreen() {
 
   const renderItem = useCallback(
     ({ item, index }: { item: Row; index: number }) => {
-      const on = tickedNow.has(item.link.key);
+      const on = item.canTick && tickedNow.has(item.link.key);
+      const title = `${nameOf(item.link)}${item.link.times > 1 ? `  ${item.link.times}×` : ''}`;
       const label = `${nameOf(item.link)}, ${item.line}`;
       return (
         <ArrivalSlide index={arriving ? index : undefined}>
-        <View style={[styles.row, !item.canTick && styles.rowDim]} accessible={!item.canTick} accessibilityLabel={!item.canTick ? label : undefined}>
-          <View style={styles.tick}>
-            {item.canTick ? <Checkbox checked={on} onChange={(v) => toggle(item.link.key, v)} accessibilityLabel={label} /> : null}
-          </View>
-          <View style={styles.icon}>
-            <PixelIcon name={ICONS[item.link.kind]} size={20} color={colors.textMuted} />
-          </View>
-          <View style={styles.text}>
-            <Text style={styles.name} numberOfLines={1} ellipsizeMode="middle">
-              {nameOf(item.link)}
-              {item.link.times > 1 ? `  ${item.link.times}×` : ''}
-            </Text>
-            <Text style={styles.line}>{item.line}</Text>
-          </View>
-        </View>
+          <SelectionRow
+            checked={on}
+            disabled={!item.canTick}
+            hideCheckbox={!item.canTick}
+            onChange={(v) => toggle(item.link.key, v)}
+            accessibilityLabel={label}
+            leading={<PixelIcon name={ICONS[item.link.kind]} size={20} color={colors.textMuted} />}
+            title={title}
+            titleMono
+            titleLines={1}
+            titleEllipsizeMode="middle"
+            subtitle={item.line}
+            style={styles.row}
+          />
         </ArrivalSlide>
       );
     },
-    [tickedNow, toggle, styles, colors.textMuted, arriving],
+    [tickedNow, toggle, styles.row, colors.textMuted, arriving],
   );
 
   // The debug actions (pull request builds only) drive this screen through its own setters and its own Add.
@@ -391,12 +389,7 @@ const makeStyles = (c: ThemeColors) =>
     counts: { ...type.body, fontSize: type.size.md, color: c.textMuted },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     list: { flex: 1 },
-    row: { flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingRight: spacing.lg, borderBottomWidth: 1, borderBottomColor: c.border },
-    rowDim: { opacity: 0.6 },
-    tick: { width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center' },
-    icon: { width: 28, alignItems: 'center' },
-    text: { flex: 1, paddingLeft: spacing.sm, paddingVertical: spacing.sm },
-    name: { ...type.mono, fontSize: type.size.md, color: c.text },
+    row: { minHeight: 64, borderBottomWidth: 1, borderBottomColor: c.border },
     line: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.xs },
     foot: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
     optionsRow: { flexDirection: 'row', alignItems: 'center', minHeight: touch.min, gap: spacing.sm },

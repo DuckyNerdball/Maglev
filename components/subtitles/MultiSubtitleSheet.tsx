@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type, touch } from '../../constants/theme';
-import { Button, IconButton, PressableScale, Sheet, TextField } from '../ui';
+import { Button, IconButton, PressableScale, SelectionRow, Sheet, TextField } from '../ui';
 import { PixelIcon } from '../PixelIcon';
 import { parseTyped } from '../../utils/subtitles/parseName';
 import { looksLikeAnime } from '../../utils/subtitles/offSources';
@@ -223,6 +223,33 @@ export function MultiSubtitleSheet({ visible, asks, mode, onConfirm, onClose, no
             const canEdit = !pack && phase !== 'saved';
             const typed = pack ? undefined : names[a.key] ?? a.searchName;
             const word = phase ? (phase === 'needs-pick' && getRequests()[a.key]?.otherLang ? foundInOtherOnly(getRequests()[a.key].otherLang!) : PHASE_WORDS[phase]) : '';
+            if (mode === 'choose' && !editingRow) {
+              const detailText = typed ? `Searching for ${typed}` : a.detail;
+              return (
+                <SelectionRow
+                  key={a.key}
+                  checked={on}
+                  onChange={() =>
+                    setOff((s) => {
+                      const n = new Set(s);
+                      if (n.has(a.key)) n.delete(a.key);
+                      else n.add(a.key);
+                      return n;
+                    })
+                  }
+                  accessibilityLabel={detailText ? `${titles[i]}, ${detailText}` : titles[i]}
+                  title={titles[i]}
+                  titleLines={1}
+                  titleStyle={styles.title}
+                  subtitle={detailText}
+                  subtitleLines={1}
+                  subtitleStyle={styles.detail}
+                  style={styles.chooseRow}
+                  contentStyle={styles.chooseContent}
+                  trailing={canEdit ? <IconButton icon="pencil" accessibilityLabel={CHANGE_NAME_LABEL} onPress={() => startEdit(a)} /> : undefined}
+                />
+              );
+            }
             return (
               <View key={a.key} style={styles.row}>
                 {mode === 'choose' ? (
@@ -308,6 +335,8 @@ const makeStyles = (c: ThemeColors) =>
     changeText: { ...type.bodyStrong, fontSize: type.size.md, color: c.accentText },
     list: { maxHeight: 360 },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56, paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: c.border },
+    chooseRow: { borderBottomWidth: 1, borderBottomColor: c.border },
+    chooseContent: { paddingHorizontal: spacing.sm },
     check: { width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center' },
     main: { flex: 1, justifyContent: 'center' },
     episodeTap: { flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

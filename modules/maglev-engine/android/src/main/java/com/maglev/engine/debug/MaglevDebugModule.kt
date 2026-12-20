@@ -1,6 +1,8 @@
 package com.maglev.engine.debug
 
 import android.content.Context
+import com.maglev.engine.util.Json
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -44,6 +46,24 @@ class MaglevDebugModule : Module() {
         // JS says its action handler is listening, so a debug action is not sent into nothing.
         Function("debugActionsReady") { ready: Boolean ->
             DebugActions.appReady = ready && (context?.let { PrDebugHooks.enabled(it) } ?: false)
+        }
+
+        // "Test this download's connection" on a found file (ConnectionTest), pull request builds only. On a thread of its
+        // own: four requests can take a minute and must not hold the module's queue.
+        AsyncFunction("testConnection") { url: String, optionsJson: String, promise: Promise ->
+            val c = context
+            if (c == null) {
+                promise.resolve(Json.failure("ENGINE_UNAVAILABLE", "The app isn't ready"))
+            } else {
+                Thread({
+                    val out = try {
+                        ConnectionTest.run(c, url, optionsJson)
+                    } catch (t: Throwable) {
+                        Json.failure("INTERNAL", t.message ?: "The test failed")
+                    }
+                    promise.resolve(out)
+                }, "maglev-connection-test").start()
+            }
         }
 
         // Notes the splash check (SplashWatchdog.kt) wrote, as a JSON array, once: JS puts them in the crash log. Every build.

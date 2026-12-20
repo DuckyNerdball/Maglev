@@ -17,7 +17,7 @@ export function OpenRouterSignInButton({ onPress, primary = true }: { onPress: (
   return (
     <View style={s.wrap}>
       <Button label="Sign in with OpenRouter" onPress={onPress} variant={primary ? 'primary' : 'secondary'} fullWidth testID="assistant-sign-in" />
-      <Text style={s.caption}>One key for many models. You sign in on openrouter.ai, then paste the code it shows you.</Text>
+      <Text style={s.caption}>One account works with many AI models. You sign in on openrouter.ai, then paste the code it shows you.</Text>
       <Text style={s.caption}>{TERMINAL_NOTE}</Text>
     </View>
   );

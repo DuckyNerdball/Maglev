@@ -112,6 +112,17 @@ async function main() {
   check('probeFailureCode maps 404 and 410 to HTTP_404', /code == "HTTP_STATUS" && \(httpStatus == 404 \|\| httpStatus == 410\)\) "HTTP_404"/.test(pq));
   check('probeFailureCode is used by the probe path only', (pq.match(/probeFailureCode\(code,/g) || []).length === 1);
 
+  // A kept link given back after a restart is sent again only on a failure that may pass. A refused, expired or
+  // missing link (LINK_REFUSED, 404/410, NOT_A_FILE, a LAN address) settles it, so it is never re-sent every 5 minutes.
+  console.log('kept link give-back');
+  const kept = read(KT + 'links/KeptLinkStore.kt');
+  const listed = (kept.match(/RETRYABLE = setOf\(([^)]*)\)/) || [])[1] || '';
+  const codes = (listed.match(/"([A-Z_]+)"/g) || []).map((s) => s.slice(1, -1)).sort();
+  check('retryable give-back codes are exactly the passing ones', JSON.stringify(codes) === JSON.stringify(['BLOCKED', 'ENGINE_UNAVAILABLE', 'INTERNAL', 'NETWORK', 'NOT_INITIALIZED', 'TIMEOUT']), codes.join(','));
+  check('only a busy server (429, 503) retries an HTTP status', /RETRYABLE_HTTP = setOf\(429, 503\)/.test(kept) && /code == "HTTP_STATUS" && httpStatus in RETRYABLE_HTTP/.test(kept));
+  check('anything else is settled', /if \(code != null && retryable\(code, httpStatus\)\)[\s\S]{0,200}\} else \{\s*retry -= id/.test(kept));
+  check('the give-back reports its code and status', /KeptLinkStore\.afterGiveBack\(id, code, status\?\.toInt\(\)\)/.test(read(KT + 'EngineHost.kt')));
+
   if (failed) {
     console.error(`\n${failed} check(s) failed`);
     process.exit(1);

@@ -24,7 +24,7 @@ import { useSaveTo } from '../components/add/useSaveTo';
 import { saveOptions } from '../utils/saveChoice';
 import { NoSpaceBanner } from '../components/add/NoSpaceBanner';
 import { actionRoute, probeErrorView } from '../utils/downloadCopy';
-import { banners, empty, mobileDataLine, notices, queueCopy, recognisedCopy } from '../constants/copy';
+import { banners, empty, mobileDataLine, notices, queueCopy, recognisedCopy, videoReadErrorTitle } from '../constants/copy';
 import { isCloudShareLink, recognisedLink } from '../utils/linkRecognised';
 import { useSettings } from '../context/SettingsContext';
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
@@ -44,6 +44,8 @@ import {
   type SoundQuality, type VideoSiteErrorDetails, type VideoSiteInfo,
 } from '../utils/videoSites';
 import { startVideoSiteStream } from '../utils/videoSiteStream';
+import { loadPlaybackSupport } from '../utils/playbackSupport';
+import { OPTIONS_COPY } from '../utils/downloadOptions';
 import { coverPath, dropCover, fetchCover } from '../utils/audioCover';
 import { useBrowserPrefs } from '../utils/prefs/browser';
 import { audioFormatOf, statsOption, videoFormat } from '../utils/stats/tag';
@@ -63,7 +65,7 @@ function splitName(name: string): { base: string; ext: string } {
 const PAGE_READ_MS = 20_000;
 
 /** The read failures that prove a video is on an unlisted page, so they show their own message instead of "no video here". */
-const PAGE_READ_KEEPS: ReadonlySet<string> = new Set(['SITE_NEEDS_LOGIN', 'SITE_PROTECTED', 'VIDEO_SITES_OUTDATED', 'SITE_STREAM_ONLY', 'STREAM_LIVE', 'SITE_UPCOMING']);
+const PAGE_READ_KEEPS: ReadonlySet<string> = new Set(['SITE_NEEDS_LOGIN', 'SITE_PROTECTED', 'VIDEO_SITES_OUTDATED', 'SITE_STREAM_ONLY', 'STREAM_LIVE', 'SITE_UPCOMING', 'SITE_BLOCKS_READER']);
 
 /** Matches the compact font-scale threshold in components/transfers/speedHold.ts (Android reports 1.3 as 1.2999999). */
 const STACK_EXT_FONT_SCALE = 1.295;
@@ -85,6 +87,8 @@ export default function AddDownloadScreen() {
   const shareHere = () => isShareOpen({ url: params.url, from: params.from }) && [(params.url ?? '').trim(), normalizeIncoming((params.url ?? '').trim())].includes(urlRef.current);
 
   const [text, setText] = useState('');
+  // After a failed read the old link is selected, so typing replaces it. One tap in the field still places the cursor to fix a typo.
+  const [selectAllOnFocus, setSelectAllOnFocus] = useState(false);
   const [phase, setPhase] = useState<Phase>('input');
   const [message, setMessage] = useState<string | null>(null);
   const [errorView, setErrorView] = useState<ReturnType<typeof probeErrorView> | null>(null);
@@ -202,6 +206,7 @@ export default function AddDownloadScreen() {
     // The title and channel land in about a second on YouTube; the native side answers null at once for other links.
     // Only while this read is the one on screen: a late answer after the read, a new link or Cancel shows nothing.
     setPeek(null);
+    void loadPlaybackSupport();
     void maglevEngine.videoSitesPeek(input).then((p) => {
       if (p && mine === token.current && readIdRef.current === readId) setPeek(p);
     });
@@ -226,11 +231,14 @@ export default function AddDownloadScreen() {
     if (mine !== token.current) return true;
     if (!res || (quiet && timedOut)) return false;
     if (res.ok) {
+      // Asked when the read began, so the answer is already here.
+      const support = await loadPlaybackSupport();
+      if (mine !== token.current) return true;
       let raw: { formats?: unknown } | null = null;
       let info: VideoSiteInfo | null = null;
       try {
         raw = JSON.parse(res.json);
-        info = buildVideoSiteInfo(raw);
+        info = buildVideoSiteInfo(raw, {}, support);
       } catch {
         info = null;
       }
@@ -280,7 +288,9 @@ export default function AddDownloadScreen() {
     setNoVideo((isNoVideoError(res.code) || errorEndsHere(res.code)) && !errorOffersBrowser(res.code));
     setNotAFile(errorOffersBrowser(res.code));
     setReaderOld(offersReaderUpdate(res.code));
-    setErrorView({ body: videoSiteErrorMessage(res.code, res.details, isPostLink(input)), primary: 'retry' });
+    // A site that blocks the reader says so in the title too: "Can't use this link" would blame the link.
+    const title = res.code === 'SITE_BLOCKS_READER' ? videoReadErrorTitle(res.code) : undefined;
+    setErrorView({ body: videoSiteErrorMessage(res.code, res.details, isPostLink(input)), primary: 'retry', ...(title ? { title } : {}) });
     setPhase('error');
     return true;
   }, [router]);
@@ -501,6 +511,11 @@ export default function AddDownloadScreen() {
     setProbe(null);
     setSite(null);
     setSoundOverride(null);
+    setPhase('input');
+  };
+
+  const backToInput = () => {
+    setSelectAllOnFocus(true);
     setPhase('input');
   };
 
@@ -753,7 +768,7 @@ export default function AddDownloadScreen() {
           title={empty.addDownload.deviceOnNetwork.title}
           body={errorView.body}
           primary={{ label: 'Allow this device', onPress: () => void submit(urlRef.current, true) }}
-          secondary={{ label: 'Back', onPress: () => setPhase('input') }}
+          secondary={{ label: 'Back', onPress: backToInput }}
         />
       </Screen>
     );
@@ -767,7 +782,7 @@ export default function AddDownloadScreen() {
           pageUrl={urlRef.current}
           onTryWithAccount={() => void submit(urlRef.current, false, true, 'on')}
           onRetry={() => void submit(urlRef.current, false, true, 'auto')}
-          onClose={() => setPhase('input')}
+          onClose={backToInput}
           below={<Button label="Paste another link" variant="ghost" fullWidth onPress={() => { setText(''); void handlePaste(); }} />}
         />
       </Screen>
@@ -782,7 +797,7 @@ export default function AddDownloadScreen() {
           title={empty.addDownload.badLink.title}
           body={errorView?.body}
           primary={{ label: videoSitesCopy.add.updateNow, onPress: () => void updateReaderAndRetry() }}
-          secondary={{ label: 'Back', onPress: () => setPhase('input') }}
+          secondary={{ label: 'Back', onPress: backToInput }}
         />
       </Screen>
     );
@@ -793,9 +808,9 @@ export default function AddDownloadScreen() {
         <EmptyBlock
           icon="warning"
           error
-          title={empty.addDownload.badLink.title}
+          title={errorView?.title ?? empty.addDownload.badLink.title}
           body={errorView?.body}
-          primary={{ label: 'Back', onPress: () => setPhase('input') }}
+          primary={{ label: 'Back', onPress: backToInput }}
           secondary={
             videoSiteErrorAction(siteCode ?? undefined).secondary === 'browser'
               ? { label: "Open in Maglev's browser", onPress: () => openBrowser(router, { url: urlRef.current }, 'replace') }
@@ -825,7 +840,7 @@ export default function AddDownloadScreen() {
               ? { label: 'Paste another link', onPress: () => { setText(''); void handlePaste(); } }
               : siteCode && videoSiteErrorAction(siteCode).secondary === 'browser'
                 ? { label: "Open in Maglev's browser", onPress: () => openBrowser(router, { url: urlRef.current }, 'replace') }
-                : { label: 'Back', onPress: () => setPhase('input') }
+                : { label: 'Back', onPress: backToInput }
           }
         />
       </Screen>
@@ -876,7 +891,7 @@ export default function AddDownloadScreen() {
             <RadioCard
               key={o.id}
               title={o.label}
-              description=""
+              description={o.wontPlay ? OPTIONS_COPY.wontPlay : ''}
               icon={o.audioOnly ? 'file-audio' : 'file-video'}
               selected={o.id === optionId}
               onPress={() => {
@@ -1006,6 +1021,9 @@ export default function AddDownloadScreen() {
         mono
         multiline
         minLines={3}
+        autoFocus={selectAllOnFocus}
+        selectTextOnFocus={selectAllOnFocus}
+        onFocus={() => setSelectAllOnFocus(false)}
         returnKeyType="go"
         onSubmitEditing={() => canSubmit && void submit(text)}
         error={message ?? undefined}

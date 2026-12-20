@@ -250,13 +250,7 @@ export function friendlyPath(path: string): string {
   return path.replace(/^\/storage\/emulated\/0\/?/, '').replace(/^\/sdcard\/?/, '') || path;
 }
 
-const MB = 1_048_576;
-export function formatLimit(bytesPerSec: number): string {
-  if (bytesPerSec <= 0) return 'Unlimited';
-  const mb = bytesPerSec / MB;
-  return mb >= 1 ? `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB/s` : `${Math.round(bytesPerSec / 1024)} KB/s`;
-}
-export const BYTES_PER_MB = MB;
+export { BYTES_PER_MB, formatLimit } from '../../utils/speedLimits';
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({

@@ -332,6 +332,8 @@ export type EngineErrorCode =
   | 'VIDEO_SITES_OUTDATED'
   /** A YouTube read failed because the JavaScript engine the app ships doesn't run on this phone. */
   | 'SITE_JS_ENGINE_FAILED'
+  /** The site sent a check page that keeps programs out (yt-dlp would need to pose as a desktop browser). */
+  | 'SITE_BLOCKS_READER'
   /** Video-site reads (1.3). Messages and actions: `utils/videoSites.ts` (`VIDEO_SITE_MESSAGES`, `videoSiteErrorAction`). */
   | 'SITE_STREAM_ONLY'
   | 'SITE_PROTECTED'
@@ -821,7 +823,7 @@ export interface GovernanceConfig {
   /** What sharing one video link does: `card` (the Quick card) or `download` (start at once with the defaults). Saved by `QuickSharePrefs` as `share_action`. */
   shareAction?: 'card' | 'download';
   /**
-   * "Put subtitles, cover and chapters in the video" (Settings → Video sites, on by default): a video saved from a video
+   * "Save extras in the video" (Settings → Video sites, on by default): a video saved from a video
    * site carries its title, channel, date, description, cover, chapters and chosen subtitles inside the MP4. Kotlin reads
    * it when a download with `videoTags` is added and when its video is joined.
    */
@@ -933,6 +935,12 @@ export interface DownloadSnapshot {
    * clear it. Absent means false.
    */
   keepsPause?: boolean;
+  /**
+   * A `needs_link` download whose link had only a secret query (a TorBox direct link with a token) and came back from a
+   * restart without it: the phone's encrypted store had none, couldn't open it, or held one for another path. The row
+   * says "Paste the link again to continue". Absent means false.
+   */
+  linkNotKept?: boolean;
   /** Boost did not use mobile data for this download (the site refused it, or it is skipped: debrid, signed-in, YouTube). Absent means false. */
   boostOff?: boolean;
   /** This download's own speed limit in bytes per second. 0 = no limit. Saved, so it survives a restart. */
@@ -1270,7 +1278,7 @@ export interface DownloadOptions {
   /**
    * What a video from a video site carries inside its MP4 once its video and sound are joined (or its stream rewrapped):
    * Kotlin keeps it and fetches the thumbnail when the download is added; the engine never sees it. Ignored while
-   * "Put subtitles, cover and chapters in the video" is off. The subtitles asked for with `videoSitesSubtitles` go in too.
+   * "Save extras in the video" is off. The subtitles asked for with `videoSitesSubtitles` go in too.
    */
   videoTags?: VideoTags;
   /** Override sort-by-type for this add. Absent follows settings unless folder is set. */
@@ -1931,6 +1939,8 @@ export interface PlaybackSupport {
   /** AV1 Main10 profile. */
   av1_10: CodecSupport;
   vp9: CodecSupport;
+  /** VP9 profile 2 (10-bit, the HDR VP9 sites serve). */
+  vp9_10: CodecSupport;
   dolbyVision: CodecSupport;
   hdr10: boolean | null;
   hdr10plus: boolean | null;

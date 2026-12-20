@@ -166,6 +166,7 @@ impl Downloads {
                 || has_secret_query(&rec.url)
                 || rec.secret_link;
             rec.link_login = auth.is_some();
+            rec.keep_link = keeps_whole_link(&rec, auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty());
             inner.live.insert(
                 id.clone(),
                 Live {
@@ -514,6 +515,13 @@ impl Downloads {
         if opts.restart && !paused {
             return Err(EngineError::new(ErrorCode::InvalidState, "Only a paused download can start over with a new link"));
         }
+        // A kept link given back late (the Keystore failed for a moment at the start): only to the wait it was kept for,
+        // and only for the saved path, so a link left from an older link of this download never points it elsewhere.
+        if opts.kept_link
+            && !self.update(id, |r, _| lost_kept_link(r) && safe_url(clean.as_str()) == r.url).unwrap_or(false)
+        {
+            return Err(EngineError::new(ErrorCode::InvalidState, "This download doesn't wait for that link"));
+        }
         if opts.restart && is_stream {
             // A stream's segments are proven one by one, so it never starts over; it takes a fresh link, as `retry`.
             return Err(EngineError::new(ErrorCode::InvalidState, "A video stream takes a new link; it doesn't start over"));
@@ -581,6 +589,11 @@ impl Downloads {
             let mut held = false;
             self.dispatch_if(id, None, None, |rec, live| {
                 if rec.state != State::NeedsLink {
+                    return None;
+                }
+                // A kept link given back is checked again in the step that takes it: the wait it was kept for and the
+                // saved path, so a link pasted while it was probed is never overwritten by the stored one.
+                if opts.kept_link && !(lost_kept_link(rec) && safe_url(clean.as_str()) == rec.url) {
                     return None;
                 }
                 if same {
@@ -862,6 +875,8 @@ impl Downloads {
                     "unproven_whole": starts_over_in_place(r),
                     // You paused it before the restart that lost its link: the link it takes leaves it paused.
                     "keeps_pause": r.state == State::NeedsLink && r.resume_paused,
+                    // A restart couldn't give back the whole link of a link whose only secret was its query.
+                    "link_not_kept": lost_kept_link(r),
                     "file_key": r.file_key,
                     "sorted_into": r.sorted_into,
                     "sort_fallback": r.sort_fallback,

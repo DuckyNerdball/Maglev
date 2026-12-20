@@ -97,6 +97,10 @@ pub struct DownloadOptions {
     /// The download was started from a video-site read (Download options, Add a link, the Quick card, a playlist queue).
     /// Kept as `from_read` on the record. Ignored by `refreshDownloadUrl`: the mark never changes after the add.
     pub from_read: bool,
+    /// Kotlin gives back a link the phone's encrypted store kept (`KeptLinkStore`) to a download a restart left waiting
+    /// for it, once the store opens again. `refreshDownloadUrl` then takes it only for that wait, and only for the
+    /// saved scheme, host and path; anything else is refused and changes nothing.
+    pub kept_link: bool,
     /// The download saves sound only (an audio file as it comes, or an extraction or conversion). Kept as `sound` on the
     /// record, so a later save of the same page's video isn't taken for a duplicate because of the file's extension.
     /// Absent means the add did not say, and the record stays unmarked.

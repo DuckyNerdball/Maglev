@@ -81,6 +81,9 @@ const REFUSED_COPY: &str = "The site refused this link. Open its page again, the
 const REFUSED_PROBE_COPY: &str =
     "The site refused this link. Open the page in Maglev's browser and start the download from there, or paste a fresh link.";
 const EXPIRED_COPY: &str = "This link has expired. Paste a new one.";
+/// A link whose only secret was its query (`keep_link`) came back from a restart without it: the phone's store had no
+/// whole link for it, couldn't open it (its Keystore key is gone), or held one for another path. Nobody has to sign in.
+const NOT_KEPT_COPY: &str = "Paste the link again to continue.";
 /// A link from a video-site read: the app reads the page again for a fresh one (`refreshVideoSiteDownload`). The card
 /// offers Update, or Paste new link once an unlisted page gave none, so the words name no button.
 const READ_EXPIRED_COPY: &str = "This link expired. It needs a fresh one to continue.";
@@ -98,6 +101,7 @@ use segments::{Parts, PartsEnd, PartsShared};
 mod options;
 mod record;
 mod manager;
+pub use manager::set_kept_links;
 mod dispatch;
 mod actions;
 mod govern;
@@ -105,6 +109,8 @@ mod transfer;
 mod files;
 /// Files already in the folder: the first look, and the user's answer.
 mod existing_run;
+mod conn_test;
+pub use conn_test::ConnTest;
 use existing_run::Inspect;
 
 pub use self::options::{AudioConvert, DownloadOptions, ExpectedHash, HeaderOptions, HostCookie};
@@ -601,6 +607,30 @@ fn needs_link_info(status: Option<u16>, needs_login: bool, link_login: bool, rea
     DlErrInfo { code: code.to_string(), message: message.to_string(), http_status: status }
 }
 
+/// What a download waits with when a restart couldn't give back its kept link (`keep_link`): `LINK_EXPIRED`, so no
+/// sign-in is asked for and nothing retries it by itself, with words that say what to do.
+fn not_kept_info() -> DlErrInfo {
+    DlErrInfo { code: "LINK_EXPIRED".to_string(), message: NOT_KEPT_COPY.to_string(), http_status: None }
+}
+
+/// Is this a download that waits because a restart couldn't give back its kept link? The row then says "Paste the link
+/// again to continue" (`link_not_kept` in the snapshot).
+fn lost_kept_link(r: &DlRecord) -> bool {
+    r.state == State::NeedsLink && r.keep_link && r.error.as_ref().is_some_and(|e| e.message == NOT_KEPT_COPY)
+}
+
+/// Can the phone keep this link whole across a restart (`keep_link`)? Only when its one secret is the query: a sign-in,
+/// a cookie or the browser's cookies live in memory only and are never stored, a debrid link is renewed by its job, a
+/// video-site read is read again from its page, and a stream is out of scope.
+fn keeps_whole_link(rec: &DlRecord, signed_in: bool) -> bool {
+    !signed_in
+        && has_secret_query(&rec.url)
+        && !rec.secret_link
+        && !rec.from_read
+        && rec.stream.is_none()
+        && rec.video.is_none()
+}
+
 /// Is `url` the link of this download? After a restart a link with a secret query is saved without it, so a
 /// download waiting for a new link (`needs_link`) also matches the same link by scheme, host and path: pasting it
 /// again refreshes that download instead of adding a second one.
@@ -1006,6 +1036,7 @@ impl NewLinkBind<'_> {
             rec.page_url = Some(p);
         }
         take_video(rec, self.opts);
+        rec.keep_link = keeps_whole_link(rec, self.auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty());
         live.auth = self.auth.clone();
         live.cookie = h.cookie;
         live.referer = h.referer;
@@ -1668,6 +1699,10 @@ pub struct Downloads {
     /// The torrents that will write soon, as `(folder, bytes still to write)` (the engine's `torrent_writer_rows`). Set
     /// by the engine once it exists; unset (unit tests) counts nothing.
     torrent_writers: std::sync::OnceLock<Box<dyn Fn() -> Vec<(PathBuf, u64)> + Send + Sync>>,
+    /// Moves when a save finds the set of whole links to keep changed (`kept_links_since`).
+    kept_gen: AtomicU64,
+    /// The fingerprint of that set at the last save.
+    kept_print: Mutex<u64>,
     /// The downloads with an automatic retry scheduled right now, as Kotlin's AutoRetry last said (`nativeSetRetrying`).
     /// Only those count as writers while in an error: the retry starts them with no check. Auto-retry off, or the
     /// rounds used up, means no retry is coming, and counting the download would hold resumes back for ever.
