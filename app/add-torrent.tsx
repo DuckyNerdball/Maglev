@@ -1331,6 +1331,7 @@ const makeStyles = (c: ThemeColors) =>
     bar: {
       paddingHorizontal: spacing.lg,
       paddingTop: spacing.md,
+      gap: spacing.sm,
       borderTopWidth: 1,
       borderTopColor: c.border,
       backgroundColor: c.bg,

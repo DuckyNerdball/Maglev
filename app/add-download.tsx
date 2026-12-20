@@ -941,7 +941,7 @@ export default function AddDownloadScreen() {
             <Banner tone="danger" title={addError} />
           )
         ) : null}
-        <View style={styles.gap}>
+        <View style={styles.buttons}>
           <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={adding && queuedAdd} disabled={(adding && !queuedAdd) || nameInvalid || save.blocked} onPress={() => void startSite(true)} />
           <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={doesntFit || nameInvalid || save.blocked || (adding && queuedAdd)} onPress={() => void startSite()} />
           <Button label="Cancel" variant="ghost" size="lg" fullWidth disabled={adding} onPress={close} />
@@ -999,7 +999,7 @@ export default function AddDownloadScreen() {
             <Banner tone="danger" title={addError} />
           )
         ) : null}
-        <View style={styles.gap}>
+        <View style={styles.buttons}>
           <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={adding && queuedAdd} disabled={(adding && !queuedAdd) || nameInvalid || save.blocked} onPress={() => void start(false, true)} />
           <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={doesntFit || nameInvalid || save.blocked || (adding && queuedAdd)} onPress={() => void start()} />
           <Button label="Cancel" variant="ghost" size="lg" fullWidth disabled={adding} onPress={close} />
@@ -1046,6 +1046,7 @@ const makeStyles = (c: ThemeColors) =>
     content: { padding: spacing.lg, gap: spacing.md },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     gap: { marginTop: spacing.sm },
+    buttons: { marginTop: spacing.sm, gap: spacing.sm },
     cards: { gap: spacing.sm },
     labelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     nameField: { gap: spacing.xs },
