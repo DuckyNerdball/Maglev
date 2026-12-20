@@ -2,7 +2,7 @@
 title: "Managing transfers"
 description: "What a Transfers card shows, and how to filter, sort, pause, remove and queue your downloads."
 sidebar:
-  order: 15
+  order: 18
 ---
 
 <div class="maglev-tldr">

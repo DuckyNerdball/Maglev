@@ -26,10 +26,13 @@
 - [Mobile data, Boost and pause rules](https://harshdayal.dev/maglev/docs/guides/data-and-rules): Control Wi-Fi only, mobile data Boost limits, VPN-only protection, battery limits, charging rules, and schedules.
 - [Debrid services](https://harshdayal.dev/maglev/docs/guides/debrid): Send torrents to your own TorBox, AllDebrid, Real-Debrid or Offcloud account and save the result over a direct link.
 - [Download options](https://harshdayal.dev/maglev/docs/guides/download-options): Every choice on Download options for one video link: what to save, quality, sound format, subtitles, file name and folder.
+- [Feeds and auto-download](https://harshdayal.dev/maglev/docs/guides/feeds): Follow RSS feeds and add matching episodes automatically with rules.
 - [Files, links and batches](https://harshdayal.dev/maglev/docs/guides/files-and-links): Download direct files, handle expired links, save cloud share links, and add many links at once.
+- [Add many links at once](https://harshdayal.dev/maglev/docs/guides/multiple-links): Paste a list of links or import a .txt file, review what Maglev found, and add the ones you want.
 - [Notifications and running in the background](https://harshdayal.dev/maglev/docs/guides/notifications-and-background): Keep downloads going with the screen off, choose how notifications look, and use the notification and Quick Settings controls.
+- [Save photos from posts](https://harshdayal.dev/maglev/docs/guides/photos): Save photos from public posts on Instagram, X, Bluesky, Pinterest, Tumblr and Flickr.
 - [Play while downloading](https://harshdayal.dev/maglev/docs/guides/play-while-downloading): Watch or listen to a torrent's video before it finishes downloading.
-- [Playlists and photos](https://harshdayal.dev/maglev/docs/guides/playlists-and-photos): Download multiple videos or albums from a playlist or channel, and save photos from public posts.
+- [Playlists and albums](https://harshdayal.dev/maglev/docs/guides/playlists): Pick exactly which videos to save from a playlist, channel or album, and keep them in order.
 - [Save to and saved folders](https://harshdayal.dev/maglev/docs/guides/save-to-and-folders): Pick where one download goes, reuse folders you saved, and change the default under Settings.
 - [Search torrent sources](https://harshdayal.dev/maglev/docs/guides/search): Search the sources you turned on, sort and filter results, and connect Jackett or Prowlarr.
 - [Get links into Maglev](https://harshdayal.dev/maglev/docs/guides/share-and-open-with): Share from another app, use Open with, the text menu or a copied link, and choose whether shares start without asking.
@@ -42,7 +45,7 @@
 - [Managing transfers](https://harshdayal.dev/maglev/docs/guides/transfers): What a Transfers card shows, and how to filter, sort, pause, remove and queue your downloads.
 - [Updates](https://harshdayal.dev/maglev/docs/guides/updates): Update Maglev itself, video support and the lists it uses, and choose what happens when an update is found.
 - [Videos and audio](https://harshdayal.dev/maglev/docs/guides/video-and-audio): Choose video qualities, sound languages, Audio only formats (Original, Opus, M4A, MP3), tags, cover art, and video-support updates.
-- [Watches and feeds](https://harshdayal.dev/maglev/docs/guides/watches-and-feeds): Watch a search for new releases, or let Feeds add new episodes from RSS feeds by rules.
+- [Watches](https://harshdayal.dev/maglev/docs/guides/watches): Save a search and get a notification when a new copy of a title appears.
 
 ## Troubleshooting
 

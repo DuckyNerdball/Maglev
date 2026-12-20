@@ -2,7 +2,7 @@
 title: "Assistant"
 description: "Turn on the optional Assistant, connect your own AI provider, and confirm the changes it suggests."
 sidebar:
-  order: 26
+  order: 29
 ---
 
 <div class="maglev-tldr">

@@ -2,7 +2,7 @@
 title: "The browser"
 description: "Use Maglev's built-in browser to open pages, find videos and files, manage tabs, bookmarks and history."
 sidebar:
-  order: 18
+  order: 21
 ---
 
 <div class="maglev-tldr">

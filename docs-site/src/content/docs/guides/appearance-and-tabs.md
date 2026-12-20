@@ -2,7 +2,7 @@
 title: "Appearance and tabs"
 description: "Change the theme, accent, font style, download page look, tab bar and app icon."
 sidebar:
-  order: 24
+  order: 27
 ---
 
 <div class="maglev-tldr">

@@ -2,7 +2,7 @@
 title: "Notifications and running in the background"
 description: "Keep downloads going with the screen off, choose how notifications look, and use the notification and Quick Settings controls."
 sidebar:
-  order: 17
+  order: 20
 ---
 
 Maglev runs downloads in a foreground service with an ongoing notification. Android requires that notification for work to continue when you leave the app or turn the screen off.

@@ -1305,6 +1305,43 @@ The screen starts from Settings → Video sites: **Save as**, **Video quality**,
 
 ---
 
+# Feeds and auto-download
+
+URL: https://harshdayal.dev/maglev/docs/guides/feeds
+
+Follow RSS feeds and add matching episodes automatically with rules.
+
+**Feeds** follows RSS or Atom addresses, such as a show's release feed, and adds what matches your rules. It keeps working after you close the app.
+
+## Set up a feed
+
+1. Turn on the **Feeds** tab in **Settings → Appearance → Tabs** if it is hidden.
+2. Open **Settings → Auto-download** and add a feed address.
+3. Add a rule: a rule matches words such as a show name or a resolution.
+4. Choose **Check every** interval and whether Maglev downloads new items automatically.
+5. Tap **Check now** to run one check immediately.
+
+The **Feeds** tab lists each feed with its status, and **Open Feeds** takes you there from Settings.
+
+## Rules decide what is added
+
+A rule has match words. An item that matches every rule is added like any other torrent; an item that matches none is listed but not added. Use one rule for the show name and another for a quality if you want only 1080p.
+
+**Skip episodes I already have** stops the same episode number from being added twice. A show named only by a year, such as `1923`, keeps its name.
+
+## What is included in a backup
+
+Feed addresses, their rules and the list of items already seen are saved in **Feeds, rules and watched titles** when you export a backup. See [Backup and restore](/maglev/docs/guides/backup-and-restore).
+
+## If a feed stops
+
+- Open the Feeds tab and read its status line.
+- Check that the address opens in a browser.
+- Tap **Check now** once.
+- Some feeds need a different address (the RSS link, not the website).
+
+---
+
 # Files, links and batches
 
 URL: https://harshdayal.dev/maglev/docs/guides/files-and-links
@@ -1334,7 +1371,7 @@ Maglev recognizes public share links from **Google Drive**, **OneDrive**, **Shar
 
 ## Adding many links at once
 
-If you have a list of links in your clipboard or a `.txt` file, open **Transfers → +** and choose the multi-link option. Maglev reads the list, shows a **Review** screen where you can untick anything you do not want, and adds the checked links in one go.
+Transfers → + reads a pasted list or a `.txt` file, lets you tick what you want on a Review screen, and adds it in one go. The full walkthrough is in [Add many links at once](/maglev/docs/guides/multiple-links).
 
 For more direct-link errors, see [Links and files error messages](/maglev/docs/errors/links-and-files).
 
@@ -1351,9 +1388,11 @@ Every guide, grouped by what you want to do. Use search if you know the words.
 ## Save things
 
 - [Videos and audio](/maglev/docs/guides/video-and-audio): Choose video qualities, sound languages, Audio only formats (Original, Opus, M4A, MP3), tags, cover art, and video-support updates.
-- [Playlists and photos](/maglev/docs/guides/playlists-and-photos): Download multiple videos or albums from a playlist or channel, and save photos from public posts.
+- [Playlists and albums](/maglev/docs/guides/playlists): Pick exactly which videos to save from a playlist, channel or album, and keep them in order.
+- [Save photos from posts](/maglev/docs/guides/photos): Save photos from public posts on Instagram, X, Bluesky, Pinterest, Tumblr and Flickr.
 - [Download options](/maglev/docs/guides/download-options): Every choice on Download options for one video link: what to save, quality, sound format, subtitles, file name and folder.
 - [Files, links and batches](/maglev/docs/guides/files-and-links): Download direct files, handle expired links, save cloud share links, and add many links at once.
+- [Add many links at once](/maglev/docs/guides/multiple-links): Paste a list of links or import a .txt file, review what Maglev found, and add the ones you want.
 - [Get links into Maglev](/maglev/docs/guides/share-and-open-with): Share from another app, use Open with, the text menu or a copied link, and choose whether shares start without asking.
 - [Save to and saved folders](/maglev/docs/guides/save-to-and-folders): Pick where one download goes, reuse folders you saved, and change the default under Settings.
 - [Where files go](/maglev/docs/guides/storage-and-folders): Find downloaded files in Download/Maglev, pick a custom folder, and avoid SD card 4 GB limits.
@@ -1363,7 +1402,8 @@ Every guide, grouped by what you want to do. Use search if you know the words.
 - [Torrents and magnet links](/maglev/docs/guides/torrents): What magnet links and torrents are, how to pick files in Maglev, and how to control sharing.
 - [Play while downloading](/maglev/docs/guides/play-while-downloading): Watch or listen to a torrent's video before it finishes downloading.
 - [Search torrent sources](/maglev/docs/guides/search): Search the sources you turned on, sort and filter results, and connect Jackett or Prowlarr.
-- [Watches and feeds](/maglev/docs/guides/watches-and-feeds): Watch a search for new releases, or let Feeds add new episodes from RSS feeds by rules.
+- [Watches](/maglev/docs/guides/watches): Save a search and get a notification when a new copy of a title appears.
+- [Feeds and auto-download](/maglev/docs/guides/feeds): Follow RSS feeds and add matching episodes automatically with rules.
 - [Speed, queue and sharing](/maglev/docs/guides/speed-and-seeding): Set speed limits, connections, how many transfers run at once, and when a torrent stops sharing.
 - [Debrid services](/maglev/docs/guides/debrid): Send torrents to your own TorBox, AllDebrid, Real-Debrid or Offcloud account and save the result over a direct link.
 - [Files already on your phone](/maglev/docs/guides/continue-existing-files): What Maglev checks when files for a torrent, link or video are already in the download folder, and what each choice does.
@@ -1388,6 +1428,49 @@ Every guide, grouped by what you want to do. Use search if you know the words.
 - [Appearance and tabs](/maglev/docs/guides/appearance-and-tabs): Change the theme, accent, font style, download page look, tab bar and app icon.
 - [Stats](/maglev/docs/guides/stats): See what you downloaded, when, and how much, and choose what Maglev keeps.
 - [Assistant](/maglev/docs/guides/assistant): Turn on the optional Assistant, connect your own AI provider, and confirm the changes it suggests.
+
+---
+
+# Add many links at once
+
+URL: https://harshdayal.dev/maglev/docs/guides/multiple-links
+
+Paste a list of links or import a .txt file, review what Maglev found, and add the ones you want.
+
+A list of links from a page, a chat, or a text file can go in together.
+
+## Paste a list
+
+1. Open **Transfers → +** and choose the multi-link option.
+2. Paste the text into **Links**. Anything in it is read: links on their own lines, whole messages, or a list with other words around them.
+3. Tap the button that reads the list.
+4. On **Review links**, tick what you want and tap **Add N links**.
+
+## Import a .txt file
+
+The same screen has **Import a .txt file**. Pick a text file from your phone and Maglev reads it like pasted text. A file that is too big is refused with a note to split it.
+
+## Review links
+
+Every link Maglev found is one row:
+
+- **Magnet link**, **Torrent file**, **Video page**, **Stream**, **File** or **Link**, followed by the site.
+- **Already in Transfers** is greyed out, so nothing is added twice.
+- **Info hash** can be ticked to add it as a torrent.
+- A **playlist**, a link **on your own network**, or a link for your saved debrid service is marked to add on its own, because it needs its own choices.
+- **Over the limit for one add** means it comes after the first batch.
+
+Use **Show** to switch between **All**, **Ticked** and **Not ticked**, and **Select all** or **Clear** for the whole list. The counts at the top say how many were found, ticked, already in Transfers, or can't be added.
+
+## Options
+
+**Options** above the Add button sets:
+
+- the **folder** for the whole batch,
+- the **quality** for video pages, when at least one is ticked,
+- **When added**: **Start now** or **Add paused**.
+
+The batch follows **Settings → Network**, so with Wi-Fi only on it waits for Wi-Fi. After adding, a notice says how many were added, how many failed, and offers **Undo**.
 
 ---
 
@@ -1438,6 +1521,39 @@ Swiping Maglev away from Recents does not stop active downloads. **Stop Maglev**
 
 ---
 
+# Save photos from posts
+
+URL: https://harshdayal.dev/maglev/docs/guides/photos
+
+Save photos from public posts on Instagram, X, Bluesky, Pinterest, Tumblr and Flickr.
+
+Maglev saves the pictures in a public post as well as its videos: share or paste the post link, then choose what to keep.
+
+## Photo, Video, Audio or All
+
+On the download options sheet, switch between:
+
+- **Photo**: only the pictures.
+- **Video**: only the video.
+- **Audio**: only the sound.
+- **All**: every picture and video in the post.
+
+A post with photos and videos opens on **All**, so one tap saves everything. A single video or Reel opens on Video.
+
+## What you get
+
+- Each photo is saved at full size as its own file, numbered by its place in the post.
+- In a carousel you can tick the photos you want, or select all.
+- The button says how many photos and videos you will get before you tap Download.
+
+Maglev reads photo posts from **Instagram**, **X**, **Bluesky**, **Pinterest**, **Tumblr** and **Flickr**. Pinterest idea and carousel pins give their cover, Flickr gives its largest public size, and Tumblr gives the largest size it can read.
+
+## If a post asks for an account
+
+Sign in to the site under **Settings → Video sites → Sites that use your account**, then try again. Maglev saves what the post shows publicly.
+
+---
+
 # Play while downloading
 
 URL: https://harshdayal.dev/maglev/docs/guides/play-while-downloading
@@ -1464,30 +1580,39 @@ Play streams from the pieces on your phone and from peers, so it can pause if th
 
 ---
 
-# Playlists and photos
+# Playlists and albums
 
-URL: https://harshdayal.dev/maglev/docs/guides/playlists-and-photos
+URL: https://harshdayal.dev/maglev/docs/guides/playlists
 
-Download multiple videos or albums from a playlist or channel, and save photos from public posts.
+Pick exactly which videos to save from a playlist, channel or album, and keep them in order.
 
-When you share or paste a playlist, album, or multi-photo post link, Maglev lets you pick exactly which items to save instead of downloading everything blindly.
+A playlist, channel or album link opens **Choose videos** instead of downloading everything at once.
 
-## Playlists and albums
+## Choose videos
 
-Opening a playlist or album link opens **Choose videos**. From there you can:
+- Each row shows a picture, the title and its size or quality.
+- Tick individual videos, or pick a range to add only a part of a long playlist.
+- **Quality for all** applies one quality choice to every ticked video.
+- **Add** starts the ticked videos, up to **500 items per batch**.
+- **Stop adding** stops the queue at any time. Videos already added keep going.
+- **Try again** retries the ones that failed without adding the successful ones twice.
 
-- Tick individual videos or pick a range to add only the items you want.
-- Apply one **Quality for all** choice so you do not have to configure each video separately.
-- Add up to **500 items per batch**. If you change your mind while Maglev is queuing them, tap **Stop adding**.
-- Use **Try again** on any items that failed without re-adding the ones that already succeeded.
+Maglev adds the videos one at a time in the background. A notification and a line in Transfers report how each one went.
 
-Playlist items can be saved into a numbered subfolder so they stay in order inside your file manager and media player.
+## Keep a playlist in order
 
-## Saving photos from posts
+Two rows in **Settings → Video sites** control how a playlist is saved:
 
-Maglev saves photos from public posts on **Instagram**, **X**, **Bluesky**, **Pinterest**, **Tumblr**, and **Flickr**. On the download options sheet, switch between **Photo**, **Video**, **Audio**, and **All** to pick what you want from a post that mixes media.
+- **Playlists get their own folder** saves a playlist or album in a folder named after it.
+- **Number files in playlist order** starts each file with its place, like `01 - Title`.
 
-If an Instagram or X post asks for an account, see [Sign in for account-only videos](/maglev/docs/guides/sign-in). Maglev saves what the post shows publicly.
+Music albums and YouTube Music playlists use the same screen, and their items open on Audio.
+
+## Limits
+
+- A playlist with more than 500 items is added in batches of 500.
+- A private playlist needs you to be signed in, like any other private video. See [Sign in for account-only videos](/maglev/docs/guides/sign-in).
+- If a video is removed from the site between choosing and adding, the results line says it failed and **Try again** retries it.
 
 ---
 
@@ -2051,41 +2176,41 @@ Maglev saves public video and audio, including on-demand streams. Some sites cha
 
 ---
 
-# Watches and feeds
+# Watches
 
-URL: https://harshdayal.dev/maglev/docs/guides/watches-and-feeds
+URL: https://harshdayal.dev/maglev/docs/guides/watches
 
-Watch a search for new releases, or let Feeds add new episodes from RSS feeds by rules.
+Save a search and get a notification when a new copy of a title appears.
 
-Two features keep looking for new releases after you close the app: **Watches** and **Feeds**.
+A **watch** saves a search and checks it again on a schedule, so you hear about a new release without searching for it.
 
-## Watches
+## Watch a search
 
-A watch saves a search and checks it again on a schedule.
+1. Search for a title in the **Search** tab.
+2. Tap **Watch** above the results.
+3. Maglev confirms with **Watching "title"** and a notification when a new copy appears.
 
-1. Open **Settings → Watches** and add a watch from a search you already made, or from the Search tab's menu.
-2. Choose how often it checks and whether it may use mobile data.
-3. Maglev notifies you when a new copy appears.
+You can also review your watches in **Settings → Watches**. Maglev watches up to 20 titles; delete one to make room.
 
-The first check only records what is already there; it does not notify you. A watch you pause stops checking. Delete a watch to stop its notifications.
+## Choose how it checks
 
-If a new copy exists only on a risky source, the notification says so and offers **Open** instead of **Download**. **Download from risky sources** in Watches gives you Download back, with the same warning Search shows.
+Each watch in Settings has:
 
-## Feeds (Auto-download)
+- **Check every**: how often it looks (the options the screen offers).
+- **Use mobile data**: off means Wi-Fi only.
+- **Pause** and **Resume**, or **Delete** to stop its notifications.
 
-Feeds follow RSS or Atom feeds, such as a show's release feed, and add matching items automatically.
+The first check only records what is already there, so it does not notify you about old releases. "Last new" shows the last copy it found, or "Nothing new yet". Checks can run a little late, and force-stopping Maglev pauses them.
 
-1. Turn on the **Feeds** tab in **Settings → Appearance → Tabs**.
-2. Open **Settings → Auto-download** and add a feed address.
-3. Add rules: a rule matches words such as a show name or a resolution.
-4. Choose **Check every** interval and whether it may download new items automatically.
-5. Tap **Check now** when you want to check immediately.
+## Risky sources
 
-The Feeds tab lists each feed with its status. An item that matches a rule is added like any other torrent; one that does not is shown but not added. **Skip episodes I already have** avoids adding the same episode number twice.
+If a new copy exists only on a source Search marks as risky, the notification says so and offers **Open** instead of **Download**. **Download from risky sources** in Watches gives you Download back, with the same warning Search shows. With Search's warnings off, the row tells you to turn on **Warn about risky sources** first.
 
-## Privacy and data
+## If nothing arrives
 
-Watches and feeds run on your phone and use your network only to reach the search sources and feed addresses you chose. Their settings, rules and watched titles are included in a backup (see [Backup and restore](/maglev/docs/guides/backup-and-restore)).
+- Confirm the watch is not paused and mobile data is allowed.
+- Try a shorter query: a show name alone finds more than a full episode title.
+- A torrent needs someone sharing it. Open the result in Search to see its seeders.
 
 ---
 
@@ -2751,8 +2876,8 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | Open-source license | General | Shows GPL-3.0 and opens the licenses page. |
 | Source code on GitHub | General | Opens the Maglev source code on GitHub. |
 | Copy crash report | General | Copies the crash report so you can paste it into a bug report. It only shows when a crash log exists. |
-| Clear slow start notes | General | — |
-| Copy slow start report | General | — |
+| Clear slow start notes | General | Removes the recorded slow start notes. |
+| Copy slow start report | General | Copies the slow start report to the clipboard, ready to paste into a bug report. |
 
 ## Adding and finishing
 
@@ -2891,7 +3016,7 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | uBlock Origin badware | Built in | Blocks sites known for scams and malware. Default: On. |
 | uBlock Origin unbreak | Built in | Lets through what sites need so pages keep working. Default: On. |
 | uBlock Origin quick fixes | Built in | Applies same-day fixes for sites that the other lists break. Default: On. |
-| Adblock Warning Removal List | Built in | — |
+| Adblock Warning Removal List | Built in | Turns off the “turn off your ad blocker” walls some sites show. Default: On. |
 | Maglev fixes | Built in | Catches sign-in pop-ups and open-in-app banners that other lists miss. Default: On. |
 | HaGeZi Pro: trackers and telemetry | Built in | Blocks tracking, telemetry and ad servers that DNS blockers catch. Default: On. |
 | StevenBlack hosts | Built in | Adds a large hosts list of ad and malware addresses. Default: Off. Turn it on if you want extra coverage beyond the built-in lists. |
@@ -3097,14 +3222,14 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | Use default folder | General | Switches back to the default download folder. It only shows when you have picked a custom folder. |
 | Sort by type | General | Puts new downloads into a folder for their type, such as Videos or Music. Default: On. |
 | Type folders | Type folders | Lets you rename the folder each type saves into: Videos, Music, Documents, Archives, Apps, Images and Other. The rows are disabled while Sort by type is off. |
-| Saved folders | General | — |
+| Saved folders | General | The folders you picked for one download, kept ready on the Save to card. Removing one leaves its files where they are. To re-pick one or clear the list. |
 | Hide from gallery | General | Keeps Maglev's downloads out of the phone's Photos and video apps. Default: Off. |
 
 ## Storage · Saved folders
 
 | Option | Section | Notes |
 |---|---|---|
-| Clear all | General | — |
+| Clear all | General | Empties the saved folder list after you confirm. Your files stay where they are. |
 
 ## Subtitle sources
 

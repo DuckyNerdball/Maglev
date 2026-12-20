@@ -30,8 +30,8 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | <span id="about-open-source-licence">Open-source license</span> | General | Shows GPL-3.0 and opens the licenses page. |
 | <span id="about-source-code">Source code on GitHub</span> | General | Opens the Maglev source code on GitHub. |
 | <span id="about-copy-crash-report">Copy crash report</span> | General | Copies the crash report so you can paste it into a bug report. It only shows when a crash log exists. |
-| <span id="about-clear-slow-start-notes">Clear slow start notes</span> | General | — |
-| <span id="about-copy-slow-start-report">Copy slow start report</span> | General | — |
+| <span id="about-clear-slow-start-notes">Clear slow start notes</span> | General | Removes the recorded slow start notes. |
+| <span id="about-copy-slow-start-report">Copy slow start report</span> | General | Copies the slow start report to the clipboard, ready to paste into a bug report. |
 
 <span id="downloads"></span>
 
@@ -188,7 +188,7 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | <span id="browser-list-ubo-badware">uBlock Origin badware</span> | Built in | Blocks sites known for scams and malware. Default: On. |
 | <span id="browser-list-ubo-unbreak">uBlock Origin unbreak</span> | Built in | Lets through what sites need so pages keep working. Default: On. |
 | <span id="browser-list-ubo-quick-fixes">uBlock Origin quick fixes</span> | Built in | Applies same-day fixes for sites that the other lists break. Default: On. |
-| <span id="browser-list-anti-adblock">Adblock Warning Removal List</span> | Built in | — |
+| <span id="browser-list-anti-adblock">Adblock Warning Removal List</span> | Built in | Turns off the “turn off your ad blocker” walls some sites show. Default: On. |
 | <span id="browser-list-maglev-fixes">Maglev fixes</span> | Built in | Catches sign-in pop-ups and open-in-app banners that other lists miss. Default: On. |
 | <span id="browser-list-hagezi-pro">HaGeZi Pro: trackers and telemetry</span> | Built in | Blocks tracking, telemetry and ad servers that DNS blockers catch. Default: On. |
 | <span id="browser-list-stevenblack">StevenBlack hosts</span> | Built in | Adds a large hosts list of ad and malware addresses. Default: Off. Turn it on if you want extra coverage beyond the built-in lists. |
@@ -414,7 +414,7 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | <span id="storage-default">Use default folder</span> | General | Switches back to the default download folder. It only shows when you have picked a custom folder. |
 | <span id="storage-sort-by-type">Sort by type</span> | General | Puts new downloads into a folder for their type, such as Videos or Music. Default: On. |
 | <span id="storage-type-folders">Type folders</span> | Type folders | Lets you rename the folder each type saves into: Videos, Music, Documents, Archives, Apps, Images and Other. The rows are disabled while Sort by type is off. |
-| <span id="storage-saved-folders">Saved folders</span> | General | — |
+| <span id="storage-saved-folders">Saved folders</span> | General | The folders you picked for one download, kept ready on the Save to card. Removing one leaves its files where they are. To re-pick one or clear the list. |
 | <span id="storage-hide-gallery">Hide from gallery</span> | General | Keeps Maglev's downloads out of the phone's Photos and video apps. Default: Off. |
 
 <span id="saved-folders"></span>
@@ -423,7 +423,7 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 
 | Option | Section | Notes |
 |---|---|---|
-| <span id="saved-folders-clear">Clear all</span> | General | — |
+| <span id="saved-folders-clear">Clear all</span> | General | Empties the saved folder list after you confirm. Your files stay where they are. |
 
 ## Subtitle sources
 

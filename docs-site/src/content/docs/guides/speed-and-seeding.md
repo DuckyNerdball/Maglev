@@ -2,7 +2,7 @@
 title: "Speed, queue and sharing"
 description: "Set speed limits, connections, how many transfers run at once, and when a torrent stops sharing."
 sidebar:
-  order: 12
+  order: 15
 ---
 
 <div class="maglev-tldr">

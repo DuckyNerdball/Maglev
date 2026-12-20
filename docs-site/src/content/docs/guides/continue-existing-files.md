@@ -2,7 +2,7 @@
 title: "Files already on your phone"
 description: "What Maglev checks when files for a torrent, link or video are already in the download folder, and what each choice does."
 sidebar:
-  order: 14
+  order: 17
 ---
 
 <div class="maglev-tldr">

@@ -2,7 +2,7 @@
 title: "Download options"
 description: "Every choice on Download options for one video link: what to save, quality, sound format, subtitles, file name and folder."
 sidebar:
-  order: 3
+  order: 4
 ---
 
 <div class="maglev-tldr">

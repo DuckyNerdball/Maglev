@@ -2,7 +2,7 @@
 title: "Search torrent sources"
 description: "Search the sources you turned on, sort and filter results, and connect Jackett or Prowlarr."
 sidebar:
-  order: 10
+  order: 12
 ---
 
 <div class="maglev-tldr">

@@ -2,7 +2,7 @@
 title: "Get links into Maglev"
 description: "Share from another app, use Open with, the text menu or a copied link, and choose whether shares start without asking."
 sidebar:
-  order: 5
+  order: 7
 ---
 
 There are several ways to hand a link, magnet or file to Maglev. Each one ends on something you can see: a card, the add screen, or the app itself.

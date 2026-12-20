@@ -2,7 +2,7 @@
 title: "Play while downloading"
 description: "Watch or listen to a torrent's video before it finishes downloading."
 sidebar:
-  order: 9
+  order: 11
 ---
 
 A torrent's video or audio can play before the whole file arrives.

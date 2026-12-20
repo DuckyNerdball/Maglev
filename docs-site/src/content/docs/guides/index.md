@@ -13,9 +13,11 @@ Every guide, grouped by what you want to do. Use search if you know the words.
 ## Save things
 
 - [Videos and audio](/maglev/docs/guides/video-and-audio): Choose video qualities, sound languages, Audio only formats (Original, Opus, M4A, MP3), tags, cover art, and video-support updates.
-- [Playlists and photos](/maglev/docs/guides/playlists-and-photos): Download multiple videos or albums from a playlist or channel, and save photos from public posts.
+- [Playlists and albums](/maglev/docs/guides/playlists): Pick exactly which videos to save from a playlist, channel or album, and keep them in order.
+- [Save photos from posts](/maglev/docs/guides/photos): Save photos from public posts on Instagram, X, Bluesky, Pinterest, Tumblr and Flickr.
 - [Download options](/maglev/docs/guides/download-options): Every choice on Download options for one video link: what to save, quality, sound format, subtitles, file name and folder.
 - [Files, links and batches](/maglev/docs/guides/files-and-links): Download direct files, handle expired links, save cloud share links, and add many links at once.
+- [Add many links at once](/maglev/docs/guides/multiple-links): Paste a list of links or import a .txt file, review what Maglev found, and add the ones you want.
 - [Get links into Maglev](/maglev/docs/guides/share-and-open-with): Share from another app, use Open with, the text menu or a copied link, and choose whether shares start without asking.
 - [Save to and saved folders](/maglev/docs/guides/save-to-and-folders): Pick where one download goes, reuse folders you saved, and change the default under Settings.
 - [Where files go](/maglev/docs/guides/storage-and-folders): Find downloaded files in Download/Maglev, pick a custom folder, and avoid SD card 4 GB limits.
@@ -25,7 +27,8 @@ Every guide, grouped by what you want to do. Use search if you know the words.
 - [Torrents and magnet links](/maglev/docs/guides/torrents): What magnet links and torrents are, how to pick files in Maglev, and how to control sharing.
 - [Play while downloading](/maglev/docs/guides/play-while-downloading): Watch or listen to a torrent's video before it finishes downloading.
 - [Search torrent sources](/maglev/docs/guides/search): Search the sources you turned on, sort and filter results, and connect Jackett or Prowlarr.
-- [Watches and feeds](/maglev/docs/guides/watches-and-feeds): Watch a search for new releases, or let Feeds add new episodes from RSS feeds by rules.
+- [Watches](/maglev/docs/guides/watches): Save a search and get a notification when a new copy of a title appears.
+- [Feeds and auto-download](/maglev/docs/guides/feeds): Follow RSS feeds and add matching episodes automatically with rules.
 - [Speed, queue and sharing](/maglev/docs/guides/speed-and-seeding): Set speed limits, connections, how many transfers run at once, and when a torrent stops sharing.
 - [Debrid services](/maglev/docs/guides/debrid): Send torrents to your own TorBox, AllDebrid, Real-Debrid or Offcloud account and save the result over a direct link.
 - [Files already on your phone](/maglev/docs/guides/continue-existing-files): What Maglev checks when files for a torrent, link or video are already in the download folder, and what each choice does.

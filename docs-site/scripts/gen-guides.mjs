@@ -11,11 +11,11 @@ const dir = path.join(DOCS_OUT, 'guides');
 const GROUPS = [
   {
     title: 'Save things',
-    slugs: ['video-and-audio', 'playlists-and-photos', 'download-options', 'files-and-links', 'share-and-open-with', 'save-to-and-folders', 'storage-and-folders'],
+    slugs: ['video-and-audio', 'playlists', 'photos', 'download-options', 'files-and-links', 'multiple-links', 'share-and-open-with', 'save-to-and-folders', 'storage-and-folders'],
   },
   {
     title: 'Torrents',
-    slugs: ['torrents', 'play-while-downloading', 'search', 'watches-and-feeds', 'speed-and-seeding', 'debrid', 'continue-existing-files'],
+    slugs: ['torrents', 'play-while-downloading', 'search', 'watches', 'feeds', 'speed-and-seeding', 'debrid', 'continue-existing-files'],
   },
   {
     title: 'Manage',

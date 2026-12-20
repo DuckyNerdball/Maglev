@@ -2,7 +2,7 @@
 title: "Sign in for account-only videos"
 description: "How to sign in through Maglev's browser or import a cookies file for sites that require an account, and how to stay safe."
 sidebar:
-  order: 20
+  order: 23
 ---
 
 <div class="maglev-tldr">

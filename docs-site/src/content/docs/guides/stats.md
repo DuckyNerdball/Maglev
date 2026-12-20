@@ -2,7 +2,7 @@
 title: "Stats"
 description: "See what you downloaded, when, and how much, and choose what Maglev keeps."
 sidebar:
-  order: 25
+  order: 28
 ---
 
 <div class="maglev-tldr">

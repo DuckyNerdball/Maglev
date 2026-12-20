@@ -2,7 +2,7 @@
 title: "Files, links and batches"
 description: "Download direct files, handle expired links, save cloud share links, and add many links at once."
 sidebar:
-  order: 4
+  order: 5
 ---
 
 <div class="maglev-tldr">
@@ -30,6 +30,6 @@ Maglev recognizes public share links from **Google Drive**, **OneDrive**, **Shar
 
 ## Adding many links at once
 
-If you have a list of links in your clipboard or a `.txt` file, open **Transfers → +** and choose the multi-link option. Maglev reads the list, shows a **Review** screen where you can untick anything you do not want, and adds the checked links in one go.
+Transfers → + reads a pasted list or a `.txt` file, lets you tick what you want on a Review screen, and adds it in one go. The full walkthrough is in [Add many links at once](/maglev/docs/guides/multiple-links).
 
 For more direct-link errors, see [Links and files error messages](/maglev/docs/errors/links-and-files).

@@ -2,7 +2,7 @@
 title: "Updates"
 description: "Update Maglev itself, video support and the lists it uses, and choose what happens when an update is found."
 sidebar:
-  order: 22
+  order: 25
 ---
 
 <div class="maglev-tldr">

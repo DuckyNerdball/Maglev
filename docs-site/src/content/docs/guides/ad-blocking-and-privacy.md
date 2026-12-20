@@ -2,7 +2,7 @@
 title: "Ad blocking and browser privacy"
 description: "Manage filter lists, pop-ups, redirects and site data in Maglev's browser."
 sidebar:
-  order: 19
+  order: 22
 ---
 
 Maglev's browser blocks ads, trackers and pop-ups with Brave's blocking engine (adblock-rust) and full uBlock Origin compatible lists.

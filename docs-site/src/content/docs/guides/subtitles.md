@@ -2,7 +2,7 @@
 title: "Subtitles"
 description: "Find subtitles for your videos, pick languages and sources, and understand what a subtitle search sends."
 sidebar:
-  order: 21
+  order: 24
 ---
 
 Maglev can find subtitles for a video, from free sources or your own OpenSubtitles account, and save them next to the video so most players pick them up automatically.

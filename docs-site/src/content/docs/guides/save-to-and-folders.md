@@ -2,7 +2,7 @@
 title: "Save to and saved folders"
 description: "Pick where one download goes, reuse folders you saved, and change the default under Settings."
 sidebar:
-  order: 6
+  order: 8
 ---
 
 <div class="maglev-tldr">

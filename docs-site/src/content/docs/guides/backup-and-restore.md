@@ -2,7 +2,7 @@
 title: "Backup and restore"
 description: "Save your settings, bookmarks and lists to one file, and choose what to bring back on a new phone."
 sidebar:
-  order: 23
+  order: 26
 ---
 
 <div class="maglev-tldr">

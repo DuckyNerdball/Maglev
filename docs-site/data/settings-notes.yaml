@@ -2,9 +2,14 @@
 # Keep each note to 1-2 short sentences: summary, optional default, optional when.
 about-built-by:
   summary: Credits the developer, Kaos, and opens the Maglev source code on GitHub.
+about-clear-slow-start-notes:
+  summary: Removes the recorded slow start notes.
 about-copy-crash-report:
   summary: Copies the crash report so you can paste it into a bug report.
   when: It only shows when a crash log exists.
+about-copy-slow-start-report:
+  summary: Copies the slow start report to the clipboard, ready to paste into a
+    bug report.
 about-crash-log:
   summary: Deletes the saved crash log from this phone.
   when: It only shows when a crash log exists.
@@ -224,6 +229,9 @@ browser-links-in-group:
   summary: Puts a link that a tab opens into that tab's group.
   default: Off
   when: Turn it on if you keep your tabs in groups.
+browser-list-anti-adblock:
+  summary: Turns off the “turn off your ad blocker” walls some sites show.
+  default: On
 browser-list-easylist:
   summary: Blocks ads on most websites.
   default: On
@@ -491,6 +499,9 @@ power-pause-below:
   summary: Pauses downloads when the battery drops below this level.
   default: 20%
   when: Set it to Off to let downloads run at any battery level.
+saved-folders-clear:
+  summary: Empties the saved folder list after you confirm. Your files stay where
+    they are.
 scheduling-add-rule:
   summary: Opens a new rule, where you pick the days, times and whether it pauses
     downloads or limits their speed.
@@ -631,6 +642,10 @@ storage-folder:
 storage-hide-gallery:
   summary: Keeps Maglev's downloads out of the phone's Photos and video apps.
   default: Off
+storage-saved-folders:
+  summary: The folders you picked for one download, kept ready on the Save to
+    card. Removing one leaves its files where they are.
+  when: To re-pick one or clear the list.
 storage-sort-by-type:
   summary: Puts new downloads into a folder for their type, such as Videos or Music.
   default: On

@@ -2,7 +2,7 @@
 title: "Debrid services"
 description: "Send torrents to your own TorBox, AllDebrid, Real-Debrid or Offcloud account and save the result over a direct link."
 sidebar:
-  order: 13
+  order: 16
 ---
 
 <div class="maglev-tldr">
