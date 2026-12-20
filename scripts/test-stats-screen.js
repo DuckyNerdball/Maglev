@@ -100,6 +100,17 @@ async function main() {
   check('year: this week labelled This week, last week Last week', by[cur].label === 'This week' && by[cur - 1].label === 'Last week');
   check('year: an older week is a span', by[cur - 2].label === 'Nov 2–8', by[cur - 2].label);
   check('span across months', F.spanLabel(N('2026-10-26'), N('2026-11-01')) === 'Oct 26–Nov 1');
+  // The All-time readout once showed the raw month key ("2026-12 · so far · busiest month").
+  check('all time: a month building is named, with its year only before this one',
+    I.monthSpanLabelOf(N('2026-11-01'), N('2026-11-30'), today) === 'November' && I.monthSpanLabelOf(N('2025-12-01'), N('2025-12-31'), today) === 'December 2025' &&
+    I.monthSpanLabelOf(N('2026-10-01'), N('2026-12-31'), today) === 'Oct–Dec 2026' && I.monthSpanLabelOf(N('2025-11-01'), N('2026-01-31'), today) === 'Nov 2025–Jan 2026' &&
+    /label: monthSpanLabelOf\(a, b, today\)/.test(read('utils/stats/slice.ts')));
+  // The empty readout once read "Nothing downloaded in This week", built from the capitalised title.
+  const SC = (await import('../constants/copy.ts')).statsCopy;
+  check('an empty range reads "Nothing downloaded this week" and "… in October", never the capitalised title',
+    SC.emptyRange.title(F.periodPhrase(wk, today)) === 'Nothing downloaded this week' &&
+    SC.emptyRange.title(F.periodPhrase(I.rangeOf('month', N('2026-10-10')), today)) === 'Nothing downloaded in October' &&
+    /C\.emptyRange\.title\(periodPhrase\(range, today\)\)/.test(read('components/stats/OverviewSection.tsx')) && !/Nothing downloaded in \$\{title\}/.test(read('components/stats/OverviewSection.tsx')));
   check('year: week buckets sum their days', by[cur - 1].downloaded === 14 * GB && by[cur - 1].finished === 4);
 
   console.log('busiest and bounds');

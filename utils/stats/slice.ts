@@ -8,7 +8,7 @@ import { dayKey, dayNumber, dayOfDate } from './time.ts';
 import type { DailyRow, MilestoneRow, MonthlyRow, StatsRecord } from './types.ts';
 import { toBest, toDaily, toMilestone, toMonthly, toPart, toRecord, type DayRow, type MonRow, type RecRow } from './rows.ts';
 import { BEST_KINDS, bestOfRows, isTimed, partsOfRows, type BestKind, type BestVal } from './parts.ts';
-import { activeSecsOf, largestRemainder, longestStreakIn, rangeHolds, type Bucket, type StatsRange } from './insights.ts';
+import { activeSecsOf, largestRemainder, longestStreakIn, monthSpanLabelOf, rangeHolds, type Bucket, type StatsRange } from './insights.ts';
 import { MILESTONE_BYTES, MILESTONE_COUNTS, MILESTONE_KEYS, type MilestoneKey } from './milestones.ts';
 import { mergeLive } from './delight.ts';
 import type { LiveCounts } from './recorder.ts';
@@ -394,7 +394,7 @@ export function allBuckets(s: Slice, today: number): Bucket[] {
     out.push({
       start: a, end: b, noun: group === 3 ? 'quarter' : 'month', downloaded: sum(g.map((x) => x.downloaded)), finished: sum(g.map((x) => x.finished)),
       failed: sum(g.map((x) => x.failed)), cancelled: sum(g.map((x) => x.cancelled)), future: a > today, current: a <= today && b >= today, weekend: false,
-      label: g[0].month,
+      label: monthSpanLabelOf(a, b, today),
     });
   }
   return out;
