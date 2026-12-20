@@ -43,9 +43,15 @@ If you run your own indexer, add its Torznab address in **Settings → Search so
 
 The source list is signed and updated without an app update. Check the time under **Settings → Updates → Search sources and trackers**, or tap it to check now.
 
-## No results
+## Why are there no results?
+
+Most empty searches are sources, filters or wording: a source that is off or did not answer cannot return anything, and the size, seeder and source filters can hide what did arrive. Read the sources line under the count, then loosen the filters or turn on more sources.
 
 - Try fewer, shorter words.
 - Turn on more sources.
-- Check the sources line: a site that did not answer is named there with its reason.
-- Adult results need the Adult chip or the mixed setting.
+- Check the sources line: a site that did not answer is named there with its reason. Tap it to see which sources failed and why (no connection, no answer in time, a bot check, or a quick check needed).
+- Raise **Wait for slow sources** in **Settings → Search sources** if a slow site keeps timing out.
+- Adult results need **Show adult sources** on, then the **Adult** chip or **Include adult results in All**.
+- Clear the size range and source filter, and turn off **Hide torrents no one is sharing**, in **Sort and filter**.
+- **Trusted uploaders only** hides ordinary uploads on The Pirate Bay; turn it off in **Settings → Search sources** to see them.
+- Pick **All** if the category chip (Movies, TV, Anime, Music) has no source covering it.

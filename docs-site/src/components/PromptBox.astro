@@ -1,0 +1,156 @@
+---
+interface Props {
+  label: string;
+  prompt: string;
+}
+
+const { label, prompt } = Astro.props;
+---
+
+<figure class="prompt-box" data-prompt-box>
+  <figcaption class="prompt-label">{label}</figcaption>
+  <pre
+    class="prompt-text"
+    tabindex="0"
+    role="region"
+    aria-label={`${label} prompt`}
+    data-prompt-text>{prompt}</pre>
+  <div class="prompt-actions">
+    <button
+      type="button"
+      class="prompt-copy"
+      aria-label={`Copy the ${label} prompt`}
+      data-prompt-copy>Copy</button>
+    <span class="prompt-status" role="status" aria-live="polite" data-prompt-status></span>
+  </div>
+</figure>
+
+<script>
+  const copyText = async (text: string): Promise<boolean> => {
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // The clipboard API can be blocked by permissions: fall through to the textarea below.
+      }
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '0';
+    area.style.left = '-9999px';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  };
+
+  for (const box of document.querySelectorAll<HTMLElement>('[data-prompt-box]')) {
+    const button = box.querySelector<HTMLButtonElement>('[data-prompt-copy]');
+    const text = box.querySelector<HTMLElement>('[data-prompt-text]');
+    const status = box.querySelector<HTMLElement>('[data-prompt-status]');
+    if (!button || !text || !status) continue;
+
+    let reset: number | undefined;
+    button.addEventListener('click', async () => {
+      const copied = await copyText(text.textContent ?? '');
+      window.clearTimeout(reset);
+      status.textContent = copied ? 'Copied' : 'Copy failed. Select the text and copy it.';
+      if (copied) {
+        reset = window.setTimeout(() => {
+          status.textContent = '';
+        }, 1500);
+      }
+    });
+  }
+</script>
+
+<style>
+  .prompt-box {
+    margin: 1.25rem 0;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 12px;
+    background: var(--maglev-surface);
+    overflow: hidden;
+  }
+
+  .prompt-label {
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--sl-color-hairline);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--sl-color-white);
+  }
+
+  .prompt-box .prompt-text {
+    margin: 0;
+    padding: 0.9rem 1rem;
+    border: 0;
+    border-radius: 0;
+    color: var(--sl-color-gray-2);
+    font-family: var(--sl-font-mono);
+    font-size: 0.82rem;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: auto;
+    overflow-y: auto;
+    max-height: 16rem;
+  }
+
+  .prompt-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+    border-top: 1px solid var(--sl-color-hairline);
+  }
+
+  .prompt-copy {
+    min-height: 44px;
+    padding: 0 1rem;
+    border: 1px solid var(--maglev-border-strong);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sl-color-white);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+  }
+
+  .prompt-copy:hover {
+    border-color: var(--sl-color-accent);
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-accent-high);
+  }
+
+  .prompt-copy:active {
+    transform: scale(0.97);
+  }
+
+  .prompt-status {
+    font-size: 0.8rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .prompt-copy {
+      transition: none;
+    }
+
+    .prompt-copy:active {
+      transform: none;
+    }
+  }
+</style>

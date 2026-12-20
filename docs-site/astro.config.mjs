@@ -84,6 +84,10 @@ export default defineConfig({
           link: '/changelog',
         },
         {
+          label: 'For AI assistants',
+          link: '/for-ai',
+        },
+        {
           label: 'Contribute',
           link: '/contribute',
         },
