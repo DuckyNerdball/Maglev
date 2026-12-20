@@ -55,6 +55,39 @@ object YtDlpInstall {
     private val lock = ReentrantReadWriteLock()
     private val killer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "maglev-ytdlp-test").apply { isDaemon = true } }
 
+    private const val PLUGIN_ASSET = "yt-dlp-plugins"
+    private const val PLUGIN_DIR = "maglev-ytdlp-plugins"
+    private val FIRST_WITH_PLUGIN_DIRS = listOf(2025, 1, 1)
+    private val pluginLock = Any()
+
+    /**
+     * The folder to pass to yt-dlp's `--plugin-dirs`, or null when yt-dlp [version] is too old to know the option.
+     * The plugin lives beside yt-dlp's file, not inside it, so an update of yt-dlp keeps it. It is copied from the
+     * app's assets again whenever the copy differs, so an app update that changes it reaches the phone.
+     */
+    fun pluginDir(context: Context, version: String?): File? {
+        val nums = version?.trim()?.split('.')?.take(3)?.map { p -> p.takeWhile { it.isDigit() }.toIntOrNull() ?: return null }
+        if (nums == null || nums.size < 3) return null
+        for (i in 0 until 3) if (nums[i] != FIRST_WITH_PLUGIN_DIRS[i]) { if (nums[i] < FIRST_WITH_PLUGIN_DIRS[i]) return null; break }
+        return try {
+            synchronized(pluginLock) {
+                val root = File(context.noBackupFilesDir, PLUGIN_DIR)
+                val rel = "maglev/yt_dlp_plugins/extractor/maglev_tls.py"
+                val bytes = context.assets.open("$PLUGIN_ASSET/$rel").use { it.readBytes() }
+                val target = File(root, rel)
+                if (!target.isFile || !target.readBytes().contentEquals(bytes)) {
+                    target.parentFile?.mkdirs()
+                    target.writeBytes(bytes)
+                }
+                root
+            }
+        } catch (t: Throwable) {
+            // Without the plugin a read still runs; only Bandcamp-style TLS checks may fail.
+            Log.w("YtDlpInstall", "TLS plugin not placed: ${t.javaClass.simpleName}")
+            null
+        }
+    }
+
     fun dir(context: Context): File = File(File(context.noBackupFilesDir, YoutubeDL.baseName), YoutubeDL.ytdlpDirName)
     fun file(context: Context): File = File(dir(context), YoutubeDL.ytdlpBin)
     fun downloadFile(context: Context): File = File(dir(context), YoutubeDL.ytdlpBin + NEW)
