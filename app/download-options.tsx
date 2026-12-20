@@ -10,9 +10,8 @@ import { haptic } from '../constants/haptics';
 import { audioCopy, empty, mobileDataLine, notices, photoCopy, queueCopy, videoReadErrorTitle } from '../constants/copy';
 import { hostOf } from '../utils/browserUrl';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
-import { Banner, Button, EmptyBlock, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
+import { Banner, Button, EmptyBlock, ListRow, MorphButton, ProgressBar, RadioCard, Screen, SegmentedControl, SelectionRow, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
 import { useKeyboardInset } from '../components/assistant/useKeyboardInset';
-import { Checkbox } from '../components/detail/Checkbox';
 import { ChipGroup } from '../components/settings/SettingsParts';
 import { saveOptions } from '../utils/saveChoice';
 import { useDownloadAdmission } from '../utils/useDownloadAdmission';
@@ -47,6 +46,7 @@ import {
   type VideoSiteOption, type VideoSitePhoto, type VideoSitePostVideo,
 } from '../utils/videoSites';
 import { startVideoSiteStream } from '../utils/videoSiteStream';
+import { loadPlaybackSupport, usePlaybackSupport } from '../utils/playbackSupport';
 import { partsSegments } from '../utils/prefs/linkDownloads';
 
 /** `ask`: a link nothing vouched for waits for a tap. `reading`: a read is running. `open`: the choices. `error`: the read failed. */
@@ -214,7 +214,8 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
 
   useEffect(() => cancelRead, [cancelRead]);
 
-  const info = useMemo(() => (raw ? buildVideoSiteInfo(raw, { track: trackKey }) : null), [raw, trackKey]);
+  const support = usePlaybackSupport();
+  const info = useMemo(() => (raw ? buildVideoSiteInfo(raw, { track: trackKey }, support) : null), [raw, trackKey, support]);
   const displayed = useMemo(() => (info ? (tier ? applySoundQuality(info, tier) : info.options) : []), [info, tier]);
   const photos: VideoSitePhoto[] = info?.photos ?? [];
   const videoItems = info?.videoItems ?? [];
@@ -338,7 +339,10 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
         router.replace({ pathname: '/choose-videos', params: { url } });
         return;
       }
-      const built = parsed ? buildVideoSiteInfo(parsed) : null;
+      // The probe started when the screen opened, so this wait is over long before a read is.
+      const support = await loadPlaybackSupport();
+      if (mine !== token.current) return;
+      const built = parsed ? buildVideoSiteInfo(parsed, {}, support) : null;
       if (!parsed || !built || (built.options.length === 0 && built.photos.length === 0)) {
         const none = !Array.isArray(parsed?.formats) || parsed.formats.length === 0;
         fail(none ? 'SITE_NO_VIDEO' : 'SITE_NO_FORMAT');
@@ -855,23 +859,24 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
                   const detail = r.photo ? photoCopy.size(r.photo.width, r.photo.height) : r.video?.durationSec ? `${C.video} · ${clock(r.video.durationSec)}` : C.video;
                   return (
                     <ArrivalSlide key={r.position} index={itemsArriving ? i : undefined}>
-                    <View style={[styles.photoRow, i > 0 && styles.photoRowLine]}>
-                      {preview ? (
-                        <Image source={{ uri: preview }} style={styles.photoThumb} resizeMode="cover" accessibilityIgnoresInvertColors />
-                      ) : (
-                        <View style={styles.photoThumb} />
-                      )}
-                      <View style={styles.subText}>
-                        <Text style={styles.subName}>{name}</Text>
-                        <Text style={styles.meta}>{detail}</Text>
-                      </View>
-                      <Checkbox
+                      <SelectionRow
                         checked={on}
                         disabled={adding}
-                        accessibilityLabel={name}
+                        checkboxPosition="trailing"
                         onChange={(next) => setItemOff((off) => (next ? off.filter((x) => x !== r.position) : [...off, r.position]))}
+                        accessibilityLabel={`${name}, ${detail}`}
+                        leading={
+                          preview ? (
+                            <Image source={{ uri: preview }} style={styles.photoThumb} resizeMode="cover" accessibilityIgnoresInvertColors />
+                          ) : (
+                            <View style={styles.photoThumb} />
+                          )
+                        }
+                        title={name}
+                        subtitle={detail}
+                        style={[styles.photoRow, i > 0 && styles.photoRowLine]}
+                        contentStyle={styles.photoRowContent}
                       />
-                    </View>
                     </ArrivalSlide>
                   );
                 })}
@@ -986,7 +991,7 @@ function DownloadOptions({ url, holder, since, handoff, ticketSite, account, fre
                 <RadioCard
                   key={optionKey(o)}
                   title={mp3Mode ? mp3RowLabel(mp3Est) : o.label}
-                  description=""
+                  description={!audioMode && o.wontPlay ? C.wontPlay : ''}
                   icon={o.audioOnly ? 'file-audio' : 'file-video'}
                   selected={optionKey(o) === optionKey(picked)}
                   onPress={() => pickOption(o)}
@@ -1119,13 +1124,15 @@ function SubtitleRow({ language, note, checked, onChange, styles }: {
 }) {
   const name = languageName(language) || language;
   return (
-    <View style={styles.subRow}>
-      <Checkbox checked={checked} onChange={(on) => onChange(language, on)} accessibilityLabel={name} />
-      <View style={styles.subText}>
-        <Text style={styles.subName}>{name}</Text>
-        {note ? <Text style={styles.meta}>{note}</Text> : null}
-      </View>
-    </View>
+    <SelectionRow
+      checked={checked}
+      onChange={(on) => onChange(language, on)}
+      accessibilityLabel={note ? `${name}, ${note}` : name}
+      title={name}
+      subtitle={note}
+      style={styles.subRow}
+      contentStyle={styles.subRowContent}
+    />
   );
 }
 
@@ -1147,11 +1154,11 @@ const makeStyles = (c: ThemeColors) =>
     ext: { ...type.mono, fontSize: type.size.lg, color: c.textMuted },
     footer: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
     footerSize: { ...type.body, fontSize: type.size.sm, color: c.textMuted, textAlign: 'center' },
-    subRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 },
-    subText: { flex: 1 },
-    subName: { ...type.body, fontSize: type.size.md, color: c.text },
+    subRow: { borderRadius: radius.md, overflow: 'hidden' },
+    subRowContent: { paddingHorizontal: spacing.md },
     photoList: { borderWidth: 1, borderColor: c.border, borderRadius: radius.md, backgroundColor: c.surface, overflow: 'hidden' },
-    photoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64, paddingLeft: spacing.md, paddingRight: spacing.xs },
+    photoRow: { minHeight: 64 },
+    photoRowContent: { paddingHorizontal: spacing.md },
     photoRowLine: { borderTopWidth: 1, borderTopColor: c.border },
     photoThumb: { width: 48, height: 48, borderRadius: radius.sm, backgroundColor: c.bg },
   });

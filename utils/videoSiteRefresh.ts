@@ -58,7 +58,13 @@ export function pickSameOption(info: VideoSiteInfo, name: string, bytes?: number
     return legacy;
   }
   // An HDR download is refreshed to its HDR row only: a silent drop to SDR would save a different file under the same name.
-  if (q.height !== null) return info.options.find((o) => o.height === q.height && (o.hdr === true) === q.hdr && o.ext !== 'm4a') ?? null;
+  // Of several rows at that height the one with the saved file's container wins: a refreshed link that switched codec
+  // (an AV1 or VP9 row for an H.264 download) would be refused or saved as a different file under the same name.
+  if (q.height !== null) {
+    const rows = info.options.filter((o) => o.height === q.height && (o.hdr === true) === q.hdr && o.ext !== 'm4a');
+    const savedExt = /\.([A-Za-z0-9]+)$/.exec((name ?? '').trim())?.[1].toLowerCase();
+    return rows.find((o) => o.ext.toLowerCase() === savedExt) ?? rows[0] ?? null;
+  }
   // No height in the name (Instagram): the one video without a height, if the page has exactly one.
   const plain = info.options.filter((o) => o.height === null && o.ext !== 'm4a');
   return plain.length === 1 ? plain[0] : null;

@@ -74,7 +74,7 @@ export default function InterfaceSettings() {
             onChange={(mode) => set({ mode })}
             accessibilityLabel="Mode"
           />
-          <Caption>System follows your phone's dark or light setting.</Caption>
+          <Caption>System follows your phone.</Caption>
         </View>
         <View style={s.block}>
           <Text style={s.label}>Accent</Text>
@@ -126,7 +126,6 @@ export default function InterfaceSettings() {
               />
             );
           })}
-          <Caption>{fontStyleCopy.hint}</Caption>
         </View>
         {/* The "Transfers" heading, then the Download page look row (the old Transfer details control is gone). */}
         <Text style={s.sectionLabel} accessibilityRole="header">
@@ -148,7 +147,7 @@ export default function InterfaceSettings() {
         />
         <ChipGroup
           label="Transfer name lines"
-          caption="How many lines a long name can use on each card in Transfers. Full name shows all of it."
+          caption="For long names in Transfers."
           options={TRANSFER_LINE_CHOICES}
           value={transferNameLines}
           onChange={setTransferNameLines}
@@ -156,7 +155,7 @@ export default function InterfaceSettings() {
         />
         <ChipGroup
           label="File name lines"
-          caption="How many lines a long file or folder name can use in a torrent's file list. Full name shows all of it."
+          caption="For long names in a torrent's file list."
           options={TRANSFER_LINE_CHOICES}
           value={fileNameLines}
           onChange={setFileNameLines}
@@ -164,7 +163,7 @@ export default function InterfaceSettings() {
         />
         <ListRow
           title="Speed totals"
-          subtitle="Shows total download and upload speed above your transfers, with Pause all."
+          subtitle="Total speed and Pause all, above Transfers."
           accessory={
             <Toggle
               value={a.showSpeedTotals}
@@ -175,7 +174,7 @@ export default function InterfaceSettings() {
         />
         <ListRow
           title="Swipe to pause or remove"
-          subtitle="Swipe a download right to pause or resume it, or left to remove it from the list. Files are kept."
+          subtitle="In Transfers. Files are kept."
           accessory={
             <Toggle
               value={a.swipeActions}
@@ -186,7 +185,6 @@ export default function InterfaceSettings() {
         />
         <ListRow
           title="Vibration"
-          subtitle="Short buzzes when you tap, start a download or finish one. Notification vibration is set in Android."
           accessory={
             <Toggle
               value={a.vibration}
@@ -203,7 +201,6 @@ export default function InterfaceSettings() {
         />
         <ListRow
           title="Show file type icons in Transfers"
-          subtitle="Show an icon for the kind of file on each download."
           accessory={
             <Toggle
               value={a.showFileIcons}

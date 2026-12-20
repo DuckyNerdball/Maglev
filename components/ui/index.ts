@@ -5,6 +5,8 @@ export { IconButton } from './IconButton';
 export type { IconButtonProps } from './IconButton';
 export { ListRow } from './ListRow';
 export type { ListRowProps } from './ListRow';
+export { SelectionRow } from './SelectionRow';
+export type { SelectionRowProps } from './SelectionRow';
 export { Toggle } from './Toggle';
 export type { ToggleProps } from './Toggle';
 export { SegmentedControl } from './SegmentedControl';

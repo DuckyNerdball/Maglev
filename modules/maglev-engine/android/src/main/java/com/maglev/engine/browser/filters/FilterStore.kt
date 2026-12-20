@@ -39,13 +39,32 @@ import java.util.concurrent.TimeoutException
  */
 object FilterStore {
     /**
-     * The longest a page waits for an engine, and the longest a compile may take before it counts as failed. The APK's
-     * texts are the exception: they compile with no limit.
+     * The longest a page waits for an engine, and the longest a compile pages wait for (at start, or after a switch)
+     * may take before it counts as failed. The APK's texts are the exception: they compile with no limit.
      */
     const val BUDGET_MS = 10_000L
+    /**
+     * The longest the compile of a first download or an update may take. No page waits for one: pages keep the engine
+     * in use until the new one goes live (a page that does wait, after a switch made meanwhile, still gives up after
+     * [BUDGET_MS]). With the page's 10 s here, a slow phone threw away every compile of a list switched on, so the list
+     * was downloaded and compiled again at every start and never went live. This only ends a compile that never would.
+     */
+    private const val BACKGROUND_BUDGET_MS = 120_000L
+    /**
+     * The most compiles that run in Rust at once, given-up ones included. Each holds every list's rules (58 to 200 MB),
+     * and a run of switches gave up one compile after another, each still running, until a 2 GB phone closed Maglev.
+     */
+    private const val MAX_RUST_COMPILES = 2
     private const val DEBOUNCE_MS = 500L
     /** Starts whose compile never finished before the APK's texts are used instead. */
     private const val MAX_TRIES = 2
+    /**
+     * Compiles of a list not on the phone yet (a first download, or one an update brought) that ended for a reason other
+     * than the list itself: they ran out of time, hit a file error (a full disk) or Android closed Maglev during them.
+     * After this many in a row its download waits a day ([Retry]). Each is counted when it starts and saved at once, so
+     * one Android cut off counts too, and a slow phone can't download and compile the same list at every start.
+     */
+    private const val LIST_TRIES = 2
     /** A list may add or remove at most this share of its rules in one update (more as its copy ages)... */
     private const val CHANGE_CAP = 0.05
 
@@ -132,10 +151,25 @@ object FilterStore {
     private var jobFloor = false
     /** The APK's texts themselves failed to compile (only a broken build can do that): pages show "Blocking couldn't start". */
     private var floorFailed = false
+    /**
+     * Compiles running in Rust, given-up ones (zombies, which can't be stopped) included; never more than
+     * [MAX_RUST_COMPILES]. A compile that would be one more waits for one to end (see [compileRound]).
+     */
+    private var rustCompiles = 0
     private var want: Set<String> = emptySet()
     private var downloading: Set<String> = emptySet()
-    /** A first download that didn't work: `download` (a host didn't answer) or `refused` (its text failed a check). */
+    /**
+     * A first download that didn't work: `download` (a host didn't answer), `refused` (its text failed a check) or
+     * `load` (the engine refused to compile with it: the list itself, never a timeout or a file error). `load` is
+     * saved, and goes only when that list is switched on again or goes live; the others last for this process.
+     */
     private var failedFirst: Map<String, String> = emptyMap()
+    /** The compiles counted against [LIST_TRIES] for one list, and the time before which its download waits (0: none). */
+    private class Retry(val tries: Int, val after: Long)
+    /** Per list not on the phone: its unfinished compiles ([LIST_TRIES]). Saved; cleared when it goes live or is tapped on. */
+    private var retry: Map<String, Retry> = emptyMap()
+    /** The epoch whose compile counted a try, and each list's [Retry] before it, so a switch that cancels it can take it back. */
+    private var counted: Pair<Long, Map<String, Retry?>>? = null
     private var failedUpdate: Set<String> = emptySet()
     /** Lists switched on whose first download is held back by Wi-Fi only, VPN only or "Update lists automatically". */
     private var waiting: Set<String> = emptySet()
@@ -489,6 +523,16 @@ object FilterStore {
             // Only an entry that FilterCatalog accepts (its id of the catalog's shape, https, a known format) counts.
             catalog = catalogLists.filter { (id, v) -> FilterCatalog.catalog(id, v.first, v.second) != null }
             quiet = quietIds.toSet()
+            // A list that no longer exists (an address removed, a list an app update dropped) keeps no marks. A catalog
+            // list that is off isn't sent, so its id's shape is what keeps its count.
+            val gone = (retry.keys + failedFirst.filterValues { it == "load" }.keys).filter { id ->
+                id !in custom && FilterCatalog.builtIn(id) == null && !FilterCatalog.isCatalogId(id)
+            }
+            if (gone.isNotEmpty()) {
+                retry = retry - gone
+                failedFirst = failedFirst - gone
+                saveMarksLocked()
+            }
             val next = enabledIds.filter { it in custom || it in catalog || FilterCatalog.builtIn(it) != null }.toSet()
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("enabled", JSONArray(next.toList()).toString())
@@ -521,7 +565,15 @@ object FilterStore {
             val before = enabled
             enabled = next
             reverted = null
-            failedFirst = failedFirst.filterKeys { it in next }
+            // A list switched on again after it couldn't be loaded is a new try: its row stops saying it failed. Until
+            // then the mark stays, also while other lists are switched (the list itself is off).
+            val switchedOn = next - before
+            val hadLoad = failedFirst.any { (id, why) -> why == "load" && id in switchedOn }
+            failedFirst = failedFirst.filter { (id, why) -> if (why == "load") id !in switchedOn else id in next }
+            // A tap is a new try too: a list waiting a day after compiles that didn't finish is downloaded now.
+            val tapped = switchedOn.filter { it !in quiet && it in retry }
+            if (tapped.isNotEmpty()) retry = retry - tapped
+            if (hadLoad || tapped.isNotEmpty()) saveMarksLocked()
             waiting = waiting intersect next
             val a = active
             if (a == null) {
@@ -536,6 +588,8 @@ object FilterStore {
                     // lists automatically" and stays on, retrying, if the first download fails.
                     startFetchLocked("download", newOff, user = newOff.any { it !in quiet })
                 } else {
+                    // A switch cancels the running job: a try its compile counted is no try of the list.
+                    if (job == "compile") uncountLocked()
                     giveUpLocked()
                     startCompileLocked("rebuild", floor = false, base = a)
                 }
@@ -567,6 +621,8 @@ object FilterStore {
     private fun giveUpLocked() {
         epoch++
         job = "idle"
+        // A compile waiting for the Rust compile before it ends at once: its epoch is gone.
+        lock.notifyAll()
     }
 
     private fun idleLocked() {
@@ -605,13 +661,24 @@ object FilterStore {
      * started it (Update now, say) hears the truth. A job that fails deletes its staging folder before it says so:
      * the next job of the same epoch starts in an empty one.
      */
-    private fun runCompile(e: Long, kind: String, floor: Boolean, base: Gen?, staged: Map<String, Staged>, wantIds: Set<String>): String {
+    private fun runCompile(
+        e: Long,
+        kind: String,
+        floor: Boolean,
+        base: Gen?,
+        staged: Map<String, Staged>,
+        wantIds: Set<String>,
+        count: Set<String> = emptySet(),
+    ): String {
         val c = app ?: return "stale"
         var b = base
         var w = wantIds
+        // A round after "behind" compiles the same lists in the same job: the try was counted once, by the first.
+        var n = count
         try {
             while (true) {
-                val r = compileRound(e, kind, floor, b, staged, w)
+                val r = compileRound(e, kind, floor, b, staged, w, n)
+                n = emptySet()
                 if (r != "behind") return r
                 synchronized(lock) {
                     w = want
@@ -626,7 +693,16 @@ object FilterStore {
         }
     }
 
-    private fun compileRound(e: Long, kind: String, floor: Boolean, base: Gen?, staged: Map<String, Staged>, wantIds: Set<String>): String {
+    /** [count]: lists not on the phone yet whose try this compile counts as it starts ([countTriesLocked]). */
+    private fun compileRound(
+        e: Long,
+        kind: String,
+        floor: Boolean,
+        base: Gen?,
+        staged: Map<String, Staged>,
+        wantIds: Set<String>,
+        count: Set<String>,
+    ): String {
         val c = app ?: return "stale"
         val staging = File(root(c), "staging-$e")
         val lists = File(staging, "lists")
@@ -661,12 +737,80 @@ object FilterStore {
             specs.put(JSONObject().put("id", id).put("path", File(lists, "$id.txt").path).put("format", formatOf(id)).put("trusted", id in FilterCatalog.trustedIds))
         }
         val out = File(staging, "engine.bin")
-        val future = pool.submit<String> { NativeCore.nativeFiltersCompile(e, specs.toString(), out.path) }
+        // At most MAX_RUST_COMPILES compiles run in Rust at once (the model's CompileStarts). One that would be a third
+        // waits for one to end: a rebuild or the compile at start at most BUDGET_MS, the page's own wait, then it fails
+        // like a compile out of time (the switches go back). The compile of a download or an update first waits for
+        // every given-up compile to end, so it doesn't hold every list's rules beside one, at most BACKGROUND_BUDGET_MS
+        // in all (no page waits for it), then starts beside one. The APK's texts wait with no limit: they compile only
+        // at start, beside at most the given-up compile at start. The wait is not part of a compile's limit. A switch
+        // or a page that gave this job up meanwhile ends it.
+        val floorOnly = floor && staged.isEmpty()
+        val queued = staged.isNotEmpty() && (kind == "download" || kind == "update")
+        val gate = synchronized(lock) {
+            val until = System.currentTimeMillis() + if (queued) BACKGROUND_BUDGET_MS else BUDGET_MS
+            var logged = false
+            while (e == epoch) {
+                val full = rustCompiles >= MAX_RUST_COMPILES
+                val left = until - System.currentTimeMillis()
+                if (!full && (!queued || rustCompiles == 0 || left <= 0)) break
+                if (full && left <= 0 && !floorOnly) break
+                if (!logged) {
+                    Log.i(TAG, "the $kind compile waits for one of $rustCompiles running in Rust to end")
+                    logged = true
+                }
+                lock.wait(if (left > 0) left else BUDGET_MS)
+            }
+            when {
+                e != epoch -> "gone"
+                rustCompiles >= MAX_RUST_COMPILES -> "full"
+                else -> {
+                    // Counted right as it starts, not before its wait: a try is a compile that ran.
+                    countTriesLocked(count)
+                    rustCompiles++
+                    Log.i(TAG, "the $kind compile starts; $rustCompiles running in Rust")
+                    "go"
+                }
+            }
+        }
+        if (gate == "gone") {
+            Log.i(TAG, "a given-up $kind compile never started")
+            staging.deleteRecursively()
+            return "stale"
+        }
+        if (gate == "full") {
+            Log.w(TAG, "the $kind compile waited its budget for a compile running in Rust to end")
+            staging.deleteRecursively()
+            compileFailed(e, staged.isNotEmpty(), canary = false)
+            return "failed"
+        }
+        val future = try {
+            pool.submit<String> {
+                try {
+                    NativeCore.nativeFiltersCompile(e, specs.toString(), out.path)
+                } finally {
+                    synchronized(lock) {
+                        rustCompiles--
+                        lock.notifyAll()
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            synchronized(lock) {
+                rustCompiles--
+                lock.notifyAll()
+            }
+            throw t
+        }
+        // The APK's texts are the floor: nothing sits below them, so a slow phone gets as long as it needs.
+        val limit = when {
+            floor && staged.isEmpty() -> null
+            kind == "download" || kind == "update" -> BACKGROUND_BUDGET_MS
+            else -> BUDGET_MS
+        }
         val answer = try {
-            // The APK's texts are the floor: nothing sits below them, so a slow phone gets as long as it needs.
-            if (floor && staged.isEmpty()) future.get() else future.get(BUDGET_MS, TimeUnit.MILLISECONDS)
+            if (limit == null) future.get() else future.get(limit, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
-            Log.w(TAG, "the $kind compile ran over its budget")
+            Log.w(TAG, "the $kind compile ran over its budget of $limit ms")
             // The compile keeps going in Rust; once it ends, whatever it kept is freed and its files deleted.
             pool.execute {
                 try {
@@ -690,7 +834,12 @@ object FilterStore {
             Log.w(TAG, "the $kind compile was refused: $code ${r.optString("message")}")
             staging.deleteRecursively()
             val canary = code == "FILTERS_CANARY"
-            compileFailed(e, staged.isNotEmpty(), canary = canary)
+            // A text that couldn't be read or an engine that couldn't be written or read back (a full disk) is the
+            // phone's trouble, not the list's: that compile is tried again later. Anything else is the lists themselves,
+            // FILTERS_FORMAT included: here it can only come from decoding the bytes Rust just wrote from these texts,
+            // which gives the same answer every time.
+            val listAtFault = !canary && code !in setOf("FILTERS_UNREADABLE", "FILTERS_WRITE")
+            compileFailed(e, staged.isNotEmpty(), canary = canary, listAtFault = listAtFault)
             return if (canary && staged.isNotEmpty()) "canary" else "failed"
         }
         Log.i(TAG, "compiled ${wantIds.size} lists for $kind in ${r.optLong("ms")} ms, ${r.optLong("bytes")} bytes")
@@ -757,7 +906,11 @@ object FilterStore {
                 writeTries(c, 0)
                 failedUpdate = failedUpdate - staged.keys
                 waiting = waiting - staged.keys
+                val marked = staged.keys.any { it in retry || failedFirst[it] == "load" }
                 failedFirst = failedFirst - staged.keys
+                retry = retry - staged.keys
+                counted = null
+                if (marked) saveMarksLocked()
                 if (old != null && old.dir != promoted.dir) old.dir.deleteRecursively()
                 if (behind) {
                     // Switched during the first compile: that engine is live, now build the switches.
@@ -822,10 +975,16 @@ object FilterStore {
         }
     }
 
-    /** A compile failed, was refused by a canary, or ran over its budget (RebuildFails, CanaryFails). */
-    private fun compileFailed(e: Long, hadStaged: Boolean, canary: Boolean, overBudget: Boolean = false) {
+    /**
+     * A compile failed, was refused by a canary, or ran over its budget (RebuildFails, CanaryFails). [listAtFault]: the
+     * engine refused the texts themselves, so a list the job brought is marked `load`. Any other failure (out of time,
+     * a file error) leaves it to be tried again: its try was counted when the compile started ([countTriesLocked]).
+     */
+    private fun compileFailed(e: Long, hadStaged: Boolean, canary: Boolean, overBudget: Boolean = false, listAtFault: Boolean = false) {
         synchronized(lock) {
             if (e != epoch) return
+            // The try this compile counted stands: it didn't finish.
+            counted = null
             if (overBudget) giveUpLocked()
             val a = active
             val wasFloor = jobFloor
@@ -848,6 +1007,21 @@ object FilterStore {
                     endJobLocked()
                 }
                 else -> {
+                    // The lists a first download or an update brought that aren't on the phone go back off with the
+                    // switches. When the engine refused them, their rows say they couldn't be loaded, so none is
+                    // dropped without a word. Out of time or a file error is no verdict on the list: it is tried again
+                    // at a later start, and after LIST_TRIES such compiles once a day.
+                    if (hadStaged && (jobKind == "download" || jobKind == "update")) {
+                        val notLoaded = (jobStagedIds ?: emptySet()) - (a?.have ?: emptySet())
+                        if (notLoaded.isNotEmpty() && listAtFault) {
+                            Log.w(TAG, "couldn't load $notLoaded on this phone")
+                            failedFirst = failedFirst + notLoaded.associateWith { "load" }
+                            retry = retry - notLoaded
+                            saveMarksLocked()
+                        } else if (notLoaded.isNotEmpty()) {
+                            Log.w(TAG, "the compile with $notLoaded didn't finish; tried again later")
+                        }
+                    }
                     revertLocked()
                     idleLocked()
                     if (hadStaged) endJobLocked()
@@ -898,10 +1072,15 @@ object FilterStore {
         BrowserGovernance.blockedReason(context)?.let { return mapOf("ok" to false, "code" to "BLOCKED", "message" to it) }
         if (!NativeCore.loaded) return mapOf("ok" to false, "code" to "ENGINE_UNAVAILABLE", "message" to "The filter engine isn't available.")
         val (e, todo) = synchronized(lock) {
-            // StartUpdate needs an engine in use and nothing else running; wait a little for a rebuild to end.
-            val deadline = System.currentTimeMillis() + 3 * BUDGET_MS
+            // StartUpdate needs an engine in use and nothing else running; wait a little for a rebuild to end. A list's
+            // first download or an update can wait up to BACKGROUND_BUDGET_MS for a given-up compile and then compile
+            // for as long, so Update now waits that one out (the screen says the lists are updating meanwhile) instead of
+            // saying blocking is busy after 30 s.
+            val since = System.currentTimeMillis()
+            var budget = 3 * BUDGET_MS
             while (active == null || job != "idle") {
-                val left = deadline - System.currentTimeMillis()
+                if (jobKind == "download" || jobKind == "update") budget = 2 * BACKGROUND_BUDGET_MS + 3 * BUDGET_MS
+                val left = since + budget - System.currentTimeMillis()
                 if (left <= 0) return mapOf("ok" to false, "code" to "INVALID_STATE", "message" to "Blocking is busy. Try again in a moment.")
                 lock.wait(left)
             }
@@ -939,14 +1118,22 @@ object FilterStore {
         // no network, so it never waits.
         val local = all.filter { id -> listDef(id)?.let { fromApk(it, null) } == true }.toSet()
         val held = kind == "download" && app?.let { BrowserGovernance.blockedReason(it) != null || (!user && !ListsUpdater.autoOn(it)) } != false
-        val ids = if (held) local else all
+        // A list whose last compiles didn't finish waits out its day (LIST_TRIES); the next update or Update now still
+        // takes it, as for a list held by the rules above.
+        val now = System.currentTimeMillis()
+        val later = if (kind == "download") (all - local).filter { (retry[it]?.after ?: 0L) > now }.toSet() else emptySet()
+        val ids = (if (held) local else all) - later
         if (held) {
             Log.i(TAG, "download of ${all - local} waits for the network rules")
             waiting = waiting + (all - local)
-            if (ids.isEmpty()) {
-                idleLocked()
-                return
-            }
+        }
+        if (later.isNotEmpty()) {
+            Log.i(TAG, "download of $later waits a day: its last compiles didn't finish")
+            waiting = waiting + later
+        }
+        if (ids.isEmpty()) {
+            idleLocked()
+            return
         }
         waiting = waiting - ids
         val e = epoch
@@ -1085,7 +1272,7 @@ object FilterStore {
         }
         emit()
         val w = synchronized(lock) { want }
-        when (runCompile(e, kind, floor = false, base = base, staged = staged, wantIds = w)) {
+        when (runCompile(e, kind, floor = false, base = base, staged = staged, wantIds = w, count = staged.keys - (base?.have ?: emptySet()))) {
             "live" -> o.live = true
             "stale" -> o.stale = true
             // A canary failed, or the compile failed or ran out of time: the copies in use stay.
@@ -1310,6 +1497,58 @@ object FilterStore {
         } catch (_: Exception) {
             // Unreadable: the defaults, as on a fresh install.
         }
+        try {
+            p.getString("loadFailed", null)?.let { s ->
+                val a = JSONArray(s)
+                failedFirst = failedFirst + (0 until a.length()).associate { a.getString(it) to "load" }
+            }
+            p.getString("retry", null)?.let { s ->
+                val o = JSONObject(s)
+                retry = o.keys().asSequence().mapNotNull { id ->
+                    val r = o.optJSONObject(id) ?: return@mapNotNull null
+                    id to Retry(r.optInt("tries"), r.optLong("after"))
+                }.toMap()
+            }
+        } catch (_: Exception) {
+            // Unreadable: no marks, so each list gets its tries again.
+        }
+    }
+
+    /**
+     * Saves the `load` marks and the [retry] counts. [now] is for the count taken as a compile starts: written before
+     * the compile, so a start after Android closed Maglev during it finds the try counted.
+     */
+    private fun saveMarksLocked(now: Boolean = false) {
+        val c = app ?: return
+        val r = JSONObject()
+        for ((id, v) in retry) r.put(id, JSONObject().put("tries", v.tries).put("after", v.after))
+        val ed = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("loadFailed", JSONArray(failedFirst.filterValues { it == "load" }.keys.toList()).toString())
+            .putString("retry", r.toString())
+        if (now) ed.commit() else ed.apply()
+    }
+
+    /** A compile of [ids], lists not on the phone yet, starts: one more try each ([LIST_TRIES]), saved at once. */
+    private fun countTriesLocked(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        counted = epoch to ids.associateWith { retry[it] }
+        retry = retry + ids.associateWith { id ->
+            val t = (retry[id]?.tries ?: 0) + 1
+            Retry(t, if (t >= LIST_TRIES) now + DAY_MS else 0L)
+        }
+        saveMarksLocked(now = true)
+    }
+
+    /** A switch cancelled the compile of this epoch: the tries it counted go back to what they were. */
+    private fun uncountLocked() {
+        val (e, before) = counted ?: return
+        counted = null
+        if (e != epoch) return
+        val r = retry.toMutableMap()
+        for ((id, v) in before) if (v == null) r.remove(id) else r[id] = v
+        retry = r
+        saveMarksLocked(now = true)
     }
 
     private fun listDef(id: String): FilterList? = FilterCatalog.builtIn(id)

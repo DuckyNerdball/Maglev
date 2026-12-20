@@ -3,6 +3,7 @@ package com.maglev.engine.videosites
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.maglev.engine.CodecProbe
 import com.maglev.engine.EngineHost
 import com.maglev.engine.NativeCore
 import com.maglev.engine.service.BackgroundStart
@@ -409,7 +410,7 @@ object VideoJobs {
         if (answer == null || System.currentTimeMillis() - readAt !in 0 until VideoSites.FRESH_MS) {
             return step(c, id, "adding") { it.put("state", "waiting").put("fresh", true); it.remove("answer"); it.remove("readAt") }
         }
-        val info = try { VideoSiteInfo.build(JSONObject(answer), QuickSharePrefs.soundLanguage(c)) { VideoHosts.siteOf(VideoHosts.all(c), it) != null } } catch (t: Throwable) { null }
+        val info = try { VideoSiteInfo.build(JSONObject(answer), QuickSharePrefs.soundLanguage(c), CodecProbe.get(c)) { VideoHosts.siteOf(VideoHosts.all(c), it) != null } } catch (t: Throwable) { null }
         val quality = j.optString("quality", "best")
         // A post with photos: a photo-only post has no video row to pick, and a mixed one is saved the way the card's All is
         // (every photo and video), so both go to the playlist queue instead of one video. Audio was asked for: one sound stays.
@@ -541,6 +542,14 @@ object VideoJobs {
     }
 
     private val AUDIO_EXTS = setOf("m4a", "mp3", "opus", "ogg", "oga", "flac", "wav", "aac", "weba")
+
+    /**
+     * True when a Quick card job for [link]'s page of the same kind (sound or picture) is still waiting, reading or adding:
+     * a playlist queue then leaves that video to the job instead of adding a second copy. Called under [VideoWork.lock].
+     */
+    internal fun liveJobFor(c: Context, link: VideoWork.PageLink, sound: Boolean): Boolean = VideoWork.all(c).any {
+        it.optString("kind") == "job" && it.optString("state") in BUSY && (it.optString("quality") == "audio") == sound && link.matches(it.optString("url"))
+    }
 
     /** True when Transfers already has a download of [url] of the same kind (sound or picture). */
     private fun inTransfers(url: String, audio: Boolean): Boolean {

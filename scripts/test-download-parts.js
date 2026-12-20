@@ -52,7 +52,7 @@ async function main() {
   check('uses the Parts per download label', parts.includes('label="Parts per download"'));
   check('uses SliderSetting', /SliderSetting/.test(parts) && /from '\.\/SliderSetting'/.test(parts));
   check('offers the PART_CHOICES values (1, 2, 4, 8, 16, 32)', /stops=\{PART_CHOICES\}/.test(parts) && /PART_CHOICES/.test(read('utils/prefs/linkDownloads.ts')));
-  check('caption is the agreed copy', parts.includes('More parts can be faster. Some servers refuse many at once, and Maglev then uses one.'));
+  check('caption is the agreed copy', parts.includes('More can be faster. Some servers allow only one.'));
   check('caption is passed to the slider', /caption=/.test(parts));
   check('writes through the pref hook updater', /useLinkDownloadPrefs\(\)/.test(parts) && /update\(\{ downloadParts: v as DownloadParts \}\)/.test(parts));
   check('no hex colours outside constants', !/#[0-9a-fA-F]{3,8}\b/.test(parts));
@@ -119,7 +119,7 @@ async function main() {
   check('update with a bad chunk count is coerced to 6', (P.updateLinkDownloadPrefs({ streamChunks: 5 }), P.getLinkDownloadPrefs().streamChunks === 6));
   check('changing chunks leaves parts alone', (P.updateLinkDownloadPrefs({ downloadParts: 32, streamChunks: 9 }), P.getLinkDownloadPrefs().downloadParts === 32 && P.getLinkDownloadPrefs().streamChunks === 9));
   P.updateLinkDownloadPrefs({ downloadParts: 8, streamChunks: 6 });
-  check('PartsSection offers the chunk choices with a plain label and caption', /stops=\{STREAM_CHUNK_CHOICES\}/.test(parts) && parts.includes('label="Video stream chunks at once"') && /update\(\{ streamChunks: v as StreamChunks \}\)/.test(parts) && /uses more memory/.test(parts));
+  check('PartsSection offers the chunk choices with a plain label and caption', /stops=\{STREAM_CHUNK_CHOICES\}/.test(parts) && parts.includes('label="Video stream parts at once"') && /update\(\{ streamChunks: v as StreamChunks \}\)/.test(parts) && /Uses more memory/.test(parts));
   check('both settings are sliders', (parts.match(/<SliderSetting/g) || []).length === 2);
   check('the chunk setting is pushed to Kotlin', /setStreamChunks\(p\.streamChunks\)/.test(read('context/SettingsContext.tsx')));
   check('Kotlin gives streams and joined pairs the chunk setting', /containsKey\("stream"\) \|\| opts\.containsKey\("parts"\)[\s\S]{0,160}QuickSharePrefs\.streamChunks\(c\)/.test(host));
@@ -127,7 +127,7 @@ async function main() {
   const sm = read('native/maglev-core/src/http_dl/stream/mod.rs');
   check('Rust: default 6 in flight, at most 12, 192 MiB hard cap', /DEFAULT_IN_FLIGHT: usize = 6/.test(sm) && /MAX_IN_FLIGHT: usize = 12/.test(sm) && /MAX_IN_FLIGHT_BYTES: u64 = 192 \* 1024 \* 1024/.test(sm));
   check('Rust: the byte cap scales by 16 MiB a chunk', /IN_FLIGHT_BYTES_PER_CHUNK: u64 = 16 \* 1024 \* 1024/.test(sm));
-  check('settings search finds the chunk setting', idx.SETTINGS_INDEX.some((e) => e.id === 'downloads-stream-chunks' && e.title === 'Video stream chunks at once'));
+  check('settings search finds the chunk setting', idx.SETTINGS_INDEX.some((e) => e.id === 'downloads-stream-chunks' && e.title === 'Video stream parts at once'));
 
   check('settings search has the Parts entry', idx.SETTINGS_INDEX.some((e) => e.id === 'downloads-parts'));
 

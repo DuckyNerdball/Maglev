@@ -5,14 +5,46 @@ import com.maglev.engine.videosites.signin.SignInCookies
 import com.maglev.engine.videosites.signin.SignInSites
 import com.maglev.engine.videosites.signin.SignInSource
 import com.maglev.engine.videosites.signin.SignInStore
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import org.junit.Test
 
 class VideoSitesTest {
+    @Test fun onePageSpelledTwoWaysIsOnePage() {
+        val watch = VideoWork.PageLink("https://www.youtube.com/watch?v=abc123")
+        assertTrue(watch.matches("https://youtu.be/abc123?si=XyZ"))
+        assertTrue(watch.matches("https://music.youtube.com/watch?v=abc123&feature=share"))
+        assertTrue(watch.matches("https://m.youtube.com/watch?v=abc123&list=PL1&index=3"))
+        assertFalse(watch.matches("https://www.youtube.com/watch?v=other"))
+        val track = VideoWork.PageLink("https://soundcloud.com/forss/flickermood")
+        assertTrue(track.matches("https://soundcloud.com/forss/flickermood?in=forss/sets/soulhack"))
+        assertTrue(track.matches("https://soundcloud.com/forss/flickermood/"))
+        assertFalse(track.matches("https://soundcloud.com/forss/soulhack"))
+        assertFalse(VideoWork.PageLink("https://vimeo.com/1?id=2").matches("https://vimeo.com/1?id=3"))
+    }
+
+    @Test fun aFailedOrRemovedDownloadIsNotAlreadyInMaglev() {
+        val link = VideoWork.PageLink("https://soundcloud.com/forss/flickermood")
+        fun row(state: String, sound: Boolean = true) = mapOf<String, Any?>("page_url" to link.url, "state" to state, "sound" to sound)
+        for (state in listOf("finished", "downloading", "paused", "queued", "verifying", "needs_link")) {
+            assertTrue(state, PlaylistQueue.copyInMaglev(listOf(row(state)), link, sound = true))
+        }
+        // Adding the playlist again is how a failed video is got back: it is added anew.
+        assertFalse(PlaylistQueue.copyInMaglev(listOf(row("error")), link, sound = true))
+        assertFalse(PlaylistQueue.copyInMaglev(listOf(row("gone")), link, sound = true))
+        // The other kind (the video of a page whose sound is there) is a new add.
+        assertFalse(PlaylistQueue.copyInMaglev(listOf(row("finished", sound = true)), link, sound = false))
+    }
+
     @Test fun anAnonymousYoutubeReadWithTheEngineLeavesOutTheSlowTvClient() {
         val opt = "youtube:player_client=default,-tv_samsung"
         for (url in listOf(
@@ -89,6 +121,18 @@ class VideoSitesTest {
     @Test fun loginNeeded() {
         assertEquals(VideoSites.NEEDS_LOGIN, VideoSites.classify("ERROR: Sign in to confirm you are not a bot").code)
         assertEquals(VideoSites.NEEDS_LOGIN, VideoSites.classify("rate-limit reached or login required").code)
+    }
+
+    @Test fun siteBlockingTheReader() {
+        val bandcamp = "ERROR: [Bandcamp] explore-be-curious: The extractor is attempting impersonation, but no impersonate target is available. See  https://github.com/yt-dlp/yt-dlp#impersonation  for information on installing the required dependencies"
+        assertEquals(VideoSites.BLOCKS_READER, VideoSites.classify(bandcamp).code)
+        assertEquals(VideoSites.BLOCKS_READER, VideoSites.classify("ERROR: [Bandcamp] x: Got client challenge webpage response with chrome").code)
+        // A page named after impersonators is not a blocked reader, and a removed video stays removed.
+        assertEquals(VideoSites.FAILED, VideoSites.classify("ERROR: [Bandcamp] the-impersonators: Unable to download webpage: HTTP Error 500").code)
+        assertEquals(VideoSites.VIDEO_UNAVAILABLE, VideoSites.classify("ERROR: [Bandcamp] x: This video is unavailable. The extractor is attempting impersonation").code)
+        assertEquals(VideoSites.BLOCKS_READER, VideoSites.classify("ERROR: [generic] x: Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with --extractor-args generic:impersonate").code)
+        // A warning about impersonation says nothing about this read's error.
+        assertEquals(VideoSites.FAILED, VideoSites.classify("WARNING: The extractor is attempting impersonation\nERROR: HTTP Error 500").code)
     }
 
     @Test fun anythingElseFails() {
@@ -691,5 +735,486 @@ class VideoSitesTest {
         assertEquals(1080, BatchRules.heightOf("1080p"))
         assertEquals(null, BatchRules.heightOf("audio"))
         assertEquals("timeout", BatchRules.resultFor("METADATA_TIMEOUT"))
+    }
+
+    @get:Rule val workTmp = TemporaryFolder()
+
+    private fun workDir(): File = File(workTmp.root, "video-work")
+
+    private fun makeQueue(
+        id: String = "queue-1",
+        batch: Boolean = true,
+        entryCount: Int = 3,
+        kind: String = "file",
+        state: String = "running",
+    ): JSONObject {
+        val entries = JSONArray()
+        for (i in 0 until entryCount) {
+            val url = when (kind) {
+                "torrent" -> "magnet:?xt=urn:btih:${"%040x".format(i + 1)}"
+                "video" -> "https://example.com/watch?v=vid$i"
+                else -> "https://example.com/files/item-$i.zip"
+            }
+            val e = JSONObject()
+                .put("id", "e$i")
+                .put("title", if (kind == "video") "" else "Item $i")
+                .put("url", url)
+                .put("result", "waiting")
+            if (batch) e.put("kind", kind)
+            entries.put(e)
+        }
+        return JSONObject()
+            .put("id", id)
+            .put("kind", "queue")
+            .put("batch", batch)
+            .put("title", "Test queue")
+            .put("pageUrl", "")
+            .put("quality", "720p")
+            .put("signIn", VideoSites.SIGN_IN_AUTO)
+            .put("state", state)
+            .put("createdAt", 1_000L)
+            .put("entries", entries)
+    }
+
+    private fun existingTransfers(count: Int = 200): Map<String, Any?> {
+        val downloads = (0 until count).map { i ->
+            mapOf<String, Any?>(
+                "id" to "existing-$i",
+                "page_url" to "https://other.example/watch?v=old$i",
+                "origin" to "other-queue:e$i",
+            )
+        }
+        val torrents = (0 until count / 2).map { i ->
+            mapOf<String, Any?>(
+                "id" to "%040x".format(10_000 + i),
+            )
+        }
+        return mapOf("ok" to true, "downloads" to downloads, "torrents" to torrents)
+    }
+
+    @Test fun lazyLoadPopulatesCacheOnceAndReturnsIndependentCopies() {
+        val dir = workDir()
+        val syncs = AtomicInteger(0)
+        val diskReads = AtomicInteger(0)
+        val writer = WorkStore(syncFd = { syncs.incrementAndGet() })
+        writer.save(dir, makeQueue("queue-a", entryCount = 2), sync = true)
+        writer.save(
+            dir,
+            JSONObject()
+                .put("id", "job-1")
+                .put("kind", "job")
+                .put("url", "https://www.youtube.com/watch?v=abc")
+                .put("state", "reading")
+                .put("createdAt", 2_000L),
+            sync = true,
+        )
+        assertEquals(2, syncs.get())
+
+        val reader = WorkStore(syncFd = { syncs.incrementAndGet() })
+        reader.onDiskRead = { _, _ -> diskReads.incrementAndGet() }
+
+        val first = reader.load(dir, "queue-a")!!
+        assertEquals(1, diskReads.get())
+        // Mutating the returned copy must not affect the cached object.
+        first.put("state", "stopped")
+        first.getJSONArray("entries").getJSONObject(0).put("result", "failed")
+
+        assertEquals("running", reader.load(dir, "queue-a")!!.getString("state"))
+        assertEquals("waiting", reader.load(dir, "queue-a")!!.getJSONArray("entries").getJSONObject(0).getString("result"))
+        assertEquals(2, reader.all(dir).size)
+        assertTrue(reader.exists(dir, "queue-a"))
+        assertTrue(reader.busy(dir))
+        assertEquals(setOf("queue-a", "job-1"), reader.liveIds(dir))
+        assertEquals(1, reader.readingJobs(dir).size)
+        assertEquals("youtube.com", reader.readingJobs(dir)[0].host)
+        assertEquals(1, diskReads.get())
+    }
+
+    @Test fun unsyncedSaveRenamesAtomicallyAndSyncedSaveCallsSync() {
+        val dir = workDir()
+        val syncs = AtomicInteger(0)
+        val store = WorkStore(syncFd = { syncs.incrementAndGet() })
+
+        val q = makeQueue("queue-sync", entryCount = 2)
+        store.save(dir, q, sync = true)
+        assertEquals(1, syncs.get())
+
+        q.getJSONArray("entries").getJSONObject(0).put("result", "adding")
+        store.save(dir, q, sync = false)
+        assertEquals(1, syncs.get())
+        assertTrue(File(dir, "queue-sync.json").isFile)
+        assertFalse(File(dir, "queue-sync.json.tmp").exists())
+
+        // Reloading from disk after simulated restart sees the unsynced atomic rename.
+        store.reset()
+        val reloaded = store.load(dir, "queue-sync")!!
+        assertEquals("adding", reloaded.getJSONArray("entries").getJSONObject(0).getString("result"))
+
+        // Lifecycle checkpoint syncs explicitly.
+        reloaded.put("state", "done")
+        store.save(dir, reloaded, sync = true)
+        assertEquals(2, syncs.get())
+    }
+
+    @Test fun putMemoryDoesNotWriteToDiskAndRevertsOnRestart() {
+        val dir = workDir()
+        val syncs = AtomicInteger(0)
+        val writes = AtomicInteger(0)
+        val store = WorkStore(syncFd = { syncs.incrementAndGet() })
+        store.onWrite = { _, _, _ -> writes.incrementAndGet() }
+
+        val q = makeQueue("queue-mem", batch = false, entryCount = 2, kind = "video")
+        store.save(dir, q, sync = true)
+        assertEquals(1, syncs.get())
+        assertEquals(1, writes.get())
+
+        val transient = store.load(dir, "queue-mem")!!
+        transient.getJSONArray("entries").getJSONObject(0).put("result", "reading").put("title", "Temp title")
+        store.putMemory(dir, transient)
+
+        assertEquals(1, syncs.get())
+        assertEquals(1, writes.get())
+        assertEquals("reading", store.load(dir, "queue-mem")!!.getJSONArray("entries").getJSONObject(0).getString("result"))
+        assertEquals("Temp title", store.load(dir, "queue-mem")!!.getJSONArray("entries").getJSONObject(0).getString("title"))
+
+        // Process death clears memory: reading/intermediate title reset to waiting.
+        store.reset()
+        val afterRestart = store.load(dir, "queue-mem")!!.getJSONArray("entries").getJSONObject(0)
+        assertEquals("waiting", afterRestart.getString("result"))
+        assertEquals("", afterRestart.getString("title"))
+    }
+
+    @Test fun syncCheckpointFiresByEntryCountAndElapsedTime() {
+        val now = AtomicLong(0L)
+        val cp = SyncCheckpoint(everyEntries = 25, everyMs = 5_000L, clockMs = { now.get() })
+        assertFalse(cp.shouldSync())
+        repeat(24) { cp.noteEntrySettled() }
+        assertFalse(cp.shouldSync())
+        cp.noteEntrySettled()
+        assertTrue(cp.shouldSync())
+        cp.markSynced()
+        assertFalse(cp.shouldSync())
+
+        now.set(4_999L)
+        assertFalse(cp.shouldSync())
+        now.set(5_000L)
+        assertTrue(cp.shouldSync())
+        cp.markSynced()
+        assertFalse(cp.shouldSync())
+    }
+
+    @Test fun claimLinkPerformsZeroSnapshotsAndTorrentSkipsRefreshedOther() {
+        val dir = workDir()
+        val store = WorkStore(syncFd = { })
+        val addLock = Any()
+        val cp = SyncCheckpoint()
+        val snapshots = AtomicInteger(0)
+        val q = makeQueue("queue-poll", batch = true, entryCount = 2, kind = "file")
+        store.save(dir, q, sync = true)
+
+        val claimed = PlaylistQueue.claimWithStore(
+            store = store,
+            dir = dir,
+            lock = addLock,
+            cp = cp,
+            qid = "queue-poll",
+            eid = "e0",
+            there = null, // claimLink() passes null
+            snapProvider = { snapshots.incrementAndGet(); emptyMap() },
+        )
+        assertTrue(claimed)
+        assertEquals(0, snapshots.get())
+
+        // Torrent entries skip refreshedOther() even when the same id appears in downloads().
+        val torrentEntry = JSONObject().put("id", "t0").put("kind", "torrent").put("result", "adding")
+        val snapWithMatchingDownload = mapOf(
+            "ok" to true,
+            "downloads" to listOf(mapOf<String, Any?>("id" to "abc", "origin" to "other")),
+        )
+        assertFalse(
+            PlaylistQueue.settle(
+                torrentEntry,
+                mapOf("ok" to true, "id" to "abc"),
+                batch = true,
+                mark = "queue-poll:t0",
+                recovering = false,
+                knownId = "abc",
+                isTorrent = true,
+                snap = snapWithMatchingDownload,
+            ),
+        )
+        assertEquals("added", torrentEntry.getString("result"))
+        assertFalse(torrentEntry.optBoolean("preexisting"))
+
+        // File entries still catch preexisting downloads via refreshedOther() using the passed snapshot.
+        val fileEntry = JSONObject().put("id", "f0").put("kind", "file").put("result", "adding")
+        assertFalse(
+            PlaylistQueue.settle(
+                fileEntry,
+                mapOf("ok" to true, "id" to "abc"),
+                batch = true,
+                mark = "queue-poll:f0",
+                recovering = false,
+                isTorrent = false,
+                snap = snapWithMatchingDownload,
+            ),
+        )
+        assertEquals("duplicate", fileEntry.getString("result"))
+        assertTrue(fileEntry.getBoolean("preexisting"))
+    }
+
+    @Test fun claimAndCommitDoNotHoldStateLockDuringSnapshotOrAdd() {
+        val dir = workDir()
+        val stateLock = Any()
+        val store = WorkStore(stateLock = stateLock, syncFd = { })
+        val addLock = Any()
+        val cp = SyncCheckpoint()
+        store.save(dir, makeQueue("queue-locks", batch = true, entryCount = 1, kind = "file"), sync = true)
+
+        var stateLockHeldInSnap = true
+        var stateLockHeldInAdd = true
+        assertTrue(
+            PlaylistQueue.claimWithStore(
+                store = store,
+                dir = dir,
+                lock = addLock,
+                cp = cp,
+                qid = "queue-locks",
+                eid = "e0",
+                there = { false },
+                snapProvider = {
+                    stateLockHeldInSnap = Thread.holdsLock(stateLock)
+                    emptyMap()
+                },
+            ),
+        )
+        assertFalse(stateLockHeldInSnap)
+
+        val full = PlaylistQueue.commitWithStore(
+            store = store,
+            dir = dir,
+            lock = addLock,
+            cp = cp,
+            qid = "queue-locks",
+            eid = "e0",
+            isHeld = { false },
+            add = {
+                stateLockHeldInAdd = Thread.holdsLock(stateLock)
+                mapOf("ok" to true, "id" to "dl-0")
+            },
+        )
+        assertEquals(false, full)
+        assertFalse(stateLockHeldInAdd)
+    }
+
+    @Test fun restartAfterUnsyncedAddingAdoptsDownloadWithoutDuplicating() {
+        val dir = workDir()
+        val syncs = AtomicInteger(0)
+        val store = WorkStore(syncFd = { syncs.incrementAndGet() })
+        val addLock = Any()
+        val cp = SyncCheckpoint()
+        val q = makeQueue("queue-crash", batch = true, entryCount = 2, kind = "file")
+        store.save(dir, q, sync = true)
+        assertEquals(1, syncs.get())
+
+        // Unsynced `adding` write before addDownload.
+        assertTrue(PlaylistQueue.claimWithStore(store, dir, addLock, cp, "queue-crash", "e0", there = null))
+        assertEquals(1, syncs.get())
+
+        // Engine received the download, then process died before commit wrote `added`.
+        val snapAfterRestart = mapOf(
+            "ok" to true,
+            "downloads" to listOf(
+                mapOf<String, Any?>("id" to "dl-created", "origin" to BatchRules.mark("queue-crash", "e0")),
+            ),
+            "torrents" to emptyList<Map<String, Any?>>(),
+        )
+        store.reset()
+
+        val reloaded = store.load(dir, "queue-crash")!!
+        val e0 = reloaded.getJSONArray("entries").getJSONObject(0)
+        assertEquals("adding", e0.getString("result"))
+        assertEquals("dl-created", PlaylistQueue.findAdd(reloaded, e0, snapAfterRestart))
+
+        // Verify playlist video recovery by pageLinkMatches too.
+        val pq = makeQueue("queue-pl", batch = false, entryCount = 1, kind = "video")
+        val pe = pq.getJSONArray("entries").getJSONObject(0)
+        val plSnap = mapOf(
+            "ok" to true,
+            "downloads" to listOf(
+                mapOf<String, Any?>("id" to "vid-created", "page_url" to pe.getString("url")),
+            ),
+        )
+        assertEquals("vid-created", PlaylistQueue.findAdd(pq, pe, plSnap))
+        assertNull(PlaylistQueue.findAdd(pq, pe, mapOf("ok" to true, "downloads" to emptyList<Map<String, Any?>>())))
+    }
+
+    @Test fun aFullQueueWritesItsEntriesWithFewSyncsAndOnePollEach() {
+        runFullQueue(batch = true, kind = "file")
+        runFullQueue(batch = false, kind = "video")
+    }
+
+    /** Runs a 500-entry queue through claim and commit: every entry is on disk at the end, with at most 22 fsyncs. */
+    private fun runFullQueue(batch: Boolean, kind: String) {
+        val dir = File(workTmp.root, "full-${if (batch) "batch" else "playlist"}-$kind")
+        val syncs = AtomicInteger(0)
+        val store = WorkStore(syncFd = { syncs.incrementAndGet() })
+        val addLock = Any()
+        val cp = SyncCheckpoint(clockMs = { 0L })
+        val qid = if (batch) "queue-full-batch" else "queue-full-playlist"
+        store.save(dir, makeQueue(qid, batch = batch, entryCount = PlaylistQueue.MAX_ENTRIES, kind = kind), sync = true)
+        cp.markSynced()
+        val snap = existingTransfers(200)
+        val snapshots = AtomicInteger(0)
+        for (i in 0 until PlaylistQueue.MAX_ENTRIES) {
+            val eid = "e$i"
+            val iterSnap = run { snapshots.incrementAndGet(); snap }
+            assertFalse(PlaylistQueue.diskFull(iterSnap))
+            if (!batch) {
+                val reading = store.load(dir, qid)!!
+                reading.getJSONArray("entries").getJSONObject(i).put("result", "reading").put("title", "Video $i")
+                store.putMemory(dir, reading)
+            }
+            assertTrue(PlaylistQueue.claimWithStore(store = store, dir = dir, lock = addLock, cp = cp, qid = qid, eid = eid, there = null, snap = iterSnap))
+            PlaylistQueue.commitWithStore(
+                store = store, dir = dir, lock = addLock, cp = cp, qid = qid, eid = eid,
+                snap = iterSnap, isHeld = { false }, add = { mapOf("ok" to true, "id" to "new-$i") },
+            )
+        }
+        synchronized(addLock) {
+            val done = store.load(dir, qid)!!
+            done.put("state", "done")
+            store.save(dir, done, sync = true)
+        }
+        store.reset()
+        val finalQ = store.load(dir, qid)!!
+        assertEquals("done", finalQ.getString("state"))
+        val arr = finalQ.getJSONArray("entries")
+        assertEquals(PlaylistQueue.MAX_ENTRIES, arr.length())
+        for (i in 0 until arr.length()) assertEquals("added", arr.getJSONObject(i).getString("result"))
+        assertTrue("Expected <= 22 syncs, got ${syncs.get()}", syncs.get() <= 22)
+        assertEquals(PlaylistQueue.MAX_ENTRIES, snapshots.get())
+    }
+
+    @Test fun finishUndoReturnsFalseOnFailedSnapshotWithoutRemoving() {
+        val q = makeQueue("queue-undo-err", batch = true, entryCount = 1, kind = "file", state = "undoing")
+        q.getJSONArray("entries").getJSONObject(0)
+            .put("result", "added")
+            .put("downloadId", "dl-1")
+        var removeCalled = false
+        var commitCalled = false
+        val done = PlaylistQueue.finishUndoWith(
+            q = q,
+            snap = emptyMap(),
+            remove = { _, _, _ -> removeCalled = true; mapOf("ok" to true) },
+            retryDelay = {},
+            commit = { _, _ -> commitCalled = true },
+        )
+        assertFalse(done)
+        assertFalse(removeCalled)
+        assertFalse(commitCalled)
+    }
+
+    @Test fun settleTreatsRefreshedFlagAsDuplicateEvenWithEmptySnap() {
+        val fileEntry = JSONObject().put("id", "f0").put("kind", "file").put("result", "adding")
+        assertFalse(
+            PlaylistQueue.settle(
+                fileEntry,
+                mapOf("ok" to true, "id" to "existing-dl", "refreshed" to true),
+                batch = true,
+                mark = "queue-1:f0",
+                recovering = false,
+                isTorrent = false,
+                snap = emptyMap(),
+            ),
+        )
+        assertEquals("duplicate", fileEntry.getString("result"))
+        assertTrue(fileEntry.getBoolean("preexisting"))
+    }
+
+    @Test fun ensureLoadedReportsUnreadableEmptyAndMismatchedFiles() {
+        val dir = workDir()
+        dir.mkdirs()
+        File(dir, "corrupt.json").writeText("{not valid json")
+        File(dir, "empty.json").writeBytes(ByteArray(0))
+        File(dir, "wrong-stem.json").writeText(
+            JSONObject()
+                .put("id", "other-id")
+                .put("kind", "job")
+                .put("url", "https://example.com/v")
+                .put("state", "reading")
+                .toString(),
+        )
+        File(dir, "good-job.json").writeText(
+            JSONObject()
+                .put("id", "good-job")
+                .put("kind", "job")
+                .put("url", "https://example.com/v")
+                .put("state", "reading")
+                .put("createdAt", 1L)
+                .toString(),
+        )
+
+        val reported = mutableListOf<String>()
+        val store = WorkStore(
+            syncFd = {},
+            onUnreadable = { name, _ -> synchronized(reported) { reported.add(name) } },
+        )
+        val loaded = store.all(dir)
+        assertEquals(listOf("good-job"), loaded.map { it.getString("id") })
+        assertEquals(setOf("corrupt.json", "empty.json", "wrong-stem.json"), reported.toSet())
+    }
+
+    @Test fun aFailedAddIsOnDiskBeforeTheNextWrite() {
+        val dir = workDir()
+        val store = WorkStore(syncFd = { })
+        val addLock = Any()
+        val cp = SyncCheckpoint(clockMs = { 0L })
+        store.save(dir, makeQueue("queue-fail", batch = true, entryCount = 2, kind = "file"), sync = true)
+        assertTrue(PlaylistQueue.claimWithStore(store, dir, addLock, cp, "queue-fail", "e0", there = null))
+        PlaylistQueue.commitWithStore(
+            store = store, dir = dir, lock = addLock, cp = cp, qid = "queue-fail", eid = "e0",
+            isHeld = { false }, add = { mapOf("ok" to false, "code" to "HTTP_ERROR") },
+        )
+        // Killed right after: the entry must not come back at `adding` and run again.
+        store.reset()
+        val e0 = store.load(dir, "queue-fail")!!.getJSONArray("entries").getJSONObject(0)
+        assertEquals("failed", e0.getString("result"))
+        assertEquals("HTTP_ERROR", e0.getString("code"))
+    }
+
+    @Test fun aPlaylistDuplicateIsOnDiskSoARestartNeverTakesItAsOurs() {
+        val dir = workDir()
+        val store = WorkStore(syncFd = { })
+        val addLock = Any()
+        val cp = SyncCheckpoint(clockMs = { 0L })
+        store.save(dir, makeQueue("queue-dup", batch = false, entryCount = 2, kind = "video"), sync = true)
+        assertTrue(PlaylistQueue.claimWithStore(store, dir, addLock, cp, "queue-dup", "e0", there = null))
+        PlaylistQueue.commitWithStore(
+            store = store, dir = dir, lock = addLock, cp = cp, qid = "queue-dup", eid = "e0",
+            isHeld = { false }, add = { mapOf("ok" to false, "code" to "DUPLICATE") },
+        )
+        store.reset()
+        val e0 = store.load(dir, "queue-dup")!!.getJSONArray("entries").getJSONObject(0)
+        assertEquals("duplicate", e0.getString("result"))
+    }
+
+    @Test fun anEmptyQueueFileAfterAPowerCutLoadsTheLastSyncedCopy() {
+        val dir = workDir()
+        val store = WorkStore(syncFd = { })
+        val q = makeQueue("queue-bak", batch = true, entryCount = 2, kind = "file")
+        store.save(dir, q, sync = true)
+        q.getJSONArray("entries").getJSONObject(0).put("result", "adding")
+        store.save(dir, q, sync = false)
+        // A power cut after the unsynced rename can leave the file empty.
+        File(dir, "queue-bak.json").writeBytes(ByteArray(0))
+        store.reset()
+        val loaded = store.load(dir, "queue-bak")!!
+        assertEquals("waiting", loaded.getJSONArray("entries").getJSONObject(0).getString("result"))
+        // A forgotten item takes its copy with it, so it never comes back.
+        store.delete(dir, "queue-bak")
+        assertFalse(File(dir, "queue-bak.json.bak").exists())
+        store.reset()
+        assertNull(store.load(dir, "queue-bak"))
     }
 }

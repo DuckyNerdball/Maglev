@@ -37,8 +37,17 @@ class VideoNoticesTest {
                 .put(JSONObject().put("result", "added"))
                 .put(JSONObject().put("result", "duplicate")),
         )
-        assertEquals(QueueText.Counts(2, 2, 0), QueueText.counts(q))
+        assertEquals(QueueText.Counts(2, 1, 0, already = 1), QueueText.counts(q))
         assertTrue(QueueText.allAdded("done", QueueText.counts(q)))
+    }
+
+    @Test fun aPlaylistSaysWhatWasAlreadyInMaglevApartFromWhatItAdded() {
+        // Adding the same playlist again adds nothing: the result must not read as 11 new downloads.
+        assertEquals("Added 0 of 11. 11 already in Maglev.", QueueText.result("done", QueueText.Counts(11, 0, 0, already = 11)))
+        assertEquals("Added 2 of 5. 2 already in Maglev. 1 couldn't be downloaded.", QueueText.result("done", QueueText.Counts(5, 2, 1, already = 2)))
+        assertEquals("Stopped. Added 1 of 4. 1 already in Maglev.", QueueText.result("stopped", QueueText.Counts(4, 1, 2, already = 1)))
+        // A batch keeps its own words: a link already in Transfers counts as in.
+        assertEquals("Added all 3 links.", QueueText.result("done", QueueText.Counts(3, 1, 0, already = 2), batch = true))
     }
 
     @Test fun theResultWordsStayAsTheyWere() {

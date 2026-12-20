@@ -288,7 +288,9 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     /holdVideoWork\(it\) \}[\s\S]*?pauseAll\(\)/.test(exit) &&
     /fun holdVideoWork\(c: Context\) \{\s*synchronized\(com\.maglev\.engine\.videosites\.VideoWork\.lock\)/.test(host) &&
     /if \(!stopping\.get\(\)\) return false/.test(fnBody(host, 'fun videoAddHeld(')) &&
-    /if \(EngineHost\.videoAddHeld\(c, qid\)\) return@synchronized null\s*val res = add\(fresh\)/.test(fnBody(queueSrc, 'private fun commit(')) &&
+    /internal val addLock: Any get\(\) = VideoWork\.lock/.test(queueSrc) &&
+    /lock = addLock,[\s\S]{0,400}isHeld = \{ EngineHost\.videoAddHeld\(c, it\) \}/.test(fnBody(queueSrc, 'private fun commit(')) &&
+    /if \(isHeld\(qid\)\) return@synchronized null\s*val res = add\(fresh\)/.test(fnBody(queueSrc, 'internal fun commitWithStore(')) &&
     /if \(EngineHost\.videoAddHeld\(c, qid\)\) return/.test(fnBody(queueSrc, 'private fun addPhoto(')) &&
     /if \(EngineHost\.videoAddHeld\(c, id\)\) return false[\s\S]*?AudioAdd\.add/.test(fnBody(jobsSrc, 'private fun add(c: Context, id: String)')) &&
     /!EngineHost\.videoHeld\(c, it\.optString\("id"\)\)/.test(fnBody(queueSrc, 'fun nextRunning(')) &&
@@ -297,7 +299,7 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     /releaseVideoHold\(it\)/.test(fnBody(host, 'fun resumeAll(')) &&
     /AsyncFunction\("videoWorkResume"\) \{ id: String\?, promise: Promise ->\s*videoWork\(promise\) \{ com\.maglev\.engine\.videosites\.VideoWork\.resumeHeld\(it, id\) \}/.test(moduleSrc));
   ok('a playlist queue written while Stop Maglev runs, or for a job it held (a post\'s photos), is held in the lock that writes it (hold first, so a kill leaves an id the next engine start drops), and an item that ends leaves the held set',
-    /synchronized\(VideoWork\.lock\) \{\s*val held = EngineHost\.holdNewVideo\(c, id, parentJob\)\s*VideoWork\.save\(c, q\)\s*held\s*\}/.test(fnBody(queueSrc, 'fun start(c: Context, spec')) &&
+    /synchronized\(addLock\) \{\s*val held = EngineHost\.holdNewVideo\(c, id, parentJob\)\s*VideoWork\.save\(c, q, sync = true\)\s*checkpoint\.markSynced\(\)\s*held\s*\}/.test(fnBody(queueSrc, 'fun start(c: Context, spec')) &&
     /catch \(t: Throwable\) \{\s*EngineHost\.unholdVideo\(c, id\)/.test(fnBody(queueSrc, 'fun start(c: Context, spec')) &&
     /dropStaleVideoHolds\(c\)\s*com\.maglev\.engine\.videosites\.VideoWork\.resume\(c\)/.test(fnBody(host, 'private fun startEngine(')) &&
     /held\.filterTo\(HashSet\(\)\) \{ com\.maglev\.engine\.videosites\.VideoWork\.exists\(c, it\) \}/.test(fnBody(host, 'private fun dropStaleVideoHolds(')) &&
@@ -305,7 +307,7 @@ globalThis.__fake = { Platform: { OS: 'android' }, native };
     /if \(!stopping\.get\(\) && \(parent == null \|\| parent !in held\)\) return false/.test(fnBody(host, 'fun holdNewVideo(')) &&
     /PlaylistQueue\.start\(c, spec, parentJob = id\)/.test(fnBody(jobsSrc, 'private fun addPhotos(')) &&
     /EngineHost\.unholdVideo\(c, id\)/.test(fnBody(videoWorkSrc, 'fun delete(c: Context, id: String)')) &&
-    /q\.put\("state", "stopped"\)\s*VideoWork\.save\(c, q\)[\s\S]{0,200}EngineHost\.unholdVideo\(c, id\)/.test(fnBody(queueSrc, 'fun stop(c: Context, id: String)')));
+    /q\.put\("state", "stopped"\)\s*VideoWork\.save\(c, q, sync = true\)[\s\S]{0,200}EngineHost\.unholdVideo\(c, id\)/.test(fnBody(queueSrc, 'fun stop(c: Context, id: String)')));
   const startQueuedSrc = fnBody(host, 'fun startQueued(');
   ok('Start all ends at its next row once Stop Maglev is tapped (stopping) or a Pause all counted, with no lock (the stop runs behind it on maglev-control); the pause a stop left for the next start is not counted as a Pause all, the stop is',
     /if \(stopping\.get\(\) \|\| pauseAlls\.get\(\) != pauseAllsBefore\) \{\s*stopped = true\s*break/.test(startQueuedSrc) &&

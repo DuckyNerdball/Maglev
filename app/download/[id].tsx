@@ -367,6 +367,26 @@ export default function DownloadScreen() {
   // A failed read of the page changes no snapshot, yet the status, the caption and the buttons read it.
   useRefreshMarks();
 
+  // The picked speed limit shows at once and is dropped when the engine reports the same value, or when the last call
+  // fails (an older call failing while a newer one is on its way leaves the newer value showing).
+  const [limitPending, setLimitPending] = useState<number | null>(null);
+  const limitSeq = useRef(0);
+  const engineLimit = d?.downLimitBps;
+  useEffect(() => {
+    if (limitPending !== null && engineLimit === limitPending) setLimitPending(null);
+  }, [limitPending, engineLimit]);
+  useEffect(() => setLimitPending(null), [id]);
+  const setLimit = useCallback(
+    async (downId: string, bps: number) => {
+      const mine = ++limitSeq.current;
+      setLimitPending(bps);
+      const ok = await actions.setLimit(downId, bps);
+      if (!ok && mine === limitSeq.current) setLimitPending(null);
+      return ok;
+    },
+    [actions],
+  );
+
   if (!id || !d) {
     // The missing state: never a blank page or a crash.
     return (
@@ -408,7 +428,7 @@ export default function DownloadScreen() {
   const rounded = Math.round(frac * 100);
   const percent = unknownSize ? '—' : `${d.state === 'finished' ? rounded : Math.min(99, rounded)}%`;
   const tint = toneColor(status.tone, colors);
-  const limit = d.downLimitBps;
+  const limit = limitPending ?? d.downLimitBps;
   const limitText = limit > 0 ? formatLimit(limit) : 'No limit';
   const subtitleRow = downloadRowFacts(d, subtitleAvail);
   const copy = removeCopy(d);
@@ -742,7 +762,7 @@ export default function DownloadScreen() {
           </ButtonPair>
         </View>
       </Sheet>
-      <SpeedLimitSheet visible={limitOpen} mode="download" onClose={() => setLimitOpen(false)} limits={{ downBps: limit, upBps: 0 }} onChange={(l) => actions.setLimit(d.id, l.downBps)} />
+      <SpeedLimitSheet visible={limitOpen} mode="download" onClose={() => setLimitOpen(false)} limits={{ downBps: limit, upBps: 0 }} onChange={(l) => setLimit(d.id, l.downBps)} />
       <SubtitleSheet
         target={subtitleTarget}
         initial={subtitleStart}

@@ -14,6 +14,7 @@
  * - run() never throws. Failures become `{ok:false,error:{code,message}}` content.
  */
 import { formatBytes, formatSpeed } from '../../constants/format.ts';
+import { keptLinkCopy } from '../../constants/copy.ts';
 import type {
   Detail, DetailFile, DownloadSnapshot, EngineResult, FilePriorityEntry, FreeSpace, MaglevEngineApi, Metadata,
   MetadataFile, PlaybackSupport, Snapshot,
@@ -103,6 +104,10 @@ const NO_SPACE_READ = "Couldn't check free space, so Maglev can't add this right
 const GONE = 'That download is gone.';
 
 /** Plain English for engine error codes. Never the raw engine message. */
+/** A link download whose kept link a restart couldn't give back: the card's own words (`keptLinkCopy`). */
+const KEPT_LINK_PLAIN = `${keptLinkCopy.lead}.`;
+const KEPT_LINK_FIX = 'Paste the link again';
+
 function plainEngineError(code: string): string {
   switch (code) {
     case 'DUPLICATE': return 'Already in your downloads.';
@@ -393,6 +398,8 @@ interface Row {
   pausedBy: string | null;
   health: string | null;
   errorCode: string | null;
+  /** A link download a restart couldn't give its kept link back to: it reads like the card, not as an expired link. */
+  linkNotKept?: boolean;
   kind: 'torrent' | 'link';
 }
 
@@ -1296,6 +1303,7 @@ export function createToolRunner(deps: ToolRunnerDeps): ToolRunner {
       rows.push({
         ref: { kind: 'link', id: d.id }, name: d.name, state: d.state, bucket, done: d.downloaded, total: d.size ?? 0,
         downBps: d.downBps, etaSecs: d.eta, pausedBy: d.pausedBy, health: null, errorCode: d.error?.code ?? null, kind: 'link',
+        linkNotKept: d.linkNotKept === true,
       });
     }
     return rows;
@@ -1303,6 +1311,7 @@ export function createToolRunner(deps: ToolRunnerDeps): ToolRunner {
 
   /** Plain status and the first fix for one row, from the same copy explain_error uses. */
   function statusOf(r: Row): { text: string; hint?: string } | null {
+    if (r.linkNotKept) return { text: KEPT_LINK_PLAIN, hint: KEPT_LINK_FIX };
     if (r.errorCode) {
       const fixes = r.errorCode === 'DISK_FULL' ? ['Free up space'] : r.errorCode === 'PERMISSION' ? ['Pick the folder again']
         : r.errorCode === 'FILES_MISSING' ? ['Restore the files, or stop downloading the missing ones'] : ['Retry'];
@@ -1505,6 +1514,10 @@ export function createToolRunner(deps: ToolRunnerDeps): ToolRunner {
     if (ref.kind === 'link') {
       const d = s.downloads.find((x) => x.id === ref.id);
       if (!d) return fail('gone', GONE);
+      // Its link had only a token, which the restart couldn't give back: the same words as its card, not "expired".
+      if (d.state === 'needs_link' && d.linkNotKept === true) {
+        return succeed({ id: handle, cause: 'link_not_kept', plain: KEPT_LINK_PLAIN, fixes: [KEPT_LINK_FIX], facts: { state: d.state } });
+      }
       if (d.error) {
         const fixes = d.error.code === 'LINK_EXPIRED' ? ['Paste a fresh link']
           : d.error.code === 'AUTH_REQUIRED' ? ['Sign in on the site, then retry']

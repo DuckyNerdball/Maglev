@@ -220,8 +220,21 @@ export function entryResultLabel(
  */
 export function retryableEntries<T extends QueueEntryLike>(entries: T[], queueState?: string): T[] {
   // A queue the user stopped: whatever didn't get added (including entries that never started) can run again.
-  if (queueState === 'stopped') return entries.filter((e) => e.result !== 'added' && e.result !== 'duplicate');
-  return entries.filter((e) => e.result === 'failed' || e.result === 'timeout' || e.result === 'listStopped');
+  if (queueState === 'stopped') return entries.filter((e) => e.result !== 'added' && e.result !== 'duplicate' && !blocksRetry(e.code));
+  return entries.filter((e) => (e.result === 'failed' || e.result === 'timeout' || e.result === 'listStopped') && !blocksRetry(e.code));
+}
+
+/**
+ * How many entries a finished list didn't add, for its summary line. Unlike retryableEntries it keeps the ones a
+ * retry can't fix (a site that blocks the reader), so an album the site blocked reads "10 couldn't be downloaded".
+ */
+export function notAddedCount(entries: QueueEntryLike[]): number {
+  return entries.filter((e) => e.result === 'failed' || e.result === 'timeout' || e.result === 'listStopped').length;
+}
+
+/** A failure a second read can't fix: the site blocks Maglev's reader, so the entry offers no Try again. */
+export function blocksRetry(code: string | null | undefined): boolean {
+  return code === 'SITE_BLOCKS_READER';
 }
 
 export interface QueueLike {
@@ -246,7 +259,12 @@ export function canTryWithAccount(q: QueueLike): boolean {
   return !q.listStoppedBy || q.stoppedWhy === 'account';
 }
 
-/** How many entries ended as added, or already in Maglev (both are in Transfers). */
+/** How many entries this queue really added. One that was already in Maglev is counted by `alreadyCount`, not here. */
 export function addedCount(entries: QueueEntryLike[]): number {
-  return entries.filter((e) => e.result === 'added' || e.result === 'duplicate').length;
+  return entries.filter((e) => e.result === 'added').length;
+}
+
+/** How many entries were already in Maglev, so the queue left them alone. They are in Transfers, but not added by it. */
+export function alreadyCount(entries: QueueEntryLike[]): number {
+  return entries.filter((e) => e.result === 'duplicate').length;
 }

@@ -2,26 +2,9 @@ import React, { useState } from 'react';
 import { SPEED_PRESET_MAP } from 'maglev-engine';
 import { useSettings } from '../../context/SettingsContext';
 import { ListRow } from '../ui';
-import { BYTES_PER_MB, Card, InputSheet, parseIntIn } from './SettingsParts';
+import { Card, InputSheet, parseIntIn } from './SettingsParts';
 import { SliderSetting } from './SliderSetting';
-
-/**
- * Slider stops in MB/s. Infinity is the last stop: No limit. 1, 2, 5 and 10 are the old preset buttons, so a saved
- * preset lands exactly on its stop.
- */
-const SPEED_STOPS = [0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, Infinity];
-const MIN_MB = 0.1;
-const MAX_MB = 1000;
-
-const formatMb = (mb: number) => (mb === Infinity ? 'No limit' : `${parseFloat(mb.toFixed(2))} MB/s`);
-
-/** Typed MB/s in [0.1, 1000], or null. A comma works as the decimal mark. */
-function parseMb(raw: string): number | null {
-  const t = raw.trim().replace(',', '.');
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return null;
-  const n = Number(t);
-  return Number.isFinite(n) && n >= MIN_MB && n <= MAX_MB ? n : null;
-}
+import { BYTES_PER_MB, SPEED_STOPS, formatMb, parseMb } from '../../utils/speedLimits';
 
 /** Download and upload limits and connections per torrent. Rendered on Settings > Speed and sharing. */
 export function SpeedSection() {
@@ -55,6 +38,7 @@ export function SpeedSection() {
           stops={SPEED_STOPS}
           value={toMb(b.downloadPreset, b.downloadLimitBytesPerSec)}
           format={formatMb}
+          exactPosition
           onChange={save('download')}
           typing={typing('Download limit')}
         />
@@ -63,6 +47,7 @@ export function SpeedSection() {
           stops={SPEED_STOPS}
           value={toMb(b.uploadPreset, b.uploadLimitBytesPerSec)}
           format={formatMb}
+          exactPosition
           onChange={save('upload')}
           typing={typing('Upload limit')}
         />
