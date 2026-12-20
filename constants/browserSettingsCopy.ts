@@ -150,6 +150,8 @@ export const browserSettingsCopy = {
     hideSmallSubtitle: 'Video and audio under 1 MB, images under 50 KB.',
     namePage: 'Name found files after the page',
     namePageSubtitle: "When a file's own name means nothing.",
+    filesButton: 'Show Files button',
+    filesButtonSubtitle: "Floats over web pages. Hold and drag to move it. Files is always in the page's ⋮ menu too.",
   },
   sites: {
     search: 'Search sites',

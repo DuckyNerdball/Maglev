@@ -191,6 +191,10 @@ browser-gpc:
   summary: Sends the Global Privacy Control signal that asks sites not to sell or
     share your data.
   default: On
+browser-files-button:
+  summary: Shows a Files button over web pages. Hold and drag it to move it; Files
+    is always in the page's ⋮ menu too.
+  default: On
 browser-group-annoyances:
   summary: The Annoyances group of lists that hide cookie notices, social widgets
     and pop-up overlays.
