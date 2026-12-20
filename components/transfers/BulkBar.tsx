@@ -8,10 +8,11 @@ import { PixelIcon, PixelIconName } from '../PixelIcon';
 import { LongName, PressableScale } from '../ui';
 import { useMotion } from '../ui/useMotion';
 
-// Rough width of one label character as a share of the font size, with a margin for wider fonts.
-const CHAR_WIDTH_EM = 0.7;
-const ACTION_LABELS = ['Pause', 'Resume', 'Delete'] as const;
-const LONGEST_LABEL = Math.max(...ACTION_LABELS.map((label) => label.length));
+// The three actions always share one row. The icon says what each does, so the label stops growing at 1.3x instead of
+// wrapping the row into a stack that covers half a narrow screen.
+const LABEL_MAX_SCALE = 1.3;
+// With bigger text the name would not fit on one line, and the selected card above already shows it whole.
+const NAME_MAX_SCALE = 1.15;
 
 export interface BulkBarProps {
   visible: boolean;
@@ -19,7 +20,7 @@ export interface BulkBarProps {
   onPause: () => void;
   onResume: () => void;
   onDelete: () => void;
-  /** The one selected transfer's name, shown whole above the buttons. Null with none or several selected. */
+  /** The one selected transfer's name, shown above the buttons unless large text leaves no room. Null with none or several selected. */
   name?: string | null;
   /** The bar's height as it changes (it grows with the name), so the list can end above it. */
   onHeight?: (height: number) => void;
@@ -28,7 +29,7 @@ export interface BulkBarProps {
 export function BulkBar({ visible, disabled, onPause, onResume, onDelete, name, onHeight }: BulkBarProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { width: windowW, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
   const m = useMotion();
 
   const [mounted, setMounted] = useState(visible);
@@ -88,20 +89,6 @@ export function BulkBar({ visible, disabled, onPause, onResume, onDelete, name, 
 
   if (!mounted) return null;
 
-  // With a large font on a narrow phone the three words no longer fit side by side: the cells wrap into rows of equal
-  // width (Pause and Resume on top, Delete centred under them) instead of cutting the words. The bar spans the window.
-  const count = ACTION_LABELS.length;
-  let perRow: number = count;
-  let itemWidth = 0;
-  if (fontScale > 1) {
-    const inner = Math.max(0, windowW - 2 * spacing.lg);
-    const cellNeeds = LONGEST_LABEL * CHAR_WIDTH_EM * type.size.sm * fontScale + 2 * spacing.xs;
-    const fit = Math.max(1, Math.min(count, Math.floor((inner + spacing.sm) / (cellNeeds + spacing.sm))));
-    perRow = Math.ceil(count / Math.ceil(count / fit));
-    itemWidth = Math.floor((inner - (perRow - 1) * spacing.sm) / perRow);
-  }
-  const wrapped = perRow < count;
-
   const cell = (label: string, icon: PixelIconName, onPress: () => void, tint: string) => (
     <PressableScale
       onPress={onPress}
@@ -111,14 +98,12 @@ export function BulkBar({ visible, disabled, onPause, onResume, onDelete, name, 
       accessibilityState={{ disabled }}
       style={(pressed) => [
         styles.cell,
-        // flexBasis, not width: the cell's flex: 1 would otherwise size it from 0 and ignore a width.
-        wrapped && { flexGrow: 0, flexShrink: 0, flexBasis: itemWidth },
         pressed && styles.cellPressed,
         disabled && styles.cellDisabled,
       ]}
     >
       <PixelIcon name={icon} size={20} color={tint} />
-      <Text style={[styles.label, { color: tint }]} numberOfLines={2}>
+      <Text style={[styles.label, { color: tint }]} numberOfLines={1} maxFontSizeMultiplier={LABEL_MAX_SCALE}>
         {label}
       </Text>
     </PressableScale>
@@ -132,12 +117,12 @@ export function BulkBar({ visible, disabled, onPause, onResume, onDelete, name, 
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
       onLayout={onHeight && visible ? (e) => onHeight(Math.ceil(e.nativeEvent.layout.height)) : undefined}
     >
-      {shownName ? (
+      {shownName && fontScale <= NAME_MAX_SCALE ? (
         <View style={styles.nameStrip}>
           <LongName name={shownName} size="line" testID="bulk-bar-name" />
         </View>
       ) : null}
-      <View style={[styles.cells, wrapped && styles.cellsWrapped]}>
+      <View style={styles.cells}>
         {cell('Pause', 'pause', onPause, colors.text)}
         {cell('Resume', 'play', onResume, colors.text)}
         {cell('Delete', 'trash', onDelete, colors.danger)}
@@ -159,7 +144,6 @@ const makeStyles = (c: ThemeColors) =>
     },
     nameStrip: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: c.border },
     cells: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
-    cellsWrapped: { flexWrap: 'wrap', justifyContent: 'center' },
     cell: {
       flex: 1,
       minHeight: 52,

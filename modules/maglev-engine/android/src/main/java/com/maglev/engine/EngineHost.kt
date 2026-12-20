@@ -77,7 +77,6 @@ import java.util.concurrent.atomic.AtomicLong
 /** User-visible governance rules. */
 data class Governance(
     val wifiOnly: Boolean = false,
-    val ssidWhitelist: List<String> = emptyList(),
     val chargingOnly: Boolean = false,
     val batteryCutoffPct: Int = 0,
     val autoExitOnComplete: Boolean = false,
@@ -335,7 +334,6 @@ object EngineHost {
         val p = c.getSharedPreferences(GOV_PREFS, Context.MODE_PRIVATE)
         return Governance(
             wifiOnly = p.getBoolean("wifiOnly", false),
-            ssidWhitelist = (p.getString("ssids", "") ?: "").split('\n').filter { it.isNotBlank() },
             chargingOnly = p.getBoolean("chargingOnly", false),
             batteryCutoffPct = p.getInt("batteryCutoffPct", 0),
             autoExitOnComplete = p.getBoolean("autoExitOnComplete", false),
@@ -355,7 +353,6 @@ object EngineHost {
     private fun saveGovernance(c: Context, g: Governance) {
         c.getSharedPreferences(GOV_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("wifiOnly", g.wifiOnly)
-            .putString("ssids", g.ssidWhitelist.joinToString("\n"))
             .putBoolean("chargingOnly", g.chargingOnly)
             .putInt("batteryCutoffPct", g.batteryCutoffPct)
             .putBoolean("autoExitOnComplete", g.autoExitOnComplete)
@@ -2722,8 +2719,7 @@ object EngineHost {
         }
         if (initialized && c != null) startGovernanceWatchers(c)
         evaluateGovernance(force = false)
-        val enforceable = g.ssidWhitelist.isEmpty() || net?.currentSsid() != null
-        return linkedMapOf("ok" to true, "ssidEnforceable" to enforceable)
+        return linkedMapOf("ok" to true)
     }
 
     /**
@@ -2788,18 +2784,12 @@ object EngineHost {
     private var wifiWasBlocked = false
 
     /**
-     * "metered" or "ssid" while Wi-Fi only blocks transfers on this network, else null. Unknown links never block, and
+     * "metered" while Wi-Fi only blocks transfers on this network, else null. Unknown links never block, and
      * neither does no network at all: that is "offline", and saying "Waiting for Wi-Fi" for it would be wrong.
      */
     private fun wifiBlockCause(g: Governance, n: NetworkGovernanceManager?): String? {
         if (!g.wifiOnly || n == null || !n.monitoring || !n.connected) return null
-        if (!n.unmeteredLink) return "metered"
-        if (g.ssidWhitelist.isNotEmpty()) {
-            val ssid = n.currentSsid()
-            // Unreadable SSID means the whitelist cannot be enforced. Do not block.
-            if (ssid != null && g.ssidWhitelist.none { it.trim() == ssid }) return "ssid"
-        }
-        return null
+        return if (!n.unmeteredLink) "metered" else null
     }
 
     /** Wi-Fi only is on and there is no network at all. The transfer rules call that "offline", but a batch of links waits then too. */
@@ -2827,7 +2817,7 @@ object EngineHost {
             vpnOnly = g.vpnOnly,
         )
 
-        // Why wifi_only is on. "metered" is mobile data, "ssid" is a Wi-Fi not in the list.
+        // Why wifi_only is on: "metered" is mobile data or any other metered link.
         val wifiCause = wifiBlockCause(g, n)
         val wifiBlocked = wifiCause != null
         // A batch of links waiting for Wi-Fi carries on when it is back. Off this thread: the queue takes its own lock.

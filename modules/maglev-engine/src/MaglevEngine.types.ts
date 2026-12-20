@@ -780,7 +780,6 @@ export interface NetworkChangeEvent {
 
 export interface GovernanceConfig {
   wifiOnly: boolean;
-  ssidWhitelist: string[];
   chargingOnly: boolean;
   batteryCutoffPct: number;
   autoExitOnComplete: boolean;
@@ -1966,8 +1965,8 @@ export type ActiveBlockTag =
 
 export interface ActiveBlock {
   tag: ActiveBlockTag;
-  /** wifi_only: `metered` (on mobile data) or `ssid` (on a Wi-Fi network that is not in the allowed list). */
-  cause?: 'metered' | 'ssid';
+  /** wifi_only: `metered` (the connection is mobile data or otherwise metered). */
+  cause?: 'metered';
   /** battery: the cut-off from settings and the current level, both 0-100. */
   thresholdPct?: number;
   levelPct?: number;
