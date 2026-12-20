@@ -10,6 +10,7 @@ import { useMotion } from './useMotion';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
 import { dialogMaxHeight } from '../../utils/dialogLayout';
+import { focusTarget, overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
 
 export interface DialogProps {
   visible: boolean;
@@ -35,6 +36,12 @@ export interface DialogProps {
   exitMs?: number;
   /** Called once the closing animation is done and the dialog is gone. */
   onExited?: () => void;
+  /**
+   * The control that opened the dialog. TalkBack focus goes back to it once the dialog is gone. Optional: without it
+   * focus returns to the shared control that was pressed just before the dialog opened. Pass null for a dialog that opens by itself
+   * (not from a press), or whose opener leaves the screen: focus then goes nowhere in particular.
+   */
+  returnFocusRef?: React.RefObject<any> | null;
 }
 
 export interface DialogIntro {
@@ -86,6 +93,7 @@ function DialogContent({
   titleStyle,
   intro,
   exitMs = motion.duration.exit,
+  returnFocusRef,
   onUnmounted,
 }: DialogProps & { onUnmounted: () => void }) {
   const { colors } = useTheme();
@@ -101,7 +109,22 @@ function DialogContent({
   const titleRef = useRef<any>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current); }, []);
+  const returnRef = useRef(returnFocusRef);
+  returnRef.current = returnFocusRef;
+  const openerRef = useRef<React.RefObject<any> | null>(null);
+  const overlayRef = useRef<number | null>(null);
+  // True while the Modal window exists, so an owner that removes the dialog without the fade still gets focus back.
+  const windowUp = useRef(true);
+  const giveFocusBack = useCallback(() => {
+    windowUp.current = false;
+    returnFocusTo(focusTarget(returnRef.current, openerRef.current), overlayRef.current);
+    overlayRef.current = null;
+  }, []);
+
+  useEffect(() => () => {
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    if (windowUp.current) giveFocusBack();
+  }, [giveFocusBack]);
 
   const focusTitle = useCallback((delay: number) => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -111,11 +134,18 @@ function DialogContent({
     }, delay);
   }, []);
 
-  const unmount = onUnmounted;
+  // Hand TalkBack focus back to the opener once the dialog is gone.
+  const unmount = useCallback(() => {
+    giveFocusBack();
+    onUnmounted();
+  }, [giveFocusBack, onUnmounted]);
 
   useEffect(() => {
     cancelAnimation(progress);
     if (visible) {
+      openerRef.current = recentlyPressed() ?? openerRef.current;
+      if (overlayRef.current === null) overlayRef.current = overlayOpened();
+      windowUp.current = true;
       if (m.disabled || intro) progress.value = 1;
       else progress.value = withTiming(1, { duration: motion.duration.focus, easing: m.easing });
       focusTitle(m.disabled ? 100 : motion.duration.focus + 100);

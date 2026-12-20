@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
@@ -46,6 +46,12 @@ function uuid(): string {
   });
 }
 
+/** A ref callback that keeps a row's node in `map` under `id` while it is mounted. */
+const keep = (map: Map<string, any>, id: string) => (node: any) => {
+  if (node) map.set(id, node);
+  else map.delete(id);
+};
+
 export default function SearchProvidersSettings() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -56,6 +62,21 @@ export default function SearchProvidersSettings() {
   const [tests, setTests] = useState<Record<string, TestOutcome>>({});
   const [testing, setTesting] = useState<string | null>(null);
   const [solving, setSolving] = useState<string | null>(null);
+  // When the check closes, TalkBack focus goes back to the source's "?" button, or, once it passed and the source moved
+  // under On, to its row there. Both are read when focus moves, after the list has re-rendered.
+  const checked = useRef<string | null>(null);
+  if (solving) checked.current = solving;
+  const checkBtns = useRef(new Map<string, any>());
+  const onRows = useRef(new Map<string, any>());
+  const checkReturnRef = useMemo(
+    () => ({
+      get current() {
+        const id = checked.current ?? '';
+        return checkBtns.current.get(id) ?? onRows.current.get(id) ?? null;
+      },
+    }),
+    [],
+  );
 
   // A new source list changes mirrors, warnings and which sources are turned off.
   const listsVersion = useListsVersion();
@@ -203,6 +224,7 @@ export default function SearchProvidersSettings() {
                 onOpen={() => setOpenId(p.id)}
                 onToggle={(on) => setEnabled(p.id, on)}
                 onCheck={() => setSolving(p.id)}
+                checkRef={keep(checkBtns.current, p.id)}
               />
             ))}
           </Card>
@@ -309,6 +331,7 @@ export default function SearchProvidersSettings() {
                 first={i === 0}
                 onOpen={() => setOpenId(p.id)}
                 onToggle={(on) => setEnabled(p.id, on)}
+                rowRef={keep(onRows.current, p.id)}
               />
             );
           })}
@@ -375,6 +398,7 @@ export default function SearchProvidersSettings() {
           providerName={solvingProvider.name}
           solverUrl={solvingProvider.cloudflare.solverUrl}
           onClose={() => setSolving(null)}
+          returnFocusRef={checkReturnRef}
           onSolved={() => {
             const id = solving;
             setSolving(null);

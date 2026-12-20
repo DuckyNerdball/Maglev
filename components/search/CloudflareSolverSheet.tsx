@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Modal, StyleSheet, Text, View, findNodeHandle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import type { WebViewMessageEvent } from 'react-native-webview';
@@ -11,6 +11,7 @@ import { useReduceMotion } from '../motion/useReduceMotion';
 import { noWebView } from '../../constants/copy';
 import { clearanceValue, hostOf, isCheckPageTitle, solveVerdict } from '../../utils/search/challenge';
 import { setClearance } from '../../utils/search/clearance';
+import { focusTarget, overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
 
 /** The WebView gives up after this long. */
 const SOLVE_TIMEOUT_MS = 60_000;
@@ -36,6 +37,7 @@ export function CloudflareSolverSheet({
   solverUrl,
   onClose,
   onSolved,
+  returnFocusRef,
 }: {
   visible: boolean;
   providerName: string;
@@ -43,6 +45,11 @@ export function CloudflareSolverSheet({
   onClose: () => void;
   /** Called after the clearance is stored: re-run that provider's search once. */
   onSolved: () => void;
+  /**
+   * Where TalkBack focus goes once the check is gone, read at that moment: the screen's control for it, or what it falls
+   * back to when that control left (a Fix line gone once every source passed). Without it, the control pressed to open it.
+   */
+  returnFocusRef?: React.RefObject<any>;
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -59,6 +66,38 @@ export function CloudflareSolverSheet({
   const [ready, setReady] = useState(false);
   // No working WebView on this phone: the check can't be shown, so the sheet says why instead of mounting one.
   const hasWebView = useWebViewAvailable();
+
+  // TalkBack focus goes to the title once the window is up, and again when the check moves on to the next source, so
+  // the new "Check <name>" is read. When the check closes (Close, back, a pass, the end of a run of checks), this hands
+  // focus back with the same late retries as every other overlay, since Android moves focus after the window goes.
+  const titleRef = useRef<any>(null);
+  const returnRef = useRef(returnFocusRef);
+  returnRef.current = returnFocusRef;
+  const shown = useRef(false);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTitle = useCallback(() => {
+    shown.current = true;
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    focusTimer.current = setTimeout(() => {
+      const tag = titleRef.current ? findNodeHandle(titleRef.current) : null;
+      if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
+    }, 100);
+  }, []);
+  useEffect(() => {
+    if (!visible) {
+      shown.current = false;
+      return;
+    }
+    const opener = recentlyPressed();
+    const overlay = overlayOpened();
+    return () => returnFocusTo(focusTarget(returnRef.current, opener), overlay);
+  }, [visible]);
+  useEffect(() => {
+    if (visible && shown.current) focusTitle();
+  }, [providerName, visible, focusTitle]);
+  useEffect(() => () => {
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+  }, []);
 
   const check = useCallback(
     async (url: string) => {
@@ -128,10 +167,10 @@ export function CloudflareSolverSheet({
   );
 
   return (
-    <Modal visible={visible} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible={visible} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose} onShow={focusTitle} statusBarTranslucent navigationBarTranslucent>
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, spacing.md) }]} accessibilityViewIsModal>
         <View style={styles.head}>
-          <Text style={styles.title} accessibilityRole="header">
+          <Text ref={titleRef} style={styles.title} accessibilityRole="header">
             {`Check ${providerName}`}
           </Text>
           {hasWebView ? <Text style={styles.caption}>Cloudflare is checking that you're a person. If a box appears, tick it.</Text> : null}

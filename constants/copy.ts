@@ -593,6 +593,7 @@ export const browserTabs = {
     ungroup: 'Ungroup',
     deleteGroup: 'Delete group',
     menuLabel: 'Group options',
+    tabMenuLabel: (title: string, at: number, of: number) => `Options for ${title}, ${at} of ${of}`,
     moveUp: 'Move up',
     moveDown: 'Move down',
     deleted: (name: string) => (name ? `Deleted ${name}.` : 'Deleted group.'),
@@ -2686,8 +2687,10 @@ export const messageBarCopy = {
   label: (n: number, line: string) => `Message bar, ${n} ${n === 1 ? 'item' : 'items'}. ${line}`,
   openHint: 'Shows the details.',
   foldHint: 'Hides the details.',
-  /** The screen reader's action on one open message. */
+  /** The screen reader's action on one open message, and the spoken name of its Hide button. */
   hideOne: 'Hide this message',
+  /** The button on an open message that hides it without a swipe. */
+  hide: 'Hide',
   /** The screen reader's action on the folded bar: it hides the message its line names. */
   hideLead: 'Hide the message on the bar',
   /** The same action while the train plays: it ends the arrival's line ("All 8 links added"). */

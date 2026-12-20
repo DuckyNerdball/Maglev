@@ -297,7 +297,7 @@ export function FoundDownloadSheet({
   // name field, no folder chooser, because nothing new is being added.
   if (relink && (offerRelink || choice != null)) {
     return (
-      <FloatingSheet visible={target != null} onClose={dismiss} title={probe?.name || t.name} subtitle={`${hostOf(t.url)}${size != null ? ` · ${formatBytes(size)}` : ''}`}>
+      <FloatingSheet visible={target != null} onClose={dismiss} returnFocusRef={null} title={probe?.name || t.name} subtitle={`${hostOf(t.url)}${size != null ? ` · ${formatBytes(size)}` : ''}`}>
         <View style={styles.body}>
           {message ? <Banner tone="danger" title={message} /> : null}
           {choice != null ? (
@@ -314,7 +314,7 @@ export function FoundDownloadSheet({
   }
 
   return (
-    <FloatingSheet visible={target != null} onClose={dismiss} title="Download" subtitle={hostOf(t.fromPage ? t.pageUrl || t.url : t.url)}>
+    <FloatingSheet visible={target != null} onClose={dismiss} returnFocusRef={null} title="Download" subtitle={hostOf(t.fromPage ? t.pageUrl || t.url : t.url)}>
       <View style={styles.body}>
         <TextField
           onSurface

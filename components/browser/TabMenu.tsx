@@ -16,17 +16,24 @@ export interface TabMenuProps {
   onAddToGroup: () => void;
   onRemoveFromGroup: () => void;
   onCloseTab: () => void;
+  /** Opened from a group page: move the tab one place in the group. Left out at the top or bottom, and on the tab list. */
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   onClose: () => void;
+  /** Where TalkBack focus goes when the menu closes: the tab's row. A group page row leaves it out: its ⋮ opened the menu. */
+  returnFocusRef?: React.RefObject<any>;
 }
 
-/** Long-press a tab row: the menu rows behind the gestures, so nothing is gesture-only. */
-export function TabMenu({ visible, title, grouped, canGroup, onAddToGroup, onRemoveFromGroup, onCloseTab, onClose }: TabMenuProps) {
+/** A tab row's ⋮ button or a long press: the menu rows behind the gestures, so nothing is gesture-only. */
+export function TabMenu({ visible, title, grouped, canGroup, onAddToGroup, onRemoveFromGroup, onCloseTab, onMoveUp, onMoveDown, onClose, returnFocusRef }: TabMenuProps) {
   const run = (fn: () => void) => () => {
     haptic('select');
     fn();
   };
   return (
-    <Sheet visible={visible} onClose={onClose} title={title} testID="tab-menu">
+    <Sheet visible={visible} onClose={onClose} title={title} returnFocusRef={returnFocusRef} testID="tab-menu">
+      {onMoveUp ? <ListRow icon="arrow-up" title={G.moveUp} onPress={run(onMoveUp)} /> : null}
+      {onMoveDown ? <ListRow icon="arrow-down" title={G.moveDown} onPress={run(onMoveDown)} /> : null}
       {canGroup ? <ListRow icon="grid-3x2" title={G.addToGroup} onPress={run(onAddToGroup)} /> : null}
       {grouped ? <ListRow icon="minus" title={G.removeFromGroup} onPress={run(onRemoveFromGroup)} /> : null}
       <ListRow icon="close" title={G.closeTab} onPress={run(onCloseTab)} />
