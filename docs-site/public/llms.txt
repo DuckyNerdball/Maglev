@@ -83,7 +83,7 @@ How to read this site:
 - [Permissions](https://harshdayal.dev/maglev/docs/reference/permissions): Every Android permission Maglev declares, why it uses it, and what it never asks for.
 - [Supported sites](https://harshdayal.dev/maglev/docs/reference/supported-sites): Video, music, photo and cloud share sites that Maglev recognizes by name.
 - [Tips](https://harshdayal.dev/maglev/docs/reference/tips): All in-app tips from Maglev grouped by topic.
-- [Settings reference](https://harshdayal.dev/maglev/docs/settings): Index of all 39 Settings screens and 244 options in Maglev for Android.
+- [Settings reference](https://harshdayal.dev/maglev/docs/settings): Index of all 39 Settings screens and 245 options in Maglev for Android.
 
 ## More
 

@@ -124,6 +124,23 @@ const ALL_SETTINGS: SettingEntry[] = [
     "App",
   ),
   e(
+    "about-help",
+    "Help and guides",
+    "about",
+    "About",
+    [
+      "help",
+      "guides",
+      "docs",
+      "documentation",
+      "manual",
+      "user guide",
+      "support",
+      "read",
+      "how to",
+    ],
+  ),
+  e(
     "about-report-bug",
     "Report a bug",
     "about",

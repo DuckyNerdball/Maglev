@@ -18,6 +18,7 @@ import { AboutCarousel } from '../../components/settings/AboutCarousel';
 import { SupportSheet } from '../../components/settings/SupportSheet';
 import { PixelIcon } from '../../components/PixelIcon';
 import { REDDIT_URL, aboutExtrasCopy } from '../../constants/aboutCopy';
+import { HELP_LINKS } from '../../utils/helpLinks';
 import { openBugReport } from '../../utils/update/reportBug';
 import { useHasUpdate } from '../../components/settings/updates/useHasUpdate';
 
@@ -98,6 +99,13 @@ export default function AboutSettings() {
       </Card>
       <Section title={aboutExtrasCopy.sections.help}>
         <Card>
+          <ListRow
+            title={aboutExtrasCopy.help.title}
+            subtitle={aboutExtrasCopy.help.subtitle}
+            icon="file-doc"
+            onPress={() => openLink(HELP_LINKS.home)}
+            accessibilityHint={aboutExtrasCopy.help.hint}
+          />
           <ListRow
             title={aboutExtrasCopy.releaseNotes}
             value={appVersion}
