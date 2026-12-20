@@ -87,7 +87,6 @@ How to read this site:
 
 ## More
 
-- [Page not found](https://harshdayal.dev/maglev/docs/404): This page does not exist. Search the docs, or start from a page that does.
 - [Contribute to the docs](https://harshdayal.dev/maglev/docs/contribute): How to report a docs mistake, edit a page, and build and check the docs site locally.
 - [Error messages](https://harshdayal.dev/maglev/docs/errors): Find the message Maglev showed by area, and what to do next.
 - [Use Maglev with an AI assistant](https://harshdayal.dev/maglev/docs/for-ai): Paste a ready prompt, or point an assistant at the Markdown version of these docs.

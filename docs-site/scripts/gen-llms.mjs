@@ -4,7 +4,14 @@ import { BASE_URL, parseDoc, walk } from './markdown.mjs';
 
 const CHECK = process.argv.includes('--check');
 
-const docs = walk(DOCS_OUT).map(parseDoc);
+// Screenshots are for people: an image line (a <figure> on the page) tells a model nothing, and its path is relative.
+const withoutShots = (body) => body.replace(/^[ \t]*!\[[^\]]*\]\([^)]*\)[ \t]*(?:\n|$)/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+
+// The 404 page is not documentation, so it stays out of both files.
+const docs = walk(DOCS_OUT)
+  .map(parseDoc)
+  .filter((d) => d.slug !== '404')
+  .map((d) => ({ ...d, body: withoutShots(d.body) }));
 
 // Build ordered groups for llms.txt
 const groups = [
