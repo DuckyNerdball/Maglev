@@ -564,6 +564,17 @@ object VideoSiteInfo {
                 options += Option("audio-${str(c.f, "format_id") ?: c.index}", null, true, false, "m4a", streamSizeOf(c.f, duration), streamPart(c.f), null, false, streamKindOf(c.f))
             }
         }
+        // A page whose only sound is a plain MP3 file (Bandcamp) has no row yet, so no screen could save it: offer that
+        // file as it is (an MP3 plays as saved; Opus stays left out). Only when nothing else is offered, so no other site's list changes. As the same step in buildVideoSiteInfo.
+        if (options.isEmpty()) {
+            val plainSounds = all.filter {
+                kindOf(it.f) == Kind.AUDIO && !(str(it.f, "format_id") ?: "").endsWith("-drc") && !it.f.optBoolean("has_drm", false) && audioCodecOf(it.f) == "mp3"
+            }
+            best(plainSounds)?.let { c ->
+                val est = sizeOf(c.f) ?: streamSizeOf(c.f, duration)
+                options += Option("audio-${str(c.f, "format_id") ?: c.index}", null, true, false, str(c.f, "ext")?.ifEmpty { null } ?: SOURCE_EXT.getValue(audioCodecOf(c.f)!!), est, part(c.f), null, est != null && isExactSize(c.f))
+            }
+        }
         val id = if (r.has("id") && !r.isNull("id")) r.opt("id").toString().trim() else ""
         // The sound track the rows use, named when the video has more than one (the same rule as `showSoundLanguage` on the
         // Download options screen). A track is a language, with audio description as its own.
