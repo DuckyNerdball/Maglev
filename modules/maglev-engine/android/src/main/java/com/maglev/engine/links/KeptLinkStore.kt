@@ -262,6 +262,17 @@ object KeptLinkStore {
     private fun replaceAll(c: Context, links: Map<String, String>, keep: Set<String>): Boolean {
         try {
             val p = prefs(c)
+            // Stale links go first, committed on their own: they must leave even when the key can't be read, and a store
+            // with nothing left sealed may make a new key.
+            val stale = p.all.keys.filter { it.startsWith(LINK_PREFIX) && !links.containsKey(it.removePrefix(LINK_PREFIX)) && it.removePrefix(LINK_PREFIX) !in keep }
+            if (stale.isNotEmpty()) {
+                val clean = p.edit()
+                stale.forEach { clean.remove(it) }
+                if (!clean.commit()) {
+                    written = emptyMap()
+                    return false
+                }
+            }
             val had = written ?: readAllLocked(c)
             val edit = p.edit()
             var key: SecretKey? = null
@@ -269,11 +280,6 @@ object KeptLinkStore {
                 if (had[id] == link && p.contains(LINK_PREFIX + id)) continue
                 val k = key ?: secretKey(c).also { key = it }
                 edit.putString(LINK_PREFIX + id, encrypt(k, link))
-            }
-            for (name in p.all.keys) {
-                if (!name.startsWith(LINK_PREFIX)) continue
-                val id = name.removePrefix(LINK_PREFIX)
-                if (!links.containsKey(id) && id !in keep) edit.remove(name)
             }
             // commit, not apply: the poll runs off the main thread, and a link written late is a download that waits.
             if (!edit.commit()) {
