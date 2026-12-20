@@ -1,0 +1,49 @@
+---
+title: "Torrents and magnet links"
+description: "What magnet links and torrents are, how to pick files in Maglev, and how to control sharing."
+sidebar:
+  order: 8
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+<div class="maglev-tldr">
+  <strong>Quick answer:</strong> Tap any magnet link or <code>.torrent</code> file (or share it to Maglev), tick only the files you want, and tap <strong>Download</strong>.
+</div>
+
+## What is a torrent or magnet link?
+
+A **torrent** downloads a file from other people who already have it (**peers**) instead of one central website. A **magnet link** is a short link that tells Maglev which torrent to find. Maglev hosts no files; whether a download is legal depends on the content and your country.
+
+## Add a torrent
+
+<Steps>
+1. Tap a magnet link or `.torrent` file anywhere, or share it to **Maglev**.
+2. Wait briefly for the file list to load if it is a magnet link.
+3. Tick only the files you want to save.
+4. Check the destination folder and tap **Download**.
+</Steps>
+
+You can also open **Transfers → +** to paste a magnet link or pick a `.torrent` file saved on your phone.
+
+## Manage a torrent
+
+Tap a finished torrent in **Transfers** to open its files right away. For an active or paused torrent, open it to see:
+
+- **Files:** progress per file and what is selected.
+- **Peers** and **Trackers:** who you are connected to and tracker status.
+- **Pieces:** which parts of the file have arrived.
+- **Recheck:** checks files on storage if something was moved or looks wrong.
+- **Copy magnet:** copies the magnet link to your clipboard.
+
+## Control mobile data and sharing
+
+- Turn on **Stop when done** or cap upload speed under [Speed and sharing](/maglev/docs/settings#speed).
+- Turn on **Only download over a VPN** or **Wi-Fi only** under [Network](/maglev/docs/settings#network).
+- Configure ports, DHT, and encryption under [Advanced network](/maglev/docs/settings#advanced-network).
+
+New to any of these words? Check the [Glossary](/maglev/docs/reference/glossary).
+
+## Getting unstuck
+
+Torrents need at least one person sharing the files. If a torrent never starts or loses its files, see [Torrent error messages](/maglev/docs/errors/torrents) or [Common problems](/maglev/docs/troubleshooting/common-problems).

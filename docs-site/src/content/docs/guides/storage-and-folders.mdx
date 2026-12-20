@@ -1,0 +1,40 @@
+---
+title: "Where files go"
+description: "Find downloaded files in Download/Maglev, pick a custom folder, and avoid SD card 4 GB limits."
+sidebar:
+  order: 7
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+<div class="maglev-tldr">
+  <strong>Quick answer:</strong> By default, Maglev saves everything inside <code>Download/Maglev</code> on your phone so file managers and gallery apps can see it right away.
+</div>
+
+## Default folder
+
+Downloads go to `Download/Maglev` in internal storage. On a new install, **Sort by type** is on too, so finished files also go into a folder for their kind: **Videos**, **Music**, **Documents**, **Archives**, **Apps**, **Images** or **Other**. Turn it off, or rename its folders, in **Settings → Storage**.
+
+## Pick another folder
+
+<Steps>
+1. Open **Settings → Storage**.
+2. Tap **Change folder**.
+3. Choose a folder using Android's folder picker and grant access.
+</Steps>
+
+A folder you pick for one download is used as it is, without type folders.
+
+## Free up space
+
+Maglev checks free space and pauses downloads before your phone fills up. When that happens, the storage notice offers **Free up space**. The same screen opens from a torrent's page. It shows what is free now, how much Maglev keeps free for your phone, and your finished downloads largest first, so you can remove the ones you no longer need. Removing a download deletes its files, and the screen confirms the total size first.
+
+## SD cards and 4 GB limit
+
+Older SD cards formatted as **FAT32** cannot hold any single file larger than **4 GB**. Save files over 4 GB to internal storage (`Download/Maglev`) or an exFAT card.
+
+If an SD card is removed or Android removes folder access, Maglev pauses the download and offers **Pick folder again**.
+
+## Getting unstuck
+
+Look up [Storage error messages](/maglev/docs/errors/storage) for codes like `DISK_FULL`, `PERMISSION`, `STORAGE_UNAVAILABLE`, and `FILE_TOO_LARGE`.

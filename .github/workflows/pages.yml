@@ -8,7 +8,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'lists/**', '.github/workflows/pages.yml', 'scripts/build-fdroid-repo.sh', 'scripts/update-manifest.js', 'scripts/lib/releases.js', 'fastlane/**']
+    paths: ['site/**', 'lists/**', 'docs-site/**', 'release-notes/**', 'utils/settingsIndex.ts', 'utils/videoSites.ts', 'utils/downloadCopy.ts', 'utils/debridCopy.ts', 'utils/addErrorNotice.ts', 'constants/copy.ts', 'constants/videoHosts.json', 'constants/tipsCopy.ts', '.github/workflows/pages.yml', 'scripts/build-fdroid-repo.sh', 'scripts/update-manifest.js', 'scripts/lib/releases.js', 'fastlane/**']
   workflow_run:
     workflows: ["Build and Release Android APK", "Pull a release"]
     types: [completed]
@@ -50,6 +50,23 @@ jobs:
       # The generator and its checker stay in the repo, not on the site.
       - name: Stage site without build sources
         run: rsync -a --exclude build/ site/ _site/
+
+      # Build the Starlight docs site (Astro 7 requires Node >= 22.23.4).
+      - name: Setup Node for docs
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Build docs site
+        working-directory: docs-site
+        run: |
+          npm ci
+          npm run build
+
+      - name: Copy docs site into _site/docs
+        run: cp -r docs-site/dist _site/docs
 
       # Signs lists/sources.json and publishes it at /lists/. Skipped without the
       # LISTS_SIGNING_KEY secret (an ECDSA P-256 private key, PEM): nothing is published and apps keep what they have.

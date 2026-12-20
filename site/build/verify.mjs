@@ -66,6 +66,8 @@ function checkLinks(name, html) {
     if (/^(https?:|mailto:|upi:|data:|#)/.test(r)) continue;
     if (r !== BASE_PATH && !r.startsWith(`${BASE_PATH}/`) && !r.startsWith(`${BASE_PATH}#`)) { fail(`${name}: not root-absolute under ${BASE_PATH}: ${r}`); continue; }
     if (/^\/maglev\/?(#|$)/.test(r) || r.startsWith(`${BASE_PATH}#`)) { if (!fs.existsSync(path.join(SITE, 'index.html'))) fail(`${name}: ${r}: no index.html`); continue; }
+    // Docs pages are built separately from docs-site/ and checked by starlight-links-validator.
+    if (r === `${BASE_PATH}/docs` || r.startsWith(`${BASE_PATH}/docs/`)) continue;
     if (/\/$/.test(r.split('#')[0])) fail(`${name}: trailing slash in ${r}`);
     const target = fileFor(r);
     if (!fs.existsSync(target)) fail(`${name}: ${r} does not exist`);
@@ -190,6 +192,7 @@ function staticChecks() {
   if (pages.includes('privacy/index.html') && !sm.includes('/maglev/privacy</loc>')) fail('sitemap.xml lacks /maglev/privacy');
   if (pages.includes('sponsor/index.html') && !sm.includes('/maglev/sponsor</loc>')) fail('sitemap.xml lacks /maglev/sponsor');
   if (!sm.includes('/maglev/brand</loc>')) fail('sitemap.xml lacks /maglev/brand');
+  if (!sm.includes('/maglev/docs</loc>')) fail('sitemap.xml lacks /maglev/docs');
   if (!fs.readFileSync(path.join(SITE, 'llms.txt'), 'utf8').includes('/maglev/sponsor')) fail('llms.txt lacks /maglev/sponsor');
   if (fs.existsSync(path.join(SITE, 'robots.txt'))) fail('site/robots.txt exists: robots.txt is only read at the domain root, so none is built here');
   checkBrand();

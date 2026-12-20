@@ -239,6 +239,7 @@ const ogTags = ({ title, desc, url }) => `<meta property="og:type" content="webs
 const header = (base, home, { compare = true, current = '' } = {}) => {
   const links = [
     ['Features', `${home}#features`],
+    ['Docs', `${base}docs`, current === 'docs'],
     ...(compare ? [['Compare', COMPARE, current === 'compare']] : []),
     ['Install', `${home}#install`],
     ['FAQ', `${home}#faq`],
@@ -272,6 +273,7 @@ const footer = (home, { compare = true } = {}) => `<footer class="foot">
     <p class="made">Made by <a href="${MAKER.url}" rel="author">${MAKER.name}</a></p>
     <ul class="foot-links">
       <li><a href="${BAKED_APK}" data-dl="link" rel="noopener">Download</a></li>
+      <li><a href="${BASE_PATH}/docs">Docs</a></li>
       <li><a href="${REPO}" rel="noopener">Source code</a></li>${compare ? `\n      <li><a href="${COMPARE}">Compare apps</a></li>` : ''}
       <li><a href="${home}#faq">FAQ</a></li>
       <li><a href="${ISSUES}" rel="noopener">Report a bug</a></li>
@@ -342,6 +344,7 @@ function indexLd() {
         screenshot: C.screens.map((s) => ({ '@type': 'ImageObject', url: abs(`assets/screens/${s.id}-1080.webp`), width: 1080, height: 2400, caption: s.title, description: s.description })),
         author: PERSON_REF,
       },
+      { '@type': 'SiteNavigationElement', '@id': `${SITE_URL}#nav-docs`, name: 'Docs', url: `${SITE_URL}/docs` },
     ],
   };
 }
@@ -442,6 +445,20 @@ ${header(A, HOME, { compare: !!cmp })}
 ${C.features.map(featureRow).join('\n')}
     </div>
     <p class="switch-links">Video guides: ${G.guides.map((g) => `<a href="${BASE_PATH}/${esc(g.slug)}">${esc(g.h1)}</a>`).join(' · ')}</p>
+  </div>
+</section>
+
+<section id="docs" class="docs" aria-labelledby="docs-title">
+  <div class="wrap">
+    <h2 id="docs-title" class="h2">Read the docs</h2>
+    <p class="section-lede">The full user guide: every screen, every setting and every error message, with search. Four ways in:</p>
+    <div class="how-grid">
+      <div class="how-item"><h3>Install and first steps</h3><p>Pick the right APK, verify it, and save your first video, file or torrent.</p><p class="more-link"><a href="${BASE_PATH}/docs/start/install">Open the start guide</a></p></div>
+      <div class="how-item"><h3>Save videos, audio and photos</h3><p>Qualities, sound languages, playlists, music and photo posts.</p><p class="more-link"><a href="${BASE_PATH}/docs/guides/video-and-audio">Open the video guide</a></p></div>
+      <div class="how-item"><h3>Torrents, search and feeds</h3><p>Magnet links, file picking, seeding limits, your own sources and automatic downloads.</p><p class="more-link"><a href="${BASE_PATH}/docs/guides/torrents">Open the torrent guide</a></p></div>
+      <div class="how-item"><h3>Fix a problem</h3><p>A diagnosis checklist, common symptoms, and every error message in plain words.</p><p class="more-link"><a href="${BASE_PATH}/docs/troubleshooting">Open troubleshooting</a></p></div>
+    </div>
+    <p class="more-link"><a class="btn" href="${BASE_PATH}/docs">${icon('chevron-right')}<span>Browse all docs</span></a> <a class="btn" href="${BASE_PATH}/docs/settings">${icon('chevron-right')}<span>All settings</span></a></p>
   </div>
 </section>
 
@@ -1184,6 +1201,10 @@ const sitemap = (cmp) => `<?xml version="1.0" encoding="UTF-8"?>
   <url>
     <loc>${SITE_URL}</loc>
     <lastmod>${UPDATED}</lastmod>
+  </url>
+  <url>
+    <loc>${SITE_URL}/docs</loc>
+    <lastmod>${UPDATED}</lastmod>
   </url>${cmp ? `
   <url>
     <loc>${abs('compare')}</loc>
@@ -1243,7 +1264,8 @@ ${C.howItWorks.map((h) => `- ${h.title}: ${plain(h.text)}`).join('\n')}
 
 ## Links
 
-- [Website](${SITE_URL})${cmp ? `\n- [${cmp.page.title} (comparison with ${cmp.apps.filter((a) => a.id !== 'maglev').map((a) => a.name).join(', ')})](${abs('compare')})` : ''}
+- [Website](${SITE_URL})
+- [User docs and guides](${SITE_URL}/docs)${cmp ? `\n- [${cmp.page.title} (comparison with ${cmp.apps.filter((a) => a.id !== 'maglev').map((a) => a.name).join(', ')})](${abs('compare')})` : ''}
 ${G.guides.map((x) => `- [${x.h1}](${abs(x.slug)})`).join('\n')}
 - [Support Maglev](${abs('sponsor')})
 - [Download (latest release)](${RELEASES})

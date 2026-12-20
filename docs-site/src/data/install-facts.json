@@ -1,0 +1,24 @@
+{
+  "version": "1.7",
+  "fingerprint": "c8e15bd47fb39fb2248d8b501a677e61be564d52ba535e31a1608564e35df3c4",
+  "apkFiles": [
+    {
+      "kind": "arm64-v8a",
+      "label": "Most phones from the last six years"
+    },
+    {
+      "kind": "armeabi-v7a",
+      "label": "Older 32-bit phones"
+    },
+    {
+      "kind": "x86_64",
+      "label": "Chromebooks and emulators"
+    },
+    {
+      "kind": "universal",
+      "label": "Any device, if you are not sure"
+    }
+  ],
+  "latestReleaseUrl": "https://github.com/Kaos599/Maglev/releases/latest",
+  "repoUrl": "https://github.com/Kaos599/Maglev"
+}

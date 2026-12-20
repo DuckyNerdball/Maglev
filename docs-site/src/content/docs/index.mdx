@@ -1,0 +1,59 @@
+---
+title: "Android video, file and torrent guide"
+description: "Guides, troubleshooting, error messages and settings reference for Maglev — the free Android video, file and torrent downloader."
+template: splash
+hero:
+  title: "Maglev Docs"
+  tagline: "Download videos, files, magnet links and torrents on Android. Simple guides and quick answers."
+  actions:
+    - text: "Install Maglev"
+      link: /maglev/docs/start/install
+      icon: right-arrow
+    - text: "First download"
+      link: /maglev/docs/start/first-download
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<div class="maglev-release-line">
+  <span>Latest: <strong>1.7</strong> — Copied link bar, open finished torrents, better file names.</span>
+  <a href="/maglev/docs/changelog#v1-7">Read release notes</a>
+</div>
+
+<CardGrid>
+  <LinkCard
+    title="Save a video or file"
+    description="Share a link to Maglev, pick a quality or Audio only, and find where it lands."
+    href="/maglev/docs/start/first-download"
+  />
+  <LinkCard
+    title="Download a torrent"
+    description="What magnet links and torrents are, how to pick files, and how to stop sharing."
+    href="/maglev/docs/guides/torrents"
+  />
+  <LinkCard
+    title="Manage your downloads"
+    description="Filter, sort, pause, remove and queue everything in Transfers."
+    href="/maglev/docs/guides/transfers"
+  />
+  <LinkCard
+    title="Fix a problem"
+    description="A short checklist for stuck downloads, background stops, and error messages."
+    href="/maglev/docs/troubleshooting"
+  />
+  <LinkCard
+    title="All settings"
+    description="Every Settings screen and option on one searchable page."
+    href="/maglev/docs/settings"
+  />
+</CardGrid>
+
+<nav class="maglev-quick-links" aria-label="Quick reference">
+  <a href="/maglev/docs/reference/supported-sites">Supported sites</a>
+  <a href="/maglev/docs/errors">Error messages</a>
+  <a href="/maglev/docs/guides/storage-and-folders">Where files go</a>
+  <a href="/maglev/docs/reference/glossary">Glossary</a>
+  <a href="/maglev/docs/faq/general">FAQ</a>
+  <a href="/maglev/docs/changelog">Changelog</a>
+</nav>
