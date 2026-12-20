@@ -1072,6 +1072,10 @@ export default function AddTorrentScreen() {
           windowSize={7}
         />
         <View style={[styles.bar, { paddingBottom: kbInset > 0 ? spacing.md : barPadding }]}>
+          {/* Not for a debrid send. It downloads nothing, so it stays allowed when the files do not fit. */}
+          {debridOn ? null : (
+            <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={queuedAdd && phase === 'adding'} disabled={(adding && !(queuedAdd && phase === 'adding')) || selected.size === 0 || save.blocked} onPress={() => doAdd(false, true)} />
+          )}
           <MorphButton
             morphed={adding && !(queuedAdd && phase === 'adding')}
             label={
@@ -1090,10 +1094,6 @@ export default function AddTorrentScreen() {
                 : doAdd(false)
             }
           />
-          {/* Not for a debrid send. It downloads nothing, so it stays allowed when the files do not fit. */}
-          {debridOn ? null : (
-            <Button label={queueCopy.addToQueue} variant="secondary" size="lg" fullWidth loading={queuedAdd && phase === 'adding'} disabled={(adding && !(queuedAdd && phase === 'adding')) || selected.size === 0 || save.blocked} onPress={() => doAdd(false, true)} />
-          )}
         </View>
         </View>
         <PrioritySheet

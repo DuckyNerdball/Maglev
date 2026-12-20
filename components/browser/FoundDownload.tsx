@@ -338,6 +338,17 @@ export function FoundDownloadSheet({
         <NoSpaceBanner admission={space} leave={(go) => { dismiss(); afterSheetCloses(go); }} stay={relink != null} />
         {message ? <Banner tone="danger" title={message} /> : null}
         <View style={styles.actions}>
+          {/* Its own row: three buttons side by side would not fit at large text sizes. It sits above Start so Start is the lowest button. Not for a file that replaces a waiting download's link (that sheet is the one above). It downloads nothing, so a full phone still allows it. */}
+          {phase === 'error' ? null : (
+            <Button
+              label={queueCopy.addToQueue}
+              variant="secondary"
+              fullWidth
+              loading={adding && queuedAdd}
+              disabled={(phase !== 'ready' && !(adding && queuedAdd)) || save.blocked || relinking}
+              onPress={() => void start(true)}
+            />
+          )}
           <ButtonPair>
             {phase === 'error' ? (
               <Button label="Try again" fullWidth onPress={() => setTries((n) => n + 1)} />
@@ -352,17 +363,6 @@ export function FoundDownloadSheet({
             )}
             <Button label="Cancel" variant="ghost" fullWidth onPress={dismiss} disabled={adding || relinking} />
           </ButtonPair>
-          {/* Its own row: three buttons side by side would not fit at large text sizes. Not for a file that replaces a waiting download's link (that sheet is the one above). It downloads nothing, so a full phone still allows it. */}
-          {phase === 'error' ? null : (
-            <Button
-              label={queueCopy.addToQueue}
-              variant="secondary"
-              fullWidth
-              loading={adding && queuedAdd}
-              disabled={(phase !== 'ready' && !(adding && queuedAdd)) || save.blocked || relinking}
-              onPress={() => void start(true)}
-            />
-          )}
         </View>
       </View>
     </FloatingSheet>

@@ -314,6 +314,18 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
         <NoSpaceBanner admission={space} leave={(go) => { onClose(); afterSheetCloses(go); }} />
         {message ? <Banner tone="danger" title={message} /> : null}
 
+        {/* Its own row: three buttons side by side would not fit at large text sizes. It sits above Start so Start is the lowest button. It downloads nothing, so a full phone still allows it. */}
+        {phase === 'error' ? null : (
+          <Button
+            label={queueCopy.addToQueue}
+            variant="secondary"
+            size="lg"
+            fullWidth
+            loading={adding && queuedAdd}
+            disabled={(phase !== 'ready' && !(adding && queuedAdd)) || !variant || save.blocked}
+            onPress={() => void start(true)}
+          />
+        )}
         <View style={styles.actions}>
           <Button
             label="Copy link"
@@ -332,18 +344,6 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
             </View>
           )}
         </View>
-        {/* Its own row: three buttons side by side would not fit at large text sizes. It downloads nothing, so a full phone still allows it. */}
-        {phase === 'error' ? null : (
-          <Button
-            label={queueCopy.addToQueue}
-            variant="secondary"
-            size="lg"
-            fullWidth
-            loading={adding && queuedAdd}
-            disabled={(phase !== 'ready' && !(adding && queuedAdd)) || !variant || save.blocked}
-            onPress={() => void start(true)}
-          />
-        )}
       </View>
     </FloatingSheet>
   );
