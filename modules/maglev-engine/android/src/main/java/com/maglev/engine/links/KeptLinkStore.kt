@@ -1,5 +1,6 @@
 package com.maglev.engine.links
 
+import com.maglev.engine.KeystoreKey
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -56,19 +57,18 @@ object KeptLinkStore {
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun secretKey(): SecretKey {
-        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        gen.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build(),
-        )
-        return gen.generateKey()
-    }
+    private fun secretKey(c: Context): SecretKey =
+        KeystoreKey.obtain(ALIAS, prefs(c).all.keys.any { it.startsWith(LINK_PREFIX) }) {
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            gen.init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+            gen.generateKey()
+        }
 
     /** iv (12 bytes) followed by the ciphertext, base64 without wrapping. */
     private fun encrypt(key: SecretKey, plain: String): String {
@@ -113,7 +113,7 @@ object KeptLinkStore {
         if (saved.isEmpty()) return emptyMap()
         val out = linkedMapOf<String, String>()
         for (attempt in 0..1) {
-            val key = try { secretKey() } catch (_: Exception) { null }
+            val key = try { secretKey(c) } catch (_: Exception) { null }
             var later = false
             if (key != null) {
                 for ((k, v) in saved) {
@@ -239,7 +239,7 @@ object KeptLinkStore {
         val p = prefs(c)
         val due = waiting.filter { it !in givenBack && p.contains(LINK_PREFIX + it) && retry[it]?.due(now) != false }
         if (due.isEmpty()) return
-        val key = try { secretKey() } catch (_: Exception) { return keystore.failed(now) }
+        val key = try { secretKey(c) } catch (_: Exception) { return keystore.failed(now) }
         var later = false
         for (id in due) {
             val packed = p.getString(LINK_PREFIX + id, null) ?: continue
@@ -262,18 +262,24 @@ object KeptLinkStore {
     private fun replaceAll(c: Context, links: Map<String, String>, keep: Set<String>): Boolean {
         try {
             val p = prefs(c)
+            // Stale links go first, committed on their own: they must leave even when the key can't be read, and a store
+            // with nothing left sealed may make a new key.
+            val stale = p.all.keys.filter { it.startsWith(LINK_PREFIX) && !links.containsKey(it.removePrefix(LINK_PREFIX)) && it.removePrefix(LINK_PREFIX) !in keep }
+            if (stale.isNotEmpty()) {
+                val clean = p.edit()
+                stale.forEach { clean.remove(it) }
+                if (!clean.commit()) {
+                    written = emptyMap()
+                    return false
+                }
+            }
             val had = written ?: readAllLocked(c)
             val edit = p.edit()
             var key: SecretKey? = null
             for ((id, link) in links) {
                 if (had[id] == link && p.contains(LINK_PREFIX + id)) continue
-                val k = key ?: secretKey().also { key = it }
+                val k = key ?: secretKey(c).also { key = it }
                 edit.putString(LINK_PREFIX + id, encrypt(k, link))
-            }
-            for (name in p.all.keys) {
-                if (!name.startsWith(LINK_PREFIX)) continue
-                val id = name.removePrefix(LINK_PREFIX)
-                if (!links.containsKey(id) && id !in keep) edit.remove(name)
             }
             // commit, not apply: the poll runs off the main thread, and a link written late is a download that waits.
             if (!edit.commit()) {

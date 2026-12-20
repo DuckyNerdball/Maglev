@@ -14,6 +14,9 @@ import org.json.JSONObject
  * Answers are raw snake_case maps like the rest of the engine's; the bridge camelizes them. No answer holds a key.
  */
 object DebridAccounts {
+    /** Services whose saved key the Keystore could not open at this start. Settings says "Sign in again" for them, not "connected". */
+    private val unopened: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /**
      * Gives Rust each saved key that is not marked bad. A service with no usable key gets nothing: an empty key would
      * cancel its jobs, and a job that waits for "Sign in again" must keep waiting. Forgetting is [disconnect]'s job.
@@ -30,9 +33,15 @@ object DebridAccounts {
                 read = DebridTokenStore.read(c, s)
             }
             when (read) {
-                is DebridTokenStore.Read.Key -> NativeCore.nativeSetDebridToken(s.wire, read.plain)
+                is DebridTokenStore.Read.Key -> {
+                    unopened -= s.wire
+                    NativeCore.nativeSetDebridToken(s.wire, read.plain)
+                }
                 DebridTokenStore.Read.Dead -> DebridTokenStore.setBad(c, s, true)
-                else -> Log.w(TAG, "the Keystore did not open the ${s.wire} key; it will be tried again at the next start")
+                else -> {
+                    unopened += s.wire
+                    Log.w(TAG, "the Keystore did not open the ${s.wire} key; it will be tried again at the next start")
+                }
             }
         }
     }
@@ -40,6 +49,7 @@ object DebridAccounts {
     /** Saves a new key and gives it to Rust. False when the Keystore refused to store it. */
     fun connect(c: Context, service: DebridService, token: String): Boolean {
         if (!DebridTokenStore.save(c, service, token)) return false
+        unopened -= service.wire
         if (NativeCore.loaded) NativeCore.nativeSetDebridToken(service.wire, token.trim())
         return true
     }
@@ -80,7 +90,7 @@ object DebridAccounts {
         linkedMapOf<String, Any?>(
             "service" to s.wire,
             "connected" to connected,
-            "state" to if (connected && DebridTokenStore.isBad(c, s)) "sign_in" else "ok",
+            "state" to if (connected && (DebridTokenStore.isBad(c, s) || s.wire in unopened)) "sign_in" else "ok",
             "name" to (if (connected) cached["name"] else null),
             "plan" to (if (connected) cached["plan"] ?: "unknown" else "unknown"),
             "premium_until" to (if (connected) cached["premium_until"] else null),

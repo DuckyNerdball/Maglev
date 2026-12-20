@@ -1,5 +1,6 @@
 package com.maglev.engine.videosites.signin
 
+import com.maglev.engine.KeystoreKey
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -269,20 +270,7 @@ object SignInStore {
     /** True when the imported file covers [site] (readable or not: an unreadable file still ends the read on `SIGN_IN_FILE_UNREADABLE`). */
     fun fileCovers(c: Context, site: String): Boolean = fileInfo(c)?.sites?.contains(site) == true
 
-    private class MissingKey : Exception()
-
-    private fun secretKey(create: Boolean): SecretKey {
-        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val existing = try {
-            ks.getKey(ALIAS, null) as? SecretKey
-        } catch (e: UnrecoverableKeyException) {
-            // A key that is lost for good: importing again starts a new one.
-            if (!create) throw e
-            ks.deleteEntry(ALIAS)
-            null
-        }
-        if (existing != null) return existing
-        if (!create) throw MissingKey()
+    private fun newKey(): SecretKey {
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -294,23 +282,33 @@ object SignInStore {
         return gen.generateKey()
     }
 
-    private fun encrypt(plain: ByteArray): ByteArray {
+    /** Reading never makes a key: a missing or unreadable one is "try later", and the file stays. */
+    private fun readKey(c: Context): SecretKey = KeystoreKey.obtain(ALIAS, sealedDataExists = encFile(c).isFile) { newKey() }
+
+    /**
+     * An import replaces the whole file, so it is the user's own action: a key that stays unreadable is replaced then
+     * (the file it sealed is replaced too).
+     */
+    private fun importKey(c: Context): SecretKey =
+        KeystoreKey.obtainForSave(ALIAS, encFile(c).isFile, { newKey() }) { encFile(c).delete() }
+
+    private fun encrypt(c: Context, plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORM)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey(create = true))
+        cipher.init(Cipher.ENCRYPT_MODE, importKey(c))
         return cipher.iv + cipher.doFinal(plain)
     }
 
-    private fun decrypt(raw: ByteArray): ByteArray {
+    private fun decrypt(c: Context, raw: ByteArray): ByteArray {
         if (raw.size <= IV_BYTES + GCM_TAG_BITS / 8) throw AEADBadTagException("short")
         val cipher = Cipher.getInstance(TRANSFORM)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(create = false), GCMParameterSpec(GCM_TAG_BITS, raw, 0, IV_BYTES))
+        cipher.init(Cipher.DECRYPT_MODE, readKey(c), GCMParameterSpec(GCM_TAG_BITS, raw, 0, IV_BYTES))
         return cipher.doFinal(raw, IV_BYTES, raw.size - IV_BYTES)
     }
 
     /**
      * The imported cookies, decrypted. A file that can't be opened for good (`AEADBadTagException`,
-     * `KeyPermanentlyInvalidatedException`, or the key is gone) is deleted, `cookies.json` says `unreadable: true`, and this
-     * throws `SIGN_IN_FILE_UNREADABLE`. Any other Keystore or I/O error is `SIGN_IN_UNAVAILABLE` and the file is kept.
+     * `KeyPermanentlyInvalidatedException`) is deleted, `cookies.json` says `unreadable: true`, and this
+     * throws `SIGN_IN_FILE_UNREADABLE`. Any other Keystore error (a key that is missing or unreadable for now included) or I/O error is `SIGN_IN_UNAVAILABLE` and the file is kept.
      * No file at all is an empty list.
      */
     fun readFileCookies(c: Context): List<Cookie> {
@@ -325,14 +323,11 @@ object SignInStore {
         }
         // The Keystore call holds no lock: the Keystore can take its time.
         val plain = try {
-            decrypt(raw)
+            decrypt(c, raw)
         } catch (_: AEADBadTagException) {
             markUnreadable(c)
             throw SignInException(SignInCodes.FILE_UNREADABLE, source = SignInSource.FILE)
         } catch (_: KeyPermanentlyInvalidatedException) {
-            markUnreadable(c)
-            throw SignInException(SignInCodes.FILE_UNREADABLE, source = SignInSource.FILE)
-        } catch (_: MissingKey) {
             markUnreadable(c)
             throw SignInException(SignInCodes.FILE_UNREADABLE, source = SignInSource.FILE)
         } catch (t: Throwable) {
@@ -458,7 +453,7 @@ object SignInStore {
         val plain = ("# Netscape HTTP Cookie File\n" + parsed.cookies.joinToString("") { SignInCookies.toNetscapeLine(it) + "\n" })
             .toByteArray(Charsets.UTF_8)
         val sites = parsed.cookies.mapNotNull { SignInSites.siteOf(it.domain) }.distinct().sorted()
-        val packed = try { encrypt(plain) } catch (t: Throwable) { throw unavailable(t = t) }
+        val packed = try { encrypt(c, plain) } catch (t: Throwable) { throw unavailable(t = t) }
         locked {
             settleImport(c)
             val info = JSONObject().put("importedAt", System.currentTimeMillis()).put("sites", JSONArray(sites))
