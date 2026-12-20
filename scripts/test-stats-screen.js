@@ -329,6 +329,10 @@ async function main() {
     const CP = await import('../constants/copy.ts');
     const dir = fs.readdirSync(path.join(root, 'components/stats'));
     for (const f of ['Overview', 'Cargo', 'Saved', 'Speed', 'Blocker', 'Records']) check(`${f}Section is its own file`, dir.includes(`${f}Section.tsx`));
+    // The words stay plain (no train words for where downloads came from), and the section pills sit on no line.
+    const copyTxt = fs.readFileSync(path.join(__dirname, '../constants/copy.ts'), 'utf8');
+    check('stats words are plain: Where from and Top sites, no cargo or stations', /cargo: 'Where from'/.test(copyTxt) && /title: 'Top sites'/.test(copyTxt) && !/Top stations|main station|your cargo/.test(copyTxt));
+    check('the section pills have no line under them', !/bar: \{[^}]*borderBottom/.test(fs.readFileSync(path.join(__dirname, '../app/stats.tsx'), 'utf8')));
     check('the dropped StatsKit is gone and nothing imports it', !dir.includes('StatsKit.tsx') && !all.includes('StatsKit'));
     const scr2 = read('app/stats.tsx');
     check('the range control has All and the screen opens on Week and Overview', /value: 'all'/.test(scr2) && /kind: 'week'/.test(scr2) && /'overview'/.test(scr2));

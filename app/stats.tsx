@@ -339,7 +339,7 @@ const makeStyles = (c: ThemeColors) =>
     flip: { transform: [{ scaleX: -1 }] },
     navGap: { width: touch.min, height: touch.min },
     rl: { ...type.bodyStrong, fontSize: type.size.lg, color: c.text, fontVariant: ['tabular-nums'] },
-    bar: { backgroundColor: c.bg, marginHorizontal: -spacing.lg, paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: c.border },
+    bar: { backgroundColor: c.bg, marginHorizontal: -spacing.lg, paddingVertical: spacing.xs },
     chips: { gap: spacing.sm, paddingHorizontal: spacing.lg },
     foot: { ...type.body, fontSize: type.size.sm, color: c.textMuted, paddingTop: spacing.lg, paddingHorizontal: spacing.xs },
   });

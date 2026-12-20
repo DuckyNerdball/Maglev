@@ -1146,7 +1146,7 @@ export const statsCopy = {
   title: 'Stats',
   ranges: { week: 'Week', month: 'Month', year: 'Year', all: 'All' },
   allTitle: 'All time',
-  sections: { overview: 'Overview', cargo: 'Cargo', saved: 'Saved', speed: 'Speed', blocker: 'Blocker', records: 'Records' },
+  sections: { overview: 'Overview', cargo: 'Where from', saved: 'Saved', speed: 'Speed', blocker: 'Blocker', records: 'Records' },
   sectionBarLabel: 'Stats sections',
   hero: {
     week: 'downloaded this week', weekOpen: 'downloaded this week so far',
@@ -1173,8 +1173,8 @@ export const statsCopy = {
     ofFinishedBytes: 'of finished bytes',
   },
   sites: {
-    title: 'Top stations', rankLabel: 'Rank sites by', lead: 'Where your cargo was loaded. Torrents have no site and are left out.',
-    debridTag: 'debrid service', mainTag: 'main station',
+    title: 'Top sites', rankLabel: 'Rank sites by', lead: 'The sites your downloads came from. Torrents have no site and are left out.',
+    debridTag: 'debrid service', mainTag: 'most used',
   },
   saved: {
     title: 'What you saved',
