@@ -868,6 +868,7 @@ object VideoSites {
                 val engineBegan = ReadTiming.now()
                 val engine = youtube && JsEngine.used(context, installedVersion(context))
                 if (youtube) ReadTiming.mark(id, host, "engine", engineBegan, "used=$engine")
+                YtDlpInstall.pluginDir(context, installedVersion(context))?.let { request.addOption("--plugin-dirs", it.absolutePath) }
                 playerClientOption(read.url, acct != null, engine)?.let { request.addOption("--extractor-args", it) }
                 // The first YouTube read with the engine keeps yt-dlp's warnings, so a failed challenge reaches the log.
                 logRun = engine && JsEngine.claimFirstRunLog()

@@ -1277,6 +1277,26 @@ export function buildVideoSiteInfo(raw: unknown, pick: SoundPick = {}, support: 
     }
   }
 
+  // A page whose only sound is a plain MP3 file (Bandcamp) has no row yet, so no screen could save it: offer that
+  // file as it is (an MP3 plays as saved; Opus stays left out). Only when nothing else is offered, so no other site's list changes.
+  if (options.length === 0) {
+    const c = best(all.filter((x) => kindOf(x.fmt) === 'audio' && !/-drc$/.test(x.fmt.format_id ?? '') && x.fmt.has_drm !== true && audioCodecOf(x.fmt) === 'mp3'));
+    if (c) {
+      const est = sizeOf(c.fmt) ?? streamSizeOf(c.fmt, duration);
+      options.push({
+        id: `audio-${c.fmt.format_id ?? c.index}`,
+        label: labelFor('Audio only', est, est !== null && isExactSize(c.fmt)),
+        height: null,
+        audioOnly: true,
+        ext: c.fmt.ext || SOURCE_EXT[audioCodecOf(c.fmt) as AudioCodec],
+        estBytes: est,
+        sizeExact: est !== null && isExactSize(c.fmt),
+        video: part(c.fmt),
+        audio: null,
+      });
+    }
+  }
+
   const title = typeof r.title === 'string' ? r.title.trim() : '';
   const count = typeof r.playlist_count === 'number' && r.playlist_count > 1 ? Math.floor(r.playlist_count) : null;
   return {
