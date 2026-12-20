@@ -1,6 +1,6 @@
 package com.maglev.engine.links
 
-import com.maglev.engine.existingSecretKey
+import com.maglev.engine.KeystoreKey
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -57,19 +57,18 @@ object KeptLinkStore {
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun secretKey(): SecretKey {
-        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        existingSecretKey(ks, ALIAS)?.let { return it }
-        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        gen.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build(),
-        )
-        return gen.generateKey()
-    }
+    private fun secretKey(c: Context): SecretKey =
+        KeystoreKey.obtain(ALIAS, prefs(c).all.keys.any { it.startsWith(LINK_PREFIX) }) {
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            gen.init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+            gen.generateKey()
+        }
 
     /** iv (12 bytes) followed by the ciphertext, base64 without wrapping. */
     private fun encrypt(key: SecretKey, plain: String): String {
@@ -114,7 +113,7 @@ object KeptLinkStore {
         if (saved.isEmpty()) return emptyMap()
         val out = linkedMapOf<String, String>()
         for (attempt in 0..1) {
-            val key = try { secretKey() } catch (_: Exception) { null }
+            val key = try { secretKey(c) } catch (_: Exception) { null }
             var later = false
             if (key != null) {
                 for ((k, v) in saved) {
@@ -240,7 +239,7 @@ object KeptLinkStore {
         val p = prefs(c)
         val due = waiting.filter { it !in givenBack && p.contains(LINK_PREFIX + it) && retry[it]?.due(now) != false }
         if (due.isEmpty()) return
-        val key = try { secretKey() } catch (_: Exception) { return keystore.failed(now) }
+        val key = try { secretKey(c) } catch (_: Exception) { return keystore.failed(now) }
         var later = false
         for (id in due) {
             val packed = p.getString(LINK_PREFIX + id, null) ?: continue
@@ -268,7 +267,7 @@ object KeptLinkStore {
             var key: SecretKey? = null
             for ((id, link) in links) {
                 if (had[id] == link && p.contains(LINK_PREFIX + id)) continue
-                val k = key ?: secretKey().also { key = it }
+                val k = key ?: secretKey(c).also { key = it }
                 edit.putString(LINK_PREFIX + id, encrypt(k, link))
             }
             for (name in p.all.keys) {

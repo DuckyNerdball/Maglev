@@ -1,6 +1,6 @@
 package com.maglev.engine.debrid
 
-import com.maglev.engine.existingSecretKey
+import com.maglev.engine.KeystoreKey
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -56,9 +56,9 @@ object DebridTokenStore {
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun secretKey(): SecretKey {
-        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        existingSecretKey(ks, ALIAS)?.let { return it }
+    private fun hasSealed(c: Context) = prefs(c).all.keys.any { it.startsWith(KEY_PREFIX) }
+
+    private fun newKey(): SecretKey {
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         gen.init(
             KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -70,13 +70,22 @@ object DebridTokenStore {
         return gen.generateKey()
     }
 
+    private fun secretKey(c: Context): SecretKey = KeystoreKey.obtain(ALIAS, hasSealed(c)) { newKey() }
+
+    /** For a save the user asked for: a key that stays unreadable is replaced, and the keys sealed with it are dropped. */
+    private fun saveKey(c: Context): SecretKey = KeystoreKey.obtainForSave(ALIAS, hasSealed(c), { newKey() }) {
+        val e = prefs(c).edit()
+        for (name in prefs(c).all.keys) if (name.startsWith(KEY_PREFIX) || name.startsWith(BAD_PREFIX)) e.remove(name)
+        e.commit()
+    }
+
     /** iv (12 bytes) followed by the ciphertext, base64 without wrapping. */
     internal fun pack(iv: ByteArray, ciphertext: ByteArray): String =
         Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
 
-    private fun encrypt(plain: String): String {
+    private fun encrypt(c: Context, plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORM)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        cipher.init(Cipher.ENCRYPT_MODE, saveKey(c))
         return pack(cipher.iv, cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
     }
 
@@ -91,12 +100,12 @@ object DebridTokenStore {
         object Later : Read()
     }
 
-    private fun decrypt(packed: String): Read {
+    private fun decrypt(c: Context, packed: String): Read {
         val raw = try { Base64.decode(packed, Base64.NO_WRAP) } catch (_: IllegalArgumentException) { return Read.Dead }
         if (raw.size <= 12) return Read.Dead
         return try {
             val cipher = Cipher.getInstance(TRANSFORM)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(GCM_TAG_BITS, raw, 0, 12))
+            cipher.init(Cipher.DECRYPT_MODE, secretKey(c), GCMParameterSpec(GCM_TAG_BITS, raw, 0, 12))
             Read.Key(String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8))
         } catch (_: AEADBadTagException) {
             Read.Dead
@@ -112,7 +121,7 @@ object DebridTokenStore {
     fun save(c: Context, service: DebridService, token: String): Boolean = synchronized(lock) {
         val t = token.trim()
         if (t.isEmpty()) return false
-        val packed = try { encrypt(t) } catch (_: Exception) { return false }
+        val packed = try { encrypt(c, t) } catch (_: Exception) { return false }
         prefs(c).edit().putString(KEY_PREFIX + service.wire, packed).remove(BAD_PREFIX + service.wire).apply()
         true
     }
@@ -120,7 +129,7 @@ object DebridTokenStore {
     /** Opens the saved key. Changes nothing: the debug-log export reads keys through here too. */
     fun read(c: Context, service: DebridService): Read? = synchronized(lock) {
         val packed = prefs(c).getString(KEY_PREFIX + service.wire, null) ?: return null
-        decrypt(packed)
+        decrypt(c, packed)
     }
 
     /** The saved key, or null when none is saved or it can't be opened right now. Never changes the store. */
