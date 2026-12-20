@@ -66,6 +66,7 @@ import { startFound } from '../components/browser/startFound';
 import { noteBlockedTotal } from '../utils/stats/blocker';
 import { browserTag, statsOption } from '../utils/stats/tag';
 import { fillPageTitle, isInstaller, isNewDocument, mergeFound, pruneToPage } from '../components/browser/foundFilter';
+import { useListedCount } from '../components/browser/useFoundSize';
 import { dismissAllVisible, dismissIds, restoreIds, visibleFound } from '../components/browser/foundDismiss';
 import { getBrowserPrefs, updateBrowserPrefs, useBrowserPrefs } from '../utils/prefs/browser';
 import { tabStore } from '../utils/browser/tabStore';
@@ -338,18 +339,23 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
   const found = useMemo(() => {
     // A video site's own embedded player is found as its /embed/ address, named by the bare video id. On that site's video
     // page it is the page's video, so it takes the page's address and title, like the row built below.
+    // Mapped before the list is built, so two players of one video become one row and a removed one stays removed.
     const onVideoPage = isVideoPageUrl(scanUrl);
-    const list = visibleFound(foundAll, dismissed).map((f) =>
+    const mapped = foundAll.map((f) =>
       onVideoPage && f.kind === 'video' && !f.stream && !isVideoPageUrl(f.url) && videoSiteName(f.url) !== null && videoSiteName(f.url) === videoSiteName(scanUrl)
         ? { ...f, url: scanUrl, name: scanTitle || f.name, pageUrl: scanUrl, pageTitle: scanTitle || f.pageTitle }
         : f,
     );
+    const list = visibleFound(mapped, dismissed);
     if (!onVideoPage || list.some((f) => f.kind === 'video')) return list;
     const id = `page-video:${scanUrl}`;
     if (dismissed.has(id)) return list;
     const own: FoundItem = { id, url: scanUrl, kind: 'video', mime: null, ext: null, name: scanTitle || 'Video on this page', size: null, width: null, height: null, source: 'page', stream: null, pageUrl: scanUrl, pageTitle: scanTitle };
     return [own, ...list];
   }, [foundAll, dismissed, scanUrl, scanTitle]);
+  // The one count of found files: what the Files list shows by default (Hide small files applied with what the rows
+  // looked up). The button, the found note and the list's title all give this number.
+  const foundCount = useListedCount(found, prefs.hideSmallFiles);
   const [trayOpen, setTrayOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const bookmarks = useBookmarks();
@@ -373,12 +379,13 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
   const [streamItem, setStreamItem] = useState<FoundItem | null>(null);
   // A one-line "Maglev found N files" note, once per page, until the tray opens or a few seconds pass.
   const [hintTab, setHintTab] = useState<string | null>(null);
-  const hintShown = hintTab === activeId && data.hint === 'shown' && found.length > 0 && !trayOpen;
+  const hintShown = hintTab === activeId && data.hint === 'shown' && foundCount > 0 && !trayOpen;
+  const pageLoading = page?.loading === true;
   useEffect(() => {
-    if (!hasPage || !foundHintDue(found.length, data.hint, trayOpen)) return;
+    if (!hasPage || !foundHintDue(foundCount, data.hint, trayOpen, pageLoading)) return;
     patch(activeId, (d) => void (d.hint = 'shown'));
     setHintTab(activeId);
-  }, [hasPage, found.length, data.hint, trayOpen, activeId, patch]);
+  }, [hasPage, foundCount, data.hint, trayOpen, pageLoading, activeId, patch]);
   useEffect(() => {
     if (trayOpen && data.hint !== 'done') patch(activeId, (d) => void (d.hint = 'done'));
   }, [trayOpen, data.hint, activeId, patch]);
@@ -989,7 +996,16 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       patch(id, (d) => void (d.blocked = e.page));
     },
     onBlockedPage: (id, e) => patch(id, (d) => void (d.blockedPage = e)),
-    onLoadError: (id, e) => patch(id, (d) => void ((d.loadError = e), (d.loadRetrying = false))),
+    onLoadError: (id, e) =>
+      patch(id, (d) => {
+        d.loadError = e;
+        d.loadRetrying = false;
+        // The page that failed has no files, and the view forgot the last page's when this load started: neither the
+        // Files button nor the found note may keep counting them over the error page.
+        d.found = [];
+        d.dismissed = new Set();
+        d.hint = 'idle';
+      }),
     onReloadState: (id, e) => {
       if (e.state === 'start' && getData(id).blockedRedirects?.length) {
         patch(id, (d) => { d.blockedRedirects = undefined; });
@@ -1784,10 +1800,10 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
           <View style={styles.overlay} pointerEvents="box-none">
             <ActiveDownloadChip onPress={openTransfers} />
             <Button
-              label={`Files · ${found.length}`}
+              label={`Files · ${foundCount}`}
               icon="file"
               variant="secondary"
-              accessibilityLabel={`Files, ${found.length} found`}
+              accessibilityLabel={`Files, ${foundCount} found`}
               onPress={() => {
                 haptic('select');
                 setTrayOpen(true);
@@ -1797,7 +1813,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         ) : null}
         {hintShown ? (
           <View style={styles.hint} pointerEvents="none" accessibilityLiveRegion="polite">
-            <Text style={styles.hintText}>{foundHintText(found.length)}</Text>
+            <Text style={styles.hintText}>{foundHintText(foundCount)}</Text>
           </View>
         ) : null}
         {editing ? (

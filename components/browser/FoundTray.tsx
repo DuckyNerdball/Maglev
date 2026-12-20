@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { sanitizeFileName, type FoundItem } from 'maglev-engine';
@@ -10,7 +10,7 @@ import { banners, empty, foundTray, notices } from '../../constants/copy';
 import { useBrowserPrefs } from '../../utils/prefs/browser';
 import { PixelIcon, PixelIconName } from '../PixelIcon';
 import { Button, Chip, EmptyBlock, PressableScale, Sheet } from '../ui';
-import { useFoundSize } from './useFoundSize';
+import { useFoundSize, useKnownFiles } from './useFoundSize';
 import { isMeaninglessFileName, preferredFoundFileName, stripSiteSuffix, usablePageTitle } from './defaultName';
 import { BATCH_CAP, allSelected, canSelect, selectAllIds, toggleSelected } from './foundBatch';
 import { FILTER_LABEL, chosenFilter, countByKind, defaultFilter, effectiveFilter, foundDetail, foundSizeLabel, isInstaller, pageKeyOf, sortFound, sourceLabel, splitSmall, streamHostLabel, visibleFilters, type FoundFilter } from './foundFilter';
@@ -43,7 +43,10 @@ function Row({
   inTransfers = false,
   selecting = false,
   checked = false,
+  small = false,
 }: {
+  /** A small file kept on the list only because it was listed when the tray opened (or because the user showed small files). */
+  small?: boolean;
   /** Selection mode: the row shows a box instead of Remove, and a tap ticks it. */
   selecting?: boolean;
   checked?: boolean;
@@ -94,7 +97,7 @@ function Row({
         onLongPress={onLongPress}
         disabled={unavailable}
         accessibilityRole="button"
-        accessibilityLabel={`${shownName}, ${meta}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
+        accessibilityLabel={`${shownName}, ${meta}${small ? `, ${foundTray.smallTag}` : ''}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
         accessibilityHint={selecting ? undefined : 'Long-press to select several files'}
         accessibilityState={selecting ? (unavailable ? { disabled: true } : { checked }) : undefined}
         style={[styles.row, unavailable && styles.rowUnavailable]}
@@ -117,6 +120,7 @@ function Row({
             {meta}
           </Text>
           {inTransfers ? <Text style={styles.tag}>{foundTray.inTransfers}</Text> : null}
+          {small ? <Text style={styles.tag}>{foundTray.smallTag}</Text> : null}
           {installer ? (
             <Text style={styles.warning}>
               {banners.browser.installer.title}. {banners.browser.installer.body}
@@ -186,6 +190,8 @@ interface FoundListProps {
   setPicked: React.Dispatch<React.SetStateAction<ReadonlySet<string> | null>>;
   selecting: boolean;
   userAgent: string;
+  /** Ids of small files that are still listed: they are marked, and leave at the next open or "Hide small". */
+  smallIds: ReadonlySet<string>;
   maxHeight: number;
   onOpenTransfer?: (downloadId: string) => void;
   onPickStream: (item: FoundItem) => void;
@@ -202,6 +208,7 @@ function FoundList({
   setPicked,
   selecting,
   userAgent,
+  smallIds,
   maxHeight,
   onOpenTransfer,
   onPickStream,
@@ -211,13 +218,17 @@ function FoundList({
 }: FoundListProps) {
   const { downloads } = useEngineTelemetry();
   const transfers = useMemo(() => matchTransfers(items, downloads), [items, downloads]);
-  const extraData = useMemo(() => ({ picked, transfers }), [picked, transfers]);
+  const extraData = useMemo(() => ({ picked, transfers, smallIds }), [picked, transfers, smallIds]);
   return (
     <FlatList
       data={shown}
       extraData={extraData}
       keyExtractor={(i) => i.id}
       style={{ maxHeight }}
+      // Only rows near the screen are drawn, and only drawn rows look up their size, so a page with hundreds of links doesn't send hundreds of requests.
+      initialNumToRender={10}
+      maxToRenderPerBatch={6}
+      windowSize={5}
       renderItem={({ item }) => (
         <Row
           item={item}
@@ -225,6 +236,7 @@ function FoundList({
           inTransfers={transfers.has(item.id)}
           selecting={selecting}
           checked={picked?.has(item.id) ?? false}
+          small={smallIds.has(item.id)}
           onPress={() => {
             if (picked) {
               if (canSelect(item)) setPicked(toggleSelected(picked, item.id));
@@ -256,9 +268,30 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
   const [choice, setChoice] = useState<{ key: string; filter: FoundFilter } | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
   const pageKey = useMemo(() => pageKeyOf(items), [items]);
-  const small = useMemo(() => splitSmall(items), [items]);
+  // What the rows looked up counts too: a link that only looks like a video is hidden once its size or page answer is known.
+  const known = useKnownFiles();
+  const small = useMemo(() => splitSmall(items, known.sizeOf, known.pageOf), [items, known]);
   const hiding = prefs.hideSmallFiles && revealed !== pageKey && small.hidden.length > 0;
-  const listed = hiding ? small.shown : items;
+  // The rows the list holds when it is opened. While it stays open a row never leaves it (it would jump under the
+  // finger, and a screen reader loses its place); a file that turns out small is marked instead and leaves the next
+  // time the list is opened, or when "Hide small" is tapped. New files may still be added.
+  const pin = useRef<{ key: string; ids: Set<string> } | null>(null);
+  if (!visible) pin.current = null;
+  else if (!pin.current || pin.current.key !== pageKey) pin.current = { key: pageKey, ids: new Set((hiding ? small.shown : items).map((i) => i.id)) };
+  const [, setPinTick] = useState(0);
+  const repin = () => {
+    pin.current = null;
+    setPinTick((t) => t + 1);
+  };
+  const keep = pin.current?.ids;
+  const hiddenIds = useMemo(() => new Set(small.hidden.map((i) => i.id)), [small]);
+  const listed = useMemo(() => (hiding && keep ? items.filter((i) => keep.has(i.id) || !hiddenIds.has(i.id)) : hiding ? small.shown : items), [hiding, keep, items, small, hiddenIds]);
+  // A file that arrives while the list is open is held too once it has been listed, so a later size answer can't pull it out.
+  if (pin.current) for (const i of listed) pin.current.ids.add(i.id);
+  // The one count: the same number as the Files button. Small files that are still listed are said apart.
+  const countRule = prefs.hideSmallFiles ? small.shown.length : items.length;
+  const smallListed = useMemo(() => new Set(prefs.hideSmallFiles ? listed.filter((i) => hiddenIds.has(i.id)).map((i) => i.id) : []), [prefs.hideSmallFiles, listed, hiddenIds]);
+  const stale = hiding ? smallListed.size : 0;
   const counts = useMemo(() => countByKind(listed), [listed]);
   const active = effectiveFilter(chosenFilter(choice, pageKey) ?? defaultFilter(counts), counts);
   const shown = useMemo(() => sortFound(listed, active), [listed, active]);
@@ -291,7 +324,7 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
   };
 
   return (
-    <Sheet visible={visible} onClose={close} title={foundTray.title} subtitle={items.length ? foundTray.count(items.length) : undefined} scroll={false}>
+    <Sheet visible={visible} onClose={close} title={foundTray.title} subtitle={listed.length ? (smallListed.size > 0 ? foundTray.countWithSmall(countRule, smallListed.size) : foundTray.count(countRule)) : undefined} scroll={false}>
       {testing ? (
         <ConnectionTestPanel item={testing} userAgent={userAgent} onBack={() => setTesting(null)} />
       ) : (
@@ -378,19 +411,24 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
                   label={foundTray.hideSmall}
                   selected={prefs.hideSmallFiles}
                   onPress={() => {
+                    repin();
                     updatePrefs({ hideSmallFiles: !prefs.hideSmallFiles });
                     setRevealed(null);
                   }}
                 />
                 {small.hidden.length > 0 && prefs.hideSmallFiles ? (
                   <PressableScale
-                    onPress={() => setRevealed(hiding ? pageKey : null)}
+                    onPress={() => {
+                      repin();
+                      // Small files still listed: this tap takes them off. Otherwise it shows the hidden ones, or hides them again.
+                      setRevealed(hiding && stale === 0 ? pageKey : null);
+                    }}
                     haptic="select"
                     accessibilityRole="button"
-                    accessibilityLabel={hiding ? foundTray.showHidden(small.hidden.length) : foundTray.hideAgain}
+                    accessibilityLabel={hiding ? (stale > 0 ? foundTray.hideNow(stale) : foundTray.showHidden(small.hidden.length)) : foundTray.hideAgain}
                     style={styles.hiddenButton}
                   >
-                    <Text style={styles.hiddenText}>{hiding ? foundTray.hidden(small.hidden.length) : foundTray.hideAgain}</Text>
+                    <Text style={styles.hiddenText}>{hiding ? (stale > 0 ? foundTray.hideNow(stale) : foundTray.hidden(small.hidden.length)) : foundTray.hideAgain}</Text>
                   </PressableScale>
                 ) : null}
               </View>
@@ -401,6 +439,7 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
                 setPicked={setPicked}
                 selecting={selecting}
                 userAgent={userAgent}
+                smallIds={smallListed}
                 maxHeight={height * 0.55}
                 onOpenTransfer={onOpenTransfer}
                 onPickStream={onPickStream}
