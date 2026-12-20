@@ -9,6 +9,10 @@ sidebar:
   <strong>Quick answer:</strong> <strong>Settings → Appearance</strong> changes the theme, accent, font, download page look, tabs and app icon, all immediately.
 </div>
 
+<figure class="maglev-shot">
+  <img src="/maglev/docs/screens/appearance-01-theme.webp" alt="Appearance settings: Mode on OLED, the eight accent swatches with Lime selected, and the Font cards for Clean, Retro and Mono." width="540" height="1200" loading="lazy" />
+</figure>
+
 Everything on this page is under **Settings → Appearance**, and every change applies immediately.
 
 ## Theme and colour

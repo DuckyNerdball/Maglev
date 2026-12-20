@@ -9,6 +9,10 @@ sidebar:
   <strong>Quick answer:</strong> The <strong>Transfers</strong> tab lists every download and torrent. Filter, sort, swipe, select, pause all, or queue what should start later.
 </div>
 
+<figure class="maglev-shot">
+  <img src="/maglev/docs/screens/transfers-01-empty.webp" alt="The Transfers tab after setup: an empty list with Add a link, Open a .torrent file, and the Search and Browser shortcuts." width="540" height="1200" loading="lazy" />
+</figure>
+
 The **Transfers** tab lists everything you have added: torrents, link downloads and debrid jobs, in one list. Tap a card to open its page.
 
 ## What a card shows

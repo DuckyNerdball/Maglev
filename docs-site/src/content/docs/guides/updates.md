@@ -9,6 +9,10 @@ sidebar:
   <strong>Quick answer:</strong> <strong>Settings → Updates</strong> holds app updates, video support and the lists. Check now, or let Maglev check once a day.
 </div>
 
+<figure class="maglev-shot">
+  <img src="/maglev/docs/screens/updates-01-app.webp" alt="Updates settings: app version 1.7, Check for updates (up to date), the three update modes with Download on Wi-Fi selected, and the automatic check switches." width="540" height="1200" loading="lazy" />
+</figure>
+
 Maglev updates in three separate ways. Each has its own row in **Settings → Updates**.
 
 ## The app

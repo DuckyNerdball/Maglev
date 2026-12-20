@@ -9,6 +9,10 @@ sidebar:
   <strong>Quick answer:</strong> Open the page in the <strong>Browser</strong> tab, play the video, then pick it in <strong>Find videos</strong>. Ads are blocked by default.
 </div>
 
+<figure class="maglev-shot">
+  <img src="/maglev/docs/screens/browser-01-start.webp" alt="The Browser tab on a new install: the address bar, one tab, and the start page with No bookmarks yet." width="540" height="1200" loading="lazy" />
+</figure>
+
 Maglev's **Browser** tab is a browser built around downloading: it blocks ads and trackers by default and watches pages for videos, streams and files you can save.
 
 ## Open and move around

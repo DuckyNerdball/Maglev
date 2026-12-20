@@ -69,7 +69,9 @@ function appendGroup(heading, groupVersions) {
 
     let body = fs.readFileSync(path.join(rnDir, `${ver}.md`), 'utf8').trim();
     // Demote ## headings inside release notes to #### so only groups and versions appear in "On this page".
-    body = body.replace(/^## /gm, '#### ');
+    // The version prefix is visually hidden but stays in the text, so Pagefind's sub-results read
+    // "1.7 · What's new" instead of three identical "What's new" entries.
+    body = body.replace(/^## /gm, `#### <span class="sr-only">${ver} · </span>`);
     lines.push(body, '');
 
     const thanksPath = path.join(rnDir, `${ver}.thanks.md`);

@@ -9,6 +9,10 @@ sidebar:
   <strong>Quick answer:</strong> Stats adds up what you downloaded on this phone: bytes, time, sources, speeds, blocked ads and records. Nothing leaves the phone.
 </div>
 
+<figure class="maglev-shot">
+  <img src="/maglev/docs/screens/stats-01-overview.webp" alt="Stats on Week and Overview: 0 B downloaded, the pixel-city chart with the train on today, and the Finished, Time spent, Top place and Blocked tiles." width="540" height="1200" loading="lazy" />
+</figure>
+
 Stats is the record of your downloads on this phone: how much came in, from where, how quickly, and what the browser blocked. It is read from local tables, and nothing is sent anywhere.
 
 ## What Stats counts

@@ -7,6 +7,15 @@ sidebar:
 
 Maglev organizes everything into a bottom tab bar. You can hide or reorder tabs in **Settings → Appearance → Tabs**.
 
+<div class="maglev-shots">
+  <figure class="maglev-shot">
+    <img src="/maglev/docs/screens/find-your-way-01-settings.webp" alt="The Settings tab: the search box, the battery notice, About 1.7, Updates, Stats, Tips, and the General rows starting with Appearance and Assistant." width="540" height="1200" loading="lazy" />
+  </figure>
+  <figure class="maglev-shot">
+    <img src="/maglev/docs/screens/find-your-way-02-settings-search.webp" alt="Settings search for video sites: results for Video sites, Video site helper, Keep video sites working, Sites that use your account and Video quality." width="540" height="1200" loading="lazy" />
+  </figure>
+</div>
+
 ## Tabs
 
 | Tab | What it does |

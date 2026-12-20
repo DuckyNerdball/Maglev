@@ -40,7 +40,7 @@ export default defineConfig({
       editLink: {
         baseUrl: 'https://github.com/Kaos599/Maglev/edit/dev/docs-site/',
       },
-      lastUpdated: false,
+      lastUpdated: true,
       customCss: [
         './src/styles/custom.css',
       ],
@@ -56,6 +56,7 @@ export default defineConfig({
         },
         {
           label: 'Guides',
+          collapsed: true,
           items: [{ autogenerate: { directory: 'guides' } }],
         },
         {

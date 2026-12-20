@@ -13,6 +13,7 @@ const scripts = [
   'gen-changelog.mjs',
   'gen-tips.mjs',
   'gen-install.mjs',
+  'gen-guides.mjs',
   'gen-llms.mjs',
 ];
 

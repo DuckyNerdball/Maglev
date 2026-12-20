@@ -7,6 +7,10 @@ sidebar:
 
 Before opening a new issue, search [existing GitHub issues](https://github.com/Kaos599/Maglev/issues) to see if someone already reported it.
 
+<figure class="maglev-shot">
+  <img src="/maglev/docs/screens/about-01-help.webp" alt="The About screen: the Maglev wordmark, the star card, Support Maglev, and the Help rows Release notes, Report a bug and Export debug log." width="540" height="1200" loading="lazy" />
+</figure>
+
 ## How to report
 
 1. Open **Settings → About → Report a bug**. Maglev opens a pre-filled GitHub issue with your app version, Android version, and phone type.

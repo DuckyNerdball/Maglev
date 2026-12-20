@@ -8,7 +8,9 @@ const APP_ID = 'https://harshdayal.dev/maglev#app';
 
 const pathname = Astro.url.pathname.replace(/\/$/, '') || '/maglev/docs';
 const canonicalUrl = new URL(pathname, 'https://harshdayal.dev').href;
-const ogImageUrl = `${DOCS_URL}/og.png`;
+const SECTION_OG = new Set(['start', 'guides', 'errors', 'faq', 'reference', 'settings', 'changelog', 'troubleshooting']);
+const section = pathname.split('/')[3];
+const ogImageUrl = section && SECTION_OG.has(section) ? `${DOCS_URL}/og/${section}.png` : `${DOCS_URL}/og.png`;
 const isHome = pathname === '/maglev/docs';
 const isNotFound = pathname.endsWith('/404');
 const pageTitle = Astro.locals.starlightRoute?.entry?.data?.title;
@@ -74,6 +76,37 @@ if (pathname.startsWith('/maglev/docs/faq') && Astro.locals.starlightRoute?.entr
   }
 }
 
+// HowTo comes from the page's own <Steps> block, so it describes what the page shows.
+const stepsFromMarkdown = (md: string): string[] => {
+  const block = md.match(/<Steps>\n([\s\S]*?)<\/Steps>/)?.[1];
+  if (!block) return [];
+  const steps: string[] = [];
+  for (const line of block.split('\n')) {
+    if (/^\d+\.\s/.test(line)) steps.push(line.replace(/^\d+\.\s*/, ''));
+    else if (steps.length && line.trim()) steps[steps.length - 1] += ` ${line.trim()}`;
+  }
+  return steps.map(plainText).filter(Boolean);
+};
+
+const howToSteps =
+  !isHome && !isNotFound && Astro.locals.starlightRoute?.entry?.body
+    ? stepsFromMarkdown(Astro.locals.starlightRoute.entry.body)
+    : [];
+
+// The page's last git commit, the same source Starlight's "Last updated" line uses.
+let dateModified: string | undefined;
+const entryPath = Astro.locals.starlightRoute?.entry?.filePath;
+if (entryPath) {
+  try {
+    const { execFileSync } = await import('node:child_process');
+    const gitRoot = new URL('../../../../', import.meta.url).pathname;
+    const out = execFileSync('git', ['-C', gitRoot, 'log', '-1', '--format=%cI', '--', `docs-site/${entryPath}`], { encoding: 'utf8' }).trim();
+    if (out) dateModified = out;
+  } catch {
+    // No git (a tarball build): leave the date out rather than guess.
+  }
+}
+
 const graph: Record<string, unknown>[] = isNotFound
   ? []
   : [
@@ -92,6 +125,16 @@ const graph: Record<string, unknown>[] = isNotFound
             },
           ]
         : []),
+      ...(howToSteps.length
+        ? [
+            {
+              '@type': 'HowTo',
+              '@id': `${canonicalUrl}#howto`,
+              name: title,
+              step: howToSteps.map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text })),
+            },
+          ]
+        : []),
       isHome
         ? webSite
         : {
@@ -107,6 +150,7 @@ const graph: Record<string, unknown>[] = isNotFound
             about: { '@id': APP_ID },
             author: { '@id': PERSON_ID },
             publisher: { '@id': PERSON_ID },
+            ...(dateModified ? { dateModified } : {}),
           },
     ];
 

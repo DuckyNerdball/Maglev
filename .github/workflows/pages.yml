@@ -70,6 +70,12 @@ jobs:
           npm ci
           npm run build
 
+      # Proves every URL in utils/helpLinks.ts exists in the built docs, anchors included.
+      # Skips itself until the app's help links land.
+      - name: Check app help links
+        working-directory: docs-site
+        run: node scripts/check-app-links.mjs
+
       - name: Copy docs site into _site/docs
         if: steps.docs.outcome == 'success'
         run: cp -r docs-site/dist _site/docs

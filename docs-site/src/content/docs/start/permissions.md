@@ -19,6 +19,26 @@ When you open Maglev for the first time, a few short screens set up notification
 
 5. **Mobile data.** Choose **Wi-Fi only** or **Wi-Fi and mobile data**, then tap **Continue**. **Wi-Fi and mobile data** is selected at first. **Wi-Fi only** makes downloads wait until you are on Wi-Fi. **Continue** saves the choice and finishes setup.
 
+## What the screens look like
+
+<div class="maglev-shots">
+  <figure class="maglev-shot">
+    <img src="/maglev/docs/screens/permissions-01-welcome.webp" alt="First launch: Download almost any link, with Get started and Skip setup." width="540" height="1200" loading="lazy" />
+  </figure>
+  <figure class="maglev-shot">
+    <img src="/maglev/docs/screens/permissions-02-notifications.webp" alt="The notifications step: Know when it is done, with Allow and Not now." width="540" height="1200" loading="lazy" />
+  </figure>
+  <figure class="maglev-shot">
+    <img src="/maglev/docs/screens/permissions-03-folder.webp" alt="The download folder step: Download/Maglev, with Use this folder, Choose another… and Skip." width="540" height="1200" loading="lazy" />
+  </figure>
+  <figure class="maglev-shot">
+    <img src="/maglev/docs/screens/permissions-04-background.webp" alt="The keep-running step: Keep running, with Allow and Skip." width="540" height="1200" loading="lazy" />
+  </figure>
+  <figure class="maglev-shot">
+    <img src="/maglev/docs/screens/permissions-05-mobile-data.webp" alt="The mobile data step: Wi-Fi only or Wi-Fi and mobile data, with Continue." width="540" height="1200" loading="lazy" />
+  </figure>
+</div>
+
 ## If you tap Not now or Skip
 
 - Notifications: Maglev cannot show download progress or finished notices, and Android does not show its download service notification. Downloads still run while the app is open, but Android is more likely to stop them in the background.

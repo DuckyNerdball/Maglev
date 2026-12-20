@@ -9,6 +9,10 @@ sidebar:
   <strong>Quick answer:</strong> Type a title in the <strong>Search</strong> tab. Maglev asks every source you turned on and merges the results.
 </div>
 
+<figure class="maglev-shot">
+  <img src="/maglev/docs/screens/search-01-empty.webp" alt="The Search tab: the name field, All, Movies, TV, Anime and Music chips, and Search 6 sources at once with Add sources." width="540" height="1200" loading="lazy" />
+</figure>
+
 The **Search** tab searches the torrent sources you enabled in **Settings → Search sources**.
 
 ## Search and filter
