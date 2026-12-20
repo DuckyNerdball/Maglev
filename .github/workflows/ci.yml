@@ -322,12 +322,29 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: docs-site/package-lock.json
+          # The cache is restored and saved below, so a pull request only reads it.
+          package-manager-cache: false
+
+      - name: Restore docs npm cache
+        id: docs-npm-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: docs-npm-${{ runner.os }}-${{ hashFiles('docs-site/package-lock.json') }}
+          restore-keys: docs-npm-${{ runner.os }}-
 
       - name: Install docs dependencies
         working-directory: docs-site
-        run: npm ci --no-audit --no-fund
+        # One more try after a pause: a registry hiccup should not fail the pull request.
+        run: npm ci --no-audit --no-fund || { sleep 15; npm ci --no-audit --no-fund; }
+
+      - name: Save docs npm cache
+        # Pull requests only read: their save would sit in a scope nothing else can read (SAVE_CACHES).
+        if: steps.docs-npm-cache.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.npm
+          key: ${{ steps.docs-npm-cache.outputs.cache-primary-key }}
 
       - name: Docs pages match the app copy
         working-directory: docs-site
