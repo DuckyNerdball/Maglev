@@ -1342,7 +1342,7 @@ export const snapchatCopy = {
 export const quickShareCopy = {
   setting: {
     title: 'Start shared links right away',
-    subtitle: 'Magnet links, torrent files and file links from other apps start downloading with all their files, with no card first. With a default debrid service, magnets go to it without asking. Web pages, and torrents opened from a file manager, still ask.',
+    subtitle: 'Magnets, torrent files and file links from other apps start at once, with all their files. Web pages and torrents from a file manager still ask.',
   },
   gettingDetails: 'Getting details…',
   magnetName: 'Magnet link',
@@ -1500,7 +1500,7 @@ export const watchCopy = {
   every: 'Check every',
   backgroundNote: 'Checks can run a little late. Force-stopping Maglev pauses them.',
   riskyRow: 'Download from risky sources',
-  riskyHint: 'Off: if a new copy turns up only on a risky source, Maglev opens Search so you see the warning first.',
+  riskyHint: 'Off: a copy found only on a risky source opens in Search first, with its warning.',
   riskyHintNoWarnings: 'Turn on "Warn about risky sources" in Settings, Search sources first.',
   /** The Add screen banner for a copy a watch found only on risky sources. Same words as the Search row. */
   riskyBanner: (names: string) => `Risky source: ${names}`,
@@ -1813,7 +1813,7 @@ export const highlightCopy = {
 /** app/settings/network.tsx, app/settings/network-advanced.tsx, components/settings/NetworkRestartBanner.tsx, utils/networkStatus.ts */
 export const networkAdvancedCopy = {
   rowTitle: 'Advanced',
-  rowSubtitle: 'Connection port, encryption, proxy, blocked addresses and how torrents find sources.',
+  rowSubtitle: 'Port, encryption, proxy and blocked addresses.',
   pageTitle: 'Advanced network',
   restartTitle: 'Restart the downloader to apply these changes',
   restartAction: 'Restart',
@@ -2348,7 +2348,7 @@ export const videoSitesCopy = {
     folders: 'Playlists get their own folder',
     foldersSubtitle: 'Albums too.',
     numbering: 'Number files in playlist order',
-    numberingSubtitle: 'Like 01 - Title.',
+    numberingSubtitle: 'Example: 01 - Title',
   },
 } as const;
 
