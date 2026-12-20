@@ -466,12 +466,8 @@ export class MaglevMockEngine implements MaglevEngineApi {
 
   public updateNetworkState(state: {
     networkType: 'WIFI' | 'CELLULAR' | 'NONE';
-    ssid?: string;
   }): void {
     this.settings.network.networkType = state.networkType;
-    if (state.ssid !== undefined) {
-      this.settings.network.currentSsid = state.ssid;
-    }
     this.recalculateGovernance();
     this.broadcast();
   }
@@ -2134,8 +2130,6 @@ export class MaglevMockEngine implements MaglevEngineApi {
     const net = this.settings.network;
     const pwr = this.settings.power;
     net.wifiOnly = g.wifiOnly;
-    net.ssidWhitelistEnabled = g.ssidWhitelist.length > 0;
-    net.allowedSsids = [...g.ssidWhitelist];
     pwr.downloadOnlyWhileCharging = g.chargingOnly;
     pwr.batteryCutoffThreshold = g.batteryCutoffPct as typeof pwr.batteryCutoffThreshold;
     pwr.autoExitOnComplete = g.autoExitOnComplete;
@@ -2215,8 +2209,6 @@ export class MaglevMockEngine implements MaglevEngineApi {
     if (net.networkType === 'NONE') add({ tag: 'offline' });
     if (net.wifiOnly && net.networkType === 'CELLULAR') {
       add({ tag: 'wifi_only', cause: 'metered' });
-    } else if (net.networkType === 'WIFI' && net.ssidWhitelistEnabled && net.allowedSsids.length > 0 && !net.allowedSsids.includes(net.currentSsid || '')) {
-      add({ tag: 'wifi_only', cause: 'ssid' });
     }
     if (!pwr.isCharging && pwr.downloadOnlyWhileCharging) add({ tag: 'charging_only' });
     if (!pwr.isCharging && pwr.batteryCutoffThreshold > 0 && pwr.batteryPercentage < pwr.batteryCutoffThreshold) {
@@ -2258,11 +2250,6 @@ export class MaglevMockEngine implements MaglevEngineApi {
       shouldClampNetwork = true;
     } else if (net.wifiOnly && net.networkType === 'CELLULAR') {
       shouldClampNetwork = true;
-    } else if (net.networkType === 'WIFI' && net.ssidWhitelistEnabled && net.allowedSsids.length > 0) {
-      const current = net.currentSsid || '';
-      if (!net.allowedSsids.includes(current)) {
-        shouldClampNetwork = true;
-      }
     }
 
     this.socketsClamped = shouldClampNetwork;

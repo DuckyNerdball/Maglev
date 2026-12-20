@@ -234,6 +234,23 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md), the [handbook](handbook/README.md) and 
 
 Maglev does not host, store or share any content. Search asks public torrent sites. The browser talks only to the sites you open and to the sites its filter lists come from (for example easylist.to, ublockorigin.github.io, filters.adtidy.org, malware-filter.gitlab.io, GitHub and cdn.jsdelivr.net), and it sends the Global Privacy Control signal. The assistant sends your messages only to the AI provider you pick, and only when you use it. A custom search engine gets your search words when you use it. If you set up OpenSubtitles.com, it gets the file names and a 64 KB fingerprint of finished videos, your API key, and your username only if you sign in (the password is never saved).
 
+## Contributors
+
+Maglev is made with help from these people:
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/confusedjpeg"><img src="https://github.com/confusedjpeg.png?size=96" width="64" height="64" alt="confusedjpeg" /><br /><sub>confusedjpeg</sub></a></td>
+    <td align="center"><a href="https://github.com/jawz26"><img src="https://github.com/jawz26.png?size=96" width="64" height="64" alt="jawz26" /><br /><sub>jawz26</sub></a></td>
+    <td align="center"><a href="https://github.com/Avithegod2010"><img src="https://github.com/Avithegod2010.png?size=96" width="64" height="64" alt="Avithegod2010" /><br /><sub>Avithegod2010</sub></a></td>
+    <td align="center"><a href="https://github.com/Rahul482694"><img src="https://github.com/Rahul482694.png?size=96" width="64" height="64" alt="Rahul482694" /><br /><sub>Rahul482694</sub></a></td>
+    <td align="center"><a href="https://github.com/gietabhi10"><img src="https://github.com/gietabhi10.png?size=96" width="64" height="64" alt="gietabhi10" /><br /><sub>gietabhi10</sub></a></td>
+    <td align="center"><a href="https://github.com/shamilhabeebnelli"><img src="https://github.com/shamilhabeebnelli.png?size=96" width="64" height="64" alt="shamilhabeebnelli" /><br /><sub>shamilhabeebnelli</sub></a></td>
+  </tr>
+</table>
+
+Thanks also to everyone who reports bugs, tests new builds and suggests ideas in [Issues](https://github.com/Kaos599/Maglev/issues) and on [Reddit](https://www.reddit.com/r/MaglevDownloader/).
+
 ## Credits
 
 - [librqbit](https://github.com/ikatson/rqbit) (Apache-2.0) for the Rust torrent engine ([`MAGLEV_PATCH.md`](native/maglev-core/vendor/librqbit/MAGLEV_PATCH.md))

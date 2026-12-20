@@ -34,9 +34,12 @@ export interface ProviderRowProps {
   locked?: boolean;
   /** Switch label for TalkBack. Search sources by default. */
   toggleLabel?: string;
+  /** The row's main button and its "?" button, for a screen that hands TalkBack focus back to them. */
+  rowRef?: React.Ref<any>;
+  checkRef?: React.Ref<any>;
 }
 
-export function ProviderRow({ provider, enabled, position, note, noteTone = 'normal', first, onOpen, onToggle, onCheck, locked, toggleLabel }: ProviderRowProps) {
+export function ProviderRow({ provider, enabled, position, note, noteTone = 'normal', first, onOpen, onToggle, onCheck, locked, toggleLabel, rowRef, checkRef }: ProviderRowProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const noteColor = noteTone === 'accent' ? colors.accentText : noteTone === 'danger' ? colors.danger : noteTone === 'warning' ? colors.warning : colors.textMuted;
@@ -49,6 +52,7 @@ export function ProviderRow({ provider, enabled, position, note, noteTone = 'nor
         </Text>
       ) : null}
       <PressableScale
+        pressableRef={rowRef}
         onPress={onOpen}
         containerStyle={styles.main}
         style={styles.mainInner}
@@ -75,6 +79,7 @@ export function ProviderRow({ provider, enabled, position, note, noteTone = 'nor
       </PressableScale>
       {onCheck ? (
         <PressableScale
+          pressableRef={checkRef}
           onPress={onCheck}
           style={styles.check}
           accessibilityRole="button"

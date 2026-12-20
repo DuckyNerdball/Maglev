@@ -34,7 +34,6 @@ const ALLOW = {
   "licenses: l.name": "one row per open-source licence",
   "subtitle-languages: phoneLanguageLabel()": "the phone's own language, a fixed first row of the list",
   "subtitle-languages: Name": "one row per language in the add list, indexed as 'All languages'",
-  "network: name": "one row per saved Wi-Fi name",
   "browser-blocklists: c.regions.count(regions.length)": "the Regions row that opens the regional lists, indexed as 'Regions'",
   "scheduling: `${r.start}–${r.end} · ${actionLabel(r)}`": "one row per schedule rule",
   "feeds: r.name || 'Untitled rule'": "one row per feed rule",

@@ -236,7 +236,7 @@
       "title": "Control, appearance and verified updates",
       "text": "Rules, backups, stats and themes built around your data plan, battery, storage and taste, with no ads and no analytics.",
       "specs": [
-        "Wi-Fi only, allowed Wi-Fi network names, VPN only, charging only, low-battery pause, speed limits and schedules",
+        "Wi-Fi only, VPN only, charging only, low-battery pause, speed limits and schedules",
         "Verified app updates: daily background check with signed release info, exact file hash check, resumable downloads and github.com fallback",
         "Search sources, subtitle sources, trackers and the filter lists update once a day on Wi-Fi without an app update",
         "OLED, Dim, Light and System themes, 8 accent colours, Clean, Retro and Mono font styles, 20 launcher icons, and customizable tabs",
@@ -405,7 +405,7 @@
     ],
     [
       "Can I download only on Wi-Fi?",
-      "Yes. You can set Maglev to download only on Wi-Fi, only on specific Wi-Fi network names, only when a VPN is on, or only while charging. You can also set speed limits and a schedule for when downloads run or slow down."
+      "Yes. You can set Maglev to download only on Wi-Fi, only when a VPN is on, or only while charging. You can also set speed limits and a schedule for when downloads run or slow down."
     ],
     [
       "Does Maglev drain the battery?",

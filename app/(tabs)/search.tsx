@@ -227,7 +227,6 @@ export default function SearchScreen() {
     const id = solving;
     setSolving(null);
     if (!id) return;
-    if (!fixing.current) focusView(fixBtnRef.current);
     updatePrefs((p) => ({ needsCheck: p.needsCheck.filter((x) => x !== id) }));
     const next = fixing.current
       ? (update?.sources ?? []).find((x) => x.state === 'challenge' && x.providerId !== id && providers.get(x.providerId)?.cloudflare)
@@ -408,6 +407,16 @@ export default function SearchScreen() {
   const answered = tally.answered;
   const [unansweredOpen, setUnansweredOpen] = useState(false);
   const noteBtnRef = useRef<any>(null);
+  // Where focus goes when the check closes, read at that moment: the Fix button, gone once every source passed (the end
+  // of a Fix run), then the line saying which sources answered, then the search field.
+  const fixReturnRef = useMemo(
+    () => ({
+      get current() {
+        return fixBtnRef.current ?? noteBtnRef.current ?? inputRef.current;
+      },
+    }),
+    [],
+  );
   const missed = useMemo(() => unansweredSources(sources, nameOf), [sources, nameOf]);
   const total = update?.sources.length ?? 0;
 
@@ -870,11 +879,9 @@ export default function SearchScreen() {
           visible
           providerName={solvingProvider.name}
           solverUrl={solvingProvider.cloudflare.solverUrl}
-          onClose={() => {
-            setSolving(null);
-            focusView(fixBtnRef.current);
-          }}
+          onClose={() => setSolving(null)}
           onSolved={handleSolved}
+          returnFocusRef={fixReturnRef}
         />
       ) : null}
       <UnansweredSheet sources={unansweredOpen ? missed : null} onClose={() => setUnansweredOpen(false)} returnFocusRef={noteBtnRef} />

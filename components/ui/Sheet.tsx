@@ -10,7 +10,7 @@ import { useMotion } from './useMotion';
 import { useKeyboardInset } from '../assistant/useKeyboardInset';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
-import { recentlyPressed } from '../../utils/lastPressed';
+import { focusTarget, overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
 
 export interface SheetProps {
   visible: boolean;
@@ -34,9 +34,10 @@ export interface SheetProps {
   testID?: string;
   /**
    * The control that opened the sheet. TalkBack focus goes back to it after the sheet closes. Optional: without it focus
-   * returns to the shared control that was pressed just before the sheet opened.
+   * returns to the shared control that was pressed just before the sheet opened. Pass null for a sheet that opens by itself
+   * (not from a press), or whose opener leaves the screen: focus then goes nowhere in particular.
    */
-  returnFocusRef?: React.RefObject<any>;
+  returnFocusRef?: React.RefObject<any> | null;
   /**
    * Wrap the content in a vertical ScrollView so a tall sheet can be scrolled to its last row (default true).
    * A sheet whose content fits looks the same. Pass false when the content has its own ScrollView or FlatList,
@@ -51,27 +52,6 @@ export interface SheetProps {
 }
 
 const MAX_NAME = 120;
-
-/**
- * Delays after a sheet's window is gone at which TalkBack focus is handed back. Android re-focuses the screen's first
- * element once the dismissed window stops being modal, and that can land after the first attempt, so the later ones win.
- * Setting focus on a node that already has it is harmless.
- */
-const RETURN_FOCUS_DELAYS = [120, 450];
-
-/**
- * Gives TalkBack focus to a control after a sheet closed. Deliberately outside the component: a screen that mounts its
- * sheet only while editing unmounts it on close, and anything the sheet's own effects own would be cancelled with it.
- */
-function returnFocusTo(node: unknown): void {
-  if (!node) return;
-  for (const delay of RETURN_FOCUS_DELAYS) {
-    setTimeout(() => {
-      const tag = findNodeHandle(node as never);
-      if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
-    }, delay);
-  }
-}
 
 /**
  * A file name with a zero-width space after . - _ [ ] ( ) + so a line can end anywhere in it, and cut in the middle
@@ -184,6 +164,8 @@ function SheetContent({
   returnRef.current = returnFocusRef;
   // Without a returnFocusRef, focus goes back to the control pressed just before the sheet opened.
   const openerRef = useRef<React.RefObject<any> | null>(null);
+  // This sheet's place among open overlays, so its late focus hand-back never takes focus from one opened after it.
+  const overlayRef = useRef<number | null>(null);
 
   const focusNode = useCallback((node: unknown, delay: number) => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -196,7 +178,7 @@ function SheetContent({
     if (focusTimer.current) clearTimeout(focusTimer.current);
     if (snapBackTimer.current) clearTimeout(snapBackTimer.current);
     // The owner removed the sheet while its window was up (no slide-out ran): hand focus back now.
-    if (windowUp.current) returnFocusTo(returnRef.current?.current ?? openerRef.current?.current);
+    if (windowUp.current) returnFocusTo(focusTarget(returnRef.current, openerRef.current), overlayRef.current);
   }, []);
 
   const open = useCallback(() => {
@@ -224,13 +206,15 @@ function SheetContent({
     openedSent.current = false;
     // Hand TalkBack focus back to the opener once the sheet is gone.
     windowUp.current = false;
-    returnFocusTo(returnRef.current?.current ?? openerRef.current?.current);
+    returnFocusTo(focusTarget(returnRef.current, openerRef.current), overlayRef.current);
+    overlayRef.current = null;
     onUnmounted();
   }, [onUnmounted]);
 
   useEffect(() => {
     if (visible) {
       openerRef.current = recentlyPressed();
+      if (overlayRef.current === null) overlayRef.current = overlayOpened();
       if (!pendingOpen.current) {
         // Opened again while sliding out.
         open();

@@ -1010,8 +1010,6 @@ class MaglevEngineModule : Module() {
     private fun ModuleDefinitionBuilder.governanceFunctions() {
         AsyncFunction("setGovernance") { rules: Map<String, Any?>, promise: Promise ->
             engine(promise) {
-                @Suppress("UNCHECKED_CAST")
-                val ssids = (rules["ssidWhitelist"] as? List<Any?>)?.mapNotNull { it?.toString() } ?: emptyList()
                 // Read headless by RestartEntry after a reboot or update, so it lives in SharedPreferences.
                 context?.let { RestartPrefs.setResumeAfterRestart(it, rules["resumeAfterRestart"] != false) }
                 // Quick share reads these headless, in its own activity.
@@ -1028,7 +1026,6 @@ class MaglevEngineModule : Module() {
                 EngineHost.setGovernance(
                     Governance(
                         wifiOnly = rules["wifiOnly"] == true,
-                        ssidWhitelist = ssids,
                         chargingOnly = rules["chargingOnly"] == true,
                         batteryCutoffPct = (rules["batteryCutoffPct"] as? Number)?.toInt() ?: 0,
                         autoExitOnComplete = rules["autoExitOnComplete"] == true,

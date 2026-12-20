@@ -26,6 +26,7 @@ check('takes a scripted intro on a shared clock, plus exitMs and onExited', /int
 check('with an intro the card and backdrop follow its clock; closing still fades and scales down over exitMs', /intro\.card\(intro\.clock\.value\)/.test(d) && /intro\.scrim\(intro\.clock\.value\)/.test(d) && /withTiming\(0, \{ duration: exitMs/.test(d));
 check('onExited fires after the exit, and straight away with reduce motion', /exited\.current\?\.\(\)/.test(d) && /if \(m\.disabled\) \{\s*progress\.value = 0;\s*unmount\(\);/.test(d));
 check('exports its width and gutter so a caller can size to the card', /export const DIALOG_MAX_WIDTH = 360/.test(d) && /export const DIALOG_GUTTER/.test(d));
+check('hands TalkBack focus back to its opener once it is gone, unless a newer overlay is up', /recentlyPressed\(\)/.test(d) && /overlayOpened\(\)/.test(d) && /returnFocusTo\(focusTarget\(returnRef\.current, openerRef\.current\), overlayRef\.current\)/.test(d) && /returnFocusRef\?: React\.RefObject<any> \| null/.test(d) && /giveFocusBack\(\);\s*onUnmounted\(\);/.test(d));
 check('exported from components/ui', /export \{ Dialog \} from '\.\/Dialog'/.test(read('components/ui/index.ts')));
 console.log(failed ? `\n${failed} failed` : '\ndialog: all passed');
 process.exit(failed ? 1 : 0);
