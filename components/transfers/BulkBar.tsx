@@ -11,7 +11,7 @@ import { useMotion } from '../ui/useMotion';
 // The three actions always share one row. The icon says what each does, so the label stops growing at 1.3x instead of
 // wrapping the row into a stack that covers half a narrow screen.
 const LABEL_MAX_SCALE = 1.3;
-// With bigger text the name would not fit on one line, and the selected card above already shows it whole.
+// With bigger text the name would not fit on one line, so it is left out; the selected card above still names the download.
 const NAME_MAX_SCALE = 1.15;
 
 export interface BulkBarProps {

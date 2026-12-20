@@ -352,6 +352,8 @@ object EngineHost {
 
     private fun saveGovernance(c: Context, g: Governance) {
         c.getSharedPreferences(GOV_PREFS, Context.MODE_PRIVATE).edit()
+            // Saved Wi-Fi names from the removed network-name rule: clear them so no list of networks stays on disk.
+            .remove("ssids")
             .putBoolean("wifiOnly", g.wifiOnly)
             .putBoolean("chargingOnly", g.chargingOnly)
             .putInt("batteryCutoffPct", g.batteryCutoffPct)
