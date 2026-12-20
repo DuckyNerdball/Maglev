@@ -170,7 +170,7 @@ object YtDlpInstall {
                 prev.delete()
                 return InstallResult(Outcome.FAILED)
             }
-            val test = testRun(expectedVersion)
+            val test = testRun(context, expectedVersion)
             if (test.ok) {
                 prev.delete()
                 // Reads cached by the old copy may hold what it got wrong: the next read uses the new one.
@@ -196,7 +196,7 @@ object YtDlpInstall {
      * The library throws a [YoutubeDLException] holding stderr when the exit code isn't 0, so that message is the reason.
      * A failure is logged with its reason (redacted), because "didn't run" alone can't be fixed from a bug report.
      */
-    private fun testRun(expectedVersion: String?): TestRun {
+    private fun testRun(context: Context, expectedVersion: String?): TestRun {
         val id = "maglev-ytdlp-test-${System.nanoTime()}"
         val timedOut = AtomicBoolean(false)
         val started = System.nanoTime()
@@ -206,7 +206,10 @@ object YtDlpInstall {
         }, TEST_RUN_MS, TimeUnit.MILLISECONDS)
         fun took() = "${(System.nanoTime() - started) / 1_000_000_000L} s"
         val result = try {
-            val out = YoutubeDL.execute(YoutubeDLRequest(emptyList<String>()).addOption("--version"), id, null)
+            val request = YoutubeDLRequest(emptyList<String>()).addOption("--version")
+            // Same plugin option a read passes, so a release that rejects it or breaks on the plugin is rolled back here.
+            pluginDir(context, expectedVersion)?.let { request.addOption("--plugin-dirs", it.absolutePath) }
+            val out = YoutubeDL.execute(request, id, null)
             // How long a bare Python start plus yt-dlp import takes, to compare with a read's process time.
             Log.i(YouTubePeek.TIMING_TAG, "ytdlp --version stage=python_start ms=${(System.nanoTime() - started) / 1_000_000L}")
             val first = out.out.trim().lineSequence().firstOrNull()?.trim().orEmpty()
