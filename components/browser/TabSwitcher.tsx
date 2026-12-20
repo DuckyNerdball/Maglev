@@ -20,9 +20,9 @@ import {
 } from '../../utils/browser/tabs';
 import { Button, IconButton, ListRow, PressableScale, Sheet, useNarrowText } from '../ui';
 import { afterSheetCloses } from './FloatingSheet';
-import { overlayComing } from '../../utils/lastPressed';
+import { overlayComing, returnFocusTo } from '../../utils/lastPressed';
 import { GroupDot, colourName, groupTitle } from './groupParts';
-import { GroupPage } from './GroupPage';
+import { GroupPage, type TabRowPart } from './GroupPage';
 import { GroupPicker } from './GroupPicker';
 import { GroupSheet } from './GroupSheet';
 import { TabMenu } from './TabMenu';
@@ -78,7 +78,19 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   // Each tab row's node by tab id. The list re-renders rows while the menu is up, so the node pressed to open the menu can
   // be gone by the time it closes; the menu and the group picker hand TalkBack focus back to the tab's row as it is now.
   const rowRefs = useRef(new Map<string, any>());
+  // The same for each group's card in the list, and each row's main button and ⋮ on the group page.
+  const cardRefs = useRef(new Map<string, any>());
+  const pageRows = useRef(new Map<string, Partial<Record<TabRowPart, any>>>());
+  const onPageRowNode = (id: string, part: TabRowPart, node: any) => {
+    const parts = pageRows.current.get(id) ?? {};
+    if (node) parts[part] = node;
+    else delete parts[part];
+    if (parts.row || parts.more) pageRows.current.set(id, parts);
+    else pageRows.current.delete(id);
+  };
   const focusTab = useRef<string | null>(null);
+  // Which control of a group page row opened its menu: focus goes back to that one while the row is still there.
+  const menuFrom = useRef<TabRowPart>('row');
   if (tabMenu) focusTab.current = tabMenu;
   if (picker) focusTab.current = picker;
   // Read when focus moves, so they hold what is on screen then, not when the menu opened.
@@ -88,11 +100,15 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
       get current() {
         const id = focusTab.current ?? '';
         const { state: now, page: onPage } = latest.current;
-        if (!onPage) return rowRefs.current.get(id) ?? null;
+        const tab = getTab(now, id);
+        // In the list: the tab's row, or the card of the group it just joined.
+        if (!onPage) return rowRefs.current.get(id) ?? (tab?.group ? cardRefs.current.get(tab.group) : null) ?? null;
         // On a group page the list under it is hidden from TalkBack, so never its rows. While the tab is still in the
-        // group, its own ⋮ button (the control that opened the menu) takes focus back; once it left (removed, moved to
-        // another group, closed), the page's title does.
-        return getTab(now, id)?.group === onPage ? null : titleRef.current;
+        // group, the control of its row that opened the menu takes focus back (the ⋮ says the new place after a move);
+        // once the tab left (removed, moved to another group, closed), the page's title does.
+        if (tab?.group !== onPage) return titleRef.current;
+        const parts = pageRows.current.get(id);
+        return parts?.[menuFrom.current] ?? parts?.row ?? parts?.more ?? titleRef.current;
       },
     }),
     [],
@@ -102,6 +118,17 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
   const openNext = (fn: () => void) => {
     overlayComing();
     afterSheetCloses(fn);
+  };
+  // A row taken out of the group with no menu (the screen reader's action, or a drop on "Remove from group") leaves
+  // focus on nothing, so it goes to the page's title, or to the tab's row once the emptied page has closed.
+  const removeFromPage = (id: string) => {
+    focusTab.current = id;
+    groups.removeFromGroup(id);
+    returnFocusTo(tabRowRef);
+  };
+  const openTabMenu = (id: string, from: TabRowPart) => {
+    menuFrom.current = from;
+    setTabMenu(id);
   };
   // Large text: the words "New tab" would leave no room for the heading.
   const narrow = useNarrowText();
@@ -178,14 +205,14 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
           }}
           onLongPress={() => {
             haptic('tap');
-            setTabMenu(item.id);
+            openTabMenu(item.id, 'row');
           }}
           accessibilityRole="button"
           accessibilityLabel={host && host !== title ? `${title}, ${host}` : title}
           accessibilityState={{ selected: active }}
           accessibilityActions={canGroup(item.id) ? [{ name: 'longpress', label: G.addToGroup }] : []}
           onAccessibilityAction={(e) => {
-            if (e.nativeEvent.actionName === 'longpress') setTabMenu(item.id);
+            if (e.nativeEvent.actionName === 'longpress') openTabMenu(item.id, 'row');
           }}
           style={[styles.rowMain, styles.tabMain]}
         >
@@ -219,6 +246,10 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
     return (
       <View style={[styles.row, active && styles.rowActive]}>
         <PressableScale
+          pressableRef={(node: any) => {
+            if (node) cardRefs.current.set(group.id, node);
+            else cardRefs.current.delete(group.id);
+          }}
           onPress={() => {
             haptic('select');
             setPage(group.id);
@@ -309,9 +340,10 @@ export function TabSwitcher({ state, entries, activeId, onSelect, onClose, onNew
           onChangeColour={() => setSheet({ mode: 'edit', groupId: pageGroup.id, focus: 'colour' })}
           onUngroup={() => groups.ungroup(pageGroup.id)}
           onDelete={() => groups.deleteGroup(pageGroup.id)}
-          onTabMenu={setTabMenu}
+          onTabMenu={openTabMenu}
           onMove={groups.moveInGroup}
-          onRemove={groups.removeFromGroup}
+          onRemove={removeFromPage}
+          onRowNode={onPageRowNode}
           dotRef={dotRef}
           titleRef={titleRef}
         />
