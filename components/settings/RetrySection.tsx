@@ -7,8 +7,8 @@ import { SliderSetting } from './SliderSetting';
 
 const retryCopy = {
   title: 'Retry failed downloads',
-  keepTitle: 'Keep trying',
-  keepSubtitle: 'Off: stop after 3 tries.',
+  keepTitle: 'Retry with no limit',
+  keepSubtitle: 'Off: stops after 3 tries.',
   caption: 'Only for downloads that failed on a bad connection or a busy server.',
   custom: 'Custom',
   typeSubtitle: 'Minutes to wait before trying again: 1 to 1440 (one day). 0 is Off.',

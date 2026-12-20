@@ -71,7 +71,7 @@ async function main() {
   check('title', /Retry failed downloads/.test(sec));
   check('slider with Off and the stops, plus Custom typing', /<SliderSetting/.test(sec) && /return 'Off'/.test(sec) && /AUTO_RETRY_DELAYS/.test(sec) && /customLabel/.test(sec) && /\[1, 5, 15, 30, 60\]/.test(read('modules/maglev-engine/src/MaglevSettings.types.ts')));
   check('Kotlin takes any whole minute up to a day', /DELAYS = 1\.\.1440/.test(read('modules/maglev-engine/android/src/main/java/com/maglev/engine/AutoRetryWorker.kt')));
-  check('Keep trying toggle', /Keep trying/.test(sec) && /Off: stop after 3 tries\./.test(sec));
+  check('Retry with no limit toggle', /Retry with no limit/.test(sec) && /Off: stops after 3 tries\./.test(sec));
   const downloads = read('app/settings/downloads.tsx');
   check('rendered on the downloads page', /<RetrySection \/>/.test(downloads) && /<PartsSection \/>/.test(downloads));
 

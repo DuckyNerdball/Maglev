@@ -11,7 +11,7 @@ import { Card, Section, SettingsPage } from '../../components/settings/SettingsP
 import { Wordmark } from '../../components/settings/Wordmark';
 import { MaglevMark } from '../../components/brand/MaglevMark';
 import { errorScreenCopy, updateCopy } from '../../constants/copy';
-import { clearCrashLog, copyCrashReport, getCrashLog } from '../../utils/crashLog';
+import { clearCrashLog, copyCrashReport, getCrashLog, isCrash } from '../../utils/crashLog';
 import * as Clipboard from 'expo-clipboard';
 import { REPO_URL } from '../../components/settings/StarTicket';
 import { AboutCarousel } from '../../components/settings/AboutCarousel';
@@ -27,7 +27,8 @@ export default function AboutSettings() {
   const { colors } = useTheme();
   const router = useRouter();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const [crashCount, setCrashCount] = useState(() => getCrashLog().length);
+  const [crashLog, setCrashLog] = useState(() => getCrashLog());
+  const crashCount = crashLog.filter(isCrash).length;
   const [engine, setEngine] = useState<string>('—');
   const appVersion = Constants.expoConfig?.version ?? '—';
   const extra = (Constants.expoConfig?.extra ?? {}) as Extra;
@@ -110,22 +111,42 @@ export default function AboutSettings() {
             icon="copy"
             onPress={() => setLogWarning(true)}
           />
-          {crashCount > 0 ? (
+          {crashLog.length > 0 ? (
             <>
-              <ListRow
-                title={errorScreenCopy.copy}
-                subtitle={errorScreenCopy.about.subtitle}
-                icon="copy"
-                onPress={() => void copyCrashReport()}
-              />
-              <ListRow
-                title={errorScreenCopy.about.clear}
-                icon="trash"
-                onPress={() => {
-                  clearCrashLog();
-                  setCrashCount(0);
-                }}
-              />
+              {crashCount > 0 ? (
+                <ListRow
+                  title={errorScreenCopy.copy}
+                  subtitle={errorScreenCopy.about.subtitle}
+                  icon="copy"
+                  onPress={() => void copyCrashReport()}
+                />
+              ) : (
+                <ListRow
+                  title={errorScreenCopy.about.copySlowStart}
+                  subtitle={errorScreenCopy.about.subtitle}
+                  icon="copy"
+                  onPress={() => void copyCrashReport()}
+                />
+              )}
+              {crashCount > 0 ? (
+                <ListRow
+                  title={errorScreenCopy.about.clear}
+                  icon="trash"
+                  onPress={() => {
+                    clearCrashLog();
+                    setCrashLog([]);
+                  }}
+                />
+              ) : (
+                <ListRow
+                  title={errorScreenCopy.about.clearSlowStart}
+                  icon="trash"
+                  onPress={() => {
+                    clearCrashLog();
+                    setCrashLog([]);
+                  }}
+                />
+              )}
             </>
           ) : null}
         </Card>

@@ -18,6 +18,8 @@ export interface CachedTorrent {
   ratio: number;
   finished: boolean;
   addedAt: number | null;
+  /** Added with Add to queue and never started: kept so the group is there from the first frame. */
+  notStarted: boolean;
 }
 
 const KEY = 'maglev.transfers.cache.v1';
@@ -38,6 +40,7 @@ function toCached(t: TorrentTelemetry): CachedTorrent {
     ratio: t.ratio,
     finished: t.finished === true,
     addedAt: t.addedAt ?? null,
+    notStarted: t.notStarted === true,
   };
 }
 
@@ -63,6 +66,7 @@ function parseCache(raw: string): CachedTorrent[] | null {
         ratio: num(e.ratio),
         finished: e.finished === true,
         addedAt: typeof e.addedAt === 'number' ? e.addedAt : null,
+        notStarted: e.notStarted === true,
       });
     }
     return out;
@@ -91,6 +95,7 @@ export function fromCached(c: CachedTorrent): TorrentTelemetry {
     seedsConnected: null,
     ratio: c.ratio,
     addedAt: c.addedAt ?? undefined,
+    notStarted: c.notStarted,
   };
 }
 

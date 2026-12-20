@@ -21,6 +21,7 @@ import { dirName, tickState, tickTotals, toggleFiles, type FileRow, type TreeFil
 import { addTorrentSpaceCopy, folderViewCopy } from '../../constants/copy';
 import { useArrival } from '../../components/ui/ArrivalSlide';
 import { DeleteSheet } from '../../components/transfers/DeleteSheet';
+import { afterSheetCloses } from '../../components/browser/FloatingSheet';
 import { useDebridActions } from '../../components/debrid/useDebridActions';
 import { useLiveBlockContext } from '../../utils/blocks/useActiveBlocks';
 import type { BlockContext } from '../../utils/blocks/reasons';
@@ -147,6 +148,7 @@ export default function DebridScreen() {
     async (kind: DebridRowActionKind) => {
       if (!row || busy) return;
       if (kind === 'remove') {
+        haptic('warn');
         setRemoveOpen(true);
         return;
       }
@@ -347,7 +349,8 @@ export default function DebridScreen() {
           destructive
           onPress={() => {
             setMoreOpen(false);
-            setRemoveOpen(true);
+            haptic('warn');
+            afterSheetCloses(() => setRemoveOpen(true));
           }}
         />
       </Sheet>

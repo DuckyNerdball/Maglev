@@ -168,9 +168,9 @@ object PhotoReader {
     /** A GET of a fixed public address (never one taken whole from the shared link). Null on any failure or a non-200. */
     /** Whether [url] answers a one-byte read now (200 or 206), without taking its body. */
     private fun reachable(url: String): Boolean {
-        val u = publicHttps(url) ?: return false
         val stop = current.get()
         if (stop?.over() == true) return false
+        val u = publicHttps(url) ?: return false
         val conn = u.openConnection() as HttpURLConnection
         stop?.track(conn)
         // A redirect could lead to a local address the host check never saw: it counts as not reachable.
@@ -194,9 +194,10 @@ object PhotoReader {
         // Redirects are followed by hand so every hop is judged like the first: a site's own redirect (a Tumblr blog
         // on its own domain) may lead anywhere public, never to the local network or this phone, and only over https.
         for (hop in 0..MAX_HOPS) {
-            val u = publicHttps(next) ?: return null
+            // Stop first: the name lookup in publicHttps can hang, and a stopped read must not wait for it.
             val stop = current.get()
             if (stop?.over() == true) return null
+            val u = publicHttps(next) ?: return null
             val conn = u.openConnection() as HttpURLConnection
             stop?.track(conn)
             try {

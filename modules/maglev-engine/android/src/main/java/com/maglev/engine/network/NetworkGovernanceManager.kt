@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.wifi.WifiManager
 
 /**
  * Which network is the default one, kept apart from Android so it can be unit tested.
@@ -45,7 +44,7 @@ internal class DefaultNetworkTracker<N : Any> {
 
 /**
  * Watches the default network and reports whether it is Wi-Fi or Ethernet, whether Android validated its internet
- * access (captive portal check), whether it is a VPN, and which SSID it carries.
+ * access (captive portal check), and whether it is a VPN.
  *
  * [onGained] fires when a validated network becomes the default network, or the default network changes to another
  * validated one. It does not fire for the network that is already up when watching starts.
@@ -177,19 +176,4 @@ class NetworkGovernanceManager(
         if (switched) onSwitched()
     }
 
-    /**
-     * Current SSID, or null when it cannot be read. Modern Android hides it without location permission.
-     * Callers must treat null as "not enforceable", never as "blocked".
-     */
-    @Suppress("DEPRECATION")
-    fun currentSsid(): String? {
-        return try {
-            val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
-            val raw = wm.connectionInfo?.ssid ?: return null
-            val ssid = raw.removeSurrounding("\"")
-            if (ssid.isEmpty() || ssid == WifiManager.UNKNOWN_SSID) null else ssid
-        } catch (_: Exception) {
-            null
-        }
-    }
 }

@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
-import { StepSlider } from '../ui';
+import { PressableScale, StepSlider } from '../ui';
 import { FocusAnchor, rowKey } from './settingsFocus';
 import { Caption, InputSheet } from './SettingsParts';
 import { nearestStop, stopPosition } from '../../utils/sliderStops';
@@ -29,7 +29,9 @@ export interface SliderTyping {
  * A setting picked with a stepped slider. The current value shows beside the label. With `typing`, tapping it opens a
  * field to type any value the typing rules allow, which may sit between two stops (the thumb then rests on the nearest
  * stop and the text keeps the exact value); `customLabel` adds a plain "Custom" button for the same field. A slider
- * with few stops names each stop under the track; without `typing` the stops are the only values.
+ * with few stops names each stop under the track; without `typing` the stops are the only values. Inside a sheet, pass
+ * `onCustom` with `customLabel` instead of `typing`: the owner closes its sheet and opens its own field, because a
+ * field opened over a sheet that stays up does not raise the keyboard reliably.
  */
 export function SliderSetting({
   label,
@@ -42,6 +44,7 @@ export function SliderSetting({
   customLabel,
   stopLabels,
   exactPosition,
+  onCustom,
 }: {
   label: string;
   caption?: string;
@@ -57,6 +60,8 @@ export function SliderSetting({
   stopLabels?: readonly string[];
   /** A saved value between two stops rests the thumb between them, not on the nearer stop. */
   exactPosition?: boolean;
+  /** With `customLabel`: the Custom button calls this instead of opening the built-in typing field. */
+  onCustom?: () => void;
 }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -71,35 +76,33 @@ export function SliderSetting({
           <Text style={s.label}>{label}</Text>
           <View style={s.valueRow}>
             {typing && !customLabel ? (
-              <Pressable
+              <PressableScale
                 onPress={() => setOpen(true)}
                 accessibilityRole="button"
                 accessibilityLabel={`${label}: ${text}`}
                 accessibilityHint="Opens a field to type a value"
                 hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.md, right: spacing.lg }}
-                style={({ pressed }) => pressed && s.valuePressed}
               >
                 <Text style={[s.valueText, s.valueTap]}>{text}</Text>
-              </Pressable>
+              </PressableScale>
             ) : (
               <Text style={s.valueText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                 {text}
               </Text>
             )}
-            {typing && customLabel ? (
+            {(typing || onCustom) && customLabel ? (
               <>
                 <Text style={s.dot} importantForAccessibility="no">
                   ·
                 </Text>
-                <Pressable
-                  onPress={() => setOpen(true)}
+                <PressableScale
+                  onPress={() => (onCustom ? onCustom() : setOpen(true))}
                   accessibilityRole="button"
                   accessibilityLabel={`${customLabel} ${label.toLowerCase()}`}
                   hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.sm, right: spacing.lg }}
-                  style={({ pressed }) => pressed && s.valuePressed}
                 >
                   <Text style={s.customText}>{customLabel}</Text>
-                </Pressable>
+                </PressableScale>
               </>
             ) : null}
           </View>
@@ -143,7 +146,6 @@ const makeStyles = (c: ThemeColors) =>
     group: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: spacing.xs },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
     label: { ...type.bodyStrong, fontSize: type.size.base, color: c.text, flexShrink: 1 },
-    valuePressed: { opacity: 0.7 },
     valueRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     dot: { ...type.mono, fontSize: type.size.base, color: c.textMuted },
     customText: { ...type.bodyStrong, fontSize: type.size.base, color: c.accentText },

@@ -130,13 +130,18 @@ export function sourceLabel(item: Pick<FoundItem, 'pageTitle' | 'pageUrl'>, name
 const SMALL_MEDIA_BYTES = 1024 * 1024;
 const SMALL_IMAGE_BYTES = 50 * 1024;
 
+/** Addresses that name a web page on purpose: their answer being a page says nothing. */
+const PAGE_EXT = /^(?:html?|xhtml|php|aspx?|jsp)$/i;
+
 /**
- * Splits out files too small to be what the user wants: video and audio under 1 MB, images under 50 KB.
+ * Splits out files too small to be what the user wants: video and audio under 1 MB, images under 50 KB. A link whose
+ * lookup answered with a web page (`pageOf`) goes too, whatever its kind: it only looked like a file by its address.
  * Unknown sizes, streams, documents and other files always stay shown.
  */
 export function splitSmall(
   items: readonly FoundItem[],
   sizeOf: (item: FoundItem) => number | null | undefined = (i) => i.size,
+  pageOf: (item: FoundItem) => boolean = () => false,
 ): { shown: FoundItem[]; hidden: FoundItem[] } {
   const shown: FoundItem[] = [];
   const hidden: FoundItem[] = [];
@@ -144,9 +149,51 @@ export function splitSmall(
     const size = sizeOf(item);
     const known = typeof size === 'number' && Number.isFinite(size) && size > 0;
     const limit = item.kind === 'image' ? SMALL_IMAGE_BYTES : item.kind === 'video' || item.kind === 'audio' ? SMALL_MEDIA_BYTES : 0;
-    (!item.stream && known && size < limit ? hidden : shown).push(item);
+    const page = !item.stream && !PAGE_EXT.test(item.ext ?? '') && pageOf(item);
+    (page || (!item.stream && known && size < limit) ? hidden : shown).push(item);
   }
   return { shown, hidden };
+}
+
+/**
+ * What the Files list shows by default, and so the number the Files button, the found note and the list's title all
+ * give. With "Hide small files" on, the files known to be small and the links that turned out to be web pages
+ * (splitSmall) are left out; `sizeOf` and `pageOf` should know what the rows already looked up.
+ */
+export function listedFound(
+  items: readonly FoundItem[],
+  hideSmall: boolean,
+  sizeOf: (item: FoundItem) => number | null | undefined = (i) => i.size,
+  pageOf: (item: FoundItem) => boolean = () => false,
+): { shown: FoundItem[]; hidden: FoundItem[] } {
+  return hideSmall ? splitSmall(items, sizeOf, pageOf) : { shown: items as FoundItem[], hidden: [] };
+}
+
+/** Query parameters that only say where a link was shared from: the same file with or without them is one file. */
+const SHARE_TRACKING = /^(?:utm_.*|fbclid|gclid|igsh|igshid)$/i;
+
+/** The address a file is known by in the list: no #fragment, no sharing parameters, host in lower case. */
+export function foundUrlKey(url: string): string {
+  const m = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)([^?#]*)(\?[^#]*)?/i.exec(url.trim());
+  if (!m) return documentOf(url);
+  const kept = (m[4] ?? '').replace(/^\?/, '').split('&').filter((p) => p && !SHARE_TRACKING.test(p.split('=')[0]));
+  return `${m[1].toLowerCase()}${m[2].toLowerCase()}${m[3] || '/'}${kept.length ? `?${kept.join('&')}` : ''}`;
+}
+
+/**
+ * Lists each address once. Two entries for one address (a #fragment or a sharing parameter aside) are one file, so
+ * the first found stays and the button, the note and the list count it once.
+ */
+export function dedupeByUrl(items: readonly FoundItem[]): FoundItem[] {
+  const seen = new Set<string>();
+  const out: FoundItem[] = [];
+  for (const item of items) {
+    const key = foundUrlKey(item.url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out.length === items.length ? (items as FoundItem[]) : out;
 }
 
 /** Filters and orders for display: largest first for every kind (unknown size last), then newest. */

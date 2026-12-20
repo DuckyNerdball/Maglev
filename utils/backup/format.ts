@@ -200,7 +200,6 @@ export function stripDeviceBound(settings: MaglevSettings): MaglevSettings {
   delete storage.customSafPath;
   const net = s.network as unknown as Record<string, unknown>;
   delete net.ipFilterPath;
-  delete net.currentSsid;
   delete net.mappedPort;
   const proxy = net.proxy as Record<string, unknown> | undefined;
   if (proxy) {
@@ -220,7 +219,7 @@ export function mergeDeviceBound(imported: MaglevSettings, current: MaglevSettin
     if (c.storage[k] === undefined) delete o.storage[k];
     else o.storage[k] = c.storage[k];
   }
-  for (const k of ['ipFilterPath', 'currentSsid', 'mappedPort', 'ipFilterEnabled', 'ipFilterRulesCount', 'networkType', 'portForwardingStatus']) {
+  for (const k of ['ipFilterPath', 'mappedPort', 'ipFilterEnabled', 'ipFilterRulesCount', 'networkType', 'portForwardingStatus']) {
     if (c.network[k] === undefined) delete o.network[k];
     else o.network[k] = c.network[k];
   }

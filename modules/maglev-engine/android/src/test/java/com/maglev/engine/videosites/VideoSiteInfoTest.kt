@@ -169,6 +169,23 @@ class VideoSiteInfoTest {
         assertEquals(null, VideoStreams.selection(mapOf("kind" to "hls", "variants" to emptyList<Any>()), null, true))
     }
 
+    @Test fun eachHeightTakesAPictureThePhonePlays() {
+        fun phone(vararg o: Pair<String, String>): Map<String, Any?> =
+            mapOf("avc" to "hardware", "hevc" to "hardware", "hevc10" to "none", "av1" to "none", "av1_10" to "none", "vp9" to "hardware", "vp9_10" to "none") + o
+        fun ids(info: VideoSiteInfo.Info) = info.options.filter { !it.audioOnly }.joinToString(",") { "${it.height}:${it.id}${if (it.wontPlay) "!" else ""}" }
+        // The same reads and answers as the "playable" checks in scripts/test-video-sites.js.
+        val old = VideoSiteInfo.build(fixture("youtube"), null, phone("vp9" to "none"))
+        assertTrue(ids(old), ids(old).startsWith("2160:315+140!,1440:308+140!,1080:299+140,"))
+        assertEquals(1080, VideoSiteInfo.pick(old, "2160p")?.height)
+        assertTrue(ids(VideoSiteInfo.build(fixture("youtube"), null, phone("vp9" to "software", "av1" to "hardware"))).startsWith("2160:401+140,1440:400+140,1080:299+140,"))
+        assertTrue(ids(VideoSiteInfo.build(fixture("youtube"), null, phone("avc" to "software"))).contains("1080:303+140,"))
+        assertEquals(ids(VideoSiteInfo.build(fixture("youtube"))), ids(VideoSiteInfo.build(fixture("youtube"), null, null)))
+        assertEquals("software", VideoSiteInfo.decodeLevel("vp9.2", phone("vp9_10" to "software")))
+        assertEquals("software", VideoSiteInfo.decodeLevel("vp09.02.51.10", phone("vp9_10" to "software")))
+        assertEquals("hardware", VideoSiteInfo.decodeLevel("vp09.00.51.08", phone("vp9_10" to "software")))
+        assertEquals("unknown", VideoSiteInfo.decodeLevel("vp8", phone()))
+    }
+
     @Test fun hdrPicturesAreNeverOffered() {
         assertTrue(VideoSiteInfo.pictureJoins("vp09.00.51.08", "SDR"))
         assertTrue(VideoSiteInfo.pictureJoins("av01.0.13M.08", null))

@@ -5,7 +5,17 @@ const ARTICLES = new Set(['the', 'a', 'an']);
 /** Scripts written without spaces between words: a title in them is one long token, so it is matched by substring. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
-export function titleTokens(s: string): string[] {
+/**
+ * Search sorts every streamed result by title words after each source answers, and the three Unicode passes below are
+ * the slow part, so a title's words are kept once worked out. Oldest names go first past the limit.
+ */
+const TOKENS_CACHE_MAX = 2048;
+const tokensCache = new Map<string, readonly string[]>();
+
+/** The words of a title or query. Shared and frozen: copy it before changing it. */
+export function titleTokens(s: string): readonly string[] {
+  const hit = tokensCache.get(s);
+  if (hit) return hit;
   const tokens = s
     .normalize('NFKC')
     // Fold Latin accents only (combining marks U+0300-036F); marks that belong to other scripts stay.
@@ -23,6 +33,12 @@ export function titleTokens(s: string): string[] {
     if ((t === 's' || t === 't') && out.length > 0) out[out.length - 1] += t;
     else out.push(t);
   }
+  Object.freeze(out);
+  if (tokensCache.size >= TOKENS_CACHE_MAX) {
+    const oldest = tokensCache.keys().next().value;
+    if (oldest !== undefined) tokensCache.delete(oldest);
+  }
+  tokensCache.set(s, out);
   return out;
 }
 

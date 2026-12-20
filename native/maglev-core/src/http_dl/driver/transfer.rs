@@ -52,15 +52,21 @@ impl Downloads {
                     let slot_free = self.has_free_slot(&self.inner.lock());
                     let gov_allows = self.gov_allows_for(&id);
                     let ev = if start_paused {
-                        Event::ProbeOk { slot_free: false, gov_allows: true, space_ok }
+                        // It writes nothing yet, so room is checked when it is resumed. A storage pause here would end by
+                        // itself once there is room, and start a download the user asked to keep waiting.
+                        Event::ProbeOk { slot_free: false, gov_allows: true, space_ok: true }
                     } else {
                         Event::ProbeOk { slot_free, gov_allows, space_ok }
                     };
                     self.dispatch(&id, ev)
                 };
                 if start_paused && state == State::Queued {
-                    self.update(&id, |r, _| r.start_paused = false);
-                    self.dispatch(&id, Event::UserPause);
+                    // The hold ends and the pause by you begins in one lock: with a gap between, a check that ends
+                    // while you pause, or Android closing Maglev, leaves it queued.
+                    self.dispatch_if(&id, None, None, |r, _| {
+                        r.start_paused = false;
+                        Some(Event::UserPause)
+                    });
                 }
             }
             Err(ProbeFail::Auth(s)) | Err(ProbeFail::Refused(s)) => {
@@ -100,7 +106,12 @@ impl Downloads {
             Err(ProbeFail::Net) => {
                 if self.is_offline() {
                     // No network: wait for it instead of failing.
-                    self.dispatch_tagged(&id, Event::GovBlock(PauseReason::Offline), Some(OFFLINE_TAG));
+                    self.dispatch_blocked(
+                        &id,
+                        Event::GovBlock(PauseReason::Offline),
+                        Event::UserPause,
+                        Some(OFFLINE_TAG),
+                    );
                 } else {
                     self.dispatch(&id, Event::NetErr);
                 }
@@ -327,7 +338,7 @@ impl Downloads {
             if bare && held > 0 && !skip_recheck {
                 match self.recheck_bare(&id, &client, &[(0, held)]).await {
                     // A resume's look never reports a refusal (`recheck_bare`): the request that follows judges it.
-                    Recheck::Same | Recheck::Refused => {}
+                    Recheck::Same | Recheck::Refused(_) => {}
                     Recheck::Differs => {
                         // The part file stays as it is (KeepPart); nothing of this link is written after it.
                         self.dispatch(&id, Event::ValidatorChanged);
@@ -406,6 +417,8 @@ impl Downloads {
             // page). This comes before `judge_get`, which could take such a 200 for the whole file again and empty the
             // part file. No status is kept and `page_on_resume` is set, so the wait reads as an expired link even for
             // a link whose secret query would otherwise ask for a sign in.
+            // A resume of a link with no ETag or date answered with that file sent whole again (see below).
+            let mut sent_whole = false;
             if held > 0
                 && ranged
                 && crate::http_dl::rules::resume_met_a_page(status, &headers, held, total, validator.as_deref())
@@ -419,11 +432,22 @@ impl Downloads {
                 // What looks like the file sent whole (file bytes as a 200) that can't prove it is the same file: the
                 // same link will answer the same way, so pasting it again starts over instead of waiting again.
                 let whole_unproven = status == 200 && !crate::http_dl::rules::not_a_file(headers.content_type.as_deref());
-                self.wait_after_page(&id, whole_unproven);
-                return;
+                // A link with no ETag or date can only be held to its total. Behind one address, some servers (CDN
+                // nodes) answer the range and some ignore it: a 200 of file bytes, with no length or the saved one, is
+                // then that file from byte 0 again, as every answer to such a link was before it could resume. It
+                // starts over by itself ("The server sent the whole file") instead of waiting for a link that would
+                // answer the same way. A 200 of another length is not this file and still waits.
+                if whole_unproven && validator.is_none() && total.is_some() && headers.content_length.is_none_or(|l| Some(l) == total) {
+                    sent_whole = true;
+                } else {
+                    self.wait_after_page(&id, whole_unproven);
+                    return;
+                }
             }
             let reply = if bare_changed {
                 Reply::Event(Event::ValidatorChanged)
+            } else if sent_whole {
+                Reply::Event(Event::Got200OnResume)
             } else {
                 judge_get(status, &headers, held, total, validator.as_deref(), judged_ranged)
             };
@@ -477,7 +501,8 @@ impl Downloads {
                                     rec.size = Some(size.unwrap_or(pos));
                                     rec.held = pos;
                                 });
-                                self.finish_checked(&id, &client, &file).await;
+                                // Only bytes stitched from more than one answer need the final look.
+                                self.finish_checked(&id, &client, &file, offset > 0).await;
                                 return;
                             }
                             if chunked && pos > offset {
@@ -1062,24 +1087,36 @@ impl Downloads {
     }
 
     /// `finish` after the last look at a link with no ETag or date. Resuming such a link was only ever vouched for by
-    /// slices of it, so once every byte is in the same spread of slices is read again and compared with the whole
-    /// file: a difference means the server's file changed while it downloaded, and the part is kept and reported as
+    /// slices of it, so once every byte is in, when they came from more than one answer (`stitched`), the same spread
+    /// of slices is read again and compared with the whole file: a difference means the server's file changed while it downloaded, and the part is kept and reported as
     /// such instead of being renamed to a finished file. A link that is unreachable is retried like any other request.
     ///
     /// A share link is looked at through its file's own address, read first when there is none. That address is signed
     /// and runs out, often during a long download, so a refusal or a page there says nothing about the file: the share
     /// link is read again once at once, and a refusal after that waits and retries like an unreachable link. Only
-    /// other bytes or another size are "changed".
-    pub(super) async fn finish_checked(self: &Arc<Self>, id: &str, client: &Client, file: &File) {
+    /// other bytes or another size are "changed". A plain link that refuses the look (401, 404, 410) or answers it
+    /// with a page waits for a new link with every byte kept, as when a resume gets a page; a 403 is first asked
+    /// again after a back-off and waits only after the same three in a row a transfer allows; a new link then looks at
+    /// the whole spread before its first request (`recheck_bare`), so the file is never finished unlooked.
+    pub(super) async fn finish_checked(self: &Arc<Self>, id: &str, client: &Client, file: &File, stitched: bool) {
         let share = share_link::is_share_link(&self.update(id, |r, _| r.url.clone()).unwrap_or_default());
         // The share link was read again after a refusal and not yet looked at through the new address.
         let mut read_again = false;
+        // Every byte is in, so the transfer's last answers were healthy: refusals and retries counted on the way here
+        // must not make this look give up after one refusal of its own.
+        self.update(id, |_, l| {
+            l.denied = 0;
+            l.attempts = 0;
+        });
         loop {
             if self.state_of(id) != Some(State::Downloading) {
                 return;
             }
+            // `stitched`: the bytes came from more than one answer (a resume, a reconnect, a range after a range, the
+            // parts of a split). A file sent whole by one answer from byte 0 is that answer's own file, as it was before
+            // bare records could resume, so it needs no look: a link that ran out by the end must not fail it.
             let bare = self
-                .update(id, |r, _| (r.resumable && r.validator.is_none() && r.stream.is_none()).then_some(r.size).flatten())
+                .update(id, |r, _| (stitched && r.resumable && r.validator.is_none() && r.stream.is_none()).then_some(r.size).flatten())
                 .flatten();
             let Some(total) = bare else { break };
             let _ = tokio::task::block_in_place(|| file.sync_all());
@@ -1094,15 +1131,53 @@ impl Downloads {
             match self.check_finished_bare(id, client, total).await {
                 Recheck::Same => break,
                 // The finished file can't be vouched for by a page either.
-                Recheck::Refused | Recheck::Page if share => {
+                Recheck::Refused(_) | Recheck::Page if share => {
                     self.update(id, |_, l| l.direct = None);
                     if read_again && !self.transient(id, None).await {
                         return;
                     }
                     read_again = !read_again;
                 }
-                Recheck::Differs | Recheck::Refused | Recheck::Page => {
+                Recheck::Differs => {
                     self.dispatch(id, Event::ChangedAtEnd);
+                    return;
+                }
+                Recheck::Page | Recheck::Refused(404 | 410) => {
+                    self.wait_after_page(id, false);
+                    return;
+                }
+                Recheck::Refused(403) => {
+                    // One 403 is often a host's hiccup, as during the transfer, where it takes three in a row: back
+                    // off and look again, and only then wait for a new link with every byte kept.
+                    let n = self.update(id, |_, l| {
+                        l.denied += 1;
+                        l.denied
+                    });
+                    if n.unwrap_or(3) >= 3 {
+                        // The status and the step go under one lock, and only while the transfer still runs: a pause
+                        // in between never ends up holding a 403.
+                        self.dispatch_if(id, None, None, |r, _| {
+                            if r.state != State::Downloading {
+                                return None;
+                            }
+                            r.status = Some(403);
+                            Some(Event::Auth)
+                        });
+                        return;
+                    }
+                    if !self.transient(id, None).await {
+                        return;
+                    }
+                }
+                Recheck::Refused(status) => {
+                    // A 401 keeps its status, so the wait reads as a sign-in or a refusal, as a transfer's does.
+                    self.dispatch_if(id, None, None, |r, _| {
+                        if r.state != State::Downloading {
+                            return None;
+                        }
+                        r.status = Some(status);
+                        Some(Event::Auth)
+                    });
                     return;
                 }
                 Recheck::Unreachable => {

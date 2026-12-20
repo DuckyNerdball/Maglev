@@ -21,6 +21,8 @@ import type {
   EngineResult,
   ResumeResult,
   ResumeAllResult,
+  StartQueuedResult,
+  StartQueuedRow,
   EngineStatus,
   FeedAutomationConfig,
   FeedAutomationStatus,
@@ -189,7 +191,7 @@ const USER_ACTION_METHODS: readonly string[] = [
   // Add flow (a paste, share, search or feed add, including the preflight lookups)
   'addTorrent', 'addDownload', 'resolveMetadata', 'probeUrl', 'probeStream',
   // Torrents
-  'pause', 'resume', 'resumeAnyway', 'recheck', 'pauseAll', 'resumeAll', 'delete',
+  'pause', 'resume', 'resumeAnyway', 'recheck', 'pauseAll', 'resumeAll', 'startQueued', 'delete',
   'setIncludedFiles', 'setFilePriorities', 'removeFiles', 'resolveFiles', 'takeOverFiles', 'takeOverDownload', 'cancelTakeOver', 'setHealth', 'scanFileHealth',
   'reannounce', 'addTrackers', 'removeTracker', 'moveStorage',
   // Limits
@@ -206,9 +208,9 @@ const USER_ACTION_METHODS: readonly string[] = [
 export const READ_METHODS: readonly string[] = [
   'shutdown', 'stopMaglev', 'restartEngine', 'cancelResolve', 'getResolveActivity', 'listTorrents', 'getDetail', 'fileHealth', 'exportTorrent',
   'shareExportedTorrent', 'shareViewPng', 'getFreeSpace', 'applyConfig', 'getEffectiveConfig', 'exportDebugLog', 'shareDebugLog', 'getPieceBitfield', 'streamUrl',
-  'version', 'sortPreview', 'pickDownloadFolder', 'useDefaultDownloadFolder', 'pickFolder', 'getPlaybackSupport', 'getStorageStatus', 'openFile', 'shareFile',
+  'version', 'sortPreview', 'pickDownloadFolder', 'useDefaultDownloadFolder', 'pickFolder', 'getPlaybackSupport', 'getStorageStatus', 'folderWritable', 'openFile', 'shareFile',
   'openFolder', 'openOldFolder', 'openDefaultFolder', 'openDownloadFolder', 'openDownload', 'shareDownload', 'getActiveBlocks', 'getNetworkState', 'setFollowed', 'getFollowed',
-  'getBoostStatus', 'boostStop', 'resetBoostCount',
+  'getBoostStatus', 'boostStop', 'resetBoostCount', 'setLeaving',
   'openStream', 'setSchedule', 'getScheduleStatus', 'setFeedAutomation', 'getFeedAutomationStatus', 'setGovernance',
   // Debrid: account reads, and the calls that only forget or cancel
   'debridAccounts', 'debridConnectCancel', 'debridDisconnect', 'debridRefreshAccount',
@@ -500,7 +502,12 @@ export class MaglevEngineBridge implements MaglevEngineApi {
     const restarted = await this.restartNative(this.lastConfig);
     // `engineStopped` tells the UI to offer "Start engine" with the real reason in `message`.
     if (!restarted.ok) return { ...restarted, engineStopped: true } as unknown as T;
-    return this.callNative<T>(method, ...args);
+    // A Start all is judged against the Pause all count of its own tap: the retry carries that count, so a Pause all made
+    // during the restart still stops it.
+    const retryArgs = method === 'startQueued' && typeof (first as { pausesBefore?: unknown }).pausesBefore === 'number'
+      ? [args[0], (first as unknown as { pausesBefore: number }).pausesBefore]
+      : args;
+    return this.callNative<T>(method, ...retryArgs);
   }
 
   /**
@@ -577,6 +584,17 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public resumeAll(): Promise<ResumeAllResult> {
     return this.route('resumeAll');
   }
+  public startQueued(rows: readonly StartQueuedRow[]): Promise<StartQueuedResult> {
+    return this.route('startQueued', rows, null);
+  }
+  /** Never throws: a failure only means a Start all may start a row that is waiting out its Undo. */
+  public async setLeaving(keys: readonly string[], on: boolean): Promise<void> {
+    try {
+      await this.route('setLeaving', keys, on);
+    } catch {
+      // The JS side still filters the rows before the call.
+    }
+  }
   public delete(id: string, deleteFiles: boolean): Promise<EngineResult> {
     return this.route('delete', id, deleteFiles);
   }
@@ -632,8 +650,8 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public shareViewPng(viewTag: number, widthPx: number, fileName: string): Promise<EngineResult> {
     return this.route('shareViewPng', viewTag, widthPx, fileName);
   }
-  public getFreeSpace(): Promise<EngineResult<FreeSpace>> {
-    return this.route('getFreeSpace');
+  public getFreeSpace(folder: string | null = null): Promise<EngineResult<FreeSpace>> {
+    return this.route('getFreeSpace', folder);
   }
   public async openLiveUpdateSettings(): Promise<void> {
     if (this.usingNative) await this.callNative('openLiveUpdateSettings');
@@ -699,10 +717,13 @@ export class MaglevEngineBridge implements MaglevEngineApi {
     if (res && res.ok === false) return { cancelled: true };
     return res;
   }
+  public folderWritable(path: string): Promise<EngineResult<{ writable: boolean }>> {
+    return this.route('folderWritable', path);
+  }
   public async getPlaybackSupport(): Promise<PlaybackSupport> {
     const unknown: PlaybackSupport = {
       avc: 'unknown', hevc: 'unknown', hevc10: 'unknown', av1: 'unknown', av1_10: 'unknown',
-      vp9: 'unknown', dolbyVision: 'unknown', hdr10: null, hdr10plus: null, hlg: null,
+      vp9: 'unknown', vp9_10: 'unknown', dolbyVision: 'unknown', hdr10: null, hdr10plus: null, hlg: null,
     };
     try {
       const res = await this.route<any>('getPlaybackSupport');
@@ -885,11 +906,17 @@ export class MaglevEngineBridge implements MaglevEngineApi {
   public videoQueueStopAccount(id: string): Promise<EngineResult<{}>> {
     return this.signInCall('videoQueueStopAccount', id);
   }
-  public videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[] }>> {
+  public videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>> {
     if (NativeModule) return this.callNative('videoWorkList');
     const sim = simulatorIfAllowed();
-    if (!sim) return Promise.resolve(unavailable("Video sites aren't available in this build.", 'VIDEO_SITES_UNAVAILABLE') as EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[] }>);
+    if (!sim) return Promise.resolve(unavailable("Video sites aren't available in this build.", 'VIDEO_SITES_UNAVAILABLE') as EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>);
     return sim.videoWorkList();
+  }
+  public videoWorkResume(id?: string): Promise<EngineResult<{}>> {
+    if (NativeModule) return this.callNative('videoWorkResume', id ?? null);
+    const sim = simulatorIfAllowed();
+    if (!sim) return Promise.resolve(unavailable("Video sites aren't available in this build.", 'VIDEO_SITES_UNAVAILABLE') as EngineResult<{}>);
+    return sim.videoWorkResume(id);
   }
   public videoWorkDismiss(id: string): Promise<EngineResult<{}>> {
     if (NativeModule) return this.callNative('videoWorkDismiss', id);

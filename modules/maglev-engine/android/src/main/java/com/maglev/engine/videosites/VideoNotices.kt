@@ -212,37 +212,53 @@ object VideoNotices {
 
 /** The queue's words, kept apart from Android so a JVM test can read them. */
 object QueueText {
-    data class Counts(val total: Int, val added: Int, val notAdded: Int)
+    /** [added]: what the queue added; [already]: entries that were in Maglev before (not added, not missing either). */
+    data class Counts(val total: Int, val added: Int, val notAdded: Int, val already: Int = 0)
 
     fun progress(at: Int, total: Int) = "Adding $at of $total…"
 
     fun counts(q: JSONObject): Counts {
         val arr = q.optJSONArray("entries") ?: return Counts(0, 0, 0)
         var added = 0
+        var already = 0
         for (i in 0 until arr.length()) {
-            val r = arr.optJSONObject(i)?.optString("result")
-            if (r == "added" || r == "duplicate") added++
+            when (arr.optJSONObject(i)?.optString("result")) {
+                "added" -> added++
+                "duplicate" -> already++
+            }
         }
-        return Counts(arr.length(), added, arr.length() - added)
+        return Counts(arr.length(), added, arr.length() - added - already, already)
     }
 
-    /** "Already in Maglev" counts as added: the video is there. */
-    fun result(state: String, n: Counts, batch: Boolean = false, songs: Boolean = false): String = when {
-        state == "full" -> "Storage full. Added ${n.added} of ${n.total}."
-        state == "stopped" -> "Stopped. Added ${n.added} of ${n.total}."
-        batch -> if (n.notAdded == 0) {
-            if (n.total == 1) "Added 1 link." else "Added all ${n.total} links."
-        } else {
-            val couldnt = if (n.notAdded == 1) "1 couldn't be added." else "${n.notAdded} couldn't be added."
-            "Added ${n.added} of ${n.total}. $couldnt"
+    /**
+     * A playlist says what it added apart from what was already in Maglev, so adding the same list again never reads as
+     * new downloads ("Added 0 of 11. 11 already in Maglev."). A batch keeps its own words, where both count as added.
+     */
+    fun result(state: String, n: Counts, batch: Boolean = false, songs: Boolean = false): String {
+        val alreadyLine = if (!batch && n.already > 0) " ${n.already} already in Maglev." else ""
+        return when {
+            state == "full" -> "Storage full. Added ${n.added} of ${n.total}.$alreadyLine"
+            state == "stopped" -> "Stopped. Added ${n.added} of ${n.total}.$alreadyLine"
+            batch -> if (n.notAdded == 0) {
+                if (n.total == 1) "Added 1 link." else "Added all ${n.total} links."
+            } else {
+                val couldnt = if (n.notAdded == 1) "1 couldn't be added." else "${n.notAdded} couldn't be added."
+                "Added ${n.added + n.already} of ${n.total}. $couldnt"
+            }
+            n.already > 0 -> {
+                val couldnt = if (n.notAdded == 0) "" else " ${n.notAdded} couldn't be downloaded."
+                "Added ${n.added} of ${n.total}.$alreadyLine$couldnt"
+            }
+            else -> plainResult(n, songs)
         }
-        else -> if (n.notAdded == 0) {
-            val what = if (songs) "song" else "video"
-            if (n.total == 1) "Added 1 $what." else "Added all ${n.total} ${what}s."
-        } else {
-            val couldnt = if (n.notAdded == 1) "1 couldn't be downloaded." else "${n.notAdded} couldn't be downloaded."
-            "Added ${n.added} of ${n.total}. $couldnt"
-        }
+    }
+
+    private fun plainResult(n: Counts, songs: Boolean): String = if (n.notAdded == 0) {
+        val what = if (songs) "song" else "video"
+        if (n.total == 1) "Added 1 $what." else "Added all ${n.total} ${what}s."
+    } else {
+        val couldnt = if (n.notAdded == 1) "1 couldn't be downloaded." else "${n.notAdded} couldn't be downloaded."
+        "Added ${n.added} of ${n.total}. $couldnt"
     }
 
     /**

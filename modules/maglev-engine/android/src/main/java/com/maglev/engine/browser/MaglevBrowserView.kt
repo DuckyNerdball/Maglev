@@ -296,7 +296,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     /** The address whose certificate was refused as a main-frame load; null when none. Main thread. */
     private var sslRefusedUrl: String? = null
     /** True from a main-frame load error until the next load starts. Main thread. */
-    private var loadFailed = false
+    @Volatile private var loadFailed = false
 
     /** The current load has a page on screen (onPageCommitVisible), so WebView's raw error page is gone from view. */
     private var pageCommitted = false
@@ -1794,6 +1794,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         val ua = seen?.userAgent ?: currentUserAgent.takeIf { it.isNotEmpty() }
         val item = FoundClassifier.item(url, c, "stream-sniff", curUrl, curTitle, mime = m.mime, referer = referer, userAgent = ua) ?: return
         Log.i("MaglevBrowserView", "stream found by type: ${FoundClassifier.forLog(url)}")
+        if (loadFailed) return
         tracker.setPageUserAgents(null, currentUserAgent)
         synchronized(sniffed) { if (sniffed.size < MAX_SNIFFED) sniffed.add(item) }
         if (tracker.add(item)) scheduleFlush()
@@ -1802,6 +1803,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private fun onScanReport(json: String) {
         // Runs on a WebView bridge thread. The report is untrusted: parse() checks nonce, size and fields.
         val report = PageScan.parse(json, nonce) ?: return
+        // A failed load shows Maglev's error page: nothing the last page still reports belongs to it.
+        if (loadFailed) return
         var added = false
         if (report.userAgent != null && tracker.setPageUserAgents(report.userAgent, currentUserAgent)) added = true
         for (e in report.entries) {
@@ -2467,7 +2470,10 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             // A certificate failure has its own refusal (onReceivedSslError, the security banner), and Safe Browsing
             // has its own warning: this page is for network trouble only. Deliberate list blocks never get here,
             // since the blocked page is answered with a blank 200 page, not an error.
-            if (error.errorCode == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || error.errorCode == WebViewClient.ERROR_UNSAFE_RESOURCE) return
+            // -16 is WebViewClient.ERROR_UNSAFE_RESOURCE (API 26, minSdk is 24). It is compared by value so lint (NewApi,
+            // InlinedApi) does not flag a constant older Android lacks; the compiler copied the number in anyway, so the
+            // behaviour is the same on every version.
+            if (error.errorCode == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || error.errorCode == -16) return
             val kind = when {
                 lookup && isOffline() -> "offline"
                 lookup -> HttpsFirst.notFoundReason(viaRedirect)
@@ -2476,6 +2482,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                     if (isOffline()) "offline" else "refused"
                 else -> "other"
             }
+            // The page that failed has no files. The last page can keep reporting until something replaces it (its
+            // scan, its own requests), so what it found is forgotten and nothing more is taken until the next load.
+            tracker.clear()
+            synchronized(sniffed) { sniffed.clear() }
+            mainHandler.removeCallbacks(scanRunnable)
+            scanAfterLoad = false
+            newNonce()
             loadFailed = true
             // The bar must end on an error: nothing more arrives for a load that never got a page.
             loading = false
@@ -2771,6 +2784,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         val pageUrl = if (mainFrame) url else curUrl
         val pageTitle = if (mainFrame) "" else curTitle
         val item = FoundClassifier.item(url, c, "network", pageUrl, pageTitle, referer = referer, userAgent = resolvedUa) ?: return
+        // A request of the page being left, while the error page shows, is not a file of that page.
+        if (loadFailed && !mainFrame) return
         // Every distinct UA a request carried is kept (the playlist's may differ from the one the player page was served to).
         tracker.setPageUserAgents(null, currentUserAgent)
         if (tracker.add(item)) scheduleFlush()
@@ -2891,7 +2906,12 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
          */
         fun foundForDump(): Pair<String, List<FoundItem>>? {
             val views = liveViews.filter { !it.destroyed }
-            val v = views.firstOrNull { it.isShown } ?: views.lastOrNull() ?: return null
+            // A tab that is shown but scrolled or paged off screen has an empty visible rect: prefer the one on screen.
+            val onScreen = views.firstOrNull {
+                val r = android.graphics.Rect()
+                it.isShown && it.getGlobalVisibleRect(r) && r.width() > 0 && r.height() > 0
+            }
+            val v = onScreen ?: views.firstOrNull { it.isShown } ?: views.lastOrNull() ?: return null
             return v.curUrl to v.tracker.snapshot()
         }
 

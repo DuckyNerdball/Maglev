@@ -52,7 +52,7 @@ async function main() {
   check('uses the Parts per download label', parts.includes('label="Parts per download"'));
   check('uses SliderSetting', /SliderSetting/.test(parts) && /from '\.\/SliderSetting'/.test(parts));
   check('offers the PART_CHOICES values (1, 2, 4, 8, 16, 32)', /stops=\{PART_CHOICES\}/.test(parts) && /PART_CHOICES/.test(read('utils/prefs/linkDownloads.ts')));
-  check('caption is the agreed copy', parts.includes('More parts can be faster. Some servers refuse many at once, and Maglev then uses one.'));
+  check('caption is the agreed copy', parts.includes('More can be faster. Some servers allow only one.'));
   check('caption is passed to the slider', /caption=/.test(parts));
   check('writes through the pref hook updater', /useLinkDownloadPrefs\(\)/.test(parts) && /update\(\{ downloadParts: v as DownloadParts \}\)/.test(parts));
   check('no hex colours outside constants', !/#[0-9a-fA-F]{3,8}\b/.test(parts));
@@ -62,8 +62,8 @@ async function main() {
   check('imports the parts pref', /from '\.\.\/utils\/prefs\/linkDownloads'/.test(add));
   check('passes segments to startDownload', /startDownload\([\s\S]*?segments:/.test(add));
   check('segments comes from the effective parts value', /segments:\s*parts\b/.test(add) || /segments:\s*effectiveParts\b/.test(add));
-  check('has a Parts label near the destination', /label="Parts"/.test(add));
-  check('override chips come from PART_CHOICES', /\[1, 2, 4, 8\]|value: 1[\s\S]*value: 8/.test(add) || add.includes('PART_CHOICES'));
+  check('has a Parts row near the destination', /<PartsRow /.test(add) && read('constants/copy.ts').includes("title: 'Parts'"));
+  check('override chips come from PART_CHOICES', read('components/add/PartsRow.tsx').includes('PART_CHOICES'));
   check('stream path does not get a parts control', (() => {
     const streamStart = add.indexOf('<StreamSheet');
     const streamPart = streamStart >= 0 ? add.slice(streamStart, add.indexOf('/>', streamStart) + 2) : '';
@@ -76,7 +76,13 @@ async function main() {
   check('no PARTS_ENABLED flag left', !('PARTS_ENABLED' in P) && !/PARTS_ENABLED/.test(add));
   check('default is 8 parts', P.DEFAULT_DOWNLOAD_PARTS === 8);
   check('add-download sends the override or the pref', /const parts: DownloadParts = partsOverride \?\? linkPrefs\.downloadParts;/.test(add) && /segments: parts/.test(add));
-  check('add-download shows the Parts chips', /<ChipGroup label="Parts"/.test(add));
+  check('add-download shows the Parts row', /<PartsRow defaultParts=\{linkPrefs\.downloadParts\} picked=\{partsOverride\}/.test(add));
+  check('the file decides: no size, no resume, under 8 MiB', P.partsDecidedByFile({ size: null, resumable: true }) === 'sizeUnknown' && P.partsDecidedByFile({ size: 50e6, resumable: false }) === 'oneServer' && P.partsDecidedByFile({ size: 1e6, resumable: true }) === 'small' && P.partsDecidedByFile({ size: 8 * 1024 * 1024, resumable: true }) === null);
+  check('the file decides: a server that resumes but allows no split reads as one part', P.partsDecidedByFile({ size: 50e6, resumable: true, splittable: false }) === 'oneServer' && P.partsDecidedByFile({ size: 50e6, resumable: true, splittable: true }) === null && /splittable: r\.ranges_ok && r\.info\.resumable && r\.info\.validator/.test(read('native/maglev-core/src/http_dl/driver/actions.rs')));
+  check('MIN_SPLIT_BYTES matches the engine', /MIN_SPLIT_BYTES: u64 = 8 \* 1024 \* 1024/.test(read('native/maglev-core/src/http_dl/driver/segments.rs')));
+  const row = read('components/add/PartsRow.tsx');
+  check('Parts row: no Change when the file decides, pick closes the chips', /decided \? null/.test(row) && /onPick\(n\);\s*setOpen\(false\)/.test(row));
+  check('Parts row: TalkBack reads the title once (the value says Parts)', (row.match(/importantForAccessibility="no"/g) || []).length === 2);
   check('Settings > Downloads shows PartsSection', /<PartsSection \/>/.test(read('app/settings/downloads.tsx')));
   check('main list row shows the parts count', /downloadParts === 1 \? '1 part'/.test(read('app/(tabs)/settings.tsx')));
   // Video-site and browser downloads take the same setting as link downloads.
@@ -113,7 +119,7 @@ async function main() {
   check('update with a bad chunk count is coerced to 6', (P.updateLinkDownloadPrefs({ streamChunks: 5 }), P.getLinkDownloadPrefs().streamChunks === 6));
   check('changing chunks leaves parts alone', (P.updateLinkDownloadPrefs({ downloadParts: 32, streamChunks: 9 }), P.getLinkDownloadPrefs().downloadParts === 32 && P.getLinkDownloadPrefs().streamChunks === 9));
   P.updateLinkDownloadPrefs({ downloadParts: 8, streamChunks: 6 });
-  check('PartsSection offers the chunk choices with a plain label and caption', /stops=\{STREAM_CHUNK_CHOICES\}/.test(parts) && parts.includes('label="Video stream chunks at once"') && /update\(\{ streamChunks: v as StreamChunks \}\)/.test(parts) && /uses more memory/.test(parts));
+  check('PartsSection offers the chunk choices with a plain label and caption', /stops=\{STREAM_CHUNK_CHOICES\}/.test(parts) && parts.includes('label="Video stream parts at once"') && /update\(\{ streamChunks: v as StreamChunks \}\)/.test(parts) && /Uses more memory/.test(parts));
   check('both settings are sliders', (parts.match(/<SliderSetting/g) || []).length === 2);
   check('the chunk setting is pushed to Kotlin', /setStreamChunks\(p\.streamChunks\)/.test(read('context/SettingsContext.tsx')));
   check('Kotlin gives streams and joined pairs the chunk setting', /containsKey\("stream"\) \|\| opts\.containsKey\("parts"\)[\s\S]{0,160}QuickSharePrefs\.streamChunks\(c\)/.test(host));
@@ -121,7 +127,7 @@ async function main() {
   const sm = read('native/maglev-core/src/http_dl/stream/mod.rs');
   check('Rust: default 6 in flight, at most 12, 192 MiB hard cap', /DEFAULT_IN_FLIGHT: usize = 6/.test(sm) && /MAX_IN_FLIGHT: usize = 12/.test(sm) && /MAX_IN_FLIGHT_BYTES: u64 = 192 \* 1024 \* 1024/.test(sm));
   check('Rust: the byte cap scales by 16 MiB a chunk', /IN_FLIGHT_BYTES_PER_CHUNK: u64 = 16 \* 1024 \* 1024/.test(sm));
-  check('settings search finds the chunk setting', idx.SETTINGS_INDEX.some((e) => e.id === 'downloads-stream-chunks' && e.title === 'Video stream chunks at once'));
+  check('settings search finds the chunk setting', idx.SETTINGS_INDEX.some((e) => e.id === 'downloads-stream-chunks' && e.title === 'Video stream parts at once'));
 
   check('settings search has the Parts entry', idx.SETTINGS_INDEX.some((e) => e.id === 'downloads-parts'));
 

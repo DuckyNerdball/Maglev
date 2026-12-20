@@ -32,6 +32,7 @@ interface Props {
   selected?: boolean;
   /** 0 to 1: the full-width bar under the row, for the torrent page. */
   progress?: number;
+  resetKey?: string;
   paused?: boolean;
   /** The whole spoken label, built by the screen. */
   accessibilityLabel: string;
@@ -57,6 +58,7 @@ function FolderRowBase({
   selected = false,
   missing = 0,
   progress,
+  resetKey,
   paused = false,
   accessibilityLabel,
   boxLabel,
@@ -97,7 +99,7 @@ function FolderRowBase({
         </View>
         {progress !== undefined && !skipped && progress < 1 ? (
           <View style={styles.bar}>
-            <ProgressBar progress={progress} tone={paused ? 'paused' : 'download'} accessibilityLabel={`${Math.floor(progress * 100)} percent`} />
+            <ProgressBar progress={progress} tone={paused ? 'paused' : 'download'} resetKey={resetKey ?? name} accessibilityLabel={`${Math.floor(progress * 100)} percent`} />
           </View>
         ) : null}
       </View>

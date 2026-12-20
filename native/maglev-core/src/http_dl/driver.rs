@@ -27,7 +27,9 @@ use reqwest::header::{
     HeaderMap, HeaderValue, ACCEPT_ENCODING, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
     CONTENT_TYPE, COOKIE, ETAG, IF_RANGE, LAST_MODIFIED, RANGE, REFERER, RETRY_AFTER, USER_AGENT,
 };
-use reqwest::{redirect, Client};
+use reqwest::redirect;
+
+use super::client::{Client, Proto};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
@@ -79,6 +81,9 @@ const REFUSED_COPY: &str = "The site refused this link. Open its page again, the
 const REFUSED_PROBE_COPY: &str =
     "The site refused this link. Open the page in Maglev's browser and start the download from there, or paste a fresh link.";
 const EXPIRED_COPY: &str = "This link has expired. Paste a new one.";
+/// A link whose only secret was its query (`keep_link`) came back from a restart without it: the phone's store had no
+/// whole link for it, couldn't open it (its Keystore key is gone), or held one for another path. Nobody has to sign in.
+const NOT_KEPT_COPY: &str = "Paste the link again to continue.";
 /// A link from a video-site read: the app reads the page again for a fresh one (`refreshVideoSiteDownload`). The card
 /// offers Update, or Paste new link once an unlisted page gave none, so the words name no button.
 const READ_EXPIRED_COPY: &str = "This link expired. It needs a fresh one to continue.";
@@ -96,6 +101,7 @@ use segments::{Parts, PartsEnd, PartsShared};
 mod options;
 mod record;
 mod manager;
+pub use manager::set_kept_links;
 mod dispatch;
 mod actions;
 mod govern;
@@ -103,6 +109,8 @@ mod transfer;
 mod files;
 /// Files already in the folder: the first look, and the user's answer.
 mod existing_run;
+mod conn_test;
+pub use conn_test::ConnTest;
 use existing_run::Inspect;
 
 pub use self::options::{AudioConvert, DownloadOptions, ExpectedHash, HeaderOptions, HostCookie};
@@ -599,6 +607,30 @@ fn needs_link_info(status: Option<u16>, needs_login: bool, link_login: bool, rea
     DlErrInfo { code: code.to_string(), message: message.to_string(), http_status: status }
 }
 
+/// What a download waits with when a restart couldn't give back its kept link (`keep_link`): `LINK_EXPIRED`, so no
+/// sign-in is asked for and nothing retries it by itself, with words that say what to do.
+fn not_kept_info() -> DlErrInfo {
+    DlErrInfo { code: "LINK_EXPIRED".to_string(), message: NOT_KEPT_COPY.to_string(), http_status: None }
+}
+
+/// Is this a download that waits because a restart couldn't give back its kept link? The row then says "Paste the link
+/// again to continue" (`link_not_kept` in the snapshot).
+fn lost_kept_link(r: &DlRecord) -> bool {
+    r.state == State::NeedsLink && r.keep_link && r.error.as_ref().is_some_and(|e| e.message == NOT_KEPT_COPY)
+}
+
+/// Can the phone keep this link whole across a restart (`keep_link`)? Only when its one secret is the query: a sign-in,
+/// a cookie or the browser's cookies live in memory only and are never stored, a debrid link is renewed by its job, a
+/// video-site read is read again from its page, and a stream is out of scope.
+fn keeps_whole_link(rec: &DlRecord, signed_in: bool) -> bool {
+    !signed_in
+        && has_secret_query(&rec.url)
+        && !rec.secret_link
+        && !rec.from_read
+        && rec.stream.is_none()
+        && rec.video.is_none()
+}
+
 /// Is `url` the link of this download? After a restart a link with a secret query is saved without it, so a
 /// download waiting for a new link (`needs_link`) also matches the same link by scheme, host and path: pasting it
 /// again refreshes that download instead of adding a second one.
@@ -1004,6 +1036,7 @@ impl NewLinkBind<'_> {
             rec.page_url = Some(p);
         }
         take_video(rec, self.opts);
+        rec.keep_link = keeps_whole_link(rec, self.auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty());
         live.auth = self.auth.clone();
         live.cookie = h.cookie;
         live.referer = h.referer;
@@ -1052,10 +1085,11 @@ fn paused_link_fit(
     }
 }
 
-/// Can a download be continued from a position, with `Range`? Normally the probe says so (`resumable`: a range
-/// answer, a size and a validator for `If-Range`). A record that keeps bytes with no validator (a link that has no
-/// ETag or date, accepted only because slices of it equal the bytes on disk) has `resumable` with no validator: its
-/// size is then what it is checked against, see `bare_resume_holds` and `Downloads::recheck_bare`.
+/// Can a download be continued from a position, with `Range`? The probe says so (`resumable`): a range answer and a
+/// size, with a validator for `If-Range` or without one. A record with no validator (a link that has no ETag or date:
+/// its first probe got a 206 with a total, or a new link was accepted because slices of it equal the bytes on disk)
+/// resumes with a plain `Range`: its size is then what it is checked against, see `bare_resume_holds` and
+/// `Downloads::recheck_bare`.
 fn can_resume(resumable: bool, validator: Option<&str>, size: Option<u64>) -> bool {
     resumable && (validator.is_some() || size.is_some())
 }
@@ -1144,8 +1178,8 @@ impl OverlapPlan {
 enum SliceErr {
     /// The request or the body failed on the way: the link may be fine, try again.
     Net,
-    /// The server answered, but not with a 206 (a refusal, a redirect to a page, no ranges).
-    Status,
+    /// The server answered, but not with a 206 (a refusal, a busy host, a redirect to a page, no ranges): its status.
+    Status(u16),
     /// A 206 that is not the range asked for, or whose body is not that long.
     Wrong,
     /// A 206 that is a web page, or text, JSON or XML that is not the range asked for: the link leads to a page now.
@@ -1169,8 +1203,9 @@ async fn fetch_slice_checked(
         b = b.basic_auth(u, Some(p));
     }
     let mut resp = send_following(client, b, &hdrs.picker(url)).await.map_err(|_| SliceErr::Net)?;
-    if resp.status().as_u16() != 206 {
-        return Err(SliceErr::Status);
+    let status = resp.status().as_u16();
+    if status != 206 {
+        return Err(SliceErr::Status(status));
     }
     let cr = resp.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok());
     let ct = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
@@ -1257,11 +1292,15 @@ enum Recheck {
     Same,
     /// Another file now: other bytes, another total, or nothing like the part file.
     Differs,
-    /// Nothing to compare yet (the network failed): ask again after the usual back-off.
+    /// Nothing to compare yet: the network failed, or the final look got a busy or failing host (408, 429, 5xx) or
+    /// any other answer that is not a range (a 200 from a node that ignores `Range`). Ask again after the usual
+    /// back-off; the retries running out end it as any unreachable link, with every byte kept.
     Unreachable,
-    /// The final look got no 206 (a refusal, a page): another file for a plain link. A share link's file address may
-    /// just have run out, so `finish_checked` reads the share link again instead (only `check_finished_bare` gives it).
-    Refused,
+    /// The final look was refused (401, 403, 404, 410): the link no longer serves the file, which says nothing about
+    /// the bytes. A 403 is first asked again after a back-off and counts as refusing only at the third in a row; the
+    /// others end the look at once. A plain link waits for a new link with every byte kept; a share link's file address may just have
+    /// run out, so `finish_checked` reads the share link again first (only `check_finished_bare` gives it).
+    Refused(u16),
     /// A web page (or text, JSON or XML) instead of the slice: the link leads to a page now, so it waits for a new
     /// link with its bytes, as an expired link. Nothing says the file changed.
     Page,
@@ -1279,7 +1318,9 @@ impl Downloads {
     }
 
     /// The same look once every byte is in: the whole file is compared at the same spread of slices. Unlike a
-    /// resume, a link that no longer answers with a 206 can't vouch for the file, so that counts as a difference.
+    /// resume, no request follows to judge another answer, so the look sorts it itself: a refusal is `Refused`, and
+    /// a busy host or any other answer that is not a range is `Unreachable`. Only other bytes or another total are
+    /// `Differs`: a link that can't answer now never makes a whole file "changed".
     async fn check_finished_bare(&self, id: &str, client: &Client, total: u64) -> Recheck {
         self.compare_slices(id, client, &[(0, total)], true).await
     }
@@ -1295,7 +1336,13 @@ impl Downloads {
             for &(off, len) in &slices {
                 match fetch_slice_checked(client, &url, auth.as_ref(), &hdrs, off, len).await {
                     Err(SliceErr::Net) => return Recheck::Unreachable,
-                    Err(SliceErr::Status) => return if strict { Recheck::Refused } else { Recheck::Same },
+                    Err(SliceErr::Status(s)) => {
+                        return match (strict, s) {
+                            (false, _) => Recheck::Same,
+                            (true, 401 | 403 | 404 | 410) => Recheck::Refused(s),
+                            (true, _) => Recheck::Unreachable,
+                        };
+                    }
                     Err(SliceErr::Wrong) => return Recheck::Differs,
                     Err(SliceErr::Page) => return Recheck::Page,
                     Ok((remote, got_total)) => {
@@ -1503,7 +1550,16 @@ pub(super) fn build_client(proxy: Option<&str>, scope: LanScope) -> Result<Clien
 }
 
 /// `loopback_direct` is false only for Boost's relay, which is itself the way out for every host it is given.
+///
+/// Requests start over HTTP/1.1; a host that refuses one is asked again over HTTP/2, and back (see `http_dl::client`).
 pub(super) fn build_client_with(proxy: Option<&str>, scope: LanScope, loopback_direct: bool) -> Result<Client, String> {
+    let proxy = proxy.map(str::to_string);
+    Client::build(move |proto| build_one(proxy.as_deref(), scope.clone(), loopback_direct, proto))
+}
+
+/// One protocol's client: `Proto::H1` speaks only HTTP/1.1; `Proto::H2` offers `h2` and `http/1.1` (ALPN) and lets
+/// the server pick.
+fn build_one(proxy: Option<&str>, scope: LanScope, loopback_direct: bool, proto: Proto) -> Result<reqwest::Client, String> {
     // Redirects are followed by `redirect::send_following` (a cookie per hop's own host, at most
     // 10 hops, https to http refused). This policy never follows: it refuses a hop onto the local network (unless the
     // link the user typed was already there; the scope was chosen from the typed host and also knows an allowed
@@ -1515,7 +1571,7 @@ pub(super) fn build_client_with(proxy: Option<&str>, scope: LanScope, loopback_d
         }
         attempt.stop()
     });
-    let mut b = Client::builder()
+    let mut b = reqwest::Client::builder()
         .redirect(policy)
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(45))
@@ -1530,6 +1586,9 @@ pub(super) fn build_client_with(proxy: Option<&str>, scope: LanScope, loopback_d
         let all = reqwest::Proxy::all(p).map_err(|e| e.to_string())?;
         b = b.proxy(if loopback_direct { all.no_proxy(reqwest::NoProxy::from_string(LOOPBACK_DIRECT)) } else { all });
     }
+    if proto == Proto::H1 {
+        b = b.http1_only();
+    }
     b.build().map_err(|e| e.to_string())
 }
 
@@ -1540,6 +1599,9 @@ pub struct ProbeResult {
     pub name: String,
     pub size: Option<u64>,
     pub resumable: bool,
+    /// Several parts could be used: the probe allows ranges and the server sent an ETag or date for `If-Range`
+    /// (`split_count` needs both). A link without one resumes on one part only.
+    pub splittable: bool,
     pub url_display: String,
     /// The server's `Content-Type`, so the app can name a file whose link has no extension.
     pub content_type: Option<String>,
@@ -1548,6 +1610,10 @@ pub struct ProbeResult {
 #[derive(Debug, Clone, Serialize)]
 pub struct AddedDownload {
     pub id: String,
+    /// Nothing was added: `id` waits for a new link and this is it. The caller gives it the link with
+    /// `refresh_download_url`, which reads the network, so it can do that outside any lock it holds over an add.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub refresh_link: bool,
 }
 
 #[derive(Debug)]
@@ -1633,6 +1699,10 @@ pub struct Downloads {
     /// The torrents that will write soon, as `(folder, bytes still to write)` (the engine's `torrent_writer_rows`). Set
     /// by the engine once it exists; unset (unit tests) counts nothing.
     torrent_writers: std::sync::OnceLock<Box<dyn Fn() -> Vec<(PathBuf, u64)> + Send + Sync>>,
+    /// Moves when a save finds the set of whole links to keep changed (`kept_links_since`).
+    kept_gen: AtomicU64,
+    /// The fingerprint of that set at the last save.
+    kept_print: Mutex<u64>,
     /// The downloads with an automatic retry scheduled right now, as Kotlin's AutoRetry last said (`nativeSetRetrying`).
     /// Only those count as writers while in an error: the retry starts them with no check. Auto-retry off, or the
     /// rounds used up, means no retry is coming, and counting the download would hold resumes back for ever.

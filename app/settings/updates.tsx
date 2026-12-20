@@ -47,7 +47,7 @@ import { relativeTime } from '../../utils/feeds';
 import type { PixelIconName } from '../../components/PixelIcon';
 
 const WHEN_FOUND = 'When an update is found';
-const LISTS_CAPTION = 'Ad block list, search sources and trackers. Updated without an app update.';
+const LISTS_CAPTION = 'Ad block list, search sources and trackers.';
 
 const MODE_ICONS: Record<'ask' | 'download' | 'auto', PixelIconName> = { ask: 'bell', download: 'download', auto: 'retry' };
 

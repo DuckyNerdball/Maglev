@@ -84,7 +84,7 @@ object QuickSharePrefs {
     fun lyrics(c: Context): Boolean =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_LYRICS, true)
     /**
-     * "Put subtitles, cover and chapters in the video": a saved video carries its title, channel, date, description,
+     * "Save extras in the video": a saved video carries its title, channel, date, description,
      * cover, chapters and chosen subtitles inside the file. Before the app ever pushed one: on.
      */
     fun embedInVideo(c: Context): Boolean =

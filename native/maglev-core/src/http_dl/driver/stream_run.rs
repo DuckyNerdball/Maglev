@@ -123,6 +123,18 @@ struct Flight {
     mobile: bool,
     /// A mobile fetch that ended before its turn to be written.
     result: Option<Result<Fetched, JoinError>>,
+    /// The request slot (`lanes` or `mobile_lanes` in `run_track`) whose client the request went out on.
+    lane: usize,
+}
+
+/// A lane of `n` that no open request of that network holds, so two requests never share one lane's connection (one
+/// client keeps one HTTP/2 connection per host). There is one lane more than the chunk setting, for the segment next to
+/// write, which always starts; should every lane still be busy, the request shares lane 0, as all did before lanes.
+fn free_lane(window: &Window, mobile: bool, n: usize) -> usize {
+    let busy = |l: usize| {
+        window.0.iter().any(|f| f.mobile == mobile && f.lane == l && f.handle.as_ref().is_some_and(|h| !h.is_finished()))
+    };
+    (0..n).find(|l| !busy(*l)).unwrap_or(0)
 }
 
 /// The segments being fetched. Dropping it cancels them.
@@ -207,14 +219,22 @@ impl Downloads {
 
     /// The plan of a stream download. A `parts` download has no playlist: its two links are in
     /// memory only, so after a restart it asks for a new link (404/410 handling, `LINK_EXPIRED`).
-    async fn resolve_stream(&self, id: &str, ctx: &ReqCtx, url: &str, spec: &StreamSpec) -> Result<Resolved, ResolveFail> {
+    async fn resolve_stream(
+        &self,
+        id: &str,
+        ctx: &ReqCtx,
+        url: &str,
+        spec: &StreamSpec,
+        new_parts: Option<&PartsSpec>,
+    ) -> Result<Resolved, ResolveFail> {
         if spec.kind != StreamKind::Parts {
             let resolved = stream::resolve(ctx, url, spec).await?;
             // An audio save (`.m4a`, or `.mp3` made from it) takes only the sound of the stream.
             let audio = self.update(id, |r, _| r.extract_audio).unwrap_or(false);
             return Ok(if audio { resolved.audio_only() } else { resolved });
         }
-        match self.update(id, |_, l| l.two_files.clone()).flatten() {
+        // A relink brings its own two links, which are stored only once the link is accepted.
+        match new_parts.cloned().or_else(|| self.update(id, |_, l| l.two_files.clone()).flatten()) {
             Some(p) => Ok(stream::parts_resolved(url, &p)),
             None => Err(ResolveFail::Fetch(FetchFail::Status(410, None))),
         }
@@ -231,7 +251,7 @@ impl Downloads {
         }
         let ctx = self.req_ctx(id)?;
         let host = host_of(&url);
-        let resolved = self.resolve_stream(id, &ctx, &url, &st.spec()).await.map_err(|e| probe_fail_of(e, &host))?;
+        let resolved = self.resolve_stream(id, &ctx, &url, &st.spec(), None).await.map_err(|e| probe_fail_of(e, &host))?;
         let base = plan::base_name(requested.as_deref(), &url);
         // An audio save is named for what it ends as: `.mp3` when converted, else `.m4a` (the sound copied out of the
         // stream without re-encoding, with or without tags). Left as `.ts` it would not play as a sound file in most apps.
@@ -448,17 +468,36 @@ impl Downloads {
             auth: auth.clone(),
             origin_host: host.clone(),
         };
-        if let Some(p) = opts.parts.clone() {
+        if let Some(p) = opts.parts.as_ref() {
             parse_http_url(&p.audio.url)?;
-            self.update(id, |_, l| l.two_files = Some(p));
         }
         let resolved = self
-            .resolve_stream(id, &ctx, clean.as_str(), &spec)
+            .resolve_stream(id, &ctx, clean.as_str(), &spec, opts.parts.as_ref())
             .await
             .map_err(|e| probe_error(with_link_login(probe_fail_of(e, &host), auth.is_some())))?;
         let same = known_total == 0 || resolved.total_items() == known_total;
         let needs_login = auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty() || has_secret_query(clean.as_str());
-        self.update_side(id, |rec, live| {
+        // Added again with Add to queue (`paused`): it takes the link and stays paused, as in `refresh_url`. The hold,
+        // the new link and the pause run under `start_lock`, so the queue can't start it in between. The link, the hold
+        // and the step out of the wait are one `dispatch_if` (one lock), as in `refresh_url`.
+        let _start = self.start_lock.lock();
+        let mut held = false;
+        let stepped = self.dispatch_if(id, None, None, |rec, live| {
+            // Only while it still waits for a link (as in `refresh_url`): a concurrent Add to queue relink that already
+            // took the link and paused it must not be overwritten, in the hold or in the link.
+            if rec.state != State::NeedsLink {
+                return None;
+            }
+            // The separate audio link is stored here, with the video link and not before: a relink that loses the race
+            // must leave the winner's audio in place, or the video could be joined with the wrong sound.
+            if let Some(p) = opts.parts.clone() {
+                live.two_files = Some(p);
+            }
+            // Add to queue keeps the hold, and so does a download you paused before the restart that lost its link
+            // (`resume_paused`) unless the link is added again as a plain Download (`start`): see `refresh_url`. A plain
+            // Download takes a leftover one away. The mark goes in this same step (`dispatch.rs`, leaving `needs_link`).
+            rec.start_paused = opts.paused || (rec.resume_paused && !opts.start);
+            held = rec.start_paused;
             if !same {
                 delete_partial(rec);
                 rec.held = 0;
@@ -485,8 +524,17 @@ impl Downloads {
             live.host_cookies = host_cookies;
             live.attempts = 0;
             live.denied = 0;
+            Some(Event::NewLink { matches: true })
         });
-        self.dispatch(id, Event::NewLink { matches: true });
+        if stepped.is_none() {
+            return Err(if self.state_of(id).is_none() {
+                EngineError::not_found()
+            } else {
+                EngineError::new(ErrorCode::InvalidState, CHANGED_MEANWHILE_MSG)
+            });
+        }
+        self.hold_after_link(id, held);
+        drop(_start);
         self.pump();
         Ok(())
     }
@@ -623,7 +671,7 @@ impl Downloads {
             if self.state_of(&id) != Some(State::Downloading) {
                 return;
             }
-            match self.resolve_stream(&id, &ctx, &url, &spec).await {
+            match self.resolve_stream(&id, &ctx, &url, &spec, None).await {
                 Ok(r) => break r,
                 Err(e) => match probe_fail_of(e, &typed_host) {
                     ProbeFail::Net => {
@@ -986,6 +1034,18 @@ impl Downloads {
         let mut biggest_seen: u64 = 0;
         // The estimates above only decide how many requests to open; this counts the real bytes of every body.
         let budget = std::sync::Arc::new(stream::ByteBudget::new(stream::in_flight_bytes_cap(chunks)));
+        // One client per request slot, so the segments in flight go over as many connections as the setting asks, also
+        // when the server speaks HTTP/2 (one client keeps one HTTP/2 connection per host; see `own_client`).
+        let lane = |base: &ReqCtx, mobile: bool| {
+            let mut cx = base.clone();
+            if let Some(client) = self.own_client(c.id, mobile) {
+                cx.client = client;
+            }
+            cx
+        };
+        let lanes: Vec<ReqCtx> = (0..=chunks.clamp(1, stream::MAX_IN_FLIGHT as u32)).map(|_| lane(c.ctx, false)).collect();
+        let mobile_lanes: Vec<ReqCtx> =
+            boost.as_ref().map(|m| (0..m.cap.max(1)).map(|_| lane(&m.ctx, true)).collect()).unwrap_or_default();
         let mut limit = self.update(c.id, |r, _| r.down_limit_bps).unwrap_or(0);
         let start_bytes = runs[ti].bytes;
         let mut pacer = Pacer::default();
@@ -1035,8 +1095,10 @@ impl Downloads {
                     break;
                 }
                 let seq = f.seq;
-                let handle = self.spawn_piece(&c.ctx, &items[seq].url, items[seq].range, seq, &budget);
+                let l = free_lane(&window, false, lanes.len());
+                let handle = self.spawn_piece(&lanes[l], &items[seq].url, items[seq].range, seq, &budget);
                 window.0[i].handle = Some(handle);
+                window.0[i].lane = l;
             }
             while next < total {
                 let weight = stream::segment_weight(items[next].range, biggest_seen);
@@ -1044,8 +1106,9 @@ impl Downloads {
                 if !stream::may_start(&flying, weight, chunks) {
                     break;
                 }
-                let handle = self.spawn_piece(&c.ctx, &items[next].url, items[next].range, next, &budget);
-                window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: false, result: None });
+                let l = free_lane(&window, false, lanes.len());
+                let handle = self.spawn_piece(&lanes[l], &items[next].url, items[next].range, next, &budget);
+                window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: false, result: None, lane: l });
                 next += 1;
             }
             // Mobile data takes the next new segments on top of the Wi-Fi slots.
@@ -1061,8 +1124,10 @@ impl Downloads {
                     && !boost::skip_host(&host_lower(&items[next].url))
                 {
                     let weight = stream::segment_weight(items[next].range, biggest_seen);
-                    let handle = self.spawn_piece(&m.ctx, &items[next].url, items[next].range, next, &budget);
-                    window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: true, result: None });
+                    let l = free_lane(&window, true, mobile_lanes.len());
+                    let cx = mobile_lanes.get(l).unwrap_or(&m.ctx);
+                    let handle = self.spawn_piece(cx, &items[next].url, items[next].range, next, &budget);
+                    window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: true, result: None, lane: l });
                     next += 1;
                 }
             }
@@ -1236,6 +1301,39 @@ impl Downloads {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_open_stream_requests_never_share_a_lane_and_an_ended_ones_lane_goes_to_the_next() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let open = || rt.spawn(std::future::pending::<Fetched>());
+        let ended = || {
+            let h = rt.spawn(async { Ok(Vec::new()) as Fetched });
+            while !h.is_finished() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            h
+        };
+        let flight = |seq, lane, mobile, handle| Flight { seq, handle, weight: 1, mobile, result: None, lane };
+        let mut w = Window(VecDeque::new());
+        assert_eq!(free_lane(&w, false, 3), 0);
+        w.0.push_back(flight(0, 0, false, Some(open())));
+        w.0.push_back(flight(1, 1, false, Some(open())));
+        assert_eq!(free_lane(&w, false, 3), 2, "lanes 0 and 1 are taken");
+        // A mobile request and a segment given back by mobile (no request) hold no Wi-Fi lane.
+        w.0.push_back(flight(2, 2, true, Some(open())));
+        w.0.push_back(flight(3, 2, false, None));
+        assert_eq!(free_lane(&w, false, 3), 2);
+        assert_eq!(free_lane(&w, true, 2), 0);
+        // The request on lane 0 ended: its lane is the next one handed out.
+        w.0[0].handle = Some(ended());
+        assert_eq!(free_lane(&w, false, 3), 0);
+        // Every lane busy: the request shares lane 0.
+        w.0[0].handle = Some(open());
+        w.0.push_back(flight(4, 2, false, Some(open())));
+        assert_eq!(free_lane(&w, false, 3), 0);
+        drop(w);
+        rt.shutdown_background();
+    }
 
     #[test]
     fn stream_errors_map_to_download_errors() {

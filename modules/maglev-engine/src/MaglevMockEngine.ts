@@ -77,6 +77,8 @@ import type {
   CookiesFileInfo,
   VideoQueue,
   VideoJob,
+  StartQueuedResult,
+  StartQueuedRow,
 } from './MaglevEngine.types.ts';
 import { HEALTH_TAGS, LINK_QUEUE_MAX_ENTRIES, subtitleError } from './MaglevEngine.types.ts';
 import { blocksChanged } from './blocksDiff.ts';
@@ -116,6 +118,8 @@ class MaglevEngineError extends Error {
 
 interface TorrentMeta {
   pausedBy: PausedBy | null;
+  /** Added with Add to queue and not started since. */
+  queued?: boolean;
   /** "Resume anyway" is active. */
   allowedAnyway?: boolean;
   /** Granted while already complete (seeding), so finishing does not clear it. */
@@ -462,12 +466,8 @@ export class MaglevMockEngine implements MaglevEngineApi {
 
   public updateNetworkState(state: {
     networkType: 'WIFI' | 'CELLULAR' | 'NONE';
-    ssid?: string;
   }): void {
     this.settings.network.networkType = state.networkType;
-    if (state.ssid !== undefined) {
-      this.settings.network.currentSsid = state.ssid;
-    }
     this.recalculateGovernance();
     this.broadcast();
   }
@@ -635,7 +635,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
 
     const effDown = this.getEffectiveDownloadLimit();
     const baseDownSpeed = effDown > 0 ? effDown : 14_800_000;
-    const paused = !!options.paused;
+    const paused = !!options.paused || !!options.queued;
 
     const newTorrent: TorrentDetailData = {
       id,
@@ -663,7 +663,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
 
     this.pieceMatrices.set(id, new Uint8Array(256));
     this.torrents.set(id, newTorrent);
-    this.meta.set(id, { pausedBy: paused ? 'user' : null, addedAt: Math.floor(Date.now() / 1000) });
+    this.meta.set(id, { pausedBy: paused ? 'user' : null, queued: !!options.queued, addedAt: Math.floor(Date.now() / 1000) });
     this.recalculateGovernance();
     this.broadcast();
     return { ok: true, id, infoHash: id };
@@ -688,6 +688,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
     const effDown = this.getEffectiveDownloadLimit();
     const effUp = this.getEffectiveUploadLimit();
     this.metaOf(id).pausedBy = null;
+    this.metaOf(id).queued = false;
 
     if (t.progressPercent >= 100) {
       t.state = 'SEEDING';
@@ -701,7 +702,18 @@ export class MaglevMockEngine implements MaglevEngineApi {
     return true;
   }
 
+  /** Goes up with every Pause all, so a Start all still working through its rows stops there. */
+  private pauseAlls = 0;
+  private leaving = new Set<string>();
+  public async setLeaving(keys: readonly string[], on: boolean): Promise<void> {
+    for (const key of keys) {
+      if (on) this.leaving.add(key);
+      else this.leaving.delete(key);
+    }
+  }
+
   public pauseAll(): Promise<EngineResult> {
+    this.pauseAlls++;
     this.torrents.forEach((t) => {
       t.state = 'PAUSED';
       this.metaOf(t.id).pausedBy = 'user';
@@ -718,6 +730,8 @@ export class MaglevMockEngine implements MaglevEngineApi {
     const effDown = this.getEffectiveDownloadLimit();
     const effUp = this.getEffectiveUploadLimit();
     this.torrents.forEach((t) => {
+      // Like Kotlin: a row added with Add to queue waits for its own start.
+      if (this.metaOf(t.id).queued) return;
       this.metaOf(t.id).pausedBy = null;
       if (t.progressPercent >= 100) {
         t.state = 'SEEDING';
@@ -846,6 +860,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
       // The finished edge never fires while files are missing.
       finished: t.totalSizeBytes > 0 && t.downloadedBytes >= t.totalSizeBytes && m.health !== 'files_missing',
       pausedBy: t.state === 'PAUSED' ? m.pausedBy : null,
+      notStarted: m.queued === true && t.state === 'PAUSED' && m.pausedBy === 'user' && t.downloadedBytes === 0,
       allowedAnyway: m.allowedAnyway === true,
       progressBytes: t.downloadedBytes,
       totalBytes: t.totalSizeBytes,
@@ -1244,8 +1259,11 @@ export class MaglevMockEngine implements MaglevEngineApi {
   public videoQueueStopAccount(_id: string): Promise<EngineResult<{}>> {
     return Promise.resolve({ ok: false, code: 'VIDEO_SITES_UNAVAILABLE', debugMessage: "Video sites aren't available in this build." });
   }
-  public videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[] }>> {
+  public videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>> {
     return Promise.resolve({ ok: true, queues: [...this.batches.values()].map((b) => ({ ...b.queue })), jobs: [] });
+  }
+  public videoWorkResume(_id?: string): Promise<EngineResult<{}>> {
+    return Promise.resolve({ ok: true });
   }
   public videoWorkDismiss(id: string): Promise<EngineResult<{}>> {
     const b = this.batches.get(id);
@@ -1282,6 +1300,23 @@ export class MaglevMockEngine implements MaglevEngineApi {
   }
   public async resumeDownload(id: string): Promise<EngineResult> {
     return this.downloads.resume(id);
+  }
+  public async startQueued(rows: readonly StartQueuedRow[]): Promise<StartQueuedResult> {
+    const pausesBefore = this.pauseAlls;
+    let started = 0;
+    let failed = 0;
+    const skipped: string[] = [];
+    for (const row of rows) {
+      if (this.pauseAlls !== pausesBefore) return { ok: true, started, held: 0, heldForOthers: 0, failed, stopped: true, skipped };
+      if (this.leaving.has(`${row.kind === 'torrent' ? 't' : 'd'}:${row.id}`)) {
+        skipped.push(row.id);
+        continue;
+      }
+      const res = row.kind === 'torrent' ? await this.resume(row.id) : await this.resumeDownload(row.id);
+      if (res.ok) started++;
+      else failed++;
+    }
+    return { ok: true, started, held: 0, heldForOthers: 0, failed, stopped: false, skipped };
   }
   public async takeOverFiles(id: string, _treeUri: string | null): Promise<EngineResult<TakeOverStart>> {
     // The mock has no other app's files: there is nothing to take over.
@@ -1764,10 +1799,10 @@ export class MaglevMockEngine implements MaglevEngineApi {
     return /^maglev-\d{4}-ticket\.png$/.test(fileName) ? ok() : fail('NOT_FOUND', "The ticket couldn't be drawn.");
   }
 
-  public async getFreeSpace(): Promise<EngineResult<FreeSpace>> {
+  public async getFreeSpace(folder?: string | null): Promise<EngineResult<FreeSpace>> {
     return {
       ok: true,
-      path: this.getDefaultStoragePath(),
+      path: folder ?? this.getDefaultStoragePath(),
       freeBytes: 21_400_000_000,
       totalBytes: 128_000_000_000,
       mode: 'direct',
@@ -1932,6 +1967,11 @@ export class MaglevMockEngine implements MaglevEngineApi {
 
   public async useDefaultDownloadFolder(): Promise<void> {}
 
+  /** Mock: every plain folder can be written. */
+  public async folderWritable(_path: string): Promise<EngineResult<{ writable: boolean }>> {
+    return { ok: true, writable: true };
+  }
+
   public async pickFolder(_initialPath: string | null = null): Promise<PickFolderResult> {
     return this.pickDownloadFolder();
   }
@@ -1940,7 +1980,7 @@ export class MaglevMockEngine implements MaglevEngineApi {
   public async getPlaybackSupport(): Promise<PlaybackSupport> {
     return {
       avc: 'hardware', hevc: 'hardware', hevc10: 'hardware', av1: 'software', av1_10: 'software',
-      vp9: 'hardware', dolbyVision: 'none', hdr10: true, hdr10plus: false, hlg: true, mock: true,
+      vp9: 'hardware', vp9_10: 'hardware', dolbyVision: 'none', hdr10: true, hdr10plus: false, hlg: true, mock: true,
     };
   }
 
@@ -2090,8 +2130,6 @@ export class MaglevMockEngine implements MaglevEngineApi {
     const net = this.settings.network;
     const pwr = this.settings.power;
     net.wifiOnly = g.wifiOnly;
-    net.ssidWhitelistEnabled = g.ssidWhitelist.length > 0;
-    net.allowedSsids = [...g.ssidWhitelist];
     pwr.downloadOnlyWhileCharging = g.chargingOnly;
     pwr.batteryCutoffThreshold = g.batteryCutoffPct as typeof pwr.batteryCutoffThreshold;
     pwr.autoExitOnComplete = g.autoExitOnComplete;
@@ -2171,8 +2209,6 @@ export class MaglevMockEngine implements MaglevEngineApi {
     if (net.networkType === 'NONE') add({ tag: 'offline' });
     if (net.wifiOnly && net.networkType === 'CELLULAR') {
       add({ tag: 'wifi_only', cause: 'metered' });
-    } else if (net.networkType === 'WIFI' && net.ssidWhitelistEnabled && net.allowedSsids.length > 0 && !net.allowedSsids.includes(net.currentSsid || '')) {
-      add({ tag: 'wifi_only', cause: 'ssid' });
     }
     if (!pwr.isCharging && pwr.downloadOnlyWhileCharging) add({ tag: 'charging_only' });
     if (!pwr.isCharging && pwr.batteryCutoffThreshold > 0 && pwr.batteryPercentage < pwr.batteryCutoffThreshold) {
@@ -2214,11 +2250,6 @@ export class MaglevMockEngine implements MaglevEngineApi {
       shouldClampNetwork = true;
     } else if (net.wifiOnly && net.networkType === 'CELLULAR') {
       shouldClampNetwork = true;
-    } else if (net.networkType === 'WIFI' && net.ssidWhitelistEnabled && net.allowedSsids.length > 0) {
-      const current = net.currentSsid || '';
-      if (!net.allowedSsids.includes(current)) {
-        shouldClampNetwork = true;
-      }
     }
 
     this.socketsClamped = shouldClampNetwork;

@@ -25,6 +25,13 @@
    the pointer swap happen under one lock only when the epoch still matches,
    so a zombie is always refused.
 
+   Each compile holds every list's rules in memory, so at most two run in
+   Rust at once, zombies included. A compile that would be a third waits for
+   one to end: a rebuild or the compile at start for at most the page's
+   budget (then it fails like any compile), the APK's texts for as long as it
+   takes. The compile of a download or an update first waits, capped, for
+   every zombie to end.
+
    Two lists are enough:
      "ads"   bundled in the APK and on by default (stands for all seven);
      "hosts" not bundled and off by default (StevenBlack, or an address you
@@ -65,7 +72,10 @@ VARIABLES
   stagedDud,  \* TRUE when a staged text stopped blocking known ads (only the canaries can tell)
   want,       \* the lists the running compile builds from
   fresh,      \* the engine the running job has built, not yet in use
-  zombie,     \* a job of an older epoch that is still compiling: [on, eng, staged]
+  zombie,     \* a job of an older epoch that may still try to swap: [on, eng, staged] (the newest one)
+  zombies,    \* how many given-up compiles are still running in Rust
+  slot,       \* the current job's compile in Rust: "none" (no compile job), "held" (a download's or an
+              \* update's, waiting for every zombie to end), "wait" (waiting for fewer than two to run), "on"
   tries,      \* compiles started at Maglev's start since the last one that went live (saved)
   kills,      \* ghost: how many times Android closed Maglev for its own reasons
   page,       \* the example page: "none", "waiting" (its main-frame request waits), "loading", or "held"
@@ -75,7 +85,9 @@ VARIABLES
   pageOff     \* lists that were switched off when the page started
 
 vars == <<proc, enabled, have, ver, bad, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
-          zombie, tries, kills, page, pageEng, pageLists, pageOff>>
+          zombie, zombies, slot, tries, kills, page, pageEng, pageLists, pageOff>>
+
+GateVars == <<zombies, slot>>
 
 NoEngine == [st |-> "none", lists |-> {}, vers |-> Zero, dud |-> FALSE]
 NoZombie == [on |-> FALSE, eng |-> NoEngine, staged |-> {}]
@@ -95,6 +107,7 @@ TypeOK ==
   /\ todo \subseteq Lists /\ staged \subseteq Lists /\ want \subseteq Lists
   /\ stagedDud \in BOOLEAN
   /\ zombie.on \in BOOLEAN /\ zombie.staged \subseteq Lists
+  /\ zombies \in 0..3 /\ slot \in {"none", "held", "wait", "on"} /\ (slot = "none" <=> job # "compile")
   /\ tries \in 0..MaxTries /\ kills \in 0..MaxKills
   /\ page \in {"none", "waiting", "loading", "held"} /\ pageEng \in {"none", "partial", "whole"}
   /\ pageLists \subseteq Lists /\ pageOff \subseteq Lists
@@ -115,6 +128,8 @@ Init ==
   /\ want = {}
   /\ fresh = NoEngine
   /\ zombie = NoZombie
+  /\ zombies = 0
+  /\ slot = "none"
   /\ tries = 0
   /\ kills = 0
   /\ page = "none"
@@ -141,15 +156,29 @@ Stale(e) == IF DESIGN = "textsFirst" THEN e.lists # Target
 \* with this adblock-rust and tested with the canaries.
 FloorCompile == staged = {} /\ have = FirstHave /\ ver = Zero
 
-\* A job that is given up but keeps compiling in Rust: it becomes the zombie.
-GiveUp == IF job \in {"compile", "test"} /\ DESIGN # "buildInPlace"
-            THEN zombie' = [on |-> TRUE, eng |-> IF job = "test" THEN fresh ELSE Build(want), staged |-> staged]
-            ELSE UNCHANGED zombie
+\* The slot a compile takes as it is asked for, with z zombies: it starts in
+\* Rust at once beside at most one other, else it waits. "noCap" (the code
+\* before this rule) starts every compile at once.
+EnterSlot(z) == IF z < 2 \/ DESIGN = "noCap" THEN "on" ELSE "wait"
+
+\* The zombies once the job is given up: its compile, if it started, keeps
+\* running in Rust. One still waiting for a slot never started.
+ZombiesAfterGiveUp ==
+  IF job = "compile" /\ slot = "on" /\ DESIGN # "buildInPlace" THEN zombies + 1 ELSE zombies
+
+\* A job that is given up but keeps compiling in Rust (or has compiled, and
+\* is about to try its swap): it becomes the zombie.
+GiveUp ==
+  /\ IF (job = "test" \/ (job = "compile" /\ slot = "on")) /\ DESIGN # "buildInPlace"
+       THEN zombie' = [on |-> TRUE, eng |-> IF job = "test" THEN fresh ELSE Build(want), staged |-> staged]
+       ELSE UNCHANGED zombie
+  /\ zombies' = ZombiesAfterGiveUp
 
 \* Start a compile of the stored texts for the switched-on lists. Anything
 \* staged is dropped: a switch wins over an update, which runs again later.
-Rebuild ==
+Rebuild(z) ==
   /\ job' = "compile"
+  /\ slot' = EnterSlot(z)
   /\ want' = Target
   /\ staged' = {}
   /\ stagedDud' = FALSE
@@ -158,6 +187,7 @@ Rebuild ==
 
 Idle ==
   /\ job' = "idle"
+  /\ slot' = "none"
   /\ want' = {}
   /\ staged' = {}
   /\ stagedDud' = FALSE
@@ -165,15 +195,16 @@ Idle ==
   /\ fresh' = NoEngine
 
 \* When a job ends without a swap: rebuild if a switch left the engine behind.
-EndJob == IF active.st = "whole" /\ Stale(active) /\ DESIGN # "needsRestart" THEN Rebuild ELSE Idle
+EndJob(z) == IF active.st = "whole" /\ Stale(active) /\ DESIGN # "needsRestart" THEN Rebuild(z) ELSE Idle
 
 \* Go back to the texts in the APK and compile those (only while no engine is in use).
-ToFloor ==
+ToFloor(z) ==
   /\ have' = FirstHave
   /\ ver' = Zero
   /\ shown' = Zero
   /\ bad' = {}
   /\ job' = "compile"
+  /\ slot' = EnterSlot(z)
   /\ want' = enabled \cap FirstHave
   /\ staged' = {} /\ stagedDud' = FALSE /\ todo' = {} /\ fresh' = NoEngine
 
@@ -191,6 +222,7 @@ Start ==
   /\ UNCHANGED <<enabled, have, ver, bad, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
                  zombie, tries, kills>>
   /\ UNCHANGED PageVars
+  /\ UNCHANGED GateVars
 
 \* Maglev starts: engine.bin of the current generation loads (about 1 ms). If it
 \* is missing (first launch), unreadable (an app update changed the format, or
@@ -205,15 +237,15 @@ Load ==
   /\ IF disk.st = "whole" /\ ~Stale(disk)
        THEN /\ active' = disk
             /\ tries' = 0
-            /\ UNCHANGED <<job, want, staged, stagedDud, todo, fresh, have, ver, shown, bad>>
+            /\ UNCHANGED <<job, slot, want, staged, stagedDud, todo, fresh, have, ver, shown, bad>>
        ELSE /\ have # {}
             /\ UNCHANGED active
             /\ IF DESIGN # "noTries" /\ tries >= MaxTries /\ ~(have = FirstHave /\ ver = Zero)
-                 THEN /\ ToFloor /\ UNCHANGED tries
-                 ELSE /\ Rebuild
+                 THEN /\ ToFloor(zombies) /\ UNCHANGED tries
+                 ELSE /\ Rebuild(zombies)
                       /\ tries' = IF DESIGN = "noTries" THEN tries ELSE IF tries < MaxTries THEN tries + 1 ELSE tries
                       /\ UNCHANGED <<have, ver, shown, bad>>
-  /\ UNCHANGED <<proc, enabled, disk, zombie, kills>>
+  /\ UNCHANGED <<proc, enabled, disk, zombie, zombies, kills>>
   /\ UNCHANGED PageVars
 
 \* "downloadFirst": nothing on the phone yet, so the first start fetches.
@@ -227,12 +259,14 @@ FirstFetch ==
   /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, active, staged, stagedDud, want, fresh,
                  zombie, tries, kills>>
   /\ UNCHANGED PageVars
+  /\ UNCHANGED GateVars
 
 ProcessEnds ==
   /\ proc' = "down"
   /\ active' = NoEngine
   /\ Idle
   /\ zombie' = NoZombie
+  /\ zombies' = 0
   /\ page' = "none"
   /\ pageEng' = "none"
   /\ pageLists' = {}
@@ -266,6 +300,7 @@ EngineFileBreaks ==
   /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, active, job, todo, staged, stagedDud, want, fresh,
                  zombie, tries, kills>>
   /\ UNCHANGED PageVars
+  /\ UNCHANGED GateVars
 
 \* The daily job (Maglev open or closed), or Update now.
 StartUpdate ==
@@ -277,6 +312,7 @@ StartUpdate ==
   /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, active, staged, stagedDud, want, fresh,
                  zombie, tries, kills>>
   /\ UNCHANGED PageVars
+  /\ UNCHANGED GateVars
 
 \* After the last list of a fetch: compile if anything was staged.
 AfterFetch(st, todoNext) ==
@@ -317,7 +353,13 @@ Fetch(l, outcome) ==
                  THEN /\ have' = have \cup {l} /\ bad' = bad \cup {l} /\ ver' = [ver EXCEPT ![l] = ver[l] + 1]
                  ELSE UNCHANGED <<have, ver, bad>>
             /\ UNCHANGED <<stagedDud, shown>>
-  /\ UNCHANGED <<proc, enabled, disk, active, zombie, tries, kills>>
+  \* The compile of what was fetched first waits for every given-up compile
+  \* still running in Rust, so it doesn't hold every list's rules beside one.
+  \* No page waits for it.
+  /\ slot' = IF job' # "compile" THEN "none"
+             ELSE IF DESIGN \in {"generation", "noCap"} /\ staged' # {} /\ zombies > 0 THEN "held"
+             ELSE EnterSlot(zombies)
+  /\ UNCHANGED <<proc, enabled, disk, active, zombie, zombies, tries, kills>>
   /\ UNCHANGED PageVars
 
 \* "saveThenCheck": the check after the write finds the text bad and deletes it.
@@ -329,6 +371,7 @@ DeleteBad(l) ==
   /\ UNCHANGED <<proc, enabled, ver, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
                  zombie, tries, kills>>
   /\ UNCHANGED PageVars
+  /\ UNCHANGED GateVars
 
 \* The compile ends, into engine.new.bin beside the one in use. "buildInPlace"
 \* loads the new rules into the engine pages are reading, so it is half built
@@ -336,13 +379,15 @@ DeleteBad(l) ==
 CompileStep ==
   /\ job = "compile"
   /\ fresh.st = "none"
+  /\ slot = "on"
   /\ ~TooBig(want)
   /\ IF DESIGN = "buildInPlace" /\ active.st = "whole"
        THEN active' = [active EXCEPT !.st = "partial"]
        ELSE UNCHANGED active
   /\ fresh' = Build(want)
   /\ job' = "test"
-  /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, todo, staged, stagedDud, want, zombie, tries, kills>>
+  /\ slot' = "none"
+  /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, todo, staged, stagedDud, want, zombie, zombies, tries, kills>>
   /\ UNCHANGED PageVars
 
 \* Any compile fails: a text breaks the parser, or the set runs past the time
@@ -352,18 +397,24 @@ CompileStep ==
 \* "noTimeOut" (the first draft) only handled a failed update and a failed
 \* start: after a switch it tried the same lists again, and pages waited with
 \* no time-out.
-RebuildFails ==
+\* A compile still waiting for a slot fails only by its time running out.
+\* One that ran past its time keeps running in Rust ("still"): one more zombie.
+RebuildFails == \E still \in BOOLEAN :
   /\ proc = "up"
   /\ job = "compile"
   /\ fresh.st = "none"
+  /\ slot # "held"
   /\ ~FloorCompile
-  /\ IF active.st = "none"
-       THEN ToFloor /\ UNCHANGED enabled
-       ELSE IF DESIGN = "noTimeOut"
-       THEN /\ IF staged # {} THEN EndJob ELSE Rebuild
-            /\ UNCHANGED <<enabled, have, ver, shown, bad>>
-       ELSE /\ Revert /\ Idle
-            /\ UNCHANGED <<have, ver, shown, bad>>
+  /\ still => slot = "on"
+  /\ LET z == IF still THEN zombies + 1 ELSE zombies IN
+     /\ zombies' = z
+     /\ IF active.st = "none"
+          THEN ToFloor(z) /\ UNCHANGED enabled
+          ELSE IF DESIGN = "noTimeOut"
+          THEN /\ IF staged # {} THEN EndJob(z) ELSE Rebuild(z)
+               /\ UNCHANGED <<enabled, have, ver, shown, bad>>
+          ELSE /\ Revert /\ Idle
+               /\ UNCHANGED <<have, ver, shown, bad>>
   /\ IF DESIGN = "buildInPlace" /\ active.st = "partial"
        THEN active' = [active EXCEPT !.st = "whole"] ELSE UNCHANGED active
   /\ UNCHANGED <<proc, disk, zombie, tries, kills>>
@@ -402,7 +453,10 @@ Swap ==
                  ELSE IF enabled \ have2 # {}
                  THEN /\ job' = "fetch" /\ todo' = enabled \ have2 /\ want' = {}
                  ELSE /\ job' = "idle" /\ todo' = {} /\ want' = {}
-  /\ UNCHANGED <<proc, enabled, bad, zombie, kills>>
+  \* A second round of the same job asks for a slot again: its first compile
+  \* has ended, and it waits like any other while two run.
+  /\ slot' = IF job' = "compile" THEN EnterSlot(zombies) ELSE "none"
+  /\ UNCHANGED <<proc, enabled, bad, zombie, zombies, kills>>
   /\ UNCHANGED PageVars
 
 \* A canary fails: the new engine is deleted with the staged texts.
@@ -412,8 +466,8 @@ CanaryFails ==
   /\ fresh.dud
   /\ IF DESIGN = "buildInPlace" /\ active.st = "partial"
        THEN active' = [active EXCEPT !.st = "whole"] ELSE UNCHANGED active
-  /\ EndJob
-  /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, zombie, tries, kills>>
+  /\ EndJob(zombies)
+  /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, zombie, zombies, tries, kills>>
   /\ UNCHANGED PageVars
 
 \* A job of an older epoch finishes its compile. It is refused: its epoch no
@@ -432,6 +486,38 @@ ZombieEnds ==
        ELSE UNCHANGED <<active, disk, have, ver, shown>>
   /\ UNCHANGED <<proc, enabled, bad, job, todo, staged, stagedDud, want, fresh, tries, kills>>
   /\ UNCHANGED PageVars
+  /\ UNCHANGED GateVars
+
+\* A given-up compile ends in Rust and frees its memory. Nothing makes this
+\* happen: one may never end.
+RustEnds ==
+  /\ proc = "up"
+  /\ zombies > 0
+  /\ zombies' = zombies - 1
+  /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
+                 zombie, slot, tries, kills>>
+  /\ UNCHANGED PageVars
+
+\* A waiting compile starts in Rust: a download's or an update's once every
+\* zombie ended, any other once fewer than two run.
+CompileStarts ==
+  /\ proc = "up"
+  /\ job = "compile"
+  /\ \/ slot = "held" /\ zombies = 0
+     \/ slot = "wait" /\ zombies < 2
+  /\ slot' = "on"
+  /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
+                 zombie, zombies, tries, kills>>
+  /\ UNCHANGED PageVars
+
+\* The wait of a download's or an update's compile for every zombie to end has
+\* a cap (one may never end): then it waits only for fewer than two to run.
+ZombieWaitEnds ==
+  /\ slot = "held"
+  /\ slot' = EnterSlot(zombies)
+  /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
+                 zombie, zombies, tries, kills>>
+  /\ UNCHANGED PageVars
 
 \* You switch a list in Settings, at any time, even while the first engine is
 \* being built. With an engine in use, it is rebuilt from the texts on the
@@ -444,16 +530,19 @@ Toggle(l) ==
   /\ proc = "up"
   /\ enabled' = IF l \in enabled THEN enabled \ {l} ELSE enabled \cup {l}
   /\ IF DESIGN = "needsRestart"
-       THEN UNCHANGED <<job, want, staged, stagedDud, todo, fresh, zombie>>
+       THEN UNCHANGED <<job, want, staged, stagedDud, todo, fresh, zombie, zombies, slot>>
        ELSE IF l \notin enabled /\ l \notin have /\ job = "idle" /\ active.st = "whole"
        THEN /\ job' = "fetch" /\ todo' = {l}
-            /\ UNCHANGED <<want, staged, stagedDud, fresh, zombie>>
+            /\ UNCHANGED <<want, staged, stagedDud, fresh, zombie, zombies, slot>>
        \* No engine yet: the compile at start goes on, goes live, and the
        \* switches are applied right after it (see Swap).
        ELSE IF active.st = "none"
-       THEN UNCHANGED <<job, want, staged, stagedDud, todo, fresh, zombie>>
+       THEN UNCHANGED <<job, want, staged, stagedDud, todo, fresh, zombie, zombies, slot>>
+       \* A run of switches gives up one compile after another; each new one
+       \* waits while two run, so they never pile up in Rust.
        ELSE /\ GiveUp
             /\ job' = "compile"
+            /\ slot' = EnterSlot(ZombiesAfterGiveUp)
             /\ want' = enabled' \cap have
             /\ staged' = {} /\ stagedDud' = FALSE /\ todo' = {} /\ fresh' = NoEngine
   /\ IF DESIGN = "buildInPlace" /\ active.st = "partial"
@@ -468,6 +557,7 @@ RequestPage ==
   /\ page' = "waiting"
   /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
                  zombie, tries, kills, pageEng, pageLists, pageOff>>
+  /\ UNCHANGED GateVars
 
 \* The page may start when the engine in use is built from the lists switched
 \* on now. "today" waits at most 3 s, then loads with whatever is there, even
@@ -488,6 +578,7 @@ OpenPage ==
   /\ pageOff' = Lists \ enabled
   /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
                  zombie, tries, kills>>
+  /\ UNCHANGED GateVars
 
 \* The page has waited one compile budget. With an engine in use, the change
 \* being applied is given up (switches go back, "Couldn't apply that change")
@@ -512,8 +603,9 @@ PageTimeOut ==
        ELSE /\ job \in {"compile", "test"}
             /\ IF FloorCompile
                  THEN /\ page' = "held"
-                      /\ UNCHANGED <<enabled, have, ver, shown, bad, job, todo, staged, stagedDud, want, fresh, zombie>>
-                 ELSE /\ GiveUp /\ ToFloor /\ UNCHANGED <<enabled, page>>
+                      /\ UNCHANGED <<enabled, have, ver, shown, bad, job, todo, staged, stagedDud, want, fresh, zombie,
+                                     zombies, slot>>
+                 ELSE /\ GiveUp /\ ToFloor(ZombiesAfterGiveUp) /\ UNCHANGED <<enabled, page>>
             /\ UNCHANGED <<pageEng, pageLists, pageOff>>
   /\ UNCHANGED <<proc, disk, active, tries, kills>>
 
@@ -525,12 +617,14 @@ PageDone ==
   /\ pageOff' = {}
   /\ UNCHANGED <<proc, enabled, have, ver, bad, shown, disk, active, job, todo, staged, stagedDud, want, fresh,
                  zombie, tries, kills>>
+  /\ UNCHANGED GateVars
 
 Next ==
   \/ Start \/ Load \/ FirstFetch \/ Die \/ CompileKilled \/ EngineFileBreaks \/ StartUpdate
   \/ \E l \in Lists, o \in {"same", "good", "dud", "corrupt"} : Fetch(l, o)
   \/ \E l \in Lists : DeleteBad(l)
-  \/ CompileStep \/ RebuildFails \/ Swap \/ CanaryFails \/ ZombieEnds
+  \/ CompileStep \/ RebuildFails \/ Swap \/ CanaryFails \/ ZombieEnds \/ ZombieWaitEnds
+  \/ CompileStarts \/ RustEnds
   \/ \E l \in Lists : Toggle(l)
   \/ RequestPage \/ OpenPage \/ PageTimeOut \/ PageDone
 
@@ -545,6 +639,7 @@ Fairness ==
   /\ WF_vars(Swap) /\ WF_vars(CanaryFails)
   /\ WF_vars(\E l \in Lists, o \in {"same", "good", "dud", "corrupt"} : Fetch(l, o))
   /\ WF_vars(OpenPage \/ PageTimeOut)
+  /\ WF_vars(ZombieWaitEnds) /\ WF_vars(CompileStarts)
 
 LiveSpec == Spec /\ Fairness
 
@@ -577,6 +672,10 @@ SwitchesHold ==
 
 \* A page that starts after a list is switched off never uses that list.
 ListOffNextPage == page = "loading" => pageLists \cap pageOff = {}
+
+\* Never more than two compiles run in Rust at once, given-up ones included:
+\* each holds every list's rules, and a 2 GB phone closes Maglev past that.
+TwoCompilesAtMost == zombies + (IF slot = "on" THEN 1 ELSE 0) <= 2
 
 \* Properties: about what eventually happens, checked under Fairness.
 

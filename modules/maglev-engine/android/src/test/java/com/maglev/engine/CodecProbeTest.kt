@@ -14,7 +14,7 @@ class CodecProbeTest {
                 dec(CodecProbe.AVC, true),
                 dec(CodecProbe.HEVC, true, P.HEVCProfileMain, P.HEVCProfileMain10),
                 dec(CodecProbe.AV1, true, P.AV1ProfileMain8, P.AV1ProfileMain10),
-                dec(CodecProbe.VP9, true),
+                dec(CodecProbe.VP9, true, P.VP9Profile0, P.VP9Profile2),
                 dec(CodecProbe.DV, true),
             ),
             sdk = 34, hdrTypes = intArrayOf(1, 2, 3, 4),
@@ -22,6 +22,7 @@ class CodecProbeTest {
         assertEquals("hardware", m["av1"])
         assertEquals("hardware", m["av1_10"])
         assertEquals("hardware", m["hevc10"])
+        assertEquals("hardware", m["vp9_10"])
         assertEquals("hardware", m["dolbyVision"])
         assertEquals(true, m["hdr10plus"])
         assertEquals(true, m["hlg"])
@@ -33,9 +34,12 @@ class CodecProbeTest {
                 dec(CodecProbe.AVC, true),
                 dec(CodecProbe.HEVC, true, P.HEVCProfileMain),
                 dec(CodecProbe.AV1, false, P.AV1ProfileMain8),
+                dec(CodecProbe.VP9, true, P.VP9Profile0),
             ),
             sdk = 30, hdrTypes = intArrayOf(),
         )
+        assertEquals("hardware", m["vp9"])
+        assertEquals("none", m["vp9_10"])
         assertEquals("hardware", m["hevc"])
         assertEquals("none", m["hevc10"])
         assertEquals("software", m["av1"])

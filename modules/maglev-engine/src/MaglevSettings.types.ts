@@ -84,9 +84,6 @@ export interface NetworkSettings {
   vpnOnly: boolean;
   /** Keep seeding on mobile data. Default false: seeding waits for Wi-Fi. */
   seedOnMobileData: boolean;
-  ssidWhitelistEnabled: boolean;
-  allowedSsids: string[];
-  currentSsid?: string;
   networkType: 'WIFI' | 'CELLULAR' | 'NONE';
   upnpEnabled: boolean;
   portForwardingStatus: PortForwardingStatus;
@@ -149,6 +146,11 @@ export interface StorageSettings {
   hideFromGallery: boolean;
   /** Sort new downloads into subfolders by file type, with customizable per-type folder names. Read in Rust & Kotlin. */
   sortByType: SortByTypeSettings;
+  /**
+   * Folders picked for one download, newest first (at most 20). UI only: it never reaches the engine, because a
+   * download carries its folder with it and the default folder is not touched.
+   */
+  savedFolders: string[];
 }
 
 export interface AppearanceSettings {
@@ -284,6 +286,7 @@ export const DEFAULT_SETTINGS: MaglevSettings = {
     addWithoutAsking: false,
     hideFromGallery: false,
     sortByType: { enabled: DEFAULT_SORT_BY_TYPE.enabled, folders: { ...DEFAULT_SORT_FOLDERS } },
+    savedFolders: [],
   },
   bandwidth: {
     downloadLimitBytesPerSec: 0,
@@ -306,10 +309,7 @@ export const DEFAULT_SETTINGS: MaglevSettings = {
     wifiOnly: false,
     vpnOnly: false,
     seedOnMobileData: false,
-    ssidWhitelistEnabled: false,
-    allowedSsids: [],
     networkType: 'WIFI',
-    currentSsid: 'Home-5G',
     upnpEnabled: true,
     portForwardingStatus: 'MAPPED',
     listeningPort: DEFAULT_LISTEN_PORT,

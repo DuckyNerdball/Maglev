@@ -20,7 +20,8 @@
  * Anything still missing fails the build: an APK without its lists would browse unblocked until the first update.
  *
  * Licences: EasyList and EasyPrivacy are GPL-3.0-or-later or CC BY-SA 3.0+ (taken under GPL-3.0,
- * https://easylist.to/pages/licence.html); uBlock Origin's lists are GPL-3.0
+ * https://easylist.to/pages/licence.html); so is the Adblock Warning Removal List, whose header points to that same
+ * page (the EasyList repository's dual licence covers every file in github.com/easylist unless noted, and none is); uBlock Origin's lists are GPL-3.0
  * (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE). Maglev is GPL-3.0.
  */
 const fs = require('fs');
@@ -40,6 +41,8 @@ const LISTS = [
   { id: 'ubo-badware', url: 'https://ublockorigin.github.io/uAssets/filters/badware.txt', gh: ['uBlockOrigin/uAssets', 'master', 'filters/badware.txt'], min: 1000 },
   { id: 'ubo-unbreak', url: 'https://ublockorigin.github.io/uAssets/filters/unbreak.txt', gh: ['uBlockOrigin/uAssets', 'master', 'filters/unbreak.txt'], min: 1000 },
   { id: 'ubo-quick-fixes', url: 'https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt', gh: ['uBlockOrigin/uAssets', 'master', 'filters/quick-fixes.txt'], min: 100 },
+  // The combined Adblock Warning Removal List is built by the EasyList project and published only here, so there is no GitHub copy to fall back to.
+  { id: 'anti-adblock', url: 'https://easylist-downloads.adblockplus.org/antiadblockfilters.txt', min: 1200 },
   { id: 'hagezi-pro', url: 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt', gh: ['hagezi/dns-blocklists', 'main', 'adblock/pro.txt'], min: 90000 },
 ];
 
@@ -133,7 +136,7 @@ async function expand(text, folderUrl, depth) {
 const folderOf = (url) => url.slice(0, url.lastIndexOf('/') + 1);
 
 async function one(list) {
-  const sources = [list.url, `https://cdn.jsdelivr.net/gh/${list.gh[0]}@${list.gh[1]}/${list.gh[2]}`];
+  const sources = list.gh ? [list.url, `https://cdn.jsdelivr.net/gh/${list.gh[0]}@${list.gh[1]}/${list.gh[2]}`] : [list.url];
   let lastErr;
   for (const url of sources) {
     try {

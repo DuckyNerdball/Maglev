@@ -78,6 +78,8 @@ export function SegmentedControl<T extends string>({
             accessibilityRole="radio"
             accessibilityLabel={o.accessibilityLabel ?? o.label}
             accessibilityState={{ selected: active, checked: active }}
+            // Clipped inside styles.seg (overflow: 'hidden') when trailing is present; inset by 2 dp to stay unclipped.
+            focusRingOffset={o.trailing ? -2 : 0}
             containerStyle={o.trailing ? styles.mainOuter : stack ? styles.segOuterStack : styles.segOuter}
             style={(pressed) => [styles.face, !o.trailing && (active ? styles.active : pressed && styles.pressed)]}
           >
@@ -96,6 +98,7 @@ export function SegmentedControl<T extends string>({
               haptic="select"
               accessibilityRole="button"
               accessibilityLabel={o.trailing.accessibilityLabel}
+              focusRingOffset={-2}
               containerStyle={styles.trailingOuter}
               style={styles.face}
             >

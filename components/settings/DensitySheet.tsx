@@ -39,7 +39,7 @@ export function DensitySheet({ visible, onClose, value, onChange }: DensitySheet
       visible={visible}
       onClose={onClose}
       title="Download page look"
-      subtitle="How much you see when you tap a download in Transfers. The buttons and files are the same in both."
+      subtitle="How much a download's page shows."
       testID="density-sheet"
       scroll={false}
     >

@@ -112,9 +112,13 @@ object StreamLinkRefresh {
     private fun pathOf(url: String): String? = try { URI(url).rawPath?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
     private fun hostOf(url: String): String? = try { URI(url).host?.lowercase() } catch (_: Exception) { null }
 
-    /** True when [page]'s host is on the own network or this phone, by its written form or by what its name answers. */
-    private fun startsAtHome(page: String): Boolean = try {
-        OwnNetwork.isOwn(OwnNetwork.hostOf(URL(page)), resolve = true)
+    /**
+     * True when [page]'s host is written as an own-network address: a private or loopback literal, a Tailscale 100.64/10
+     * address or a local name. A public name is never a home start, even if it answers with a home address now: that is
+     * how an outside page would send the re-read inside, and fetch() judges its answer on every hop.
+     */
+    internal fun startsAtHome(page: String): Boolean = try {
+        OwnNetwork.isOwn(OwnNetwork.hostOf(URL(page)), resolve = false)
     } catch (_: Exception) {
         false
     }

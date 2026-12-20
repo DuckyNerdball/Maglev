@@ -20,7 +20,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * What a saved video from a video site carries inside its MP4 ("Put subtitles, cover and chapters in the video" in
+ * What a saved video from a video site carries inside its MP4 ("Save extras in the video" in
  * Settings → Video sites, on by default): the title, the channel, the date, the start of the description, the thumbnail
  * as its cover, the chapters, and the subtitles chosen on Download options as soft tracks. Rust writes them
  * (`nativeMp4Embed`, native/maglev-core/src/mp4_tags.rs); Media3's muxer writes none of them.

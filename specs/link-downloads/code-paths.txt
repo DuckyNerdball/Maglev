@@ -5,11 +5,16 @@ components/browser/FoundDownload.tsx
 components/browser/useRelinkHandOff.ts
 components/transfers/RelinkChoice.tsx
 components/transfers/useVideoSiteRefresh.ts
+modules/maglev-engine/android/src/main/java/com/maglev/engine/EngineHost.kt
+modules/maglev-engine/android/src/main/java/com/maglev/engine/links/KeptLinkStore.kt
 native/maglev-core/src/http_dl/driver.rs
 native/maglev-core/src/http_dl/driver/actions.rs
+native/maglev-core/src/http_dl/driver/dispatch.rs
 native/maglev-core/src/http_dl/driver/manager.rs
 native/maglev-core/src/http_dl/driver/segments.rs
+native/maglev-core/src/http_dl/driver/stream_run.rs
 native/maglev-core/src/http_dl/driver/transfer.rs
 native/maglev-core/src/http_dl/machine.rs
+native/maglev-core/src/http_dl/rules.rs
 utils/browser/openBrowser.ts
 utils/downloadCopy.ts

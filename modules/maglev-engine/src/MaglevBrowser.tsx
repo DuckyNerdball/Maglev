@@ -555,8 +555,12 @@ export type FilterListState = {
   rules: number | null;
   /** Switched on and being fetched for the first time. */
   downloading: boolean;
-  /** `waiting`: switched on, held back by Wi-Fi only, VPN only or "Update lists automatically"; fetched later. */
-  failed: 'download' | 'refused' | 'update' | 'waiting' | null;
+  /**
+   * `waiting`: switched on, held back by Wi-Fi only, VPN only or "Update lists automatically"; fetched later.
+   * `load`: downloaded, but the engine refused to compile with it (never a timeout or a file error, which are tried
+   * again later), so the switch went back. Kept across restarts until the list is switched on again or goes live.
+   */
+  failed: 'download' | 'refused' | 'update' | 'waiting' | 'load' | null;
 };
 
 /** `upToDate`: every list answered 304. `stopped`: a switch gave the run up. */

@@ -90,10 +90,11 @@ export const distrowatch: SearchProvider = {
     }
     return filterList(rows, q, ctx.limit);
   },
-  async resolveMagnet(result, signal) {
+  async resolveMagnet(result, signal, userBase) {
     if (!result.infoHash.startsWith(PREFIX)) throw new ProviderError('parse', 'No torrent file for this result');
     const file = result.infoHash.slice(PREFIX.length);
-    const bytes = await fetchTorrentBytes(`${distrowatch.mirrors[0]}/dwres/torrents/${encodeURIComponent(file)}`, signal, 'Maglev/0.1.0 (Android)');
+    const base = (userBase || distrowatch.mirrors[0]).replace(/\/+$/, '');
+    const bytes = await fetchTorrentBytes(`${base}/dwres/torrents/${encodeURIComponent(file)}`, signal, 'Maglev/0.1.0 (Android)', undefined, !!userBase);
     const { infoHash, announce } = readTorrent(bytes);
     return { magnet: buildMagnet(infoHash, result.name, announce ? [announce] : []), infoHash };
   },

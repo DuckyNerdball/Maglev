@@ -54,6 +54,7 @@ export function snapshotToTelemetry(s: Snapshot): TorrentTelemetry {
     ratio: s.ratio,
     seedDurationSeconds: s.seedingSecs,
     pausedBy: s.pausedBy,
+    notStarted: s.notStarted === true,
     allowedAnyway: s.allowedAnyway ?? false,
     error: s.error,
     outputFolder: s.outputFolder,

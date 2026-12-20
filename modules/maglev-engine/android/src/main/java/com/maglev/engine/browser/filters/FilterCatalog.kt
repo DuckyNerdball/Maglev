@@ -45,6 +45,9 @@ object FilterCatalog {
         FilterList("ubo-badware", "${UBO}badware.txt", "standard", true, GitHubSource("uBlockOrigin/uAssets", "master", "filters/badware.txt"), 1_500),
         FilterList("ubo-unbreak", "${UBO}unbreak.txt", "standard", true, GitHubSource("uBlockOrigin/uAssets", "master", "filters/unbreak.txt"), 800),
         FilterList("ubo-quick-fixes", "${UBO}quick-fixes.txt", "standard", true, GitHubSource("uBlockOrigin/uAssets", "master", "filters/quick-fixes.txt"), 50),
+        // EasyList's Adblock Warning Removal List: hides "turn off your ad blocker" walls, so sites that detect the blocker
+        // stop nagging. Its combined text is built by the EasyList project and has no copy on GitHub to fall back to.
+        FilterList("anti-adblock", "https://easylist-downloads.adblockplus.org/antiadblockfilters.txt", "standard", true, null, 1_200),
         FilterList("hagezi-pro", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt", "standard", true, GitHubSource("hagezi/dns-blocklists", "main", "adblock/pro.txt"), 90_000),
         // Maglev's own rules (sign-in pop-ups, "open in app" banners). Untrusted like every list outside [trustedIds]: plain network and cosmetic rules.
         // Only the APK carries it, so its rules are the ones reviewed and released with the app; it changes with app updates.
@@ -64,6 +67,9 @@ object FilterCatalog {
 
     /** A catalog list's id: `ubo:` and uBlock Origin's id lower-cased. The prefix is what keeps it apart from every id above. */
     private val CATALOG_ID = Regex("^ubo:[a-z0-9_-]{1,64}$")
+
+    /** Whether [id] has a catalog list's shape, whether or not that list is switched on now. */
+    fun isCatalogId(id: String): Boolean = CATALOG_ID.matches(id)
 
     /** The fewest rules a list from uBlock Origin's catalog may have: they range from a few dozen rules to hundreds of thousands. */
     private const val CATALOG_FLOOR = 10
@@ -110,7 +116,7 @@ object FilterCatalog {
     val bundledIds: Set<String> = builtIn.filter { it.bundled }.map { it.id }.toSet()
 
     /** Lists the blocked page names first when several hold a rule for the same address: the most specific reason. */
-    val reasonOrder: List<String> = listOf("ubo-badware", "easyprivacy", "ubo-privacy", "easylist", "ubo-filters", "ubo-quick-fixes", "ubo-unbreak", "maglev-fixes", "hagezi-pro", "stevenblack")
+    val reasonOrder: List<String> = listOf("ubo-badware", "easyprivacy", "ubo-privacy", "easylist", "ubo-filters", "ubo-quick-fixes", "ubo-unbreak", "anti-adblock", "maglev-fixes", "hagezi-pro", "stevenblack")
 
     /** The fewest rules a list address added before 1.4 may have: these were hosts files, often short. */
     private const val CUSTOM_FLOOR = 10
