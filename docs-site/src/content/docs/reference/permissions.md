@@ -14,7 +14,7 @@ Maglev asks only for permissions a downloader needs. Most are normal permissions
 | `INTERNET` | Downloads files and torrents, opens video pages, and checks for new versions. |
 | `ACCESS_NETWORK_STATE` | Reads whether you are online and whether the connection is Wi-Fi or mobile data, so Wi-Fi only and other network rules can apply. |
 | `CHANGE_NETWORK_STATE` | Lets Boost request a mobile data connection while a download also uses Wi-Fi, so both run together. |
-| `ACCESS_WIFI_STATE` | Reads the Wi-Fi state and network name for Wi-Fi only, home network rules, and the Wi-Fi lock held while downloading. |
+| `ACCESS_WIFI_STATE` | Reads whether you are on Wi-Fi, for Wi-Fi only, and holds the Wi-Fi lock while downloading. It does not read the name of your network. |
 | `WAKE_LOCK` | Keeps the processor and Wi-Fi awake while a download runs, so it is not cut off when the screen turns off. |
 | `FOREGROUND_SERVICE` | Runs downloads in a foreground service with a notification, so Android does not stop them when you leave the app. |
 | `FOREGROUND_SERVICE_DATA_SYNC` | Declares the service type for moving data in the background. |
@@ -37,4 +37,4 @@ The in-app updater adds these permissions to the manifest. A build made for a st
 
 ## What Maglev does not ask for
 
-Maglev does not ask for location, contacts, camera, microphone, phone, SMS or overlay permissions. The overlay (`SYSTEM_ALERT_WINDOW`), biometric (`USE_BIOMETRIC`) and fingerprint (`USE_FINGERPRINT`) permissions are explicitly blocked, so they stay out of the app even if a library asks for them. Maglev uses none of them.
+Maglev never asks for location. It also does not ask for contacts, camera, microphone, phone, SMS or overlay permissions. The overlay (`SYSTEM_ALERT_WINDOW`), biometric (`USE_BIOMETRIC`) and fingerprint (`USE_FINGERPRINT`) permissions are explicitly blocked, so they stay out of the app even if a library asks for them. Maglev uses none of them.

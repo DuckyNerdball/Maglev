@@ -15,6 +15,8 @@ Most public videos work; some sites change and break until video support updates
 
 | Site | Domains | Type |
 |---|---|---|
+| Audiomack | `audiomack.com` | Music / Audio |
+| Bandcamp | `bandcamp.com` | Music / Audio |
 | Bilibili | `bilibili.com`, `b23.tv` | Video / Post |
 | Bluesky | `bsky.app` | Video / Post |
 | Facebook | `facebook.com`, `fb.watch` | Video / Post |

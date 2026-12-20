@@ -80,7 +80,7 @@ Select a link anywhere. "Download with Maglev" is in the text menu, sometimes un
 
 Copy a link in any app, then open Maglev. One tap downloads it. Android shows a notice when it reads the link.
 
-**Where:** Settings › Adding and finishing › Offer to download copied links
+**Where:** Settings › Adding and finishing › Ask about copied links
 
 ### Magnets and .torrent files
 
@@ -120,7 +120,7 @@ Share or paste a playlist link. Tick the videos you want and Maglev adds them on
 
 ### Songs and albums from music sites
 
-Share or paste a song, album or playlist link from YouTube Music, SoundCloud or JioSaavn. It saves as audio. For an album or playlist, tick the songs you want.
+Share or paste a song, album or playlist link from YouTube Music, SoundCloud, Bandcamp, Audiomack or JioSaavn. It saves as audio. For an album or playlist, tick the songs you want.
 
 **Where:** Any app › Share › Maglev
 
@@ -228,9 +228,9 @@ Stops other sites from setting cookies while you browse, which limits how much t
 
 **Where:** Settings › Browser › Privacy and site data
 
-### Try https first
+### Use https when possible
 
-Opens the secure version of a site when there is one.
+Opens the secure version of a site first, and falls back to http if it fails.
 
 **Where:** Settings › Browser › More
 
@@ -430,7 +430,7 @@ When a site refuses a video link, Maglev asks for a newer video reader or a fres
 
 ### Wi-Fi only
 
-Downloads pause on mobile data. Or name the Wi-Fi networks Maglev may use.
+Downloads pause on mobile data and continue on Wi-Fi.
 
 **Where:** Settings › Network › Wi-Fi only
 

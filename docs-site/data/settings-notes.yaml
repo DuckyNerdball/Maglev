@@ -454,13 +454,6 @@ network-share-mobile:
   summary: Lets finished torrents keep uploading on mobile data; with it off,
     sharing waits for Wi-Fi.
   default: Off
-network-ssid-add:
-  summary: Adds a Wi-Fi name to the allow list, typed exactly as it appears.
-  when: It only shows when Only on these networks is on.
-network-ssid-enable:
-  summary: Limits downloads to the Wi-Fi names you list, which needs location
-    permission.
-  default: Off
 network-upnp:
   summary: Asks your router to open the incoming port automatically.
   default: On

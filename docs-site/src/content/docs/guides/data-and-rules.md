@@ -11,8 +11,7 @@ Maglev gives you explicit rules for when downloads and torrent sharing are allow
 
 You can toggle **Wi-Fi only** under **Settings → Network**. When it is on, downloads wait on mobile data until you connect to Wi-Fi.
 
-If you want to finish a single download immediately while away from Wi-Fi, tap **Download now** on mobile data. For regular mobile-data use with a safety cap, turn on **Boost** with a daily limit so Maglev pauses automatically once you hit your allowance. You can also restrict downloads to specific trusted Wi-Fi network names.
-
+If you want to finish a single download immediately while away from Wi-Fi, tap **Download now** on mobile data. For regular mobile-data use with a safety cap, turn on **Boost** with a daily limit so Maglev pauses automatically once you hit your allowance.
 ## VPN, battery, and schedules
 
 Under **Settings → Network**, **Power**, and **Scheduling**, you can set Maglev to pause transfers when:

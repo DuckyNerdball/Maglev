@@ -51,8 +51,11 @@ jobs:
       - name: Stage site without build sources
         run: rsync -a --exclude build/ site/ _site/
 
+      # The docs build is optional: a docs failure must never block the landing page, the F-Droid repo refresh or the
+      # signed source lists, so every docs step continues on error and the copy runs only after a good build.
       # Build the Starlight docs site (Astro 7 requires Node >= 22.23.4).
       - name: Setup Node for docs
+        continue-on-error: true
         uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -60,12 +63,15 @@ jobs:
           cache-dependency-path: docs-site/package-lock.json
 
       - name: Build docs site
+        id: docs
+        continue-on-error: true
         working-directory: docs-site
         run: |
           npm ci
           npm run build
 
       - name: Copy docs site into _site/docs
+        if: steps.docs.outcome == 'success'
         run: cp -r docs-site/dist _site/docs
 
       # Signs lists/sources.json and publishes it at /lists/. Skipped without the

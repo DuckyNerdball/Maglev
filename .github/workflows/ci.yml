@@ -305,6 +305,15 @@ jobs:
         # run.js exits 1 when any check fails or a scenario errors.
         run: node scripts/eval-assistant/run.js --fake
 
+      # The docs site copies its settings, tips, errors and changelog pages from the app. This fails the pull request
+      # when the app's copy changed and the pages were not regenerated (npm run gen in docs-site), so it never
+      # surprises main. Needs only the `yaml` package; the npm cache above serves it.
+      - name: Docs pages match the app copy
+        working-directory: docs-site
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run gen:check
+
   # On a push to main: if this merge commit has exactly the tree of the pull request it came from, and that
   # pull request's CI (base main) passed, the job `sign` re-signs that run's test-signed com.maglev APKs
   # instead of building them again, and Models is skipped (that run checked every model on this tree). Otherwise main

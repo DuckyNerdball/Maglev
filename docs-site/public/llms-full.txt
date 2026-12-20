@@ -723,6 +723,10 @@ The helper needed to read this site's page stopped unexpectedly.
 
 Code: SITE_JS_ENGINE_FAILED
 
+### This site isn't letting Maglev read this page right now. Open it in Maglev's browser instead.
+
+Code: SITE_BLOCKS_READER
+
 ---
 
 # General FAQ
@@ -1170,8 +1174,7 @@ Maglev gives you explicit rules for when downloads and torrent sharing are allow
 
 You can toggle **Wi-Fi only** under **Settings → Network**. When it is on, downloads wait on mobile data until you connect to Wi-Fi.
 
-If you want to finish a single download immediately while away from Wi-Fi, tap **Download now** on mobile data. For regular mobile-data use with a safety cap, turn on **Boost** with a daily limit so Maglev pauses automatically once you hit your allowance. You can also restrict downloads to specific trusted Wi-Fi network names.
-
+If you want to finish a single download immediately while away from Wi-Fi, tap **Download now** on mobile data. For regular mobile-data use with a safety cap, turn on **Boost** with a daily limit so Maglev pauses automatically once you hit your allowance.
 ## VPN, battery, and schedules
 
 Under **Settings → Network**, **Power**, and **Scheduling**, you can set Maglev to pause transfers when:
@@ -1288,6 +1291,12 @@ Download direct files, handle expired links, save cloud share links, and add man
 **Quick answer:** Paste a direct file link, or a public Google Drive, OneDrive, SharePoint or MediaFire share link, and Maglev downloads it in parts with pause, resume and retry.
 
 Maglev handles ordinary file links alongside video pages and torrents. When you paste or tap a direct download link, Maglev downloads it in multiple parts when the server supports resuming, and pauses or retries automatically if your connection drops.
+
+## Parts
+
+**Parts** is how many pieces Maglev downloads at the same time for one link. It shows on the add screen for a file link, and it starts at your default from **Settings → Downloads → Parts per download**. Tap **Change** to pick another number for this download only; your default stays as it is.
+
+Some downloads show one part and the row says why: **size unknown**, **small file**, or **this server can't be split safely**. Maglev picks one part there on purpose, because splitting could give you a broken file.
 
 ## Expired or broken links
 
@@ -2046,7 +2055,7 @@ Maglev asks only for permissions a downloader needs. Most are normal permissions
 | `INTERNET` | Downloads files and torrents, opens video pages, and checks for new versions. |
 | `ACCESS_NETWORK_STATE` | Reads whether you are online and whether the connection is Wi-Fi or mobile data, so Wi-Fi only and other network rules can apply. |
 | `CHANGE_NETWORK_STATE` | Lets Boost request a mobile data connection while a download also uses Wi-Fi, so both run together. |
-| `ACCESS_WIFI_STATE` | Reads the Wi-Fi state and network name for Wi-Fi only, home network rules, and the Wi-Fi lock held while downloading. |
+| `ACCESS_WIFI_STATE` | Reads whether you are on Wi-Fi, for Wi-Fi only, and holds the Wi-Fi lock while downloading. It does not read the name of your network. |
 | `WAKE_LOCK` | Keeps the processor and Wi-Fi awake while a download runs, so it is not cut off when the screen turns off. |
 | `FOREGROUND_SERVICE` | Runs downloads in a foreground service with a notification, so Android does not stop them when you leave the app. |
 | `FOREGROUND_SERVICE_DATA_SYNC` | Declares the service type for moving data in the background. |
@@ -2069,7 +2078,7 @@ The in-app updater adds these permissions to the manifest. A build made for a st
 
 ## What Maglev does not ask for
 
-Maglev does not ask for location, contacts, camera, microphone, phone, SMS or overlay permissions. The overlay (`SYSTEM_ALERT_WINDOW`), biometric (`USE_BIOMETRIC`) and fingerprint (`USE_FINGERPRINT`) permissions are explicitly blocked, so they stay out of the app even if a library asks for them. Maglev uses none of them.
+Maglev never asks for location. It also does not ask for contacts, camera, microphone, phone, SMS or overlay permissions. The overlay (`SYSTEM_ALERT_WINDOW`), biometric (`USE_BIOMETRIC`) and fingerprint (`USE_FINGERPRINT`) permissions are explicitly blocked, so they stay out of the app even if a library asks for them. Maglev uses none of them.
 
 ---
 
@@ -2087,6 +2096,8 @@ Most public videos work; some sites change and break until video support updates
 
 | Site | Domains | Type |
 |---|---|---|
+| Audiomack | `audiomack.com` | Music / Audio |
+| Bandcamp | `bandcamp.com` | Music / Audio |
 | Bilibili | `bilibili.com`, `b23.tv` | Video / Post |
 | Bluesky | `bsky.app` | Video / Post |
 | Facebook | `facebook.com`, `fb.watch` | Video / Post |
@@ -2199,7 +2210,7 @@ Select a link anywhere. "Download with Maglev" is in the text menu, sometimes un
 
 Copy a link in any app, then open Maglev. One tap downloads it. Android shows a notice when it reads the link.
 
-**Where:** Settings › Adding and finishing › Offer to download copied links
+**Where:** Settings › Adding and finishing › Ask about copied links
 
 ### Magnets and .torrent files
 
@@ -2239,7 +2250,7 @@ Share or paste a playlist link. Tick the videos you want and Maglev adds them on
 
 ### Songs and albums from music sites
 
-Share or paste a song, album or playlist link from YouTube Music, SoundCloud or JioSaavn. It saves as audio. For an album or playlist, tick the songs you want.
+Share or paste a song, album or playlist link from YouTube Music, SoundCloud, Bandcamp, Audiomack or JioSaavn. It saves as audio. For an album or playlist, tick the songs you want.
 
 **Where:** Any app › Share › Maglev
 
@@ -2347,9 +2358,9 @@ Stops other sites from setting cookies while you browse, which limits how much t
 
 **Where:** Settings › Browser › Privacy and site data
 
-### Try https first
+### Use https when possible
 
-Opens the secure version of a site when there is one.
+Opens the secure version of a site first, and falls back to http if it fails.
 
 **Where:** Settings › Browser › More
 
@@ -2549,7 +2560,7 @@ When a site refuses a video link, Maglev asks for a newer video reader or a fres
 
 ### Wi-Fi only
 
-Downloads pause on mobile data. Or name the Wi-Fi networks Maglev may use.
+Downloads pause on mobile data and continue on Wi-Fi.
 
 **Where:** Settings › Network › Wi-Fi only
 
@@ -2627,9 +2638,9 @@ One row lists the ways to support the app. Maglev is free and has no ads.
 
 URL: https://harshdayal.dev/maglev/docs/settings
 
-Index of all 38 Settings screens and 240 options in Maglev for Android.
+Index of all 39 Settings screens and 243 options in Maglev for Android.
 
-Use the search box at the top of the **Settings** tab in Maglev to jump directly to any option and highlight it. This page lists all 240 options across 38 screens.
+Use the search box at the top of the **Settings** tab in Maglev to jump directly to any option and highlight it. This page lists all 243 options across 39 screens.
 
 ## About
 
@@ -2646,6 +2657,8 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | Open-source license | General | Shows GPL-3.0 and opens the licenses page. |
 | Source code on GitHub | General | Opens the Maglev source code on GitHub. |
 | Copy crash report | General | Copies the crash report so you can paste it into a bug report. It only shows when a crash log exists. |
+| Clear slow start notes | General | — |
+| Copy slow start report | General | — |
 
 ## Adding and finishing
 
@@ -2653,12 +2666,12 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 |---|---|---|
 | Close when done | When downloads finish | Closes Maglev after the last download finishes. Default: Off. |
 | Resume after restart | When downloads finish | Continues downloads after the phone restarts or Maglev updates. Default: On. |
-| Add without asking | Adding downloads | Starts shared magnets, torrent files and file links at once with all their files, with no card. Default: Off. A torrent file from a file manager still asks which files, and web pages still show the card. |
-| Offer to download copied links | Adding downloads | Asks whether to download a link on your clipboard when you open Maglev. Default: On. Android shows a notice when Maglev reads the clipboard. |
+| Start shared links right away | Adding downloads | Starts shared magnets, torrent files and file links at once with all their files, with no card. Default: Off. A torrent file from a file manager still asks which files, and web pages still show the card. |
+| Ask about copied links | Adding downloads | Asks whether to download a link on your clipboard when you open Maglev. Default: On. Android shows a notice when Maglev reads the clipboard. |
 | Parts per download | Link downloads | Sets how many connections a link download uses. Default: 8. More parts can be faster; some servers refuse many at once and Maglev then uses one. |
-| Video stream chunks at once | Link downloads | Sets how many pieces of a video stream are fetched at once. Default: 6. More can be faster on a fast connection and uses more memory. |
+| Video stream parts at once | Link downloads | Sets how many pieces of a video stream are fetched at once. Default: 6. More can be faster on a fast connection and uses more memory. |
 | Retry failed downloads | Link downloads | Sets the wait before a failed link download tries again by itself, from 1 to 1440 minutes, or Off. Default: 5 min. Only downloads that failed on a bad connection or a busy server try again. |
-| Keep trying | Link downloads | Keeps retrying a failed download at the same wait instead of stopping after three tries. Default: Off. Only shown when Retry failed downloads is not Off. |
+| Retry with no limit | Link downloads | Keeps retrying a failed download at the same wait instead of stopping after three tries. Default: Off. Only shown when Retry failed downloads is not Off. |
 
 ## Advanced network
 
@@ -2784,6 +2797,7 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | uBlock Origin badware | Built in | Blocks sites known for scams and malware. Default: On. |
 | uBlock Origin unbreak | Built in | Lets through what sites need so pages keep working. Default: On. |
 | uBlock Origin quick fixes | Built in | Applies same-day fixes for sites that the other lists break. Default: On. |
+| Adblock Warning Removal List | Built in | — |
 | Maglev fixes | Built in | Catches sign-in pop-ups and open-in-app banners that other lists miss. Default: On. |
 | HaGeZi Pro: trackers and telemetry | Built in | Blocks tracking, telemetry and ad servers that DNS blockers catch. Default: On. |
 | StevenBlack hosts | Built in | Adds a large hosts list of ad and malware addresses. Default: Off. Turn it on if you want extra coverage beyond the built-in lists. |
@@ -2800,7 +2814,7 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 |---|---|---|
 | Hide small files in Find videos | Found files | Hides video and audio under 1 MB and images under 50 KB in the list of found files. Default: On. |
 | Name found files after the page | Found files | Names a found file after the page when the site gives it a meaningless name. Default: On. |
-| Try https first | Security | Tries the secure https address of a page before the plain http one. Default: On. |
+| Use https when possible | Security | Tries the secure https address of a page before the plain http one. Default: On. |
 
 ## Browser · General
 
@@ -2883,8 +2897,6 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | Wi-Fi only | General | Pauses downloads while you are on mobile data. Default: Off. |
 | Share on mobile data | General | Lets finished torrents keep uploading on mobile data; with it off, sharing waits for Wi-Fi. Default: Off. |
 | Only download over a VPN | General | Pauses downloads while no VPN is connected. Default: Off. |
-| Only on these networks | General | Limits downloads to the Wi-Fi names you list, which needs location permission. Default: Off. |
-| Add network name | General | Adds a Wi-Fi name to the allow list, typed exactly as it appears. It only shows when Only on these networks is on. |
 | Advanced | General | Opens the advanced network settings for port, peer finding, proxy, encryption and the IP blocklist. |
 
 ## Notifications
@@ -2966,10 +2978,10 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | Upload limit | Speed | Caps the upload speed used for sharing, or leaves it at No limit. Default: No limit. |
 | Connections per torrent | Speed | Sets how many peer connections one torrent may use. Default: 60. Enter a whole number from 10 to 500. |
 | Active downloads | Queue | Sets how many torrents download at once; extra torrents wait in the queue. Default: 3. Enter a number from 1 to 100. |
-| Give up on a stuck torrent after | Queue | Stops a torrent that finds no one after this long and frees its place in the queue. Default: 10 min. Pick Never to wait with no time limit. |
+| Stop a stuck torrent after | Queue | Stops a torrent that finds no one after this long and frees its place in the queue. Default: 10 min. Pick Never to wait with no time limit. |
 | Sharing at once | Queue | Sets how many finished torrents share at once. Default: 3. Enter a number from 1 to 100. |
 | Stop when done | Queue | Stops a finished torrent instead of sharing it. Default: Off. The two limits below still apply to torrents set to keep sharing in their own options. |
-| Share until I have uploaded N× the size | Queue | Stops sharing after you upload this many times the torrent's size. Default: ×1.5. Unlimited turns the ratio limit off, and 1 means one full copy. |
+| Share until I have uploaded this many times the size | Queue | Stops sharing after you upload this many times the torrent's size. Default: ×1.5. Unlimited turns the ratio limit off, and 1 means one full copy. |
 | Share for at most | Queue | Stops sharing a torrent after this long. Default: 6 hours. Unlimited turns the time limit off. |
 
 ## Stats
@@ -2991,7 +3003,14 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | Use default folder | General | Switches back to the default download folder. It only shows when you have picked a custom folder. |
 | Sort by type | General | Puts new downloads into a folder for their type, such as Videos or Music. Default: On. |
 | Type folders | Type folders | Lets you rename the folder each type saves into: Videos, Music, Documents, Archives, Apps, Images and Other. The rows are disabled while Sort by type is off. |
+| Saved folders | General | — |
 | Hide from gallery | General | Keeps Maglev's downloads out of the phone's Photos and video apps. Default: Off. |
+
+## Storage · Saved folders
+
+| Option | Section | Notes |
+|---|---|---|
+| Clear all | General | — |
 
 ## Subtitle sources
 
@@ -3035,9 +3054,9 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 
 | Option | Section | Notes |
 |---|---|---|
-| Keep video sites working | Keeping video sites working | Updates the video site reader in the background once a day on Wi-Fi. Default: On. Some sites stop working when the reader is old. |
-| Update on mobile data | Keeping video sites working | Lets the daily reader update use mobile data as well as Wi-Fi. Default: Off. Leave it off to keep updates on Wi-Fi. |
-| Video site helper | Keeping video sites working | Shows the reader's version and last check, with Check now to update it. The line under it says why the last check did not update. |
+| Update automatically | Video support | Updates the video site reader in the background once a day on Wi-Fi. Default: On. Some sites stop working when the reader is old. |
+| Update on mobile data | Video support | Lets the daily reader update use mobile data as well as Wi-Fi. Default: Off. Leave it off to keep updates on Wi-Fi. |
+| Video reader | Video support | Shows the reader's version and last check, with Check now to update it. The line under it says why the last check did not update. |
 | When you share a link | General | Chooses what sharing a video link does: show the card or download right away. Default: Show the card. With Ask each time for video quality, video links still open the card. |
 | Save as | General | Chooses whether video links save as Video or Audio. Default: Video. Links from music sites always start on Audio. |
 | Audio quality | General | Sets the highest audio bitrate Maglev takes; Best and Smallest sit at the ends. Default: Best. |
@@ -3046,7 +3065,7 @@ Use the search box at the top of the **Settings** tab in Maglev to jump directly
 | Lyrics | General | Saves song lyrics next to the audio file and inside it when they can be found. Default: On. When the site has none, the song's name, artist, album and length go to LRCLIB, never for private videos. |
 | Video quality | General | Sets the tallest video height Maglev takes, or Ask each time. Default: 1080p. Maglev takes this height or the closest one below it; HDR versions are never picked for you. |
 | Sound language | General | Chooses the sound track for videos with more than one: Original or your phone's language. Default: Original. If there is no track in your language, you get the original. |
-| Put subtitles, cover and chapters in the video | General | Puts the title, channel, date, cover, chapters and chosen subtitles inside saved videos. Default: On. Subtitles are still saved as their own file too. |
+| Save extras in the video | General | Puts the title, channel, date, cover, chapters and chosen subtitles inside saved videos. Default: On. Subtitles are still saved as their own file too. |
 | Playlists get their own folder | General | Saves a playlist or album in a folder named after it. Default: On. |
 | Number files in playlist order | General | Starts each file with its place in the playlist, like 01 - Title. Default: On. |
 | Sites that use your account | General | Opens the sites you have signed in to, so Maglev can use your account for videos that need it. |
@@ -3386,36 +3405,42 @@ What changed in each Maglev release, newest first.
 
 #### What's new
 
+- **Add to queue:** add links, torrents and videos now, then start them all at once later from Transfers.
+- **Saved folders:** keep the folders you use most and pick one whenever you add a download.
+- **Parts:** choose how many parts a download splits into, and see whether that's your default or just for this download.
 - **Copied link:** copy a link anywhere, open Transfers, and download it in one tap.
 - **Open finished torrents:** tap a finished torrent to open its files right away.
-- **Better file names:** when a site gives a file a meaningless name, Maglev names it after the page instead.
-- **Long file names:** choose how many lines long torrent file names take up.
+- **Better file names:** a file with a meaningless name is named after its page, and you choose how many lines long torrent file names take up.
 - **Stats:** see how much mobile data Boost used.
+- **Speed limit per download:** set a download's own limit with the same slider as Settings.
 
 #### What's changed
 
-- **Stop Maglev:** the download notification now has a Stop Maglev button.
-- **Smoother:** the app stays smooth and uses less battery while things download.
-- **Large text:** tabs, cards, buttons and folder names stay whole even at the biggest text size.
-- **Screen readers:** TalkBack reads choices, headings and the browser address correctly, and closing a panel takes you back to where you were.
-- **Light mode:** green icons and labels are easier to read.
+- **Faster, smoother, easier to use:** Maglev is quicker to search, sort and load Stats, stays smooth and uses less battery while things download, and works better with large text, TalkBack and a keyboard.
+- **Stop Maglev:** the download notification has a Stop Maglev button, and downloads you stopped stay stopped.
+- **Videos that play:** Maglev picks a video format your phone can play, and says when a taller size won't.
+- **More sites work:** some video sites that refused Maglev before now download.
+- **Easier to read:** selected chips, green labels and icons are clearer in every theme.
 - **Tabs and tickets:** reorder tabs and change tickets without dragging.
+- **Shorter settings:** Settings say the same in fewer, plainer words.
+- **Network:** the rule to download only on Wi-Fi networks you name is gone, because newer Android versions hide the network's name. Wi-Fi only still works.
 
 #### What's fixed
 
-- **Downloads:** a download keeps its name and its progress when your connection drops or changes, and odd-looking file names come out readable.
+- **Downloads:** a download keeps its name and progress when your connection drops or changes, and picks up where it stopped even on servers that don't say whether the file changed.
+- **Debrid links:** a TorBox download link keeps working after you restart Maglev, and is stored safely on your phone.
 - **Videos:** a video you add again picks up where it stopped and shows the right size.
 - **Browser:** Go back really leaves a page that failed, private tabs block more ads, download cards stay above the keyboard, and videos from devices on your home network download.
 - **Instagram:** Try again with my account works, and story, highlight and share links open.
 - **Older phones:** updates, ad blocking and video sites work on Android 7, and Android 10 saves to the right folder.
-- **Updates:** an automatic update installs by itself once a torrent stops sharing, without a tap.
 - **Safety:** links from feeds, pages and torrents can't reach the devices on your home network, and a broken ad-block list or video can't crash the app.
-- **Also:** searching for a torrent opens Add torrent, a link already in Transfers opens instead of adding twice, clearing Stats history no longer counts old downloads twice, and the file name stays above the keyboard.
+- **Also:** automatic updates install once a torrent stops sharing, searching for a torrent opens Add torrent, a link already in Transfers opens instead of adding twice, and clearing Stats history no longer counts old downloads twice.
 
 *- @confusedjpeg found and fixed Instagram sign-in in the browser: Try again with my account now really uses your account, and story, highlight and share links open (#880, #881).
 - @shamilhabeebnelli made sure web pages can't make Maglev reach devices on your home network, however the address is written (#742).
 - @ImperialXeno reported the download dialog hiding behind the keyboard (#841), asked for files to be named after the page they came from (#888), and suggested opening Add torrent from Search and shorter long file names (#839).
-- @Sunnu126 asked for a way out of the "already in Transfers" notice, which now has an Open button (#739).*
+- @Sunnu126 asked for a way out of the "already in Transfers" notice, which now has an Open button (#739).
+- @Modder-Linux asked for Add to queue, so links can wait and start together later (#821).*
 
 ### 1.6
 

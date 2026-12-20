@@ -228,3 +228,7 @@ The helper needed to read this site's page stopped unexpectedly.
 **What to do:** Try again, and update video support under **Settings → Video sites**.
 
 <p class="maglev-err-code">Code: <code>SITE_JS_ENGINE_FAILED</code></p>
+
+<h3 id="site-blocks-reader">This site isn't letting Maglev read this page right now. Open it in Maglev's browser instead.</h3>
+
+<p class="maglev-err-code">Code: <code>SITE_BLOCKS_READER</code></p>
