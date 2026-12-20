@@ -19,7 +19,7 @@ The **Transfers** tab lists everything you have added: torrents, link downloads 
 
 Each card shows the name, a progress bar and one status line.
 
-The left of the status line says what is happening, with the percent while it matters. The right shows one value: the speed while data is flowing, else how much has arrived (**320 MB of 2.1 GB**), else the size, else **—**.
+The left of the status line says what is happening, with the percent while it matters. The right shows one value: the speed while data is flowing, else how much has arrived (**320 MB of 2.1 GB**), else the size, else a dash.
 
 The card's button is the one action that fits now: **Pause**, **Resume**, **Open**, **Retry**, **Keep trying**, **Choose folder**, or **Change in Settings**. A **Play** button appears when the file can be played while it downloads.
 

@@ -17,7 +17,7 @@ const isNotFound = pathname.endsWith('/404');
 const markdownUrl = isHome ? `${DOCS_URL}/index.md` : `${pathname}.md`;
 const pageTitle = Astro.locals.starlightRoute?.entry?.data?.title;
 const title = isHome
-  ? 'Maglev Docs — Android Video, File & Torrent Downloader Guide'
+  ? 'Maglev Docs: Android Video, File & Torrent Downloader Guide'
   : pageTitle || 'Maglev Docs';
 const description =
   Astro.locals.starlightRoute?.entry?.data?.description ||

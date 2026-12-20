@@ -1,4 +1,4 @@
-/* Local fonts copied from site/assets/fonts/ — no external CDN requests. */
+/* Local fonts copied from site/assets/fonts/, no external CDN requests. */
 @font-face {
   font-family: 'Inter';
   font-weight: 400;
@@ -23,7 +23,7 @@
   src: url('../fonts/silkscreen-400.woff2') format('woff2');
 }
 
-/* Dark theme (default) — Maglev OLED palette, restrained for reading */
+/* Dark theme (default): Maglev OLED palette, restrained for reading */
 :root {
   --sl-font: 'Inter', system-ui, -apple-system, sans-serif;
   --sl-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
@@ -60,7 +60,7 @@
   --maglev-cyan: #00e5ff;
 }
 
-/* Light theme — high-contrast dark green accent for readability on white */
+/* Light theme: high-contrast dark green accent for readability on white */
 :root[data-theme='light'] {
   --sl-color-accent-low: rgba(46, 107, 0, 0.08);
   --sl-color-accent: #2e6b00;
@@ -183,7 +183,7 @@ site-search button[data-open-modal]:active {
   transform: scale(0.96);
 }
 
-/* Sidebar — clean uniform pills, zero colored side borders */
+/* Sidebar: clean uniform pills, zero colored side borders */
 .sidebar-pane {
   border-right: 1px solid var(--sl-color-hairline);
 }
@@ -196,7 +196,7 @@ site-search button[data-open-modal]:active {
 }
 
 .right-sidebar-panel h2 {
-  font-size: 0.72rem !important;
+  font-size: 0.75rem !important;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--sl-color-gray-3) !important;
@@ -204,9 +204,9 @@ site-search button[data-open-modal]:active {
 }
 
 .right-sidebar-panel :where(a) {
-  font-size: 0.8125rem !important;
-  line-height: 1.45 !important;
-  padding-block: 0.2rem;
+  font-size: 0.875rem !important;
+  line-height: 1.5 !important;
+  padding-block: 0.25rem;
   color: var(--sl-color-gray-2) !important;
 }
 
@@ -234,7 +234,7 @@ site-search button[data-open-modal]:active {
   color: var(--sl-color-accent-high);
 }
 
-/* Reading typography — calm, editorial docs scale (like Linear/Mintlify) */
+/* Reading typography: calm, editorial docs scale (like Linear/Mintlify) */
 .content-panel h1,
 h1#_top {
   font-size: clamp(1.6rem, 2.3vw, 1.95rem) !important;
@@ -429,9 +429,17 @@ h1#_top {
   margin-top: 0.35rem;
 }
 
-/* Splash hero — calm & uncluttered */
+/* Splash hero: calm & uncluttered */
 .hero {
   padding-block: 3rem 1.75rem;
+}
+
+/* Splash hero: the wide train mark keeps its own shape instead of the square logo box. */
+[data-has-hero] .hero > img {
+  width: min(100%, 22rem);
+  height: auto;
+  aspect-ratio: 107 / 44;
+  object-fit: contain;
 }
 
 .hero h1 {
@@ -554,6 +562,7 @@ h1#_top {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.35rem;
   min-height: 36px;
   padding: 0 0.7rem;
   border: 1px solid var(--sl-color-hairline);
@@ -562,8 +571,18 @@ h1#_top {
   color: var(--sl-color-gray-2);
   font: inherit;
   font-size: 0.8rem;
+  line-height: 1;
   cursor: pointer;
   transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.maglev-md-icon {
+  flex: none;
+}
+
+.maglev-md-btn.is-copied {
+  color: var(--sl-color-accent-high);
+  border-color: var(--maglev-active-ring);
 }
 
 .maglev-md-btn:hover {
@@ -577,11 +596,23 @@ h1#_top {
 }
 
 .maglev-md-copy {
-  min-height: 24px;
+  width: 24px;
   height: 24px;
-  padding: 0 0.45rem;
-  font-size: 0.7rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sl-color-gray-3);
   opacity: 0;
+}
+
+.maglev-md-copy:hover {
+  background: transparent;
+  color: var(--sl-color-accent-high);
+}
+
+.maglev-md-copy.is-copied {
+  color: var(--sl-color-accent-high);
 }
 
 .sl-heading-wrapper:hover .maglev-md-copy,
@@ -667,7 +698,7 @@ h1#_top {
   text-decoration: none;
 }
 
-/* Uniform hairline summary box — zero side border stripes */
+/* Uniform hairline summary box, zero side border stripes */
 .maglev-tldr {
   margin: 0 0 1.5rem;
   padding: 0.95rem 1.15rem;

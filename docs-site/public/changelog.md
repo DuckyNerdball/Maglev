@@ -571,7 +571,7 @@ What changed in each Maglev release, newest first.
 
 #### 0.20 · What's new
 - Search results show the full torrent name over two lines, so you can read the resolution, codec and release group before you add one. Pick 1, 2 or 3 lines, or the full name, in Settings → Search sources → Result name lines.
-- In the browser, each file Maglev finds shows its size. Streams show an estimate marked with "~", and "—" means the site doesn't say.
+- In the browser, each file Maglev finds shows its size. Streams show an estimate marked with "~", and "a dash" means the site doesn't say.
 - The browser's file list opens on Video when the page has one, names the page each file came from, and hides tiny files (tap "hidden" to see them).
 - Remove a file or clear the list, with Undo. "Scan again" brings back everything on the page.
 - Long-press a file to pick several and download them together.

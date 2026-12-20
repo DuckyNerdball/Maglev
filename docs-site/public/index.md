@@ -1,8 +1,8 @@
 # Android video, file and torrent guide
 
-_Guides, troubleshooting, error messages and settings reference for Maglev — the free Android video, file and torrent downloader._
+_Guides, troubleshooting, error messages and settings reference for Maglev, the free Android video, file and torrent downloader._
 
-Latest: **1.7** — Copied link bar, open finished torrents, better file names.
+Latest: **1.7**. Copied link bar, open finished torrents, better file names.
   Read release notes
 
   - [Save a video or file](/maglev/docs/start/first-download): Share a link to Maglev, pick a quality or Audio only, and find where it lands.

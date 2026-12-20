@@ -11,7 +11,7 @@ if (!fs.existsSync(helpLinksFile)) {
 
 const distDir = path.join(DOCS_SITE_ROOT, 'dist');
 if (!fs.existsSync(distDir)) {
-  console.error('check-app-links: dist/ not found — run npm run build first');
+  console.error('check-app-links: dist/ not found: run npm run build first');
   process.exit(1);
 }
 
