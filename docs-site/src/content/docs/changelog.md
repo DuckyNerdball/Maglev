@@ -16,7 +16,8 @@ What changed in each Maglev release, newest first.
 
 <p class="maglev-version-index"><a href="#v1-7" aria-label="Version 1.7">1.7</a> <a href="#v1-6" aria-label="Version 1.6">1.6</a> <a href="#v1-5" aria-label="Version 1.5">1.5</a> <a href="#v1-4" aria-label="Version 1.4">1.4</a> <a href="#v1-3" aria-label="Version 1.3">1.3</a> <a href="#v1-2" aria-label="Version 1.2">1.2</a> <a href="#v1-1-3" aria-label="Version 1.1.3">1.1.3</a> <a href="#v1-1-2" aria-label="Version 1.1.2">1.1.2</a> <a href="#v1-1-1" aria-label="Version 1.1.1">1.1.1</a> <a href="#v1-1" aria-label="Version 1.1">1.1</a> <a href="#v1-0" aria-label="Version 1.0">1.0</a></p>
 
-### <span id="v1-7">1.7</span>
+<details class="maglev-release" id="v1-7" open>
+<summary><span class="maglev-release-ver">1.7</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.7 · </span>What's new
 
@@ -57,7 +58,10 @@ What changed in each Maglev release, newest first.
 - @Sunnu126 asked for a way out of the "already in Transfers" notice, which now has an Open button (#739).
 - @Modder-Linux asked for Add to queue, so links can wait and start together later (#821).*
 
-### <span id="v1-6">1.6</span>
+</details>
+
+<details class="maglev-release" id="v1-6">
+<summary><span class="maglev-release-ver">1.6</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.6 · </span>What's new
 - **More sites:** YouTube Music, SoundCloud and many more sites; music sites open on Audio.
@@ -93,7 +97,10 @@ What changed in each Maglev release, newest first.
 - @shamilhabeebnelli gave Maglev one rule for an address on your own network, so the link reader, the assistant and Stats all treat forms like 127.1 the same way (#743).
 - @Avithegod2010 made plain "Added" confirmations clear themselves after about 10 seconds, with a new batch replacing the last one instead of piling up (#666), and made the browser tabs check give the same result on a Windows checkout (#665).*
 
-### <span id="v1-5">1.5</span>
+</details>
+
+<details class="maglev-release" id="v1-5">
+<summary><span class="maglev-release-ver">1.5</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.5 · </span>What's new
 - **Boost mode:** link, video and torrent downloads use Wi-Fi and mobile data together, with a daily limit on the data it uses.
@@ -118,7 +125,10 @@ What changed in each Maglev release, newest first.
 *- @jawz26 added Always allow for blocked redirects, so a site can keep sending you to the places you choose while its other redirects stay blocked (#584).
 - @Avithegod2010 made TalkBack go back to the ⋮ More button after its sheet closes on Transfers (#661).*
 
-### <span id="v1-4">1.4</span>
+</details>
+
+<details class="maglev-release" id="v1-4">
+<summary><span class="maglev-release-ver">1.4</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.4 · </span>What's new
 - A new ad blocker in Maglev's browser, built on Brave's blocking engine (adblock-rust). It uses eight full lists: EasyList, EasyPrivacy, uBlock Origin's own lists including its quick fixes, and HaGeZi's tracker and telemetry list. Settings → Browser → Filter lists shows them and when each was updated.
@@ -163,7 +173,10 @@ What changed in each Maglev release, newest first.
 - Update now no longer contacts the list catalog when Wi-Fi only or VPN only forbids it.
 - After Stop adding on a playlist, Try again appears for every video that wasn't added.
 
-### <span id="v1-3">1.3</span>
+</details>
+
+<details class="maglev-release" id="v1-3">
+<summary><span class="maglev-release-ver">1.3</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.3 · </span>What's new
 - Share a video link to Maglev and a card opens at once, over the app you were in. Tap Download and it downloads in the background at your usual quality, or tap More options to choose.
@@ -204,7 +217,10 @@ What changed in each Maglev release, newest first.
 
 *- @confusedjpeg added the file filter on Add torrent, so a torrent with many files is quicker to pick from (#458).*
 
-### <span id="v1-2">1.2</span>
+</details>
+
+<details class="maglev-release" id="v1-2">
+<summary><span class="maglev-release-ver">1.2</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.2 · </span>What's changed
 - Safer app updates. Each release now carries signed update information, and Maglev offers an update only when that signature checks out. The file it downloads must match it exactly before it installs.
@@ -226,7 +242,10 @@ What changed in each Maglev release, newest first.
 - Subtitles: rows for another language no longer show up because of a language tag at the end of their name, and Subtitle Cat's original English files are found.
 - Subtitles: Back closes the "Other" list first, before it closes the sheet.
 
-### <span id="v1-1-3">1.1.3</span>
+</details>
+
+<details class="maglev-release" id="v1-1-3">
+<summary><span class="maglev-release-ver">1.1.3</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.1.3 · </span>What's new
 - Subtitles: the sheet has a name field, so you can change what Maglev searches for. While the search runs, a greyed Download bar shows how many sources have been asked ("Asked n of N sources") and then says "Pick a subtitle".
@@ -243,7 +262,10 @@ What changed in each Maglev release, newest first.
 
 *- @confusedjpeg fixed Pause all so it holds torrents a VPN rule or schedule paused (#290), stopped a background tick from undoing a Pause (#291), and made CI run the models first (#292).*
 
-### <span id="v1-1-2">1.1.2</span>
+</details>
+
+<details class="maglev-release" id="v1-1-2">
+<summary><span class="maglev-release-ver">1.1.2</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.1.2 · </span>What's new
 - Search → Sort and filter has Custom size: type any smallest and largest size in KB, MB, GB or TB, such as 1.5 GB to 4 GB or over 700 MB. A chip above the results shows the range, and tapping its × removes it. The slider still works as before.
@@ -263,7 +285,10 @@ What changed in each Maglev release, newest first.
 - The time lists were last updated no longer shows "57 y ago" after a backup restore.
 - Subtitle results that arrive while you're picking one are kept, so the list no longer stops short with "searching" forever.
 
-### <span id="v1-1-1">1.1.1</span>
+</details>
+
+<details class="maglev-release" id="v1-1-1">
+<summary><span class="maglev-release-ver">1.1.1</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.1.1 · </span>What's new
 - Search has a new Best match order, now the default. Results that contain every word you typed come first, then the most shared. Change it in the sort sheet.
@@ -287,7 +312,10 @@ What changed in each Maglev release, newest first.
 - A download that took under a second shows "under 1 s" instead of a made-up time.
 - Tips name the real screens and buttons, and the About screen no longer lists web pages as a download type. Subtitle source links point to their current sites.
 
-### <span id="v1-1">1.1</span>
+</details>
+
+<details class="maglev-release" id="v1-1">
+<summary><span class="maglev-release-ver">1.1</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.1 · </span>What's new
 - Long transfer names can be read in full. A transfer's page shows its whole name under the top buttons: up to 3 lines, then Show more. Select one transfer and its full name shows above Pause, Resume and Delete.
@@ -306,7 +334,10 @@ What changed in each Maglev release, newest first.
 - Choosing Custom for a speed limit opens the field with the keyboard up.
 - At large text sizes, menu labels, filter counts and torrent stats are no longer cut off.
 
-### <span id="v1-0">1.0</span>
+</details>
+
+<details class="maglev-release" id="v1-0">
+<summary><span class="maglev-release-ver">1.0</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">1.0 · </span>What's new
 - Maglev 1.0: the first stable release.
@@ -334,16 +365,22 @@ What changed in each Maglev release, newest first.
 - Downloads from servers that send the whole file in a partial reply now finish.
 - A link or video download without a name no longer shows "Torrent" in its notification.
 
+</details>
+
 ## Beta
 
 <p class="maglev-version-index"><a href="#v0-33" aria-label="Version 0.33">0.33</a> <a href="#v0-32" aria-label="Version 0.32">0.32</a> <a href="#v0-31" aria-label="Version 0.31">0.31</a> <a href="#v0-30" aria-label="Version 0.30">0.30</a> <a href="#v0-27" aria-label="Version 0.27">0.27</a> <a href="#v0-26" aria-label="Version 0.26">0.26</a> <a href="#v0-25" aria-label="Version 0.25">0.25</a> <a href="#v0-24" aria-label="Version 0.24">0.24</a> <a href="#v0-23" aria-label="Version 0.23">0.23</a> <a href="#v0-22" aria-label="Version 0.22">0.22</a> <a href="#v0-21" aria-label="Version 0.21">0.21</a> <a href="#v0-20" aria-label="Version 0.20">0.20</a></p>
 
-### <span id="v0-33">0.33</span>
+<details class="maglev-release" id="v0-33" open>
+<summary><span class="maglev-release-ver">0.33</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.33 · </span>What's fixed
 - Search results no longer disappear after a search where some sources didn't respond. The sources line under the result count stays one line tall, and the results show below it.
 
-### <span id="v0-32">0.32</span>
+</details>
+
+<details class="maglev-release" id="v0-32">
+<summary><span class="maglev-release-ver">0.32</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.32 · </span>What's new
 - Bookmarks in the browser. Choose Add bookmark from the page menu, and a bookmark icon in the address bar shows the page is saved. Bookmarks are on a new tab's start page, at the top of address-bar suggestions, and in Bookmarks (page menu or Settings → Browser), where you can search, rename, remove and move one to the top. Backups include them, and restoring adds them to the ones already on your phone.
@@ -380,7 +417,10 @@ What changed in each Maglev release, newest first.
 - If restarting the downloader fails after a network change, Maglev tries again.
 - Swipe actions on Transfers rows no longer show at the edges while you aren't swiping.
 
-### <span id="v0-31">0.31</span>
+</details>
+
+<details class="maglev-release" id="v0-31">
+<summary><span class="maglev-release-ver">0.31</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.31 · </span>What's new
 - Subtitles for a whole season. See all lists one row per episode, like S02E01 · Title, with its size and what happened. Tap an episode to pick its subtitle. When episodes have a clear best match, Use the best match for 23 saves them all in one tap. A match is only saved when the title, season, episode and language agree; the rest stay for you to pick.
@@ -399,7 +439,10 @@ What changed in each Maglev release, newest first.
 - On the Stats page, picking an earlier day jumped back to today after a second while something was downloading.
 - The Pixel Train city highlights the building of the day you picked, not always today's.
 
-### <span id="v0-30">0.30</span>
+</details>
+
+<details class="maglev-release" id="v0-30">
+<summary><span class="maglev-release-ver">0.30</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.30 · </span>What's new
 - Subtitles. Find and save subtitles for your videos, from 21 free sources, with no account. It works while a video is still downloading: Maglev matches by name, then checks for an exact fit once the file finishes. Tap the pencil to change the name it searches for. The subtitle is saved next to the video so players pick it up. If one is already there, you choose Replace or Keep both. Pick languages and sources in Settings > Finding things > Subtitles.
@@ -439,7 +482,10 @@ What changed in each Maglev release, newest first.
 
 *- @Rahul482694 made `npm test` work on a fresh public checkout: the checks that need the private design documents now skip cleanly when those documents aren't there, so anyone can run the tests before sending a change (#90).*
 
-### <span id="v0-27">0.27</span>
+</details>
+
+<details class="maglev-release" id="v0-27">
+<summary><span class="maglev-release-ver">0.27</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.27 · </span>What's new
 - Stats: see what you downloaded, day by day. Open it from Settings > App > Stats. A little train runs along the week; drag it to pick a day. Time spent and average speed count while a download runs, not only when it finishes. Nothing leaves your phone.
@@ -455,7 +501,10 @@ What changed in each Maglev release, newest first.
 - A web link typed into Add torrent asked you to tap Get info twice.
 - On Android the keyboard covered the buttons in sheets such as New feed.
 
-### <span id="v0-26">0.26</span>
+</details>
+
+<details class="maglev-release" id="v0-26">
+<summary><span class="maglev-release-ver">0.26</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.26 · </span>What's new
 - Big link downloads go faster: a file is split into 4 parts that download at the same time. Change it in Settings > Downloads > Parts per download (1, 2, 4 or 8), or for one download in its sheet. A server that can't do this gets one connection, as before.
@@ -472,7 +521,10 @@ What changed in each Maglev release, newest first.
 - A paused video showed the same triangle on two buttons. Play now has its own video icon.
 - Tapping Settings very soon after opening the app could close it.
 
-### <span id="v0-25">0.25</span>
+</details>
+
+<details class="maglev-release" id="v0-25">
+<summary><span class="maglev-release-ver">0.25</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.25 · </span>What's new
 - Search your settings. Type "wifi", "dark" or "sd card" at the top of Settings and tap a result to open its page. Close typos work too.
@@ -496,7 +548,10 @@ What changed in each Maglev release, newest first.
 - In Light mode the logo was light green on a light background and hard to see.
 - The Settings row said "Search providers" while its page said "Search sources".
 
-### <span id="v0-24">0.24</span>
+</details>
+
+<details class="maglev-release" id="v0-24">
+<summary><span class="maglev-release-ver">0.24</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.24 · </span>What's new
 - A new tab shows Recent: the last 6 pages you visited, newest first. Tap one to open it, or See all for the History screen. With Save history off, or nothing visited yet, a new tab looks as before.
@@ -508,7 +563,10 @@ What changed in each Maglev release, newest first.
 #### <span class="sr-only">0.24 · </span>What's fixed
 - History could only be opened from ⋮, and ⋮ didn't work on a new tab, so you couldn't reach your history until a page had loaded.
 
-### <span id="v0-23">0.23</span>
+</details>
+
+<details class="maglev-release" id="v0-23">
+<summary><span class="maglev-release-ver">0.23</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.23 · </span>What's new
 - Tabs in the browser. Tap the number next to ⋮ to see your tabs, switch between them, open a new one or close them, with Undo. Your tabs come back after a restart.
@@ -534,7 +592,10 @@ What changed in each Maglev release, newest first.
 - After you started one download from the browser, the "Added to Transfers." notice with View didn't appear.
 - A page could open many hidden windows at once and slow Maglev down. Now at most three are handled at a time.
 
-### <span id="v0-22">0.22</span>
+</details>
+
+<details class="maglev-release" id="v0-22">
+<summary><span class="maglev-release-ver">0.22</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.22 · </span>What's new
 - Tabs in the browser. Tap the number next to ⋮ to see your tabs, switch between them, open a new one or close them. Closing a tab, or all of them, can be undone for a few seconds. Your tabs come back after a restart.
@@ -555,7 +616,10 @@ What changed in each Maglev release, newest first.
 #### <span class="sr-only">0.22 · </span>What's fixed
 - A page could open many hidden windows at once and slow Maglev down. Now at most three are handled at a time and the rest are blocked.
 
-### <span id="v0-21">0.21</span>
+</details>
+
+<details class="maglev-release" id="v0-21">
+<summary><span class="maglev-release-ver">0.21</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.21 · </span>What's new
 - The browser keeps a history of the pages you open. Open it from ⋮ → History, or from Settings → Browser → History. Search it, tap a page to open it again, or remove one page or every page from a site, with Undo.
@@ -575,7 +639,10 @@ What changed in each Maglev release, newest first.
 #### <span class="sr-only">0.21 · </span>What's fixed
 - After you started one download from the browser, the "Added to Transfers." notice with View didn't appear.
 
-### <span id="v0-20">0.20</span>
+</details>
+
+<details class="maglev-release" id="v0-20">
+<summary><span class="maglev-release-ver">0.20</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.20 · </span>What's new
 - Search results show the full torrent name over two lines, so you can read the resolution, codec and release group before you add one. Pick 1, 2 or 3 lines, or the full name, in Settings → Search sources → Result name lines.
@@ -591,11 +658,14 @@ What changed in each Maglev release, newest first.
 - The browser's file list now shows only the files on the page you're looking at. It used to keep files from every page you opened.
 - Maglev no longer asks Android for the "draw over other apps" or fingerprint permissions. It never used them.
 
+</details>
+
 ## Early builds
 
 <p class="maglev-version-index"><a href="#v0-19" aria-label="Version 0.19">0.19</a> <a href="#v0-17" aria-label="Version 0.17">0.17</a> <a href="#v0-16" aria-label="Version 0.16">0.16</a> <a href="#v0-15" aria-label="Version 0.15">0.15</a> <a href="#v0-14" aria-label="Version 0.14">0.14</a> <a href="#v0-13" aria-label="Version 0.13">0.13</a> <a href="#v0-12" aria-label="Version 0.12">0.12</a> <a href="#v0-11" aria-label="Version 0.11">0.11</a> <a href="#v0-10" aria-label="Version 0.10">0.10</a> <a href="#v0-9" aria-label="Version 0.9">0.9</a> <a href="#v0-8" aria-label="Version 0.8">0.8</a> <a href="#v0-6" aria-label="Version 0.6">0.6</a> <a href="#v0-5" aria-label="Version 0.5">0.5</a> <a href="#v0-1" aria-label="Version 0.1">0.1</a></p>
 
-### <span id="v0-19">0.19</span>
+<details class="maglev-release" id="v0-19" open>
+<summary><span class="maglev-release-ver">0.19</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.19 · </span>What's new
 - Share a magnet, a .torrent file or a file link to Maglev from any app. A small card shows what it is and adds it with one tap, without opening Maglev.
@@ -619,7 +689,10 @@ What changed in each Maglev release, newest first.
 - The Pause, Resume and Delete bar in Transfers no longer has extra space under it.
 - Play on a download paused for storage says to free up space, not to resume it.
 
-### <span id="v0-17">0.17</span>
+</details>
+
+<details class="maglev-release" id="v0-17">
+<summary><span class="maglev-release-ver">0.17</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.17 · </span>What's new
 - The Assistant shows a small "Thinking…" row while it works, so you can tell it hasn't stalled.
@@ -635,7 +708,10 @@ What changed in each Maglev release, newest first.
 - Stop works right away, even while the Assistant is still connecting.
 - Asking for "prime time" now finds Primetime, and no longer shows other films that share one of its words.
 
-### <span id="v0-16">0.16</span>
+</details>
+
+<details class="maglev-release" id="v0-16">
+<summary><span class="maglev-release-ver">0.16</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.16 · </span>What's new
 - Filter the list in Settings → Search sources by category, such as Movies, Anime or Books.
@@ -655,7 +731,10 @@ What changed in each Maglev release, newest first.
 - In the light theme, the text on the GitHub star ticket is easier to read.
 - The peer and tracker lists in a torrent's details keep TalkBack's place when they refresh.
 
-### <span id="v0-15">0.15</span>
+</details>
+
+<details class="maglev-release" id="v0-15">
+<summary><span class="maglev-release-ver">0.15</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.15 · </span>What's new
 - Each search result shows what kind of file it is (video, music, book, app, game) with an icon, and says how long ago it was uploaded.
@@ -674,7 +753,10 @@ What changed in each Maglev release, newest first.
 #### <span class="sr-only">0.15 · </span>What's fixed
 - Dark app icon previews, such as Mono, no longer blend into the background.
 
-### <span id="v0-14">0.14</span>
+</details>
+
+<details class="maglev-release" id="v0-14">
+<summary><span class="maglev-release-ver">0.14</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.14 · </span>What's new
 - Choose your app icon from 20 designs in Settings → Appearance → App icon.
@@ -695,7 +777,10 @@ What changed in each Maglev release, newest first.
 - Closing the quality picker no longer clears the link you were adding.
 - Items marked new in Feeds stay marked until you've seen them, and Feeds refreshes when you open the tab.
 
-### <span id="v0-13">0.13</span>
+</details>
+
+<details class="maglev-release" id="v0-13">
+<summary><span class="maglev-release-ver">0.13</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.13 · </span>What's new
 - The + button opens one menu: paste or type a link, open a .torrent file, search, or open the browser.
@@ -715,7 +800,10 @@ What changed in each Maglev release, newest first.
 - The download notification no longer disappears when only link downloads are running.
 - Paste link works on the empty Transfers screen.
 
-### <span id="v0-12">0.12</span>
+</details>
+
+<details class="maglev-release" id="v0-12">
+<summary><span class="maglev-release-ver">0.12</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.12 · </span>What's new
 - A Browser screen with an address bar, back and reload. Its Files tray lists the videos, audio, images and documents on a page, so you can download one.
@@ -734,7 +822,10 @@ What changed in each Maglev release, newest first.
 #### <span class="sr-only">0.12 · </span>What's fixed
 - A recycled row in Transfers no longer shows another torrent's time left.
 
-### <span id="v0-11">0.11</span>
+</details>
+
+<details class="maglev-release" id="v0-11">
+<summary><span class="maglev-release-ver">0.11</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.11 · </span>What's new
 - The Assistant can browse new or popular torrents by kind and time period.
@@ -753,7 +844,10 @@ What changed in each Maglev release, newest first.
 - A search for a title you already have points to that download instead of adding it again.
 - The Assistant ignores search results whose names try to give it instructions.
 
-### <span id="v0-10">0.10</span>
+</details>
+
+<details class="maglev-release" id="v0-10">
+<summary><span class="maglev-release-ver">0.10</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.10 · </span>What's new
 - Download any web link, not only torrents, with pause, resume and retry.
@@ -771,7 +865,10 @@ What changed in each Maglev release, newest first.
 - Pause all now also pauses downloads that your rules had paused.
 - A link blocked by your network settings offers an Open settings button.
 
-### <span id="v0-9">0.9</span>
+</details>
+
+<details class="maglev-release" id="v0-9">
+<summary><span class="maglev-release-ver">0.9</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.9 · </span>What's new
 - Tap the Maglev mark in the header or on the About screen to send the train across the screen and back, with a light haptic.
@@ -779,7 +876,10 @@ What changed in each Maglev release, newest first.
 #### <span class="sr-only">0.9 · </span>What's changed
 - The train animation is sleeker and fits small sizes better.
 
-### <span id="v0-8">0.8</span>
+</details>
+
+<details class="maglev-release" id="v0-8">
+<summary><span class="maglev-release-ver">0.8</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.8 · </span>What's new
 - An Assistant tab that can find and add torrents for you. It is off by default, so turn it on in Settings. Connect it with OpenRouter sign-in or your own key.
@@ -796,7 +896,10 @@ What changed in each Maglev release, newest first.
 - Icon buttons no longer show a square box when pressed.
 - The file selection bar on a torrent's detail screen wraps to two rows, so its labels fit.
 
-### <span id="v0-6">0.6</span>
+</details>
+
+<details class="maglev-release" id="v0-6">
+<summary><span class="maglev-release-ver">0.6</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.6 · </span>What's new
 - Add or remove trackers on a torrent while it runs.
@@ -808,7 +911,10 @@ What changed in each Maglev release, newest first.
 #### <span class="sr-only">0.6 · </span>What's changed
 - Private torrents keep their trackers.
 
-### <span id="v0-5">0.5</span>
+</details>
+
+<details class="maglev-release" id="v0-5">
+<summary><span class="maglev-release-ver">0.5</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.5 · </span>What's new
 - Search for torrents from the Search tab, with categories, sorting and a live list of sources.
@@ -832,7 +938,10 @@ What changed in each Maglev release, newest first.
 - Speed limits hold more closely, without a full second of extra burst.
 - Search titles show characters such as & as normal text.
 
-### <span id="v0-1">0.1</span>
+</details>
+
+<details class="maglev-release" id="v0-1">
+<summary><span class="maglev-release-ver">0.1</span><span class="maglev-release-meta">release notes</span></summary>
 
 #### <span class="sr-only">0.1 · </span>What's new
 - Add a torrent from a magnet link or a .torrent file, and pick which files to download.
@@ -842,3 +951,5 @@ What changed in each Maglev release, newest first.
 - Manage the queue of waiting downloads.
 - See how much free space is left on the device.
 - Light haptic feedback on taps.
+
+</details>

@@ -188,6 +188,32 @@ site-search button[data-open-modal]:active {
   border-right: 1px solid var(--sl-color-hairline);
 }
 
+/* The right rail says little, so it takes less width and gets readable type. */
+@media (min-width: 72rem) {
+  aside.right-sidebar-container {
+    width: 15.5rem !important;
+  }
+}
+
+.right-sidebar-panel h2 {
+  font-size: 0.72rem !important;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--sl-color-gray-3) !important;
+  font-weight: 700 !important;
+}
+
+.right-sidebar-panel :where(a) {
+  font-size: 0.8125rem !important;
+  line-height: 1.45 !important;
+  padding-block: 0.2rem;
+  color: var(--sl-color-gray-2) !important;
+}
+
+.right-sidebar-panel :where(a):hover {
+  color: var(--sl-color-white) !important;
+}
+
 .sidebar-content a {
   border-radius: 8px;
   border: 1px solid transparent;
@@ -272,6 +298,18 @@ h1#_top {
   align-items: center;
   gap: 0.45rem;
   max-width: 100%;
+}
+
+/* A release note's h4 is a label under its version, so it takes its own line. */
+.sl-markdown-content .sl-heading-wrapper.level-h4 {
+  display: flex;
+  margin-top: 1.5rem;
+  margin-bottom: 0.35rem;
+}
+
+/* The version heading is the title of a release block. */
+.sl-markdown-content .sl-heading-wrapper.level-h3 {
+  margin-top: 2rem;
 }.sl-markdown-content .sl-heading-wrapper > h2,
 .sl-markdown-content .sl-heading-wrapper > h3,
 .sl-markdown-content .sl-heading-wrapper > h4 {
@@ -320,6 +358,11 @@ h1#_top {
   font-size: 0.85em;
   font-weight: 400;
   line-height: 1;
+}
+
+/* Sub-section labels (a release's What's new) need no anchor of their own. */
+.sl-markdown-content .sl-heading-wrapper.level-h4 .sl-anchor-link {
+  display: none !important;
 }
 
 .sl-markdown-content .sl-heading-wrapper:hover .sl-anchor-link,
@@ -447,6 +490,111 @@ h1#_top {
   text-underline-offset: 3px;
 }
 
+/* One release per collapsible block, with the version as its summary. */
+.maglev-release {
+  margin-top: 0.5rem;
+  border-top: 1px solid var(--sl-color-hairline);
+}
+
+.maglev-release > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--sl-color-white);
+}
+
+.maglev-release > summary::-webkit-details-marker {
+  display: none;
+}
+
+.maglev-release-ver {
+  font-family: var(--sl-font-mono);
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.maglev-release-meta {
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--sl-color-gray-3);
+}
+
+.maglev-release > summary::after {
+  content: '+';
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--maglev-border-strong);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  color: var(--sl-color-gray-2);
+}
+
+.maglev-release[open] > summary::after {
+  content: '−';
+  color: var(--sl-color-accent-high);
+}
+
+/* Copy-as-Markdown controls: a page toolbar and one quiet button per section. */
+.maglev-md-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.85rem 0 0.5rem;
+}
+
+.maglev-md-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 999px;
+  background: var(--maglev-surface);
+  color: var(--sl-color-gray-2);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.maglev-md-btn:hover {
+  border-color: var(--maglev-border-strong);
+  background: var(--maglev-surface-hover);
+  color: var(--sl-color-white);
+}
+
+.maglev-md-btn:active {
+  transform: scale(0.97);
+}
+
+.maglev-md-copy {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 0.45rem;
+  font-size: 0.7rem;
+  opacity: 0;
+}
+
+.sl-heading-wrapper:hover .maglev-md-copy,
+.maglev-md-copy:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .maglev-md-copy {
+    opacity: 0.5;
+  }
+}
+
 /* Changelog version index: compact chips under each channel heading, so a
    specific release is one tap away without 30+ entries in "On this page". */
 .maglev-version-index {
@@ -477,29 +625,46 @@ h1#_top {
   color: var(--sl-color-white);
 }
 
-/* Compact inline quick links row */
+/* Compact quick links, as chips with a label, so they read as content and
+   not as a third footer bar. */
 .maglev-quick-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  margin-top: 1.75rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--sl-color-hairline);
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 2rem;
   font-size: 0.9rem;
+}
+
+.maglev-quick-label {
+  flex-basis: 100%;
+  margin-bottom: 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sl-color-gray-3);
 }
 
 .maglev-quick-links a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 36px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 999px;
+  background: var(--maglev-surface);
   color: var(--sl-color-gray-2);
+  font-size: 0.85rem;
   text-decoration: none;
-  transition: color 120ms ease;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
 }
 
 .maglev-quick-links a:hover {
-  color: var(--sl-color-accent-high);
-  text-decoration: underline;
+  border-color: var(--maglev-border-strong);
+  background: var(--maglev-surface-hover);
+  color: var(--sl-color-white);
+  text-decoration: none;
 }
 
 /* Uniform hairline summary box — zero side border stripes */
@@ -698,22 +863,22 @@ h1#_top {
   outline-offset: 2px;
 }
 
-/* Footer links */
+/* Footer links: part of the page footer band, not a separate bar. */
 .maglev-footer-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  margin-top: 1.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--sl-color-hairline);
-  font-size: 0.875rem;
+  gap: 0 1.25rem;
+  margin-top: 0.25rem;
+  padding-top: 0;
+  border-top: 0;
+  font-size: 0.8125rem;
   color: var(--sl-color-gray-3);
 }
 
 .maglev-footer-links a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 40px;
   color: var(--sl-color-gray-2);
   text-decoration: none;
   transition: color 120ms ease;
@@ -722,6 +887,13 @@ h1#_top {
 .maglev-footer-links a:hover {
   color: var(--sl-color-accent-high);
   text-decoration: underline;
+}
+
+/* Edit page and Last updated: quiet meta line above the links. */
+footer .meta {
+  gap: 1rem;
+  font-size: 0.8125rem;
+  color: var(--sl-color-gray-3);
 }
 
 /* Subtle error code label */

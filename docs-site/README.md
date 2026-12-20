@@ -25,4 +25,6 @@ Do not edit generated pages directly (they start with a comment stating the gene
 - `data/error-notes.yaml` — plain-English explanations and steps for every user-visible error code
 - `data/sites-extra.yaml` — photo sites, music sites, cloud share links, and sign-in support notes
 
+The guides index is generated from the guide files' frontmatter. Screenshots live in `public/screens/` and are listed in `screens.yaml`.
+
 Run `npm run gen` after editing a notes file or when the app changes settings, error codes, supported hosts, tips, or release notes.

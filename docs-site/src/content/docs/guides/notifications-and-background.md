@@ -7,6 +7,9 @@ sidebar:
 
 Maglev runs downloads in a foreground service with an ongoing notification. Android requires that notification for work to continue when you leave the app or turn the screen off.
 
+<figure class="maglev-shot">
+  <img src="/maglev/docs/screens/notifications-and-background-01.webp" alt="Notifications settings: a preview of the summary notice with Pause all and Stop Maglev, the One summary and One per download choice, Own notification for big downloads, Finished-download alerts and Live progress in status bar." width="540" height="1200" loading="lazy" />
+</figure>
 ## Choose how notifications look
 
 Open **Settings → Notifications**:

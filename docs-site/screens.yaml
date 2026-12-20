@@ -51,6 +51,12 @@ captured:
   - page: guides/search
     file: search-01-empty.webp
     shows: Search tab, empty
+  - page: guides/notifications-and-background
+    file: notifications-and-background-01.webp
+    shows: Notifications settings
+  - page: guides/storage-and-folders
+    file: storage-and-folders-01.webp
+    shows: Storage settings and type folders
   - page: start/find-your-way
     file: tips-01-deck.webp
     shows: Tips deck

@@ -62,10 +62,11 @@ function appendGroup(heading, groupVersions) {
       .join(' ')}</p>`,
     '',
   );
-  for (const ver of groupVersions) {
+  for (const [i, ver] of groupVersions.entries()) {
     const anchor = `v${ver.replace(/\./g, '-')}`;
-    // The anchor sits inside the heading, so the chip and the version title are the same target.
-    lines.push(`### <span id="${anchor}">${ver}</span>`, '');
+    // One collapsible block per release: the newest in each channel starts open.
+    lines.push(`<details class="maglev-release" id="${anchor}"${i === 0 ? ' open' : ''}>`);
+    lines.push(`<summary><span class="maglev-release-ver">${ver}</span><span class="maglev-release-meta">release notes</span></summary>`, '');
 
     let body = fs.readFileSync(path.join(rnDir, `${ver}.md`), 'utf8').trim();
     // Demote ## headings inside release notes to #### so only groups and versions appear in "On this page".
@@ -81,6 +82,7 @@ function appendGroup(heading, groupVersions) {
         lines.push(`*${thanks}*`, '');
       }
     }
+    lines.push('</details>', '');
   }
 }
 
