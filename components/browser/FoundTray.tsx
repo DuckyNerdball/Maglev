@@ -97,7 +97,7 @@ function Row({
         onLongPress={onLongPress}
         disabled={unavailable}
         accessibilityRole="button"
-        accessibilityLabel={`${shownName}, ${meta}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
+        accessibilityLabel={`${shownName}, ${meta}${small ? `, ${foundTray.smallTag}` : ''}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
         accessibilityHint={selecting ? undefined : 'Long-press to select several files'}
         accessibilityState={selecting ? (unavailable ? { disabled: true } : { checked }) : undefined}
         style={[styles.row, unavailable && styles.rowUnavailable]}
@@ -275,7 +275,7 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
   // The rows the list holds when it is opened. While it stays open a row never leaves it (it would jump under the
   // finger, and a screen reader loses its place); a file that turns out small is marked instead and leaves the next
   // time the list is opened, or when "Hide small" is tapped. New files may still be added.
-  const pin = useRef<{ key: string; ids: ReadonlySet<string> } | null>(null);
+  const pin = useRef<{ key: string; ids: Set<string> } | null>(null);
   if (!visible) pin.current = null;
   else if (!pin.current || pin.current.key !== pageKey) pin.current = { key: pageKey, ids: new Set((hiding ? small.shown : items).map((i) => i.id)) };
   const [, setPinTick] = useState(0);
@@ -286,6 +286,8 @@ export function FoundTray({ visible, items, onClose, onPick, onPickStream, onRem
   const keep = pin.current?.ids;
   const hiddenIds = useMemo(() => new Set(small.hidden.map((i) => i.id)), [small]);
   const listed = useMemo(() => (hiding && keep ? items.filter((i) => keep.has(i.id) || !hiddenIds.has(i.id)) : hiding ? small.shown : items), [hiding, keep, items, small, hiddenIds]);
+  // A file that arrives while the list is open is held too once it has been listed, so a later size answer can't pull it out.
+  if (pin.current) for (const i of listed) pin.current.ids.add(i.id);
   // The one count: the same number as the Files button. Small files that are still listed are said apart.
   const countRule = prefs.hideSmallFiles ? small.shown.length : items.length;
   const smallListed = useMemo(() => new Set(prefs.hideSmallFiles ? listed.filter((i) => hiddenIds.has(i.id)).map((i) => i.id) : []), [prefs.hideSmallFiles, listed, hiddenIds]);

@@ -98,6 +98,8 @@ async function main() {
   check('tray hides small files by what the rows looked up (sizes, web pages), not only the size the page gave', /splitSmall\(items, known\.sizeOf, known\.pageOf\)/.test(tray) && /useKnownFiles\(\)/.test(tray));
   check('tray title gives the same count as the Files button, and says small files still shown', /foundTray\.count\(countRule\)/.test(tray) && /countRule = prefs\.hideSmallFiles \? small\.shown\.length : items\.length/.test(tray) && /foundTray\.countWithSmall\(/.test(tray) && !/foundTray\.count\(items\.length\)/.test(tray));
   check('an open list keeps its rows: a file that turns out small is marked, and leaves on the next open or Hide small', /const pin = useRef/.test(tray) && /keep\.has\(i\.id\) \|\| !hiddenIds\.has\(i\.id\)/.test(tray) && /foundTray\.smallTag/.test(tray) && /foundTray\.hideNow\(/.test(tray));
+  // A file that arrives after the list opened is held once listed, and TalkBack hears the Small file mark.
+  check('a file that arrives while the list is open is held once listed, and the Small file mark is read aloud', /if \(pin\.current\) for \(const i of listed\) pin\.current\.ids\.add\(i\.id\)/.test(tray) && /accessibilityLabel=\{`\$\{shownName\}, \$\{meta\}\$\{small \? `, \$\{foundTray\.smallTag\}` : ''\}/.test(tray));
   check('the list draws only rows near the screen, so only those look up sizes', /windowSize=\{5\}/.test(tray) && /initialNumToRender=/.test(tray) && /maxToRenderPerBatch=/.test(tray));
   {
     const scr = read('app/browser.tsx');
