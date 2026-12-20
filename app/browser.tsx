@@ -1882,19 +1882,8 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={hasPage ? historyCopy.menuTitlePage : historyCopy.menuTitleBlank} hideTitle>
         <IconActionRow
           actions={[
-            // Back is not here: the phone's own Back already goes back in the page. Files takes its place, so the list is
+            // Back is not here: the phone's own Back already goes back in the page. Files sits at the right end, so the list is
             // one tap away even with the floating button hidden or moved.
-            {
-              key: 'files',
-              icon: 'file',
-              label: pageMenuCopy.files(found.length),
-              disabled: !hasPage,
-              onPress: () => {
-                haptic('select');
-                setMenuOpen(false);
-                afterSheetCloses(() => setTrayOpen(true));
-              },
-            },
             {
               key: 'bookmark',
               icon: 'bookmark',
@@ -1943,6 +1932,17 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
               active: prefs.adBlock && !allowedHere,
               disabled: !(pageHost && isWebPage && prefs.adBlock),
               onPress: toggleAdsFromMenu,
+            },
+            {
+              key: 'files',
+              icon: 'file',
+              label: pageMenuCopy.files(found.length),
+              disabled: !hasPage,
+              onPress: () => {
+                haptic('select');
+                setMenuOpen(false);
+                afterSheetCloses(() => setTrayOpen(true));
+              },
             },
           ]}
         />

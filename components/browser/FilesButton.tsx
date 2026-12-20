@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, type AccessibilityActionEvent, type LayoutChang
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, radius, spacing, type } from '../../constants/theme';
+import { ThemeColors, alpha, radius, spacing, type } from '../../constants/theme';
 import { haptic } from '../../constants/haptics';
 import { foundTray } from '../../constants/copy';
 import { Button } from '../ui';
@@ -28,12 +28,16 @@ export interface FilesButtonProps {
 }
 
 const EDGE = spacing.md;
+/** How long the button must be held before it lifts. */
+const HOLD_MS = 400;
 const NONE: Size = { w: 0, h: 0 };
 const same = (a: FilesButtonSpot | null, b: FilesButtonSpot) => !!a && a.side === b.side && a.y === b.y;
 
 /**
- * The Files button over a web page. A tap opens the list. A drag moves it anywhere in the page area (never over the
- * address bar, the tab bar or the keyboard, as the area ends at all three); on release it settles on the nearer side and
+ * The Files button over a web page. A tap opens the list. A press held for 400 ms picks it up (a light tick, and it shows
+ * lifted); it then follows the finger anywhere in the page area (never over the address bar, the tab bar or the keyboard,
+ * as the area ends at all three). A quick swipe or scroll over it never moves it: moving before the hold ends cancels the
+ * pick-up. On release it settles on the nearer side and
  * the spot is kept for every page. Screen readers get Open and "Move to the other side", and the page menu always has
  * Files too, so nothing needs a drag. Reduce Motion: the button jumps to its side with no slide.
  * Gesture API: react-native-gesture-handler 3.3 usePanGesture, useTapGesture and useExclusiveGestures.
@@ -94,8 +98,8 @@ export function FilesButton({ label, accessibilityLabel, showButton, spot, onMov
   const pan = usePanGesture({
     runOnJS: true,
     enabled: showButton && ready,
-    activeOffsetX: [-8, 8],
-    activeOffsetY: [-8, 8],
+    // Moving before the hold is up fails the pan, so a swipe that starts on the button is not a drag.
+    activateAfterLongPress: HOLD_MS,
     onActivate: () => {
       cancelAnimation(x);
       cancelAnimation(y);
@@ -121,7 +125,7 @@ export function FilesButton({ label, accessibilityLabel, showButton, spot, onMov
       live.current.onOpen();
     },
   });
-  // The drag wins once the finger moves 8 dp; a still tap opens the list.
+  // A hold that turns into a drag wins; a quick tap opens the list.
   const gesture = useExclusiveGestures(pan, tap);
 
   const onAction = (e: AccessibilityActionEvent) => {
@@ -165,11 +169,12 @@ export function FilesButton({ label, accessibilityLabel, showButton, spot, onMov
                 { name: 'moveSide', label: foundTray.buttonMoveSide },
               ]}
               onAccessibilityAction={onAction}
-              style={dragging && styles.lifted}
+              style={styles.holder}
             >
               <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                 <Button label={label} icon="file" variant="secondary" />
               </View>
+              {dragging ? <View pointerEvents="none" style={styles.lifted} /> : null}
             </View>
           </GestureDetector>
         ) : null}
@@ -194,8 +199,9 @@ const makeStyles = (c: ThemeColors) =>
     groupLeft: { flexDirection: 'row-reverse' },
     // Measured but not yet placed: drawn nowhere for the one frame before the page area is known.
     unplaced: { opacity: 0 },
-    // While held the button dims a little, as a pressed one does; flat, like every other surface.
-    lifted: { opacity: 0.88 },
+    holder: { borderRadius: radius.md },
+    // While held: an accent tint and border over the button, flat and still.
+    lifted: { ...StyleSheet.absoluteFill, borderRadius: radius.md, borderWidth: 1, borderColor: alpha(c.accent, 0.7), backgroundColor: alpha(c.accent, 0.18) },
     hint: {
       position: 'absolute',
       maxWidth: '80%',

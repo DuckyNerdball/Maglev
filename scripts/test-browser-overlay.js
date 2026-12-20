@@ -29,6 +29,8 @@ console.log('files button');
 const fb = read('components/browser/FilesButton.tsx');
 check('the overlay draws the Files button with the remembered spot and the setting', /<FilesButton\b/.test(scr) && /showButton=\{prefs\.showFilesButton\}/.test(scr) && /spot=\{prefs\.filesButtonSpot\}/.test(scr) && /updateBrowserPrefs\(\{ filesButtonSpot \}\)/.test(scr));
 check('the button is dragged with a pan and opened with a tap', /usePanGesture\(/.test(fb) && /useTapGesture\(/.test(fb) && /useExclusiveGestures\(pan, tap\)/.test(fb));
+check('a hold of 400 ms picks it up; a swipe before that never moves it', /activateAfterLongPress: HOLD_MS/.test(fb) && /HOLD_MS = 400/.test(fb) && !/activeOffset/.test(fb));
+check('held: tint and border, hint says long-press', /styles\.lifted/.test(fb) && /Long-press and drag to move it/.test(read('constants/copy.ts')));
 check('a drop snaps to a side and is stored', /pointToSpot\(/.test(fb) && /l\.onMove\(to\)/.test(fb));
 check('Reduce Motion: no slide', /useMotion\(\)/.test(fb) && /animate && !live\.current\.disabled/.test(fb));
 check('screen readers can open and move it', /name: 'activate'/.test(fb) && /name: 'moveSide'/.test(fb) && /accessibilityRole="button"/.test(fb));
@@ -36,7 +38,7 @@ check('the button keeps the 44 dp Button and no hex or shadow', /<Button label=\
 check('the setting row exists in Found files', /prefs\.showFilesButton/.test(read('app/settings/browser-more.tsx')));
 const menuStart = scr.indexOf('<IconActionRow');
 const menuRow = scr.slice(menuStart, scr.indexOf('/>', scr.indexOf(']}', menuStart)));
-check('menu icon row: Files, Bookmark, Reload, Share, Block ads; no Back or Forward', ['files', 'bookmark', 'reload', 'share', 'ads'].every((k) => menuRow.includes(`key: '${k}'`)) && !/key: 'back'|key: 'forward'/.test(menuRow));
+check('menu icon row: Bookmark, Reload, Share, Block ads, Files in that order; no Back or Forward', ['bookmark', 'reload', 'share', 'ads', 'files'].every((k, n, a) => menuRow.includes(`key: '${k}'`) && (n === 0 || menuRow.indexOf(`key: '${a[n - 1]}'`) < menuRow.indexOf(`key: '${k}'`))) && !/key: 'back'|key: 'forward'/.test(menuRow));
 check('menu Block ads reuses the site switch and its reload', /onPress: toggleAdsFromMenu/.test(menuRow) && /toggleAds\(\);\s*closeSiteSettings\(\);/.test(scr));
 check('Forward is a row shown only with a page ahead', /page\?\.canGoForward \? \(\s*<ListRow\s+icon="forward"/.test(scr));
 check('the blocked count is not an overlay pill', !/blockedPill/.test(scr));

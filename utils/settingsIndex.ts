@@ -2777,6 +2777,8 @@ const ALL_SETTINGS: SettingEntry[] = [
       "hide button",
       "move button",
       "drag",
+      "hold",
+      "long press",
       "overlay",
       "video finder",
     ],
