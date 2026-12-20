@@ -405,7 +405,7 @@ console.log('Sheet and dialog footers');
 // Two short actions at the end of a Sheet or Dialog go in `ButtonPair` (DESIGN.md).
 // Pre-existing layouts that cannot use ButtonPair (3-action rows, MorphButton, or non-footer inline controls) are listed here with a reason.
 const FOOTER_ROW_ALLOW = new Set([
-  // Copy link + MorphButton Start, with a third Add to queue button below.
+  // Copy link + MorphButton Start, with a third Add to queue button above.
   'components/browser/StreamSheet.tsx',
   // Up to three actions (Cancel, Use default, Rename) in a wrapping row.
   'components/settings/RenameTypeFolderSheet.tsx',

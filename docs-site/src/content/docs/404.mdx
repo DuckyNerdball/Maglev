@@ -1,0 +1,43 @@
+---
+title: "Page not found"
+description: "This page does not exist. Search the docs, or start from a page that does."
+template: splash
+hero:
+  title: "Page not found"
+  tagline: "The link may be old, or the page may have moved. Search the docs with the box above, or start here:"
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <LinkCard
+    title="Docs home"
+    description="The four ways into the documentation."
+    href="/maglev/docs"
+  />
+  <LinkCard
+    title="Install Maglev"
+    description="Pick the right file and keep it updated."
+    href="/maglev/docs/start/install"
+  />
+  <LinkCard
+    title="Fix a problem"
+    description="The diagnosis checklist and common symptoms."
+    href="/maglev/docs/troubleshooting"
+  />
+  <LinkCard
+    title="Error messages"
+    description="Find the exact message Maglev showed."
+    href="/maglev/docs/errors"
+  />
+  <LinkCard
+    title="All settings"
+    description="Every Settings screen and option, explained."
+    href="/maglev/docs/settings"
+  />
+  <LinkCard
+    title="Maglev website"
+    description="Download the app, compare it, or read the privacy policy."
+    href="https://harshdayal.dev/maglev"
+  />
+</CardGrid>
