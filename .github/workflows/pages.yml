@@ -8,7 +8,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'lists/**', '.github/workflows/pages.yml', 'scripts/build-fdroid-repo.sh', 'scripts/update-manifest.js', 'scripts/lib/releases.js', 'fastlane/**']
+    paths: ['site/**', 'lists/**', 'docs-site/**', 'release-notes/**', 'utils/settingsIndex.ts', 'utils/videoSites.ts', 'utils/downloadCopy.ts', 'utils/debridCopy.ts', 'utils/addErrorNotice.ts', 'constants/copy.ts', 'constants/videoHosts.json', 'constants/tipsCopy.ts', '.github/workflows/pages.yml', 'scripts/build-fdroid-repo.sh', 'scripts/update-manifest.js', 'scripts/lib/releases.js', 'fastlane/**']
   workflow_run:
     workflows: ["Build and Release Android APK", "Pull a release"]
     types: [completed]
@@ -50,6 +50,39 @@ jobs:
       # The generator and its checker stay in the repo, not on the site.
       - name: Stage site without build sources
         run: rsync -a --exclude build/ site/ _site/
+
+      # The docs build is optional: a docs failure must never block the landing page, the F-Droid repo refresh or the
+      # signed source lists, so every docs step continues on error and the copy runs only after a good build.
+      # Build the Starlight docs site (Astro 7 requires Node >= 22.23.4).
+      - name: Setup Node for docs
+        continue-on-error: true
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Build docs site
+        id: docs
+        continue-on-error: true
+        working-directory: docs-site
+        run: |
+          npm ci
+          npm run build
+
+      # Proves every URL in utils/helpLinks.ts exists in the built docs, anchors included. Only after a good build: with no
+      # dist it would fail and stop the signing, the F-Droid refresh and the deploy. A failure here is a docs failure too,
+      # so it never stops them either, and the last step turns the run red.
+      - name: Check app help links
+        id: links
+        if: steps.docs.outcome == 'success'
+        continue-on-error: true
+        working-directory: docs-site
+        run: node scripts/check-app-links.mjs
+
+      - name: Copy docs site into _site/docs
+        if: steps.docs.outcome == 'success'
+        run: cp -r docs-site/dist _site/docs
 
       # Signs lists/sources.json and publishes it at /lists/. Skipped without the
       # LISTS_SIGNING_KEY secret (an ECDSA P-256 private key, PEM): nothing is published and apps keep what they have.
@@ -99,3 +132,16 @@ jobs:
         id: retry
         if: steps.first.outcome == 'failure'
         uses: actions/deploy-pages@v5
+
+      # The landing page deploys even when the docs build fails, but the run must not look green without /docs.
+      - name: Fail the run when the docs build failed
+        if: always() && steps.docs.outcome == 'failure'
+        run: |
+          echo "::error::The docs site did not build, so /docs was left out of this deploy. The rest of the site was published."
+          exit 1
+
+      - name: Fail the run when an app help link is missing from the docs
+        if: always() && steps.links.outcome == 'failure'
+        run: |
+          echo "::error::A help link in the app points at a docs page or heading that does not exist. The site was published."
+          exit 1

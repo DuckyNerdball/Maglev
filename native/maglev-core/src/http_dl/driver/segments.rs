@@ -344,6 +344,8 @@ struct Running {
     mobile: bool,
     started: Instant,
     abort: AbortHandle,
+    /// The part's lane: its client goes back to the free lanes when the part ends (`spawn_part`).
+    lane: Client,
 }
 
 /// Boost's side of one run.
@@ -432,8 +434,9 @@ impl Downloads {
             probe_ok: parts_ok,
             split_off,
         });
-        // A record with no ETag or date (a new link taken on the strength of equal bytes) never starts a split, but a
-        // split layout it already holds is kept: every segment that is complete stays, and the rest is fetched with a
+        // A record with no ETag or date (its first probe got a 206 with a total, or a new link was taken on the
+        // strength of equal bytes) never starts a split: with no `If-Range`, every part would rest on the slice checks.
+        // A split layout it already holds is kept: every segment that is complete stays, and the rest is fetched with a
         // plain `Range`, each 206 held to the saved total, and the whole is looked at again when it is finished.
         let keeps_layout = validator.is_none()
             && split_count(&SplitFacts {
@@ -459,9 +462,8 @@ impl Downloads {
                 }
                 // Not splitting (any more): one connection continues from the bytes that are all there.
                 s.collapse_to_prefix();
-                let guard = self.inner.lock();
-                if guard.records.contains_key(id) {
-                    let _ = s.save(&side_path);
+                if let Some((ticket, ())) = self.side_ticket(id, |_| ()) {
+                    self.save_side(id, ticket, &s, &side_path);
                 }
                 return Parts::Single;
             }
@@ -487,7 +489,7 @@ impl Downloads {
         typed_host: &str,
         may_refresh: bool,
     ) -> PartsEnd {
-        let Some((folder, name, total, validator, url, limit, has_direct)) = self.update(id, |r, l| {
+        let Some((folder, name, total, validator, url, limit, has_direct, origin)) = self.update(id, |r, l| {
             (
                 PathBuf::from(&r.folder),
                 r.name.clone(),
@@ -496,6 +498,7 @@ impl Downloads {
                 sidecar_url(r),
                 r.down_limit_bps,
                 l.direct.is_some(),
+                sidecar_origin(r),
             )
         }) else {
             return PartsEnd::Stop;
@@ -514,7 +517,7 @@ impl Downloads {
             loop {
                 match self.recheck_bare(id, client, &ranges).await {
                     // A resume's look never reports a refusal (`recheck_bare`): the parts that follow judge it.
-                    Recheck::Same | Recheck::Refused => break,
+                    Recheck::Same | Recheck::Refused(_) => break,
                     Recheck::Differs => {
                         self.dispatch(id, Event::ValidatorChanged);
                         return PartsEnd::Stop;
@@ -554,7 +557,7 @@ impl Downloads {
             }
         };
         let side_path = sidecar_path(&folder, &name);
-        let mut side = Sidecar::new(&url, &name, Some(total), validator);
+        let mut side = Sidecar::new(&url, &name, Some(total), validator).with_origin(origin);
         let mobile_bytes = self
             .update(id, |_, live| {
                 live.mobile_bytes.store(0, Ordering::Relaxed);
@@ -595,6 +598,8 @@ impl Downloads {
         let mut part_speed: Vec<f64> = Vec::new();
         let mut last_speed = Instant::now();
 
+        // Free lanes, Wi-Fi then mobile: clients that ended parts gave back, each with its own connection pool.
+        let mut lanes: [Vec<Client>; 2] = Default::default();
         loop {
             let mut set: JoinSet<(usize, SegEnd)> = JoinSet::new();
             let mut running: HashMap<Id, Running> = HashMap::new();
@@ -622,7 +627,7 @@ impl Downloads {
                         if s.pos > s.end {
                             continue;
                         }
-                        self.spawn_part(&mut set, &mut running, id, client, &shared, idx, typed_host, refused_once, false);
+                        self.spawn_part(&mut set, &mut running, id, client, &mut lanes, &shared, idx, typed_host, refused_once, false);
                         wifi_n += 1;
                     }
                 }
@@ -640,7 +645,7 @@ impl Downloads {
                         if s.pos > s.end {
                             continue;
                         }
-                        self.spawn_part(&mut set, &mut running, id, &m.client, &shared, idx, typed_host, false, true);
+                        self.spawn_part(&mut set, &mut running, id, &m.client, &mut lanes, &shared, idx, typed_host, false, true);
                         mobile_n += 1;
                     }
                 }
@@ -665,6 +670,7 @@ impl Downloads {
                         } else {
                             wifi_n -= 1;
                         }
+                        lanes[usize::from(info.mobile)].push(info.lane.clone());
                         let idx = info.idx;
                         let was_stopped = stopped.remove(&idx);
                         let cut_it = cutting.remove(&idx);
@@ -849,7 +855,8 @@ impl Downloads {
                         rec.size = Some(total);
                         rec.held = total;
                     });
-                    self.finish_checked(id, client, &shared.file).await;
+                    // Parts are always stitched from several answers.
+                    self.finish_checked(id, client, &shared.file, true).await;
                     return PartsEnd::Done;
                 }
                 Outcome::Fallback => return self.fall_back(id, &shared, &mut side, &side_path),
@@ -883,6 +890,9 @@ impl Downloads {
                 }
                 Outcome::Stopped => return PartsEnd::Stop,
                 Outcome::Stalled => {
+                    // A stall is often a network change (a Wi-Fi roam): the free lanes' idle connections may be half
+                    // open and would each wait out the read timeout, so the next parts start on new ones.
+                    lanes = Default::default();
                     self.flush_parts(id, &shared, &mut side, &side_path);
                     self.update(id, |rec, _| rec.held = held_of(&shared.snapshot()));
                     if !self.stall_retry(id, Some(&mut clock)).await {
@@ -903,16 +913,23 @@ impl Downloads {
         running: &mut HashMap<Id, Running>,
         id: &str,
         client: &Client,
+        lanes: &mut [Vec<Client>; 2],
         shared: &Arc<PartsShared>,
         idx: usize,
         typed_host: &str,
         patient: bool,
         mobile: bool,
     ) {
-        let (me, id2, client2, sh, host) =
-            (self.clone(), id.to_string(), client.clone(), shared.clone(), typed_host.to_string());
+        // Each running part on a lane of its own, so parts never share one HTTP/2 connection (see `own_client`): a
+        // client an ended part gave back (its idle connection and TLS session reused, which matters over Tor), else a
+        // new one. At most as many lanes as parts run at once on that network.
+        let lane = lanes[usize::from(mobile)]
+            .pop()
+            .or_else(|| self.own_client(id, mobile))
+            .unwrap_or_else(|| client.clone());
+        let (me, id2, client2, sh, host) = (self.clone(), id.to_string(), lane.clone(), shared.clone(), typed_host.to_string());
         let abort = set.spawn(async move { (idx, me.segment_loop(&id2, &client2, &sh, idx, &host, patient, mobile).await) });
-        running.insert(abort.id(), Running { idx, mobile, started: Instant::now(), abort });
+        running.insert(abort.id(), Running { idx, mobile, started: Instant::now(), abort, lane });
     }
 
     /// Splitting is over for this download, for good. The sidecar is cut down to the contiguous prefix, which the
@@ -945,13 +962,13 @@ impl Downloads {
         if alive.is_none() {
             return PartsEnd::Stop;
         }
+        let Some((ticket, ())) = self.side_ticket(id, |_| ()) else { return PartsEnd::Stop };
         tokio::task::block_in_place(|| {
             let _ = shared.file.sync_data();
             side.segments = vec![Segment { start: 0, end: shared.total.saturating_sub(1), pos: prefix }];
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
-                let _ = side.save(side_path);
-            }
+            // Skipped when an event ran meanwhile: a split layout left on disk is collapsed to the same prefix at the
+            // next start, since `split_off` (or this run's fallback) means no split is reused.
+            self.save_side(id, ticket, side, side_path);
         });
         // The flag is saved, so a restart does not try to split again.
         if for_good {
@@ -961,15 +978,13 @@ impl Downloads {
     }
 
     fn flush_parts(&self, id: &str, shared: &PartsShared, side: &mut Sidecar, path: &Path) {
+        let Some((ticket, ())) = self.side_ticket(id, |_| ()) else { return };
         tokio::task::block_in_place(|| {
             // Snapshot first, then sync: a position only advances after its bytes are written, so every byte the
             // snapshot claims is on disk once sync_data returns. Syncing first could record bytes written after it.
             side.segments = shared.snapshot();
             let _ = shared.file.sync_data();
-            let guard = self.inner.lock();
-            if guard.records.contains_key(id) {
-                let _ = side.save(path);
-            }
+            self.save_side(id, ticket, side, path);
         });
     }
 
@@ -2208,6 +2223,42 @@ mod tests {
         assert!(!valid_layout(&many, 65), "more than the layout limit is not trusted");
     }
 
+    // The periodic write of a split run, and the collapse to one connection, are flushed with the list unlocked: a pause,
+    // a removal or the shutdown in that gap wins, and the older layout never lands after it.
+    #[test]
+    fn a_split_flush_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_split");
+            let path = sidecar_path(&dir, "a.bin");
+            let segs = vec![Segment { start: 0, end: 499, pos: 300 }, Segment { start: 500, end: 999, pos: 800 }];
+            let shared = PartsShared::new(file, segs, 1000, "v".into(), 0, Arc::default());
+            let d2 = d.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let mut side = Sidecar::new(STALE_URL, "a.bin", Some(1000), Some("\"v\"".into()));
+                d2.flush_parts("dl_a", &shared, &mut side, &path);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_fallback_collapse_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_fallback");
+            let path = sidecar_path(&dir, "a.bin");
+            let segs = vec![Segment { start: 0, end: 499, pos: 300 }, Segment { start: 500, end: 999, pos: 800 }];
+            let shared = PartsShared::new(file, segs, 1000, "v".into(), 0, Arc::default());
+            let d2 = d.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let mut side = Sidecar::new(STALE_URL, "a.bin", Some(1000), Some("\"v\"".into()));
+                d2.fall_back_once("dl_a", &shared, &mut side, &path);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     #[test]
     fn a_part_that_goes_back_to_the_queue_is_cut_where_it_was_written() {
         let dir = tmpdir("putback");
@@ -2284,6 +2335,7 @@ mod tests {
         assert!(most_mobile >= 1, "the snapshot never showed a mobile part");
         assert!(stats.wifi_max.load(Ordering::SeqCst) <= 2, "Wi-Fi went past its two connections");
         assert!(snap["bytes_mobile"].as_u64().unwrap_or(0) > 0, "{snap}");
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), snap["bytes_mobile"].as_u64(), "{snap}");
         assert_eq!(snap["bytes_wifi"].as_u64().unwrap_or(0) + snap["bytes_mobile"].as_u64().unwrap_or(0), BIG as u64);
         assert_eq!(snap["boost_off"], false);
         assert!(d.inner.lock().records.values().all(|r| !r.boost_off && !r.split_off));
@@ -2344,6 +2396,7 @@ mod tests {
         assert_eq!(mobile_requests(&stats), 0);
         assert_eq!(used_bytes(), 0);
         assert_eq!(snap["bytes_mobile"].as_u64(), Some(0));
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), Some(0));
         assert_eq!(snap["segments_mobile"].as_u64(), Some(0));
         boost_reset();
         let _ = std::fs::remove_dir_all(&dir);

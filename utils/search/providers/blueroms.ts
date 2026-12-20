@@ -1,6 +1,6 @@
 // Ported from prajwalch/TorrentSearch (MIT), https://github.com/prajwalch/TorrentSearch/blob/main/app/src/main/kotlin/com/prajwalch/torrentsearch/providers/BlueRoms.kt
 import type { ParseContext, SearchProvider, SearchResult } from '../types.ts';
-import { httpText, ProviderError } from '../http.ts';
+import { httpText, ProviderError, onUserHost } from '../http.ts';
 import { decodeEntities, parseSize, stripTags } from '../text.ts';
 import { firstMagnet, absUrl } from './nicheText.ts';
 
@@ -73,11 +73,11 @@ export const blueroms: SearchProvider = {
   async search(q, category, page, ctx) {
     if (page > 1) return [];
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/search?g=0&p=0&q=${encodeURIComponent(q.trim())}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
-  async resolveMagnet(result, signal) {
+  async resolveMagnet(result, signal, userBase) {
     if (!result.detailUrl || !/^https?:\/\//i.test(result.detailUrl)) throw new ProviderError('parse', 'No page to read the magnet from');
-    return parseMagnet(await httpText(result.detailUrl, { signal, accept: 'text/html' }));
+    return parseMagnet(await httpText(result.detailUrl, { signal, allowOwnStart: onUserHost(result.detailUrl, userBase), accept: 'text/html' }));
   },
 };

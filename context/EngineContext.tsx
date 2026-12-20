@@ -16,6 +16,7 @@ import {
   type EngineStatus,
   type PausedBy,
   type ResumeResult,
+  type StartQueuedResult,
   type FilePriorityEntry,
   type FreeSpace,
   type Metadata,
@@ -26,6 +27,7 @@ import {
   type TorrentTelemetry,
   type UrlProbe,
 } from 'maglev-engine';
+import { afterFirstFrame } from '../utils/afterFirstFrame';
 import { etaSecs, smoothRate } from '../utils/rates';
 import { fromCached, readTransferCache, saveTransferCache } from '../utils/transferCache';
 import {
@@ -34,6 +36,7 @@ import {
   beginPending,
   confirmGroup,
   failGroup as dropGroup,
+  dropIds,
   nextExpiry,
   settlePending,
   type PendingKind,
@@ -41,8 +44,8 @@ import {
 } from '../utils/optimistic';
 import { sameJob, shareRows } from '../components/transfers/snapshots';
 import { router } from 'expo-router';
-import { notices, quickShareCopy, spaceCheckCopy } from '../constants/copy';
-import { OPEN_TORRENT_LABEL, resumableIds, resumeFailedOnFiles, resumeFailureNotice } from '../components/transfers/resumeRules';
+import { notices, queueCopy, quickShareCopy, spaceCheckCopy } from '../constants/copy';
+import { OPEN_TORRENT_LABEL, resumableIds, resumeFailedOnFiles, resumeFailureNotice, type QueuedRow } from '../components/transfers/resumeRules';
 import { isAddableLink } from '../utils/addableLink';
 import { duplicateIsPendingRemoval, type PendingRow } from '../utils/pendingDuplicate';
 import { noteRemoved, recordSnapshot } from '../utils/stats';
@@ -163,7 +166,10 @@ interface EngineContextType {
   /** `onFilesHold` runs when the resume failed because files are gone or belong to an earlier install. */
   resumeTorrent: (id: string, onFilesHold?: () => void) => Promise<boolean>;
   pauseAll: () => Promise<void>;
+  /** Resumes what you paused. Rows added with Add to queue and never started are left alone. */
   resumeAll: () => Promise<void>;
+  /** Start all on the Not started group: starts `rows` one after the other, in the order given, and says once what did not start. */
+  startQueued: (rows: readonly QueuedRow[]) => Promise<void>;
   /**
    * Says a resume was held as Storage full for room, with Free up space. `forOthers` (the result's `forOthers`): it
    * alone would fit, the other downloads writing take the room. `retry`: the held call was a Retry. For screens that
@@ -256,7 +262,7 @@ interface EngineContextType {
 }
 
 type ActionKeys =
-  | 'checkClipboard' | 'clearClipboardMagnet' | 'pauseTorrent' | 'resumeTorrent' | 'pauseAll' | 'resumeAll' | 'resumeHeldNotice'
+  | 'checkClipboard' | 'clearClipboardMagnet' | 'pauseTorrent' | 'resumeTorrent' | 'pauseAll' | 'resumeAll' | 'startQueued' | 'resumeHeldNotice'
   | 'deleteTorrent' | 'removeTorrents' | 'removeTransfers' | 'undoRemove' | 'dismissNotice' | 'showNotice'
   | 'startTorrent' | 'addTorrent' | 'resolveMetadata' | 'setFilePriority' | 'setFilePriorities' | 'reannounce'
   | 'getFreeSpace' | 'openLiveUpdateSettings' | 'getPieceBitfield' | 'getTorrentDetail' | 'watchDetail'
@@ -370,22 +376,6 @@ function cachedAggregate(): TransferAggregate | null {
   return { ...EMPTY_AGGREGATE, torrents };
 }
 
-/**
- * Runs `fn` once the frame being rendered now has been handed to the screen: the next animation
- * frame, then a macrotask so the work lands after that frame's commit, not inside it.
- * (InteractionManager is removed in React Native 0.88: node_modules/react-native/index.js.)
- */
-function afterFirstFrame(fn: () => void): () => void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const raf = requestAnimationFrame(() => {
-    timer = setTimeout(fn, 0);
-  });
-  return () => {
-    cancelAnimationFrame(raf);
-    if (timer) clearTimeout(timer);
-  };
-}
-
 interface Smoothed {
   down: number;
   up: number;
@@ -433,6 +423,12 @@ const EngineNoticeContext = createContext<EngineNoticeValue | null>(null);
 const EngineCompletedContext = createContext<EngineCompletedValue | null>(null);
 
 export { isAddableLink };
+
+/** The engine side's keys for rows being removed: "t:" for a torrent, "d:" for a link download. */
+const leavingKeys = (ids: readonly string[], downloadIds: readonly string[]): string[] => [
+  ...ids.map((id) => `t:${id}`),
+  ...downloadIds.map((id) => `d:${id}`),
+];
 
 function engineError(code: string, message: string, id?: string, engineStopped?: boolean): Error {
   return Object.assign(new Error(message), { code, id, engineStopped });
@@ -694,7 +690,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const checkClipboard = useCallback(async () => {
-    // Off: never read it. Android 13+ shows a notice on every read.
+    // Off: not read unless you tap Paste link. Android 13+ shows a notice on every read.
     if (!getCatchCopiedLinks()) {
       setClipboardMagnet(null);
       return;
@@ -1049,6 +1045,47 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [beginTap, endTap, updatePending, showHeldNotice]);
 
+  const startQueued = useCallback(
+    async (rows: readonly QueuedRow[]) => {
+      // Removed before this tap: it is only hidden until Undo ends, so a start would still run it.
+      const leaving = pendingRemoval.current;
+      const list = rows.filter((row) => !(leaving && (row.kind === 'torrent' ? leaving.ids : leaving.downloadIds).includes(row.id)));
+      if (list.length === 0) return;
+      // The engine side walks the rows one at a time, in this order, and looks for a Pause all before each one, wherever
+      // the Pause all comes from (the notification and the tile included).
+      const torrentIds = list.filter((row) => row.kind === 'torrent').map((row) => row.id);
+      const group = torrentIds.length > 0 ? beginTap(torrentIds, 'resume') : null;
+      let res: StartQueuedResult;
+      try {
+        res = await maglevEngine.startQueued(list);
+      } catch (e) {
+        res = { ok: false, code: 'INTERNAL', debugMessage: e instanceof Error ? e.message : 'Engine call failed' };
+      }
+      const { started, failed, held, heldForOthers, stopped } = res.ok
+        ? res
+        : { started: 0, failed: list.length, held: 0, heldForOthers: 0, stopped: false };
+      // A held, failed or stopped row starts nothing, so it must not keep showing as starting.
+      if (group !== null) {
+        if (held > 0 || failed > 0 || stopped) updatePending((m) => dropGroup(m, group));
+        else endTap(group, true);
+      }
+      // Removed while the rows before it started: the engine passed it over, and Undo must bring it back as it was.
+      const skipped = res.ok ? (res.skipped ?? []) : [];
+      if (skipped.length > 0) updatePending((m) => dropIds(m, skipped, 'resume'));
+      // Pause all was tapped meanwhile: the rows left stay Not started, and the pause needs no notice from here.
+      if (stopped) return;
+      if (held === 0 && failed === 0) return;
+      if (started === 0 && failed === 0) showHeldNotice(heldForOthers === held);
+      else if (started === 0 && held === 0) showNotice({ message: queueCopy.startAllFailed, error: true });
+      else
+        showNotice({
+          message: queueCopy.startAllPartly(started, held, failed),
+          ...(held > 0 ? { actionLabel: spaceCheckCopy.freeUp, onAction: () => router.push('/free-space') } : {}),
+        });
+    },
+    [beginTap, endTap, updatePending, showHeldNotice, showNotice]
+  );
+
   /** Drops rows the engine deleted from the engine list itself (React state too, unless away). */
   const dropFromLive = useCallback((gone: readonly string[]) => {
     if (gone.length === 0) return;
@@ -1069,7 +1106,9 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteTorrent = useCallback(
     async (id: string, deleteFiles: boolean) => {
       const group = beginTap([id], 'remove');
-      const ok = (await maglevEngine.delete(id, deleteFiles)).ok;
+      const keys = leavingKeys([id], []);
+      void maglevEngine.setLeaving(keys, true);
+      const ok = (await maglevEngine.delete(id, deleteFiles).finally(() => void maglevEngine.setLeaving(keys, false))).ok;
       if (ok) {
         detailCache.current.delete(id);
         watched.current.delete(id);
@@ -1119,7 +1158,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     clearTimeout(p.timer);
     pendingRemoval.current = null;
     setNotice((n) => (n && n.id === p.noticeId ? null : n));
-    return runRemoval(p.ids, p.names, p.downloadIds);
+    // Still marked as leaving until the engine has deleted them, so a Start all in between does not start them.
+    return runRemoval(p.ids, p.names, p.downloadIds).finally(() => void maglevEngine.setLeaving(leavingKeys(p.ids, p.downloadIds), false));
   }, [runRemoval]);
 
   /**
@@ -1159,6 +1199,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!p) return;
     clearTimeout(p.timer);
     pendingRemoval.current = null;
+    void maglevEngine.setLeaving(leavingKeys(p.ids, p.downloadIds), false);
     setRemoving((prev) => prev.filter((id) => !p.ids.includes(id)));
     setRemovingDl((prev) => prev.filter((id) => !p.downloadIds.includes(id)));
     setNotice((n) => (n && n.id === p.noticeId ? null : n));
@@ -1172,6 +1213,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const names = [...ids.map(nameOf), ...downloadIds.map((id) => downloadsRef.current.find((d) => d.id === id)?.name ?? 'download')];
       if (ids.length > 0) setRemoving((prev) => [...prev, ...ids]);
       if (downloadIds.length > 0) setRemovingDl((prev) => [...prev, ...downloadIds]);
+      // A row a running Start all still shows as starting is skipped now (below), so Undo brings it back as it is.
+      if (ids.length > 0) updatePending((m) => dropIds(m, ids, 'resume'));
+      // The engine side needs it too: a Start all already walking its rows must skip these.
+      void maglevEngine.setLeaving(leavingKeys(ids, downloadIds), true);
       const timer = setTimeout(flushRemoval, undoMs.current);
       const noticeId = noticeSeq.current + 1;
       pendingRemoval.current = { ids, downloadIds, names, timer, noticeId };
@@ -1184,7 +1229,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         null
       );
     },
-    [flushRemoval, nameOf, showNotice, undoRemove]
+    [flushRemoval, nameOf, showNotice, undoRemove, updatePending]
   );
   const removeTorrents = useCallback((ids: string[]) => removeTransfers(ids, []), [removeTransfers]);
 
@@ -1405,6 +1450,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       resumeTorrent,
       pauseAll,
       resumeAll,
+      startQueued,
       resumeHeldNotice: showHeldNotice,
       deleteTorrent,
       removeTorrents,
@@ -1440,7 +1486,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       refreshDownloadUrl,
     }),
     [
-      checkClipboard, clearClipboardMagnet, pauseTorrent, resumeTorrent, pauseAll, resumeAll, showHeldNotice, deleteTorrent,
+      checkClipboard, clearClipboardMagnet, pauseTorrent, resumeTorrent, pauseAll, resumeAll, startQueued, showHeldNotice, deleteTorrent,
       removeTorrents, removeTransfers, undoRemove, dismissNotice, showNotice, startTorrent, addTorrent,
       resolveMetadata, setFilePriority, setFilePriorities, reannounce, getFreeSpace, openLiveUpdateSettings,
       getPieceBitfield, getTorrentDetail, watchDetail, startHttpStream, refreshPermissions, refreshTransfers, retryEngine,

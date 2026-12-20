@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { maglevEngine } from 'maglev-engine';
 import { audioCopy, signInCopy, videoSitesCopy } from '../../constants/copy';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions, useEngineState } from '../../context/EngineContext';
 import { ListRow, Toggle } from '../../components/ui';
 import { Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
 import { VideoSiteUpdates } from '../../components/settings/VideoSiteUpdates';
@@ -46,14 +46,15 @@ const MP3_RATE_OPTIONS = MP3_BITRATES.map((value) => ({ value, label: audioCopy.
 
 /**
  * The defaults for video links. They reach the Quick card, its background job and the playlist queue through the
- * governance push in SettingsContext, and Download options reads them as its starting values. "Put subtitles, cover and
- * chapters in the video" reaches Kotlin the same way, which reads it when a video is added and when it is joined.
+ * governance push in SettingsContext, and Download options reads them as its starting values. "Save extras in the video"
+ * reaches Kotlin the same way, which reads it when a video is added and when it is joined.
  */
 export default function VideoSitesSettings() {
   const [prefs, setPrefs] = useBrowserPrefs();
   const router = useRouter();
   const [signedSites, setSignedSites] = useState<string[]>([]);
-  const { permissionStatus, refreshPermissions } = useMaglevEngine();
+  const { permissionStatus } = useEngineState();
+  const { refreshPermissions } = useEngineActions();
   // Unknown until the first read: treated as on, so the caption doesn't flash a warning.
   // A blocked Needs you channel counts as off too: a failure after the bar would have nowhere to show, so every share
   // opens the card.
@@ -115,7 +116,7 @@ export default function VideoSitesSettings() {
       <Card>
         <ChipGroup
           label="Save as"
-          caption="Used for video links. Audio uses the audio settings below. Links from music sites always start on Audio."
+          caption="Music sites always start on Audio."
           options={TYPES}
           value={prefs.videoType}
           onChange={(videoType) => setPrefs({ videoType })}
@@ -124,7 +125,7 @@ export default function VideoSitesSettings() {
       <Card>
         <ChipGroup
           label="Video quality"
-          caption="Maglev takes this height, or the closest one below it. HDR versions are their own choices on the download screen and are never picked for you."
+          caption="Or the closest one below it. Picks a normal (SDR) version when there is one."
           options={QUALITIES}
           value={prefs.streamQuality}
           onChange={(streamQuality) => setPrefs({ streamQuality })}
@@ -133,7 +134,7 @@ export default function VideoSitesSettings() {
       <Card>
         <ChipGroup
           label="Sound language"
-          caption="Used when a video has more than one. If it has none in your language, you get the original."
+          caption="For videos with more than one. Falls back to the original."
           options={LANGUAGES}
           value={prefs.soundLanguage}
           onChange={(soundLanguage) => setPrefs({ soundLanguage })}

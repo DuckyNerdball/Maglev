@@ -1,10 +1,11 @@
 import React, { memo, useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { DetailFile } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { fileGlyph } from '../../utils/fileKind';
+import { fileNameTextProps, useFileNameLines } from '../../utils/prefs/transfers';
 import { PixelIcon } from '../PixelIcon';
 import { PressableScale, ProgressBar } from '../ui';
 import { Checkbox } from './Checkbox';
@@ -33,7 +34,11 @@ interface Props {
  */
 function FileListRowBase({ file, label = file.path, selecting, selected, hasActions, paused = false, missing = false, onPress, onLongPress, onOpenActions }: Props) {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  // Android stores 1.3 as a float32 (1.2999999), so the comparison leaves a little room below 1.3.
+  const largeText = fontScale >= 1.29;
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [nameLines] = useFileNameLines();
   const skipped = file.priority === 'skip';
   const done = file.length > 0 && file.progressBytes >= file.length;
   const frac = file.length > 0 ? Math.min(1, file.progressBytes / file.length) : 0;
@@ -48,7 +53,7 @@ function FileListRowBase({ file, label = file.path, selecting, selected, hasActi
       onLongPress={() => onLongPress(file)}
       accessibilityRole={selecting ? 'checkbox' : 'button'}
       accessibilityLabel={`${label}, ${formatBytes(file.length)}, ${skipped ? 'skipped' : missing ? 'missing' : `${pct} percent`}, ${priorityWord}`}
-      accessibilityHint={selecting ? undefined : 'Change priority'}
+      accessibilityHint={selecting ? undefined : done && !skipped && !missing ? 'Show file options' : 'Change priority'}
       accessibilityState={selecting ? { checked: selected } : undefined}
       scaleTo={0.99}
       style={[styles.card, skipped && styles.cardSkipped, selected && styles.cardSelected]}
@@ -62,36 +67,38 @@ function FileListRowBase({ file, label = file.path, selecting, selected, hasActi
           </View>
         )}
         <View style={styles.main}>
-          <Text style={[styles.name, skipped && styles.nameSkipped]} numberOfLines={1} ellipsizeMode="middle">
+          <Text style={[styles.name, skipped && styles.nameSkipped]} {...fileNameTextProps(nameLines)}>
             {label}
           </Text>
-          <Text style={styles.meta} numberOfLines={1}>
-            {skipped ? (
-              `Skipped · ${size}`
-            ) : missing ? (
-              `Missing · ${size}`
-            ) : done ? (
-              <>
-                <Text style={styles.metaDone}>Done</Text>
-                {` · ${size}`}
-              </>
-            ) : paused ? (
-              <>
-                {`${pct}% · `}
-                <Text style={styles.metaPaused}>Paused</Text>
-                {` · ${size}`}
-              </>
-            ) : (
-              `${pct}% · ${size}`
-            )}
-          </Text>
-        </View>
-        {file.priority === 'first' ? (
-          <View style={styles.chipFirst}>
-            <PixelIcon name="priority-first" size={16} color={colors.firstFg} />
-            <Text style={styles.chipFirstText}>First</Text>
+          <View style={styles.metaRow}>
+            {file.priority === 'first' ? (
+              <View style={styles.chipFirst}>
+                <PixelIcon name="priority-first" size={16} color={colors.firstFg} />
+                <Text style={styles.chipFirstText}>First</Text>
+              </View>
+            ) : null}
+            <Text style={styles.meta} numberOfLines={largeText ? undefined : 1}>
+              {skipped ? (
+                `Skipped · ${size}`
+              ) : missing ? (
+                `Missing · ${size}`
+              ) : done ? (
+                <>
+                  <Text style={styles.metaDone}>Done</Text>
+                  {` · ${size}`}
+                </>
+              ) : paused ? (
+                <>
+                  {`${pct}% · `}
+                  <Text style={styles.metaPaused}>Paused</Text>
+                  {` · ${size}`}
+                </>
+              ) : (
+                `${pct}% · ${size}`
+              )}
+            </Text>
           </View>
-        ) : null}
+        </View>
         {hasActions && !selecting && !skipped ? (
           <PressableScale
             onPress={() => onOpenActions(file)}
@@ -105,7 +112,7 @@ function FileListRowBase({ file, label = file.path, selecting, selected, hasActi
       </View>
       {!skipped && !done && !missing ? (
         <View style={styles.bar}>
-          <ProgressBar progress={frac} tone={paused ? 'paused' : 'download'} accessibilityLabel={`${pct} percent`} />
+          <ProgressBar progress={frac} tone={paused ? 'paused' : 'download'} resetKey={`${file.index}:${file.path}`} accessibilityLabel={`${pct} percent`} />
         </View>
       ) : null}
     </PressableScale>
@@ -130,10 +137,11 @@ const makeStyles = (c: ThemeColors) =>
     cardSelected: { borderColor: c.accent },
     top: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touch.min },
     glyph: { width: 28, alignItems: 'center', justifyContent: 'center' },
-    main: { flex: 1 },
+    main: { flex: 1, minWidth: 0 },
     name: { ...type.mono, fontSize: type.size.md, color: c.text },
     nameSkipped: { color: c.textMuted },
-    meta: { ...type.mono, fontSize: type.size.xs, color: c.textMuted, marginTop: 2 },
+    metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.sm, rowGap: spacing.xs, marginTop: spacing.xs },
+    meta: { ...type.mono, fontSize: type.size.xs, color: c.textMuted, flexShrink: 1 },
     metaDone: { color: c.success },
     metaPaused: { color: c.paused },
     chipFirst: {

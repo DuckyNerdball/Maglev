@@ -10,6 +10,7 @@ import { useMotion } from './useMotion';
 import { useOverlayTracking } from '../../utils/overlayTracker';
 import { OverlayScope } from '../../utils/debug/debugControls';
 import { dialogMaxHeight } from '../../utils/dialogLayout';
+import { focusTarget, overlayOpened, recentlyPressed, returnFocusTo } from '../../utils/lastPressed';
 
 export interface DialogProps {
   visible: boolean;
@@ -35,6 +36,12 @@ export interface DialogProps {
   exitMs?: number;
   /** Called once the closing animation is done and the dialog is gone. */
   onExited?: () => void;
+  /**
+   * The control that opened the dialog. TalkBack focus goes back to it once the dialog is gone. Optional: without it
+   * focus returns to the shared control that was pressed just before the dialog opened. Pass null for a dialog that opens by itself
+   * (not from a press), or whose opener leaves the screen: focus then goes nowhere in particular.
+   */
+  returnFocusRef?: React.RefObject<any> | null;
 }
 
 export interface DialogIntro {
@@ -56,7 +63,39 @@ const MAX_WIDTH = DIALOG_MAX_WIDTH;
  * scales from 0.94 to 1 (180 ms ease-out) while the backdrop fades; closing plays it in reverse. Back
  * and a tap on the backdrop close it. With reduce motion it appears and disappears at once, no scale.
  */
-export function Dialog({ visible, onClose, title, icon, children, actions, testID, hero, titleStyle, intro, exitMs = motion.duration.exit, onExited }: DialogProps) {
+export function Dialog(props: DialogProps) {
+  const { visible, onExited } = props;
+  // The Modal stays mounted while the dialog fades out.
+  const [mounted, setMounted] = useState(visible);
+  if (visible && !mounted) setMounted(true);
+
+  const exited = useRef(onExited);
+  exited.current = onExited;
+  const handleUnmounted = useCallback(() => {
+    setMounted(false);
+    exited.current?.();
+  }, []);
+
+  if (!mounted) return null;
+
+  return <DialogContent {...props} onUnmounted={handleUnmounted} />;
+}
+
+function DialogContent({
+  visible,
+  onClose,
+  title,
+  icon,
+  children,
+  actions,
+  testID,
+  hero,
+  titleStyle,
+  intro,
+  exitMs = motion.duration.exit,
+  returnFocusRef,
+  onUnmounted,
+}: DialogProps & { onUnmounted: () => void }) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const m = useMotion();
@@ -66,13 +105,26 @@ export function Dialog({ visible, onClose, title, icon, children, actions, testI
   const insets = useSafeAreaInsets();
   const maxHeight = dialogMaxHeight(windowHeight, insets.top, insets.bottom, spacing.lg);
 
-  // The Modal stays mounted while the dialog fades out.
-  const [mounted, setMounted] = useState(visible);
   const progress = useSharedValue(0);
   const titleRef = useRef<any>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => () => { if (focusTimer.current) clearTimeout(focusTimer.current); }, []);
+  const returnRef = useRef(returnFocusRef);
+  returnRef.current = returnFocusRef;
+  const openerRef = useRef<React.RefObject<any> | null>(null);
+  const overlayRef = useRef<number | null>(null);
+  // True while the Modal window exists, so an owner that removes the dialog without the fade still gets focus back.
+  const windowUp = useRef(true);
+  const giveFocusBack = useCallback(() => {
+    windowUp.current = false;
+    returnFocusTo(focusTarget(returnRef.current, openerRef.current), overlayRef.current);
+    overlayRef.current = null;
+  }, []);
+
+  useEffect(() => () => {
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    if (windowUp.current) giveFocusBack();
+  }, [giveFocusBack]);
 
   const focusTitle = useCallback((delay: number) => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -82,27 +134,24 @@ export function Dialog({ visible, onClose, title, icon, children, actions, testI
     }, delay);
   }, []);
 
-  const exited = useRef(onExited);
-  exited.current = onExited;
+  // Hand TalkBack focus back to the opener once the dialog is gone.
   const unmount = useCallback(() => {
-    setMounted(false);
-    exited.current?.();
-  }, []);
+    giveFocusBack();
+    onUnmounted();
+  }, [giveFocusBack, onUnmounted]);
 
   useEffect(() => {
     cancelAnimation(progress);
     if (visible) {
-      if (!mounted) {
-        setMounted(true);
-        return;
-      }
+      openerRef.current = recentlyPressed() ?? openerRef.current;
+      if (overlayRef.current === null) overlayRef.current = overlayOpened();
+      windowUp.current = true;
       if (m.disabled || intro) progress.value = 1;
       else progress.value = withTiming(1, { duration: motion.duration.focus, easing: m.easing });
       focusTitle(m.disabled ? 100 : motion.duration.focus + 100);
       return;
     }
     if (focusTimer.current) clearTimeout(focusTimer.current); // closing: no accessibility focus after it
-    if (!mounted) return;
     if (m.disabled) {
       progress.value = 0;
       unmount();
@@ -111,9 +160,9 @@ export function Dialog({ visible, onClose, title, icon, children, actions, testI
     progress.value = withTiming(0, { duration: exitMs, easing: m.easing }, (finished) => {
       if (finished) scheduleOnRN(unmount);
     });
-    // Only the visible edge and the mount drive this.
+    // Only the visible edge drives this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, mounted]);
+  }, [visible]);
 
   const reduce = m.disabled;
   const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value * (intro ? intro.scrim(intro.clock.value) : 1) }));
@@ -125,8 +174,6 @@ export function Dialog({ visible, onClose, title, icon, children, actions, testI
       transform: reduce ? [] : [{ translateY: k ? k.rise * intro!.unit : 0 }, { scale }],
     };
   });
-
-  if (!mounted) return null;
 
   return (
     <OverlayScope.Provider value>

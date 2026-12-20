@@ -32,7 +32,7 @@ check('the bookmark action sits in the icon row, before the page-only rows', /ke
 
 // ---- media long press ----
 check('TS: onMediaHit is a wrapper prop and a native event', /onMediaHit\?: \(e: BrowserMediaHitEvent\) => void;/.test(wrap) && /onMediaHit\?: \(e: NativeEvent<BrowserMediaHitEvent>\) => void;/.test(wrap) && /onMediaHit=\{onMediaHit \? \(e\) => onMediaHit\(e\.nativeEvent\)/.test(wrap));
-check('TS: the view gets mediaHitScript(\'\') (no nonce is needed)', /mediaHitScript\(''\)/.test(tab) && /mediaHitScript=\{MEDIA_HIT_SCRIPT\}/.test(tab) && /onMediaHit=\{\(e\) => h\.onMediaHit\(id, e\)\}/.test(tab));
+check('TS: the view gets mediaHitScript(\'\') (no nonce is needed)', /mediaHitScript\(''\)/.test(tab) && /mediaHitScript=\{MEDIA_HIT_SCRIPT\}/.test(tab) && /onMediaHit:\s*\(e[^)]*\)\s*=>\s*h\.onMediaHit\(id, e\)/.test(tab) && /\{\.\.\.boundHandlers\}/.test(tab));
 check('screen: only a video hit for the active tab opens the media menu', /onMediaHit: \(id, e\) => \{\s*if \(id !== activeIdRef\.current\) return;\s*const hit = parseMediaHit\(e\.json\);\s*if \(hit && hit\.kind === 'video' && hasMenu\(buildMediaMenu\(hit\)\)\) setMediaHit\(hit\);/.test(scr));
 check('screen: MediaMenu is wired to save, stream, tab, copy, share, files and link options', /<MediaMenu[\s\S]*?onSave=[\s\S]*?onStream=\{streamFromHit\}[\s\S]*?onOpenNewTab=[\s\S]*?onCopy=[\s\S]*?onShare=[\s\S]*?Share\.share[\s\S]*?onShowFound=\{\(\) => setTrayOpen\(true\)\}[\s\S]*?onLinkOptions=/.test(scr));
 check('screen: Back closes the media menu', /if \(mediaHit\) \{\s*setMediaHit\(null\);\s*return true;/.test(scr));
@@ -69,7 +69,7 @@ check('copy follows the agreed copy', /clearSiteRow: "Clear this site's data"/.t
 
 // ---- motion and accessibility ----
 const swipeTabs = read('components/browser/AddressSwipe.tsx');
-check('AddressSwipe: slide uses motion.duration.base and is instant under reduce motion', /useReduceMotion\(\)/.test(swipeTabs) && /reduceMotion \? 0 : motion\.duration\.base/.test(swipeTabs) && !/SLIDE_MS/.test(swipeTabs));
+check('AddressSwipe: slide and settle use useMotion ease-out timing and skip motion under reduce motion', /useMotion\(\)/.test(swipeTabs) && /withTiming\(0, \{ duration: base, easing \}\)/.test(swipeTabs) && !/withSpring/.test(swipeTabs) && !/SLIDE_MS/.test(swipeTabs));
 const swipeRow = read('components/transfers/SwipeRow.tsx');
 check('SwipeRow: the hidden panels are out of the accessibility tree', /importantForAccessibility="no-hide-descendants" accessibilityElementsHidden/.test(swipeRow));
 check('the cards expose Pause/Resume and Remove as accessibility actions', /name: action\.kind/.test(read('components/transfers/DownloadCard.tsx')) && /name: "remove"/.test(read('components/TransferCard.tsx')) && /name: 'remove'/.test(read('components/transfers/DownloadCard.tsx')));

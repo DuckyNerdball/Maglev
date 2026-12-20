@@ -96,7 +96,15 @@ function clean(raw: unknown): SubtitleState | null {
   return { lang: o.lang, file: typeof o.file === 'string' ? o.file : '', savedAt: o.savedAt, state: o.state };
 }
 
+/**
+ * The parsed states, loaded once. Every card looks its state up on each render, and parsing up to 300 stored entries
+ * from JSON each time blocked the list. Only this module writes the key, so the copy stays right; the mutators below
+ * change it in place and then persist it.
+ */
+let cache: Record<string, SubtitleState> | null = null;
+
 function readAll(): Record<string, SubtitleState> {
+  if (cache) return cache;
   const out: Record<string, SubtitleState> = {};
   try {
     const raw = kvGet(STATE_KEY);
@@ -110,6 +118,7 @@ function readAll(): Record<string, SubtitleState> {
   } catch {
     // unreadable: start empty
   }
+  cache = out;
   return out;
 }
 
@@ -137,11 +146,29 @@ export function setSubtitleState(videoKey: string, entry: SubtitleState): void {
   writeAll(all);
 }
 
-export function clearSubtitleState(videoKey: string): void {
+/** Several entries in one write: a card's state goes under its video and its card key, and each write saves the whole map. */
+export function setSubtitleStates(entries: readonly (readonly [string, SubtitleState])[]): void {
+  if (entries.length === 0) return;
   const all = readAll();
-  if (!(videoKey in all)) return;
-  delete all[videoKey];
+  for (const [videoKey, entry] of entries) all[videoKey] = entry;
   writeAll(all);
+}
+
+export function clearSubtitleState(videoKey: string): void {
+  clearSubtitleStates([videoKey]);
+}
+
+/** Clears several keys in one write (a season pack clears every episode at once); no write when none was stored. */
+export function clearSubtitleStates(videoKeys: readonly string[]): void {
+  const all = readAll();
+  let removed = false;
+  for (const k of videoKeys) {
+    if (k && Object.prototype.hasOwnProperty.call(all, k)) {
+      delete all[k];
+      removed = true;
+    }
+  }
+  if (removed) writeAll(all);
 }
 
 /**

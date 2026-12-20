@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { AppState, useWindowDimensions } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import type { StatusOpts } from './model';
 import { QUIET_MS, feedFlow, flowHold, lastDataAgoMs, quietMs, type FlowRecord } from './flowClock';
@@ -52,11 +52,16 @@ export function useFlowClock(id: string, downloading: boolean, speedBytes: numbe
   const record = feedFlow(id, { downloading, speedBytes }, now);
   const [, tick] = useState(0);
   const idle = downloading && !(speedBytes > 0);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   useEffect(() => {
-    // Under another screen nothing shows the quiet time; the stale rule puts it right on return.
-    if (!idle || !focused) return undefined;
+    const sub = AppState.addEventListener('change', (next) => setAppActive(next === 'active'));
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    // Under another screen, or with the app in the background, nothing shows the quiet time; the stale rule puts it right on return.
+    if (!idle || !focused || !appActive) return undefined;
     const h = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(h);
-  }, [idle, focused]);
+  }, [idle, focused, appActive]);
   return { speedHold: flowHold(record, now), quietMs: quietMs(record, now), lastDataAgoMs: lastDataAgoMs(record, now), record };
 }

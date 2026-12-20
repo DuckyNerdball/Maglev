@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Linking, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
@@ -9,7 +9,7 @@ import { useEngineActions, useEngineTelemetry } from '../../context/EngineContex
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { formatBytes } from '../../constants/format';
 import { haptic } from '../../constants/haptics';
-import { Banner, Button, EmptyBlock, IconButton, ListRow, LongName, Screen, SectionHeader, Sheet } from '../../components/ui';
+import { Banner, Button, ButtonPair, EmptyBlock, IconButton, ListRow, LongName, Screen, SectionHeader, Sheet } from '../../components/ui';
 import { toneColor } from '../../components/transfers/StatusLine';
 import { ProgressBadge, ProgressCard } from '../../components/detail/ProgressCard';
 import { AddFileRow } from '../../components/add/AddFileRow';
@@ -21,8 +21,10 @@ import { dirName, tickState, tickTotals, toggleFiles, type FileRow, type TreeFil
 import { addTorrentSpaceCopy, folderViewCopy } from '../../constants/copy';
 import { useArrival } from '../../components/ui/ArrivalSlide';
 import { DeleteSheet } from '../../components/transfers/DeleteSheet';
+import { afterSheetCloses } from '../../components/browser/FloatingSheet';
 import { useDebridActions } from '../../components/debrid/useDebridActions';
 import { useLiveBlockContext } from '../../utils/blocks/useActiveBlocks';
+import type { BlockContext } from '../../utils/blocks/reasons';
 import { useDebridAccounts } from '../../utils/debridAccounts';
 import { downloadProgress, downloadStatus } from '../../utils/downloadCopy';
 import {
@@ -97,6 +99,8 @@ export default function DebridScreen() {
     else router.replace('/');
   }, [router]);
 
+  const openChild = useCallback((childId: string) => router.push({ pathname: '/download/[id]', params: { id: childId } }), [router]);
+
   const toggleFile = useCallback((index: number, next: boolean) => {
     setPicked((prev) => {
       const out = new Set(prev);
@@ -144,6 +148,7 @@ export default function DebridScreen() {
     async (kind: DebridRowActionKind) => {
       if (!row || busy) return;
       if (kind === 'remove') {
+        haptic('warn');
         setRemoveOpen(true);
         return;
       }
@@ -224,7 +229,7 @@ export default function DebridScreen() {
             const f = item as DebridJobFile;
             return (
               <View style={styles.fileGap}>
-                <FileLine file={f} child={f.downloadId ? childById.get(f.downloadId) ?? null : null} onOpen={(childId) => router.push({ pathname: '/download/[id]', params: { id: childId } })} />
+                <FileLine file={f} child={f.downloadId ? childById.get(f.downloadId) ?? null : null} blockCtx={blockCtx} onOpen={openChild} />
               </View>
             );
           }
@@ -309,14 +314,10 @@ export default function DebridScreen() {
                   <Button key={a.kind} label={a.label} icon={a.icon} variant={i === 0 ? 'primary' : 'secondary'} size={job.phase === 'done' && i === 0 ? 'lg' : undefined} fullWidth disabled={busy} onPress={() => void run(a.kind)} />
                 ))}
                 {doneOne ? (
-                  <View style={styles.row}>
-                    <View style={styles.half}>
-                      <Button label="Share" icon="share" variant="secondary" fullWidth disabled={busy} onPress={() => void run('share')} />
-                    </View>
-                    <View style={styles.half}>
-                      <Button label="Open folder" icon="folder" variant="secondary" fullWidth disabled={busy} onPress={() => void run('openFolder')} />
-                    </View>
-                  </View>
+                  <ButtonPair keepOrder>
+                    <Button label="Share" icon="share" variant="secondary" fullWidth disabled={busy} onPress={() => void run('share')} />
+                    <Button label="Open folder" icon="folder" variant="secondary" fullWidth disabled={busy} onPress={() => void run('openFolder')} />
+                  </ButtonPair>
                 ) : null}
               </View>
             ) : null}
@@ -348,7 +349,8 @@ export default function DebridScreen() {
           destructive
           onPress={() => {
             setMoreOpen(false);
-            setRemoveOpen(true);
+            haptic('warn');
+            afterSheetCloses(() => setRemoveOpen(true));
           }}
         />
       </Sheet>
@@ -370,8 +372,7 @@ export default function DebridScreen() {
 }
 
 /** One file of the torrent: what its link download is doing, and a tap to its own page when it has started. */
-function FileLine({ file, child, onOpen }: { file: DebridJobFile; child: DownloadSnapshot | null; onOpen: (downloadId: string) => void }) {
-  const blockCtx = useLiveBlockContext();
+const FileLine = memo(function FileLine({ file, child, blockCtx, onOpen }: { file: DebridJobFile; child: DownloadSnapshot | null; blockCtx: BlockContext; onOpen: (downloadId: string) => void }) {
   const size = file.size != null ? formatBytes(file.size) : undefined;
   if (!file.chosen) return <ListRow title={file.path} subtitle={[copy.fileSkipped, size].filter(Boolean).join(' · ')} icon="file" disabled />;
   if (!child) return <ListRow title={file.path} subtitle={[copy.fileWaiting, size].filter(Boolean).join(' · ')} icon="file" />;
@@ -385,7 +386,7 @@ function FileLine({ file, child, onOpen }: { file: DebridJobFile; child: Downloa
       onPress={() => onOpen(child.id)}
     />
   );
-}
+});
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
@@ -396,7 +397,5 @@ const makeStyles = (c: ThemeColors) =>
     via: { ...type.body, fontSize: type.size.md, color: c.textMuted },
     stack: { gap: spacing.sm },
     fileGap: { marginBottom: spacing.sm },
-    row: { flexDirection: 'row', gap: spacing.sm },
-    half: { flex: 1 },
     hint: { ...type.body, fontSize: type.size.md, color: c.textMuted },
   });

@@ -63,6 +63,8 @@ export interface PendingTorrent {
   state?: string;
   includedBytes?: number;
   downloadedBytes: number;
+  /** The folder it writes to. */
+  outputFolder?: string;
 }
 
 /** A link download (or saved stream) as pending need sees it. `DownloadSnapshot` fits. */
@@ -76,6 +78,38 @@ export interface PendingDownload {
   size: number | null;
   downloaded: number;
   error?: { code: string; httpStatus?: number | null } | null;
+  /** The folder it writes to. */
+  folder?: string;
+}
+
+/** The drive a path is on: `internal`, an SD card's or USB drive's name, or null when the path doesn't say. */
+function driveOf(path: string | null | undefined): string | null {
+  if (!path) return null;
+  if (/^\/(data|sdcard|storage\/(emulated|self))(\/|$)/.test(path)) return 'internal';
+  return /^\/(?:storage|mnt\/media_rw)\/([^/]+)/.exec(path)?.[1].toLowerCase() ?? null;
+}
+
+/**
+ * The unfinished work that shares a drive with `path`, where free space was measured: 10 GB still going to the phone
+ * takes nothing from an SD card. A row or a path whose drive is unknown counts, so a doubt never lets too much in.
+ * A staged transfer writes in the staging folder first and is copied to the chosen folder when it finishes, so it also
+ * holds room on the chosen folder's drive: `staging` names both places, and a row under the staging folder counts for
+ * either drive.
+ */
+export function pendingOnDrive<T extends PendingTorrent, D extends PendingDownload>(
+  path: string | null | undefined,
+  torrents: readonly T[],
+  downloads: readonly D[],
+  staging?: { stagingRoot?: string | null; targetPath?: string | null } | null,
+): { torrents: readonly T[]; downloads: readonly D[] } {
+  const drive = driveOf(path);
+  if (!drive) return { torrents, downloads };
+  const root = staging?.stagingRoot?.replace(/\/+$/, '');
+  // Staged: copied to the chosen folder later. A chosen folder whose drive can't be told counts, like any doubt.
+  const copiedHere = (folder: string | undefined) =>
+    !!root && !!folder && (folder === root || folder.startsWith(`${root}/`)) && (driveOf(staging?.targetPath) ?? drive) === drive;
+  const here = (folder: string | undefined) => (driveOf(folder) ?? drive) === drive || copiedHere(folder);
+  return { torrents: torrents.filter((t) => here(t.outputFolder)), downloads: downloads.filter((d) => here(d.folder)) };
 }
 
 /** Same set as Kotlin `AutoRetry.RETRY_STATUSES`: an error worth another try. */
@@ -188,15 +222,6 @@ export function usableEstimate(bytes: number | null | undefined, totalBytes: num
   if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return null;
   if (typeof totalBytes === 'number' && totalBytes > 0 && bytes > totalBytes) return null;
   return bytes;
-}
-
-export type OneTapDecision = 'add' | 'addWithNotice' | 'openSheet';
-
-/** Search one-tap column: Fits adds, Tight adds with a notice, DoesntFit opens the file sheet. */
-export function oneTapDecision(result: AdmissionResult): OneTapDecision {
-  if (result === 'Fits') return 'add';
-  if (result === 'Tight') return 'addWithNotice';
-  return 'openSheet';
 }
 
 /** Decide whether a selection fits. Fits: need <= budget - 1 GB. Tight: need <= budget. Else DoesntFit. */

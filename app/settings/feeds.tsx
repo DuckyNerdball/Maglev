@@ -5,8 +5,9 @@ import { maglevEngine } from 'maglev-engine';
 import type { FeedAutomationStatus, FeedRule } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
-import { Button, ListRow, SectionHeader, Toggle } from '../../components/ui';
-import { Caption, Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
+import { empty } from '../../constants/copy';
+import { Button, EmptyBlock, ListRow, SectionHeader, Toggle } from '../../components/ui';
+import { Card, ChipGroup, SettingsPage } from '../../components/settings/SettingsParts';
 import { RuleEditorSheet } from '../../components/feeds/RuleEditorSheet';
 import { sameFields } from '../../components/transfers/snapshots';
 import { Feed, FeedItem, fetchFeed, loadFeeds, relativeTime } from '../../utils/feeds';
@@ -46,7 +47,7 @@ export default function AutoDownloadSettings() {
   useEffect(() => {
     let alive = true;
     for (const f of feeds) {
-      fetchFeed(f.url)
+      fetchFeed(f.url, { allowOwnStart: true })
         .then((p) => {
           if (alive) setItemsByFeed((prev) => ({ ...prev, [f.id]: p.items.map((i) => ({ ...i, feedId: f.id })) }));
         })
@@ -153,10 +154,10 @@ export default function AutoDownloadSettings() {
       <View style={styles.section}>
         <SectionHeader title="Rules" />
         {loadedFeeds !== null && feeds.length === 0 ? (
-          <Caption>You do not follow any feeds yet. Add a feed in Feeds first, then make a rule here.</Caption>
+          <EmptyBlock icon="feeds" title={empty.settingsFeedRulesNoFeeds.title} body={empty.settingsFeedRulesNoFeeds.body} />
         ) : null}
         {auto.rules.length === 0 ? (
-          feeds.length > 0 ? <Caption>No rules yet. A rule picks which new items to download.</Caption> : null
+          feeds.length > 0 ? <EmptyBlock icon="feeds" title={empty.settingsFeedRules.title} body={empty.settingsFeedRules.body} /> : null
         ) : (
           <Card>
             {auto.rules.map((r) => (

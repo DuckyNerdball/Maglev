@@ -663,6 +663,36 @@ async fn pasting_the_same_link_that_cannot_prove_the_file_starts_over() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The same, on a wait you had paused before the restart (`resume_paused`): it starts over paused by you in the same
+/// step, so a page read that finds this link never starts it, and it runs from 0 when you resume it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_unproven_link_on_a_wait_you_paused_starts_over_paused() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let (dir, port, st, d, id, _held) = unproven_whole_case("unproven-same-link-paused").await;
+    st.page.store(PAGE_NONE, SeqCst);
+    st.dead.store(false, SeqCst);
+    d.update(&id, |r, _| r.resume_paused = true);
+    d.refresh_url(&id, &format!("http://127.0.0.1:{port}/a.bin"), "{}").await.unwrap();
+    assert_eq!(d.state_of(&id), Some(State::Paused(PauseReason::User)));
+    let r = d.inner.lock().records[&id].clone();
+    assert!(r.held == 0 && !r.resume_paused && !r.unproven_whole);
+    d.resume(&id).unwrap();
+    wait_state(&d, "finished").await;
+    assert_eq!(std::fs::read(dir.join("a.bin")).unwrap(), flaky_body(FILE_LEN));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // With no mark, the same link added again with Add to queue (`paused`) starts over paused by you too: never a start.
+    let (dir, port, st, d, id, _held) = unproven_whole_case("unproven-same-link-queued").await;
+    st.page.store(PAGE_NONE, SeqCst);
+    st.dead.store(false, SeqCst);
+    assert!(!d.inner.lock().records[&id].resume_paused);
+    d.refresh_url(&id, &format!("http://127.0.0.1:{port}/a.bin"), r#"{"paused":true}"#).await.unwrap();
+    assert_eq!(d.state_of(&id), Some(State::Paused(PauseReason::User)));
+    let r = d.inner.lock().records[&id].clone();
+    assert!(r.held == 0 && !r.unproven_whole);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_bare_download_whose_look_before_resume_meets_a_page_keeps_its_bytes() {
     use std::sync::atomic::Ordering::SeqCst;
@@ -949,6 +979,37 @@ async fn serve_hls() -> u16 {
         }
     });
     port
+}
+
+/// A stream you paused before the restart that lost its link (`resume_paused`) takes its new link through
+/// `refresh_stream_url` and stays paused for the app's page read; the same link added again as a plain Download
+/// (`start`) starts it. The mark goes with the link either way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_paused_before_the_restart_stays_paused_for_the_page_read_and_runs_for_a_plain_add() {
+    let port = serve_hls().await;
+    let dir = tmpdir("stream-paused-before");
+    let d = Downloads::build(tokio::runtime::Handle::current(), None, &dir, &dir, None, Vec::new());
+    let url = format!("http://127.0.0.1:{port}/fmp4.m3u8");
+    let id = d.add(&url, r#"{"name":"Clip","paused":true,"stream":{"kind":"hls","variant_id":"v0"}}"#).unwrap().id;
+    wait_state(&d, "paused").await;
+    let wait_marked = |d: &Arc<Downloads>| {
+        d.update(&id, |r, _| {
+            r.state = State::NeedsLink;
+            r.paused_tag = None;
+            r.resume_paused = true;
+        })
+    };
+    let state = |d: &Arc<Downloads>| d.update(&id, |r, _| (r.state, r.resume_paused, r.start_paused)).unwrap();
+    wait_marked(&d);
+    d.refresh_url(&id, &url, r#"{"from_read":true}"#).await.unwrap();
+    assert_eq!(state(&d), (State::Paused(PauseReason::User), false, false));
+    wait_marked(&d);
+    d.refresh_url(&id, &url, r#"{"start":true}"#).await.unwrap();
+    let (st, mark, hold) = state(&d);
+    assert!(!matches!(st, State::Paused(_) | State::NeedsLink), "{st:?}");
+    assert!(!mark && !hold);
+    d.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

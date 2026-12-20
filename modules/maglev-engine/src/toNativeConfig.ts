@@ -71,7 +71,6 @@ export function toGovernance(settings: MaglevSettings): GovernanceConfig & Kotli
   const { network, power, storage, appearance, bandwidth, debrid, notifications } = settings;
   return {
     wifiOnly: network.wifiOnly,
-    ssidWhitelist: network.ssidWhitelistEnabled ? [...network.allowedSsids] : [],
     chargingOnly: power.downloadOnlyWhileCharging,
     batteryCutoffPct: power.batteryCutoffThreshold,
     autoExitOnComplete: power.autoExitOnComplete,

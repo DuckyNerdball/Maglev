@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View, findNodeHandle, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text, View, findNodeHandle, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { Easing, FadeIn, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -10,7 +10,7 @@ import { messageBarCopy as copy } from '../../constants/copy';
 import { useReduceMotion } from '../motion/useReduceMotion';
 import { PixelIcon, type PixelIconName } from '../PixelIcon';
 import { BarTrain, TRAIN_W } from '../brand/BarTrain';
-import { Button } from '../ui';
+import { Button, IconButton, PressableScale } from '../ui';
 import { OPEN_FORGET_MS, hideable, type MessageItem, type MessageTone } from './messageBarModel';
 
 /*
@@ -48,6 +48,12 @@ const CHEVRON = 20;
 const RAIL = 2;
 /** The opened items scroll inside this share of the screen's height, so the transfers below never get pushed off. */
 const OPEN_MAX_SHARE = 0.4;
+/**
+ * What the folded line needs to show "Copied link", a count and the button's word on one row: the icons, gaps and margins,
+ * plus the words, which grow with the font size. On a narrower screen the button is its icon alone.
+ */
+const QUICK_WORD_FIXED = 164;
+const QUICK_WORD_TEXT = 160;
 /** Past this share of the width a swipe hides the message; short of it the card or row goes back. */
 const DISMISS_SHARE = 1 / 3;
 /** An open bar shrinks only after its content has stayed smaller this long, so live words never make it pump. */
@@ -93,7 +99,8 @@ interface Line {
 
 /**
  * One line above the Transfers list for the things that are not one download. Folded, it names one item (the lead)
- * and how many more it holds. Tap to open it in place, tap again to fold it. Swipe it sideways to hide the message it
+ * and how many more it holds, with that item's button when it has a quick answer (a copied link's Download). Tap to
+ * open it in place, tap again to fold it. Swipe it sideways to hide the message it
  * names; open, swipe one message's row to hide that one. Its height
  * animates and the card fills it, so the list below moves with the card's edge, with no gap, instead of jumping.
  */
@@ -102,7 +109,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const reduce = useReduceMotion();
   const focused = useIsFocused();
-  const { height: windowH } = useWindowDimensions();
+  const { width: windowW, height: windowH, fontScale } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const [width, setWidth] = useState(0);
   // The free stretch of the head between the line's text and the chevron: the train's lane, in the card's coordinates.
@@ -480,7 +487,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   // was the last and the bar folds away, the head is hidden too, so focus is left where the screen reader puts it.
   const shownRef = useRef(shown);
   shownRef.current = shown;
-  const headRef = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const headRef = useRef<View>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -552,6 +559,11 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
   // only when storage full or low space leads, which is when it first appears: it leads at once, during the train too.
   const spoken = !shown ? '' : trainLine ? (view.arrival as Arrival).label : view.lead ? view.lead.announce ?? view.lead.title : '';
   const urgent = !trainLine && view.lead?.kind === 'danger';
+  // The folded line's button. It stays drawn while the words it belongs to fade, but takes a tap only while its item
+  // is the one the bar names, so a second tap on the way out does nothing.
+  const quick = open || trainLine ? undefined : lineItem?.quick;
+  const quickLive = shown && lineHeld && lineKey === want;
+  const quickIcon = windowW <= QUICK_WORD_FIXED + QUICK_WORD_TEXT * fontScale;
   const label = trainLine ? (view.arrival as Arrival).label : copy.label(count, view.lead?.short ?? '');
 
   return (
@@ -578,6 +590,9 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
               </View>
               {underOthers > 0 ? <Text style={styles.more}>{copy.more(underOthers)}</Text> : null}
               <View style={styles.lane} />
+              {underItem.quick ? (
+                quickIcon ? <IconButton icon="download" color={colors.accentText} accessibilityLabel={underItem.quick.label} /> : <Button label={underItem.quick.label} variant="ghost" compact />
+              ) : null}
               <PixelIcon name="chevron-down" size={CHEVRON} color={colors.textMuted} />
             </View>
           </View>
@@ -602,11 +617,13 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
             */}
             <View onLayout={onLayout} style={styles.content}>
               <Animated.View style={fadeStyle}>
-                <Pressable
-                  ref={headRef}
+                {/* The button sits beside the line's own touch area, not inside it: a screen reader can't reach one inside another. */}
+                <View style={styles.headRow}>
+                <PressableScale
+                  pressableRef={headRef}
                   onPress={() => setOpen((o) => !o)}
                   disabled={count === 0}
-                  style={styles.head}
+                  style={[styles.head, styles.headMain]}
                   accessibilityRole="button"
                   accessibilityLabel={label}
                   accessibilityHint={open ? copy.foldHint : copy.openHint}
@@ -627,12 +644,27 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
                   </Animated.View>
                   {others > 0 ? <Text style={styles.more}>{copy.more(others)}</Text> : null}
                   <View style={styles.lane} onLayout={onLaneLayout} />
-                  {count > 0 ? (
+                </PressableScale>
+                {quick ? (
+                  <Animated.View style={leadStyle} pointerEvents={quickLive ? 'auto' : 'none'}>
+                    {quickIcon ? (
+                      <IconButton icon="download" color={colors.accentText} accessibilityLabel={quick.spoken} onPress={quick.onPress} disabled={quick.disabled} />
+                    ) : (
+                      <Button label={quick.label} variant="ghost" compact accessibilityLabel={quick.spoken} onPress={quick.onPress} disabled={quick.disabled} />
+                    )}
+                  </Animated.View>
+                ) : null}
+                {count > 0 ? (
+                  // Opens and folds like the line. A screen reader has the line for that, so it skips this one.
+                  <PressableScale feedback="sink" style={styles.chevron} onPress={() => setOpen((o) => !o)} accessible={false} importantForAccessibility="no">
                     <Animated.View style={chevronStyle}>
                       <PixelIcon name="chevron-down" size={CHEVRON} color={colors.textMuted} />
                     </Animated.View>
-                  ) : null}
-                </Pressable>
+                  </PressableScale>
+                ) : (
+                  <View style={styles.headEnd} />
+                )}
+                </View>
                 {/*
                   Folding, the rows stay where they were but out of the content's flow (under the head), so the content
                   measures the folded line while the card's clip hides them as it shrinks. They take no touches and a
@@ -656,7 +688,7 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
                           styles={styles}
                           onDismiss={onDismiss}
                           keysAt={keysAt}
-                          onHiddenBySpeech={focusHead}
+                          onHiddenInPlace={focusHead}
                         />
                       ))}
                     </ScrollView>
@@ -677,8 +709,9 @@ export function MessageBar({ shown, items, lead, rail, arrival, onDismiss, onDis
 /**
  * One message of the open bar, with its title, line and buttons. One a swipe can hide follows the finger sideways and,
  * past a third of its width, flies off and is hidden on its own; short of that it goes back. A vertical drag fails the
- * swipe and scrolls the list. A screen reader gets "Hide this message" on its words instead, and its focus then goes
- * to the bar's head. The rows after a hidden one glide up into its place.
+ * swipe and scrolls the list. The swipe is only a shortcut: a Hide button beside the message's own buttons does the same
+ * with one tap or a keyboard, and a screen reader also gets "Hide this message" on its words. Focus then goes to the
+ * bar's head. The rows after a hidden one glide up into its place.
  */
 function MessageRow({
   item,
@@ -688,7 +721,7 @@ function MessageRow({
   styles,
   onDismiss,
   keysAt,
-  onHiddenBySpeech,
+  onHiddenInPlace,
 }: {
   item: MessageItem;
   color: string;
@@ -699,7 +732,7 @@ function MessageRow({
   onDismiss: (key: string, held?: readonly string[]) => void;
   /** What the bar holds now, read when the finger lifts. */
   keysAt: () => readonly string[];
-  onHiddenBySpeech: () => void;
+  onHiddenInPlace: () => void;
 }) {
   const canHide = hideable(item);
   const tx = useSharedValue(0);
@@ -766,6 +799,10 @@ function MessageRow({
     [w],
   );
   const spokenText = item.body ? item.title + '. ' + item.body : item.title;
+  const hideByButton = useCallback(() => {
+    onDismiss(key);
+    onHiddenInPlace();
+  }, [onDismiss, key, onHiddenInPlace]);
   return (
     <GestureDetector gesture={pan}>
       <Animated.View
@@ -781,17 +818,18 @@ function MessageRow({
           onAccessibilityAction={(e) => {
             if (e.nativeEvent.actionName !== 'dismiss' || !canHide) return;
             onDismiss(key);
-            onHiddenBySpeech();
+            onHiddenInPlace();
           }}
         >
           <Text style={[styles.title, { color }]}>{item.title}</Text>
           {item.body ? <Text style={styles.body}>{item.body}</Text> : null}
         </View>
-        {item.actions.length ? (
+        {item.actions.length || canHide ? (
           <View style={styles.actions}>
             {item.actions.map((a, at) => (
               <Button key={a.label} label={a.label} variant={at === 0 ? 'secondary' : 'ghost'} disabled={a.disabled} onPress={a.onPress} />
             ))}
+            {canHide ? <Button label={copy.hide} variant="ghost" accessibilityLabel={copy.hideOne} onPress={hideByButton} /> : null}
           </View>
         ) : null}
       </Animated.View>
@@ -820,6 +858,11 @@ const makeStyles = (c: ThemeColors) =>
       gap: spacing.sm,
       paddingHorizontal: spacing.md,
     },
+    headRow: { flexDirection: 'row', alignItems: 'center' },
+    headMain: { flex: 1, paddingRight: 0 },
+    headEnd: { width: spacing.md },
+    // With symmetric horizontal padding around the 20 dp icon, the chevron is a 44×44 touch target and sits 12 dp from the right edge like the still card.
+    chevron: { minWidth: touch.min, minHeight: touch.min, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md },
     // The lead (icon and words) takes its text's width, ellipsized when long; the lane after it takes the rest.
     lead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
     line: { ...type.body, fontSize: type.size.md, flexShrink: 1, fontVariant: ['tabular-nums'] },
@@ -846,7 +889,7 @@ const makeStyles = (c: ThemeColors) =>
     rowsFolding: { position: 'absolute', top: '100%', left: 0, right: 0 },
     item: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderTopWidth: 1, borderTopColor: c.border },
     title: { ...type.bodyStrong, fontSize: type.size.md, fontVariant: ['tabular-nums'] },
-    body: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: 2, fontVariant: ['tabular-nums'] },
+    body: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.xs, fontVariant: ['tabular-nums'] },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
     track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: RAIL, backgroundColor: c.surfaceRaised }, // design-exception: the rail is a 2 dp line
     fill: { height: RAIL }, // design-exception: the rail is a 2 dp line

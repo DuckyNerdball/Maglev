@@ -6,19 +6,19 @@ import { useTheme } from '../context/ThemeContext';
 import { useSettings } from '../context/SettingsContext';
 import { effectiveDefault } from '../utils/debridAdd';
 import { useMaglevEngine } from '../context/EngineContext';
-import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
+import { ThemeColors, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { PLAYLIST_COPY, empty, linkBatchCopy as C, mobileDataCountLine, notices } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
-import { Banner, Button, Chip, EmptyBlock, MorphButton, PressableScale, Screen, Sheet, useMorphSettle } from '../components/ui';
+import { Banner, Button, ButtonPair, Chip, EmptyBlock, MorphButton, PressableScale, Screen, SelectionRow, Sheet, useMorphSettle } from '../components/ui';
+import { SaveToCard, SaveBlockedBanner } from '../components/add/SaveToCard';
+import { useSaveTo } from '../components/add/useSaveTo';
 import { ChipGroup, friendlyPath } from '../components/settings/SettingsParts';
 import { useBrowserPrefs } from '../utils/prefs/browser';
 import { PLAYLIST_QUALITIES, defaultPlaylistQuality, type PlaylistQuality } from '../utils/videoPlaylist';
-import { pickFolderForThisDownload } from '../utils/downloadFolder';
 import { START_ENGINE_LABEL, engineStoppedBody, isEngineStopped } from '../utils/addErrorNotice';
 import { refreshBatchUndoTimeout } from '../utils/batchUndoNative';
 import { PixelIcon, type PixelIconName } from '../components/PixelIcon';
-import { Checkbox } from '../components/detail/Checkbox';
 import { MAX_LINKS, MAX_TEXT_BYTES, buildQueueEntries, extractLinks, isSafeShareId, matchTransfers, type FoundKind, type FoundLink } from '../utils/linkBatch';
 import { takeLinkBatch } from '../utils/linkBatchHandoff';
 import { useDebugControls } from '../utils/debug/debugControls';
@@ -191,14 +191,16 @@ export default function AddLinksScreen() {
   const [addError, setAddError] = useState<string | null>(null);
   const [addStopped, setAddStopped] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [folder, setFolder] = useState<{ path: string; label: string } | null>(null);
-  const [folderError, setFolderError] = useState<string | null>(null);
   const [quality, setQuality] = useState<PlaylistQuality | null>(null);
   const [paused, setPaused] = useState(false);
+  // Where this batch goes. A batch is added as a whole, so the card offers "By type" (each file its own) and the saved
+  // folders, and the add can only name a folder (`save.queue()`).
+  const save = useSaveTo({ batch: true, folderOnly: true });
+  const saveRef = useRef(save);
+  saveRef.current = save;
 
   const toggle = useCallback(
     (key: string, on: boolean) => {
-      haptic('select');
       const next = new Set(tickedNow);
       if (on && next.size >= MAX_LINKS) return;
       if (on) next.add(key);
@@ -229,27 +231,8 @@ export default function AddLinksScreen() {
   // Quality only matters when a ticked row is read by a video tool; the default follows Settings, as Choose videos does.
   const hasVideo = pickedRows.some((r) => r.link.kind === 'video' || r.link.kind === 'stream');
   const chosen: PlaylistQuality = quality ?? defaultPlaylistQuality(prefs.streamQuality, prefs.videoType);
-  const rootDisplay = settings.downloadFolder?.displayName ?? friendlyPath(storageStatus?.path || defaultStoragePath);
-  const folderLabel = folder ? friendlyPath(folder.label) : rootDisplay;
-  const optionsLine = C.options.row(folderLabel, hasVideo ? `Videos ${PLAYLIST_COPY.qualities[chosen]}` : null, paused);
+  const optionsLine = C.options.row(save.destination, hasVideo ? `Videos ${PLAYLIST_COPY.qualities[chosen]}` : null, paused);
   const mobileNote = mobileDataCountLine(onMeteredNetwork, settings.network.wifiOnly, n);
-
-  const changeFolder = async () => {
-    haptic('tap');
-    setFolderError(null);
-    try {
-      // This batch only: the default folder is untouched.
-      const res = await pickFolderForThisDownload(() => maglevEngine.pickFolder());
-      if (res.kind === 'cancelled') return;
-      if (res.kind === 'unsupported') {
-        setFolderError(notices.inline.folderNotDirect);
-        return;
-      }
-      setFolder({ path: res.path, label: res.label });
-    } catch {
-      setFolderError(notices.inline.folderPickerFailed);
-    }
-  };
 
   const add = useCallback(async () => {
     if (adding || !pickedRows.length) return;
@@ -265,7 +248,7 @@ export default function AddLinksScreen() {
         quality: chosen,
         // Snapshotted now, so a change in Settings mid-batch doesn't change later videos.
         ...(chosen === 'audio' ? { audio: { audioFormat: prefs.audioFormat, audioQuality: prefs.audioQuality, mp3Bitrate: prefs.mp3Bitrate } } : {}),
-        folder: folder?.path ?? null,
+        folder: saveRef.current.queue().folder,
         paused,
       });
     } catch {
@@ -274,6 +257,7 @@ export default function AddLinksScreen() {
     if (!res || !res.ok) {
       setAdding(false);
       haptic('fail');
+      saveRef.current.noteAddFailure(res?.code);
       if (res && isEngineStopped(res)) {
         setAddStopped(true);
         setAddError(engineStoppedBody(res));
@@ -283,38 +267,39 @@ export default function AddLinksScreen() {
       return;
     }
     haptic('commit');
+    saveRef.current.remember();
     // The button has become the bar: let it finish before the screen goes.
     await settleMorph();
     if (leftRef.current) return;
     // No toast: the batch's row in Transfers says it is adding, with Stop adding and the one Undo.
     router.dismissTo('/');
-  }, [adding, pickedRows, chosen, prefs.audioFormat, prefs.audioQuality, prefs.mp3Bitrate, folder, paused, router, settleMorph]);
+  }, [adding, pickedRows, chosen, prefs.audioFormat, prefs.audioQuality, prefs.mp3Bitrate, paused, router, settleMorph]);
 
   const renderItem = useCallback(
     ({ item, index }: { item: Row; index: number }) => {
-      const on = tickedNow.has(item.link.key);
+      const on = item.canTick && tickedNow.has(item.link.key);
+      const title = `${nameOf(item.link)}${item.link.times > 1 ? `  ${item.link.times}×` : ''}`;
       const label = `${nameOf(item.link)}, ${item.line}`;
       return (
         <ArrivalSlide index={arriving ? index : undefined}>
-        <View style={[styles.row, !item.canTick && styles.rowDim]} accessible={!item.canTick} accessibilityLabel={!item.canTick ? label : undefined}>
-          <View style={styles.tick}>
-            {item.canTick ? <Checkbox checked={on} onChange={(v) => toggle(item.link.key, v)} accessibilityLabel={label} /> : null}
-          </View>
-          <View style={styles.icon}>
-            <PixelIcon name={ICONS[item.link.kind]} size={20} color={colors.textMuted} />
-          </View>
-          <View style={styles.text}>
-            <Text style={styles.name} numberOfLines={1} ellipsizeMode="middle">
-              {nameOf(item.link)}
-              {item.link.times > 1 ? `  ${item.link.times}×` : ''}
-            </Text>
-            <Text style={styles.line}>{item.line}</Text>
-          </View>
-        </View>
+          <SelectionRow
+            checked={on}
+            disabled={!item.canTick}
+            hideCheckbox={!item.canTick}
+            onChange={(v) => toggle(item.link.key, v)}
+            accessibilityLabel={label}
+            leading={<PixelIcon name={ICONS[item.link.kind]} size={20} color={colors.textMuted} />}
+            title={title}
+            titleMono
+            titleLines={1}
+            titleEllipsizeMode="middle"
+            subtitle={item.line}
+            style={styles.row}
+          />
         </ArrivalSlide>
       );
     },
-    [tickedNow, toggle, styles, colors.textMuted, arriving],
+    [tickedNow, toggle, styles.row, colors.textMuted, arriving],
   );
 
   // The debug actions (pull request builds only) drive this screen through its own setters and its own Add.
@@ -345,13 +330,15 @@ export default function AddLinksScreen() {
             .filter(Boolean)
             .join(' · ')}
         </Text>
-        <View style={styles.chips}>
-          <Chip label={C.filters.all} selected={filter === 'all'} onPress={() => setFilter('all')} />
-          <Chip label={C.filters.ticked} selected={filter === 'ticked'} onPress={() => setFilter('ticked')} />
-          <Chip label={C.filters.notTicked} selected={filter === 'notTicked'} onPress={() => setFilter('notTicked')} />
-          <Chip label={C.filters.selectAll} onPress={selectAll} />
-          <Chip label={C.filters.clear} onPress={clear} />
+        <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={C.filters.label}>
+          <Chip label={C.filters.all} role="radio" selected={filter === 'all'} onPress={() => setFilter('all')} />
+          <Chip label={C.filters.ticked} role="radio" selected={filter === 'ticked'} onPress={() => setFilter('ticked')} />
+          <Chip label={C.filters.notTicked} role="radio" selected={filter === 'notTicked'} onPress={() => setFilter('notTicked')} />
         </View>
+        <ButtonPair keepOrder>
+          <Button label={C.filters.selectAll} variant="secondary" onPress={selectAll} />
+          <Button label={C.filters.clear} variant="secondary" onPress={clear} />
+        </ButtonPair>
         {links.length > MAX_LINKS ? <Banner tone="warning" title={C.capNote(MAX_LINKS)} /> : null}
       </View>
       <FlatList data={shown} keyExtractor={(r) => r.link.key} renderItem={renderItem} style={styles.list} initialNumToRender={20} windowSize={9} />
@@ -371,22 +358,16 @@ export default function AddLinksScreen() {
             <Banner tone="danger" title={addError} />
           )
         ) : null}
+        <SaveBlockedBanner save={save} />
         <PressableScale pressableRef={optionsRowRef} style={styles.optionsRow} onPress={() => setOptionsOpen(true)} haptic="tap" accessibilityRole="button" accessibilityLabel={optionsLine} disabled={adding}>
           <Text style={styles.optionsText} numberOfLines={1} ellipsizeMode="middle">{optionsLine}</Text>
           <PixelIcon name="chevron-right" size={20} color={colors.textMuted} />
         </PressableScale>
-        <MorphButton label={n ? C.add(n) : C.addNone} morphed={adding} disabled={!n} onPress={() => void add()} />
+        <MorphButton label={n ? C.add(n) : C.addNone} morphed={adding} disabled={!n || save.blocked} onPress={() => void add()} />
       </View>
       <Sheet visible={optionsOpen} onClose={() => setOptionsOpen(false)} title={C.options.title} returnFocusRef={optionsRowRef}>
         <View style={styles.sheetBody}>
-          <View style={styles.destRow}>
-            <View style={styles.destText}>
-              <Text style={styles.line}>{C.options.saveTo}</Text>
-              <Text style={styles.dest} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={`${C.options.saveTo} ${folderLabel}`}>{folderLabel}</Text>
-            </View>
-            <Button label={C.options.change} variant="secondary" onPress={() => void changeFolder()} />
-          </View>
-          {folderError ? <Text style={styles.error}>{folderError}</Text> : null}
+          <SaveToCard save={save} plain textFont="body" disabled={adding} showBlocked={false} />
           {hasVideo ? (
             <>
               <ChipGroup label={C.options.videoPages} options={QUALITY_OPTIONS} value={chosen} onChange={(q) => { haptic('select'); setQuality(q); }} />
@@ -408,19 +389,10 @@ const makeStyles = (c: ThemeColors) =>
     counts: { ...type.body, fontSize: type.size.md, color: c.textMuted },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     list: { flex: 1 },
-    row: { flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingRight: spacing.lg, borderBottomWidth: 1, borderBottomColor: c.border },
-    rowDim: { opacity: 0.6 },
-    tick: { width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center' },
-    icon: { width: 28, alignItems: 'center' },
-    text: { flex: 1, paddingLeft: spacing.sm, paddingVertical: spacing.sm },
-    name: { ...type.mono, fontSize: type.size.md, color: c.text },
-    line: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: 2 },
+    row: { minHeight: 64, borderBottomWidth: 1, borderBottomColor: c.border },
+    line: { ...type.body, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.xs },
     foot: { padding: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg },
     optionsRow: { flexDirection: 'row', alignItems: 'center', minHeight: touch.min, gap: spacing.sm },
     optionsText: { ...type.body, fontSize: type.size.md, color: c.text, flex: 1 },
     sheetBody: { gap: spacing.md, paddingBottom: spacing.lg },
-    destRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    destText: { flex: 1 },
-    dest: { ...type.mono, fontSize: type.size.md, color: c.text },
-    error: { ...type.body, fontSize: type.size.md, color: c.danger },
   });

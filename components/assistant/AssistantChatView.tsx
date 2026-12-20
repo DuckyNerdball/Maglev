@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, spacing, type, touch } from '../../constants/theme';
+import { haptic } from '../../constants/haptics';
 import type { TokenKey } from '../../utils/assistant/glossary';
 import type { AssistantChat, ChatGate, ChatItem, ScreenTarget } from '../../utils/assistant/runtime';
 import { modelChipText, shouldAutoOpenCapabilities, tokensLine, workingLabel } from '../../utils/assistant/chatView';
-import { Button, ButtonPair, EDGES_NO_BOTTOM, EmptyBlock, Screen, Sheet } from '../ui';
+import { Button, ButtonPair, PressableScale, EDGES_NO_BOTTOM, EmptyBlock, Screen, Sheet } from '../ui';
 import { assistantPrefs, useAssistantPrefs } from '../../utils/prefs/assistantApp';
 import { PixelIcon } from '../PixelIcon';
 import { CapabilitiesSheet } from './CapabilitiesSheet';
@@ -131,23 +132,27 @@ export function AssistantChatView({ chat, onOpenSettings, onChooseFiles, onOpenT
 
   const clearAction = (
     <View style={styles.actions}>
-      <Pressable
+      <PressableScale
         onPress={() => setCapsOpen(true)}
+        feedback="sink"
         style={styles.iconBtn}
         accessibilityRole="button"
         accessibilityLabel="What the Assistant can do"
       >
         <PixelIcon name="about" size={20} color={colors.textMuted} />
-      </Pressable>
+      </PressableScale>
       {items.length > 0 ? (
-        <Pressable
-          onPress={() => setConfirmClear(true)}
+        <PressableScale
+          onPress={() => {
+            haptic('warn');
+            setConfirmClear(true);
+          }}
           style={styles.clear}
           accessibilityRole="button"
           accessibilityLabel="Clear chat"
         >
           <Text style={styles.clearText}>Clear</Text>
-        </Pressable>
+        </PressableScale>
       ) : null}
     </View>
   );

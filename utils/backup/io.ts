@@ -11,7 +11,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File } from 'expo-file-system';
 import { maglevEngine, settingsStore } from 'maglev-engine';
 import { kvGet, kvSet } from '../prefs/kv';
-import { normalizeSearchPrefs, updateSearchPrefs } from '../prefs/search';
+import { deleteTorznabApiKey, getSearchPrefs, normalizeSearchPrefs, updateSearchPrefs } from '../prefs/search';
 import { importBookmarks } from '../browser/bookmarks';
 import { getBrowserPrefs, normalizeBrowserPrefs, updateBrowserPrefs } from '../prefs/browser';
 import { updateSchedule, syncScheduleToNative } from '../prefs/schedule';
@@ -21,7 +21,7 @@ import { setListsAutoCheck } from '../lists';
 import { updateLinkDownloadPrefs, normalizeDownloadParts, normalizeStreamChunks } from '../prefs/linkDownloads';
 import { setStatsPrefs, normalizeStatsPrefs } from '../stats/prefs';
 import { setCatchCopiedLinks } from '../prefs/clipboard';
-import { saveTransferSort, setTransferNameLines, normalizeNameLines, SORT_KEYS } from '../prefs/transfers';
+import { saveTransferSort, setFileNameLines, setTransferNameLines, normalizeNameLines, SORT_KEYS } from '../prefs/transfers';
 import { openSubtitlesPrefs } from '../subtitles/opensubtitlesApp';
 import { importWatches } from '../watch/store';
 import { assistantPrefs } from '../prefs/assistantApp';
@@ -141,7 +141,11 @@ export function applyPref(key: PrefKey, value: unknown): void {
   switch (key) {
     case PREF_KEYS.search: {
       const { clearances: _c, needsCheck: _n, recents: _r, fixHintDismissedAt: _f, ...rest } = normalizeSearchPrefs(value, []);
-      updateSearchPrefs(rest);
+      // This phone's key for a source it already has goes to the address it was saved for, whatever the backup says.
+      const here = new Map(getSearchPrefs().torznab.map((t) => [t.id, t.url]));
+      // A source new to this phone has no key. One left over from a source that had the same id must not go to this address.
+      for (const t of rest.torznab) if (!here.has(t.id)) void deleteTorznabApiKey(t.id);
+      updateSearchPrefs({ ...rest, torznab: rest.torznab.map((t) => ({ ...t, url: here.get(t.id) ?? t.url })) });
       return;
     }
     case PREF_KEYS.feeds:
@@ -203,6 +207,9 @@ export function applyPref(key: PrefKey, value: unknown): void {
     case PREF_KEYS.transfersNameLines:
       if (isPlainObject(value)) setTransferNameLines(normalizeNameLines(value.lines));
       return;
+    case PREF_KEYS.filesNameLines:
+      if (isPlainObject(value)) setFileNameLines(normalizeNameLines(value.lines));
+      return;
     case PREF_KEYS.watch:
       importWatches(value);
       return;
@@ -224,8 +231,18 @@ export function applyPref(key: PrefKey, value: unknown): void {
   }
 }
 
+/**
+ * A folder a backup names is handed to the engine as written, so a file from someone else could point downloads at the
+ * app's own databases and settings. Only shared storage is taken, where every folder a person can pick lives: the phone's
+ * own, an SD card or a USB drive. `.` and `..` are refused too, since they can lead back out.
+ */
+function onSharedStorage(path: string): boolean {
+  return /^\/(storage|sdcard)\//.test(path) && !path.split('/').some((s) => s === '.' || s === '..');
+}
+
 function folderExists(path: string): boolean {
   try {
+    if (!onSharedStorage(path)) return false;
     return new Directory(path.startsWith('file://') ? path : `file://${path}`).exists;
   } catch {
     return false;

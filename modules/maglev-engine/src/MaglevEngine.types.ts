@@ -82,6 +82,8 @@ export interface TorrentTelemetry {
   sequential?: boolean;
   seedDurationSeconds?: number;
   pausedBy?: PausedBy | null;
+  /** Added with Add to queue and never started. Set by Kotlin; absent means false. */
+  notStarted?: boolean;
   /** "Resume anyway" is active, so the Wi-Fi, battery, charging, schedule and seeding rules do not pause it. */
   allowedAnyway?: boolean;
   error?: { code: string; message: string } | null;
@@ -124,6 +126,8 @@ export interface TorrentTelemetry {
   bytesWifi?: number;
   /** The same on a metered link. */
   bytesMobile?: number;
+  /** Of `bytesMobile`: downloaded bytes fetched over mobile data by Boost. */
+  boostMobileBytes?: number;
   /** Seconds a torrent with metadata has waited with no peer and no byte, null otherwise. */
   stalledSecs?: number | null;
   /** Type folder segment chosen for this torrent, or null when unsorted. */
@@ -328,6 +332,8 @@ export type EngineErrorCode =
   | 'VIDEO_SITES_OUTDATED'
   /** A YouTube read failed because the JavaScript engine the app ships doesn't run on this phone. */
   | 'SITE_JS_ENGINE_FAILED'
+  /** The site sent a check page that keeps programs out (yt-dlp would need to pose as a desktop browser). */
+  | 'SITE_BLOCKS_READER'
   /** Video-site reads (1.3). Messages and actions: `utils/videoSites.ts` (`VIDEO_SITE_MESSAGES`, `videoSiteErrorAction`). */
   | 'SITE_STREAM_ONLY'
   | 'SITE_PROTECTED'
@@ -393,6 +399,27 @@ export type ResumeResult = EngineResult<{ held?: boolean; forOthers?: boolean }>
  * those only because of the transfers already writing.
  */
 export type ResumeAllResult = EngineResult<{ count?: number; held?: number; heldForOthers?: number }>;
+
+/** One row Start all starts. */
+export interface StartQueuedRow {
+  kind: 'torrent' | 'download';
+  id: string;
+}
+
+/**
+ * Start all on the Not started group: `started` began, `held` were kept paused as Storage full for room (`heldForOthers`
+ * of those only because of the transfers already writing), `failed` could not be started. `stopped` is true when a Pause
+ * all, from anywhere, came in and the rows left were not started.
+ */
+export type StartQueuedResult = EngineResult<{
+  started: number;
+  held: number;
+  heldForOthers: number;
+  failed: number;
+  stopped: boolean;
+  /** Ids of rows passed over because they were removed (`setLeaving`) after the tap. */
+  skipped?: string[];
+}>;
 
 export type EngineResult<T = object> =
   | ({ ok: true } & T)
@@ -493,6 +520,8 @@ export interface Snapshot {
   name: string;
   state: TorrentState;
   pausedBy: PausedBy | null;
+  /** Added with Add to queue and never started. Kotlin sets it on list rows only; absent means false. */
+  notStarted?: boolean;
   /** True once every included piece is present. Completion edges key off this, not the state string. */
   finished: boolean;
   progressBytes: number;
@@ -568,6 +597,8 @@ export interface Snapshot {
   bytesWifi?: number;
   /** The same on a metered link. */
   bytesMobile?: number;
+  /** Of `bytesMobile`: downloaded bytes fetched over mobile data by Boost. */
+  boostMobileBytes?: number;
   /** Type folder segment chosen for this torrent, or null when unsorted. */
   sortedInto?: string | null;
   /** True when Maglev fell back to the root download folder because the type folder wasn't writable. */
@@ -688,6 +719,8 @@ export interface Detail {
 export interface AddTorrentOptions {
   onlyFiles?: number[] | null;
   paused?: boolean;
+  /** Add to queue: adds it paused and marks it `notStarted` until it is started. Kotlin reads it, Rust never sees it. */
+  queued?: boolean;
   outputFolder?: string | null;
   sequential?: boolean;
   /** When present, overrides `onlyFiles`. Covers every file. */
@@ -710,6 +743,10 @@ export interface FreeSpace {
   mode: 'direct' | 'staging';
   /** Staging mode only: free bytes on the SAF target volume, or null when unknown. */
   targetFreeBytes?: number | null;
+  /** Staging mode only (also when `path` is a folder picked for one download): the folder staged downloads are written in. */
+  stagingRoot?: string | null;
+  /** Staging mode only: the chosen folder as a plain path, where finished files are copied to, or null when it can't be told. */
+  targetPath?: string | null;
 }
 
 export interface NetworkState {
@@ -743,7 +780,6 @@ export interface NetworkChangeEvent {
 
 export interface GovernanceConfig {
   wifiOnly: boolean;
-  ssidWhitelist: string[];
   chargingOnly: boolean;
   batteryCutoffPct: number;
   autoExitOnComplete: boolean;
@@ -786,7 +822,7 @@ export interface GovernanceConfig {
   /** What sharing one video link does: `card` (the Quick card) or `download` (start at once with the defaults). Saved by `QuickSharePrefs` as `share_action`. */
   shareAction?: 'card' | 'download';
   /**
-   * "Put subtitles, cover and chapters in the video" (Settings → Video sites, on by default): a video saved from a video
+   * "Save extras in the video" (Settings → Video sites, on by default): a video saved from a video
    * site carries its title, channel, date, description, cover, chapters and chosen subtitles inside the MP4. Kotlin reads
    * it when a download with `videoTags` is added and when its video is joined.
    */
@@ -864,6 +900,8 @@ export interface DownloadSnapshot {
   state: DownloadState;
   /** Why a `paused` download is stopped: `user`, `storage_full`, or a governance tag. */
   pausedBy: string | null;
+  /** Added with Add to queue and never started. Kotlin sets it; absent means false. */
+  notStarted?: boolean;
   /** "Resume anyway" is active for this download. Absent means false. */
   allowedAnyway?: boolean;
   /** The page a browser download was found on, or null. Saved without the query keys that look like a secret. */
@@ -889,6 +927,19 @@ export interface DownloadSnapshot {
    * from 0 on that link. Only then does the engine take it. Absent means false.
    */
   unprovenWhole?: boolean;
+  /**
+   * A `needs_link` download with a pause kept for it (`resume_paused`): you had paused it before the restart that lost
+   * its link, or Pause all or Stop Maglev paused it while it waited. The link it takes leaves it paused, so while the app
+   * reads its page again for a link the row says Paused (until a read fails), not why it waits. Resume and Resume all
+   * clear it. Absent means false.
+   */
+  keepsPause?: boolean;
+  /**
+   * A `needs_link` download whose link had only a secret query (a TorBox direct link with a token) and came back from a
+   * restart without it: the phone's encrypted store had none, couldn't open it, or held one for another path. The row
+   * says "Paste the link again to continue". Absent means false.
+   */
+  linkNotKept?: boolean;
   /** Boost did not use mobile data for this download (the site refused it, or it is skipped: debrid, signed-in, YouTube). Absent means false. */
   boostOff?: boolean;
   /** This download's own speed limit in bytes per second. 0 = no limit. Saved, so it survives a restart. */
@@ -933,6 +984,8 @@ export interface DownloadSnapshot {
   bytesWifi?: number;
   /** The same on a metered link. */
   bytesMobile?: number;
+  /** Of `bytesMobile`: downloaded bytes fetched over mobile data by Boost. */
+  boostMobileBytes?: number;
   /** Type folder segment chosen for this download, or null when unsorted. */
   sortedInto?: string | null;
   /** True when Maglev fell back to the root download folder because the type folder wasn't writable. */
@@ -1126,6 +1179,8 @@ export interface DownloadOptions {
   name?: string | null;
   folder?: string | null;
   paused?: boolean;
+  /** Add to queue: adds it paused and marks it `notStarted` until it is started. Kotlin reads it, Rust never sees it. */
+  queued?: boolean;
   /** 1 to 32 connections. Left out, the engine uses the Parts setting Kotlin was last given (8 before the first push). */
   segments?: number;
   headers?: {
@@ -1222,7 +1277,7 @@ export interface DownloadOptions {
   /**
    * What a video from a video site carries inside its MP4 once its video and sound are joined (or its stream rewrapped):
    * Kotlin keeps it and fetches the thumbnail when the download is added; the engine never sees it. Ignored while
-   * "Put subtitles, cover and chapters in the video" is off. The subtitles asked for with `videoSitesSubtitles` go in too.
+   * "Save extras in the video" is off. The subtitles asked for with `videoSitesSubtitles` go in too.
    */
   videoTags?: VideoTags;
   /** Override sort-by-type for this add. Absent follows settings unless folder is set. */
@@ -1235,6 +1290,11 @@ export interface UrlProbe {
   name: string;
   size: number | null;
   resumable: boolean;
+  /**
+   * Several parts could be used: the server allows ranges and sends an ETag or date. A link without one resumes on one
+   * part only. Absent (an older engine) means the Parts value still counts.
+   */
+  splittable?: boolean;
   urlDisplay: string;
   /** The server's Content-Type. Names a file whose link has no extension. */
   contentType?: string | null;
@@ -1384,6 +1444,16 @@ export interface MaglevEngineApi {
   recheck(id: string): Promise<EngineResult>;
   pauseAll(): Promise<EngineResult>;
   resumeAll(): Promise<ResumeAllResult>;
+  /**
+   * Start all on the rows under Not started: one call, so the engine side looks for a Pause all before each row and
+   * stops there, wherever that Pause all came from (the app, the notification or the tile).
+   */
+  startQueued(rows: readonly StartQueuedRow[]): Promise<StartQueuedResult>;
+  /**
+   * Keys ("t:<id>" or "d:<id>") of rows that are removed but hidden until Undo ends. A running Start all skips them,
+   * which the rows it already handed over cannot do on their own.
+   */
+  setLeaving(keys: readonly string[], on: boolean): Promise<void>;
   delete(id: string, deleteFiles: boolean): Promise<EngineResult>;
   setIncludedFiles(id: string, indices: number[]): Promise<EngineResult>;
   /** Covers every file. Unknown index or all `skip` returns INVALID_SOURCE. */
@@ -1436,7 +1506,8 @@ export interface MaglevEngineApi {
   shareExportedTorrent(path: string): Promise<EngineResult>;
   /** Draws the React view with this tag to a PNG `widthPx` wide and opens the share sheet. `fileName` is `maglev-<year>-ticket.png`. */
   shareViewPng(viewTag: number, widthPx: number, fileName: string): Promise<EngineResult>;
-  getFreeSpace(): Promise<EngineResult<FreeSpace>>;
+  /** Free space where downloads go, or on the volume of `folder` (a folder picked for one download) when given. */
+  getFreeSpace(folder?: string | null): Promise<EngineResult<FreeSpace>>;
   openLiveUpdateSettings(): Promise<void>;
   /** Opens the Android notification settings for the "Completed" or "Problems" channel (or the app page below API 26). */
   openNotificationSettings(channel?: 'completed' | 'problems'): Promise<void>;
@@ -1479,6 +1550,12 @@ export interface MaglevEngineApi {
    */
   pickFolder(initialPath?: string | null): Promise<PickFolderResult>;
   getStorageStatus(): Promise<StorageStatus>;
+  /**
+   * Whether a file can be written for a download into `path` (a plain folder path). A folder that is not there yet counts
+   * as writable when the nearest folder above it is, because the engine makes it at the first write. False means the
+   * folder was moved or deleted with nothing to write into, or access was removed. Makes no folder itself.
+   */
+  folderWritable(path: string): Promise<EngineResult<{ writable: boolean }>>;
   openFile(id: string, fileIndex: number): Promise<EngineResult>;
   shareFile(id: string, fileIndex: number): Promise<EngineResult>;
   openFolder(id: string): Promise<EngineResult>;
@@ -1664,9 +1741,14 @@ export interface MaglevEngineApi {
    */
   videoQueueStartAll(id: string): Promise<EngineResult<{ started: number }>>;
   /** Every playlist queue and background video job that still has something to show. */
-  videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[] }>>;
+  videoWorkList(): Promise<EngineResult<{ queues: VideoQueue[]; jobs: VideoJob[]; held?: boolean }>>;
   /** Forgets a finished queue or a failed job. A running queue or a waiting job answers `INVALID_STATE`. */
   videoWorkDismiss(id: string): Promise<EngineResult<{}>>;
+  /**
+   * Resume on a queue or job Stop Maglev left `paused`: carries on that one only, and the others stay held. With no id,
+   * every held item carries on, as Resume all does.
+   */
+  videoWorkResume(id?: string): Promise<EngineResult<{}>>;
   /**
    * Whether Transfers is what the person sees (Maglev in front, Transfers focused, the All filter, no name filter, the
    * list at its top). While it is, Kotlin skips the adding progress, "Added …" and "N saved" notices (never a Needs you
@@ -1856,6 +1938,8 @@ export interface PlaybackSupport {
   /** AV1 Main10 profile. */
   av1_10: CodecSupport;
   vp9: CodecSupport;
+  /** VP9 profile 2 (10-bit, the HDR VP9 sites serve). */
+  vp9_10: CodecSupport;
   dolbyVision: CodecSupport;
   hdr10: boolean | null;
   hdr10plus: boolean | null;
@@ -1881,8 +1965,8 @@ export type ActiveBlockTag =
 
 export interface ActiveBlock {
   tag: ActiveBlockTag;
-  /** wifi_only: `metered` (on mobile data) or `ssid` (on a Wi-Fi network that is not in the allowed list). */
-  cause?: 'metered' | 'ssid';
+  /** wifi_only: `metered` (the connection is mobile data or otherwise metered). */
+  cause?: 'metered';
   /** battery: the cut-off from settings and the current level, both 0-100. */
   thresholdPct?: number;
   levelPct?: number;
@@ -2001,7 +2085,7 @@ export interface VideoQueue {
   id: string;
   title: string;
   pageUrl: string;
-  state: 'running' | 'stopped' | 'full' | 'done' | 'waitingNetwork' | 'undoing' | 'undone';
+  state: 'running' | 'stopped' | 'full' | 'done' | 'waitingNetwork' | 'undoing' | 'undone' | 'paused';
   /** True for an Add multiple links batch. Absent or false for a playlist queue. */
   batch?: boolean;
   /** Epoch ms when a batch was written. Transfers offers Undo until this plus the undo window. */
@@ -2040,7 +2124,7 @@ export interface VideoJob {
   id: string;
   url: string;
   title: string;
-  state: 'waiting' | 'reading' | 'adding' | 'failed';
+  state: 'waiting' | 'reading' | 'adding' | 'failed' | 'paused';
   /** Null until the job failed. */
   code: string | null;
   /** Kotlin's own text for the debug log. Never shown: the held line comes from `code` (and `site`, `source`). */

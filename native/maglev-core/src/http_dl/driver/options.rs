@@ -76,6 +76,10 @@ pub struct DownloadOptions {
     /// `nativeRefreshDownloadUrl` only: "Start over with this link" on a paused download. The old bytes are deleted
     /// and the download starts from 0 on the new link, whatever file it points at.
     pub restart: bool,
+    /// `nativeRefreshDownloadUrl` only, set by Kotlin alone: the link was added again as a plain download
+    /// (`giveWaitingLink`), which is you starting it. A download you had paused before the restart that lost its link
+    /// (`resume_paused`) then runs instead of pausing again. The app's own page read and a pasted link leave it out.
+    pub start: bool,
     /// Download a single file, or one HLS/DASH track, and keep it in `verifying` with `mux_needed` so Kotlin copies its audio track out. Not with `parts`.
     pub extract_audio: bool,
     /// The link is a secret handed out by a debrid service. It lives in memory only: the saved record keeps the host
@@ -93,6 +97,10 @@ pub struct DownloadOptions {
     /// The download was started from a video-site read (Download options, Add a link, the Quick card, a playlist queue).
     /// Kept as `from_read` on the record. Ignored by `refreshDownloadUrl`: the mark never changes after the add.
     pub from_read: bool,
+    /// Kotlin gives back a link the phone's encrypted store kept (`KeptLinkStore`) to a download a restart left waiting
+    /// for it, once the store opens again. `refreshDownloadUrl` then takes it only for that wait, and only for the
+    /// saved scheme, host and path; anything else is refused and changes nothing.
+    pub kept_link: bool,
     /// The download saves sound only (an audio file as it comes, or an extraction or conversion). Kept as `sound` on the
     /// record, so a later save of the same page's video isn't taken for a duplicate because of the file's extension.
     /// Absent means the add did not say, and the record stays unmarked.

@@ -181,6 +181,7 @@ check('https: failure and loop', h.isUpgradeFailure('example.com', 'https://exam
 
 // ---- 3. found-files hint ----
 check('hint: due once, with files, tray closed', h.foundHintDue(2, 'idle', false) && !h.foundHintDue(0, 'idle', false) && !h.foundHintDue(2, 'shown', false) && !h.foundHintDue(2, 'done', false) && !h.foundHintDue(2, 'idle', true));
+check('hint: waits until the page has loaded, so it never counts only the first file or two', !h.foundHintDue(1, 'idle', false, true) && h.foundHintDue(46, 'idle', false, false));
 check('hint: copy is plain', h.foundHintText(1) === 'Maglev found 1 file on this page' && h.foundHintText(4) === 'Maglev found 4 files on this page' && h.FOUND_HINT_MS <= 8000);
 
 // ---- Kotlin and screen wiring (source checks) ----
@@ -191,7 +192,8 @@ const screen = read('app/browser.tsx');
 check('kotlin: download event carries tapped, from the rule', /"tapped" to tapped/.test(view) && /DownloadRules\.tapped\(tapAge\(\), dlTapUses, pendingUserNav, /.test(view));
 check('kotlin: Back uses BackRules over a history list and goBackOrForward', /BackRules\.steps\(history\.flags\(\), backForward\.currentIndex\)/.test(view) && /goBackOrForward\(-steps\)/.test(view));
 check('kotlin: history is recorded from doUpdateVisitedHistory, not for reloads', /if \(url != null && !isReload\) recordHistory\(url\)/.test(view));
-check('kotlin: canGoBack still comes from the WebView', /"canGoBack" to \(customView != null \|\| w\.canGoBack\(\)\)/.test(view));
+check('kotlin: canGoBack comes from the WebView, less the failed https tries',
+  /"canGoBack" to \(customView != null \|\| canStepBack\(\)\)/.test(view) && /fun canStepBack\(\): Boolean = webView\.canGoBack\(\) && history\.hasStopBehind\(\)/.test(view));
 check('kotlin: https-first on typed loads and link or redirect navigations', /httpsTryFor\(url\)/.test(view) && /httpsTryFor\(url, request\.method/.test(view) && /if \(httpsFirst\) HttpsFirst\.upgrade\(url, fallbackHostsInUse\(\), method\)/.test(view));
 // loadUrl never reaches shouldOverrideUrlLoading, so a typed, deep-linked or held-redirect load is cleaned where the
 // view starts it, before the https try; a link or a server redirect is cleaned in shouldOverrideUrlLoading.
@@ -224,11 +226,11 @@ check('screen: a certificate refusal still shows the security banner and the dea
 check('screen: a failed load is never recorded in History, and its error page clears when the next load starts', /skipRecord = [^;]*e\.loadFailed === true;/.test(read('app/browser.tsx')) && /e\.loadFailed === false && \(!d\.loadRetrying \|\| e\.committed === true \|\| !e\.loading\)\) \{\s+d\.loadError = null;/.test(read('app/browser.tsx')) && /if \(!redirectInFlight\) loadFailed = false/.test(read(KOTLIN_VIEW)) && /loadFailed = true\s+\/\/ The bar must end on an error/.test(read(KOTLIN_VIEW)));
 check('view: "committed" reports pageCommitted, only a load that has not failed commits, and the https fallback frees the Referer', (() => { const v = read(KOTLIN_VIEW); return /"committed" to pageCommitted/.test(v) && /if \(!loadFailed\) pageCommitted = true/.test(v) && /fun fallBackToHttp[\s\S]+?referrerSent = false\s+loadMain\(up\.httpUrl\)/.test(v); })());
 check('screen: a retry that ends with no page and no error re-enables Try again', /e\.state === 'end' && getData\(id\)\.loadRetrying\) patch\(id, \(d\) => void \(d\.loadRetrying = false\)\)/.test(read('app/browser.tsx')));
-check('view: offline maps to the offline kind for lookups, connects and IO, and a certificate or Safe Browsing failure keeps its own page', (() => { const v = read(KOTLIN_VIEW); return /lookup && isOffline\(\) -> "offline"/.test(v) && /ERROR_CONNECT \|\| error\.errorCode == WebViewClient\.ERROR_IO ->\s+if \(isOffline\(\)\) "offline" else "refused"/.test(v) && /ERROR_FAILED_SSL_HANDSHAKE \|\| error\.errorCode == WebViewClient\.ERROR_UNSAFE_RESOURCE\) return/.test(v); })());
+check('view: offline maps to the offline kind for lookups, connects and IO, and a certificate or Safe Browsing failure keeps its own page (Safe Browsing as -16: WebViewClient.ERROR_UNSAFE_RESOURCE needs API 26)', (() => { const v = read(KOTLIN_VIEW); return /lookup && isOffline\(\) -> "offline"/.test(v) && /ERROR_CONNECT \|\| error\.errorCode == WebViewClient\.ERROR_IO ->\s+if \(isOffline\(\)\) "offline" else "refused"/.test(v) && /ERROR_FAILED_SSL_HANDSHAKE \|\| error\.errorCode == -16\) return/.test(v) && !/\bERROR_UNSAFE_RESOURCE\b/.test(v.replace(/\/\/.*$/gm, '')); })());
 check('kotlin: fallback hosts live for the app session (companion set)', /private val httpsFallbackHosts[\s\S]{0,120}newSetFromMap/.test(view));
 check('kotlin: the crash rebuild resets history and the upgrade', /history\.clear\(\)[\s\S]{0,80}upgrade = null/.test(view));
 check('screen: an untapped download does not open the save sheet', /if \(!opensSaveSheet\(e\.tapped\)\) \{[\s\S]{0,400}DOWNLOAD_HELD_NOTICE[\s\S]{0,200}return;/.test(screen));
-check('screen: the hint shows once per page and ends with the tray or a timer', /foundHintDue\(found\.length, data\.hint, trayOpen\)/.test(screen) && /FOUND_HINT_MS/.test(screen) && /d\.hint = 'idle'/.test(screen));
+check('screen: the hint shows once per page and ends with the tray or a timer', /foundHintDue\(foundCount, data\.hint, trayOpen, pageLoading\)/.test(screen) && /const pageLoading = page\?\.loading === true/.test(screen) && /FOUND_HINT_MS/.test(screen) && /d\.hint = 'idle'/.test(screen));
 check('event type has tapped', /tapped: boolean;/.test(read('modules/maglev-engine/src/MaglevBrowser.tsx')));
 const browserPrefs = read('utils/prefs/browser.ts');
 const browserProps = read('modules/maglev-engine/src/MaglevBrowser.tsx');

@@ -240,6 +240,34 @@ const nativeErr = (code) => Object.assign(new Error(code), { code });
   check('the card can recall the video it stands for', S.recallTarget('t:zzz')?.videoPath === '/a/b.mkv' && S.recallTarget('t:zzz')?.complete === true);
   S.forgetState(tgt);
   check('forgetState clears both keys', S.stateFor('t:zzz') === null && P.getSubtitleState('/a/b.mkv') === null && ticks === 2);
+  // Each write saves the whole map (up to 300 entries): a card's two keys and a pack's episodes go in one write, and what
+  // is stored always matches what the cards show, so a kill right after loses nothing.
+  const KV = await import('../utils/prefs/kv.ts');
+  const stored = () => JSON.parse(KV.kvGet('subtitles.state') || '{}');
+  const stateWrites = (fn) => {
+    const orig = JSON.stringify;
+    let n = 0;
+    JSON.stringify = (v, ...rest) => {
+      if (v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((e) => e && typeof e === 'object' && 'savedAt' in e)) n++;
+      return orig(v, ...rest);
+    };
+    try {
+      fn();
+    } finally {
+      JSON.stringify = orig;
+    }
+    return n;
+  };
+  check('recordState stores both keys in one write', stateWrites(() => S.recordState(tgt, entry('saved'))) === 1 && stored()['/a/b.mkv']?.state === 'saved' && stored()['t:zzz']?.state === 'saved');
+  const eps = ['/p/e1.mkv', '/p/e2.mkv', '/p/e3.mkv'];
+  for (const p of eps) S.recordVideoState({ videoPath: p }, entry('saved'));
+  const ticksBefore = ticks;
+  check(
+    'forgetAll clears a pack and its card in one write and one notice',
+    stateWrites(() => S.forgetAll('t:ZZZ', eps)) === 1 && ticks === ticksBefore + 1 && eps.every((p) => !(p in stored())) && !('t:zzz' in stored()) && '/a/b.mkv' in stored(),
+  );
+  check('forgetState stores both removals in one write', stateWrites(() => S.forgetState(tgt)) === 1 && !('/a/b.mkv' in stored()));
+  check('clearing keys that are not stored writes nothing', stateWrites(() => S.forgetAll('t:zzz', eps)) === 0 && stateWrites(() => S.forgetState(tgt)) === 0);
   off2();
 
   console.log('[wiring]');
@@ -247,10 +275,10 @@ const nativeErr = (code) => Object.assign(new Error(code), { code });
   const dcard = read('components/transfers/DownloadCard.tsx');
   check('TransferCard comparator includes the subtitle prop and callback', /sameCardIcon\(a\.subtitle, b\.subtitle\)/.test(card) && /a\.onSubtitles === b\.onSubtitles/.test(card));
   check('DownloadCard comparator includes the subtitle prop and callback', /sameCardIcon\(a\.subtitle, b\.subtitle\)/.test(dcard) && /a\.onSubtitles === b\.onSubtitles/.test(dcard));
-  check('both cards hide the icon in selection mode', /subtitle && onSubtitles && !selectionMode/.test(card) && /subtitle && onSubtitles && !selectionMode/.test(dcard));
-  check('both cards keep their swipe wrapper and action button', /<SwipeRow/.test(card) && /<SwipeRow/.test(dcard) && /actionAnchor/.test(card) && /actionAnchor/.test(dcard));
+  check('both cards hide the icon in selection mode', /!!subtitle && !!onSubtitles && !selectionMode/.test(card) && /!!subtitle && !!onSubtitles && !selectionMode/.test(dcard));
+  check('both cards keep their swipe wrapper and action button', /<SwipeRow/.test(card) && /<SwipeRow/.test(dcard) && /actionColumn/.test(card) && /actionColumn/.test(dcard));
   const icon = read('components/subtitles/SubtitleCardIcon.tsx');
-  check('card icon: 44 px tap area (28 box + hitSlop), TalkBack label, PixelIcon only', /hitSlop=\{\{ top: 8, bottom: 8, left: 12, right: 12 \}\}/.test(icon) && /cardIconLabel/.test(icon) && /<PixelIcon/.test(icon));
+  check('card icon: its own 44 px tap area (no hitSlop, a card clips it), TalkBack label, PixelIcon only', /box: \{ width: touch\.min, height: touch\.min/.test(icon) && !/hitSlop/.test(icon.replace(/^ \*.*$/gm, '')) && /cardIconLabel/.test(icon) && /<PixelIcon/.test(icon));
   check('file menu and torrent menu get Find subtitles…; the link page has the Subtitles card only', /FIND_SUBTITLES/.test(read('components/detail/sheets.tsx')) && /FIND_SUBTITLES/.test(read('components/detail/TorrentMoreSheet.tsx')) && !/FIND_SUBTITLES/.test(read('app/download/[id].tsx')) && !/FIND_SUBTITLES/.test(read('components/detail/DownloadMoreSheet.tsx')));
   check('Transfers, Detail and the link page host the sheet', /<SubtitleSheet/.test(read('app/(tabs)/index.tsx')) && /<SubtitleSheet/.test(read('app/torrent/[id].tsx')) && /<SubtitleSheet/.test(read('app/download/[id].tsx')));
   const sheet = read('components/subtitles/SubtitleSheet.tsx');

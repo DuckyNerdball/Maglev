@@ -1,11 +1,13 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Pressable, PressableProps, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, { cancelAnimation, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { haptic as buzz, HapticVerb } from '../../constants/haptics';
 import { motion } from '../../constants/theme';
 import { PRESS_SINK } from '../motion';
 import { useMotion } from './useMotion';
+import { useFocusRing } from './useFocusRing';
 import { useDebugButton } from '../../utils/debug/debugControls';
+import { notePressed } from '../../utils/lastPressed';
 
 export interface PressableScaleProps extends Omit<PressableProps, 'style' | 'children'> {
   /** Style for the animated wrapper. Receives `pressed` to swap backgrounds. */
@@ -24,6 +26,8 @@ export interface PressableScaleProps extends Omit<PressableProps, 'style' | 'chi
   haptic?: HapticVerb | false;
   /** Ref to the outer Pressable, e.g. to return screen reader focus to it. */
   pressableRef?: React.Ref<any>;
+  /** Override the focus ring outlineOffset (default 2 dp). Pass `0` or a negative inset inside clipped containers. */
+  focusRingOffset?: number;
 }
 
 const OUTER_KEYS = new Set([
@@ -43,6 +47,18 @@ function splitStyle(style: StyleProp<ViewStyle>): { outer: ViewStyle; inner: Vie
 }
 
 /**
+ * How the inner view fills the Pressable. A growing child normally takes the Pressable's whole height, which keeps the
+ * look as tall as the hit area when the Pressable is stretched or sized by its owner. But when the Pressable has only a
+ * `minHeight`, Yoga on Android grows the child into all the room the parent offers once the content is taller than that
+ * minimum (a large font), so a button in a bounded column turns into a tall block. Then the inner view takes the same
+ * `minHeight` and stays as tall as its content.
+ */
+function fillStyle(outer: ViewStyle): ViewStyle {
+  const sizedByOwner = outer.height !== undefined || outer.flex !== undefined || outer.flexGrow !== undefined || outer.aspectRatio !== undefined;
+  return !sizedByOwner && outer.minHeight !== undefined ? { minHeight: outer.minHeight } : styles.fill;
+}
+
+/**
  * Shared pressable: a short press response (scale or sink). Silent unless `haptic` names a verb.
  * The Pressable owns the hit area; the inner Animated.View owns the look.
  * Press in and release are both 120 ms ease-out, driven by a Reanimated shared value on the UI thread.
@@ -56,14 +72,28 @@ export function PressableScale({
   feedback = 'scale',
   haptic = false,
   pressableRef,
+  focusRingOffset,
   onPress,
   onPressIn,
   onPressOut,
+  onFocus,
+  onBlur,
+  focusable,
   disabled,
   ...rest
 }: PressableScaleProps) {
   const m = useMotion();
   const reduce = m.disabled;
+  // The owner's ref and ours both need the node: ours lets a sheet that this press opens return focus here.
+  const ownRef = useRef<any>(null);
+  const setRef = useCallback(
+    (node: any) => {
+      ownRef.current = node;
+      if (typeof pressableRef === 'function') pressableRef(node);
+      else if (pressableRef) (pressableRef as React.MutableRefObject<any>).current = node;
+    },
+    [pressableRef],
+  );
   // Pull request builds let a debug action press this control by its accessibility label (icon buttons have no other
   // name). Button and ListRow report the same handler under their own label, and the registry joins the two.
   useDebugButton(rest['aria-label'] ?? rest.accessibilityLabel ?? '', disabled ? undefined : (onPress as (() => void) | null | undefined) ?? undefined);
@@ -95,13 +125,30 @@ export function PressableScale({
   );
 
   const { outer, inner } = splitStyle(typeof style === 'function' ? style(pressed) : style);
+  const flatContainer = containerStyle ? StyleSheet.flatten(containerStyle) : undefined;
+  const ringRadius =
+    typeof inner.borderRadius === 'number'
+      ? inner.borderRadius
+      : typeof flatContainer?.borderRadius === 'number'
+        ? flatContainer.borderRadius
+        : undefined;
+  const { focusStyle, onFocus: handleFocus, onBlur: handleBlur } = useFocusRing({
+    disabled,
+    onFocus,
+    onBlur,
+    borderRadius: ringRadius,
+    offset: focusRingOffset,
+  });
 
   return (
     <Pressable
       {...rest}
-      ref={pressableRef}
-      style={[outer, containerStyle]}
+      ref={setRef}
+      focusable={focusable ?? !disabled}
+      style={[outer, containerStyle, focusStyle]}
       disabled={disabled}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
       onPressIn={(e) => {
         if (tracksPressed) setPressed(true);
         to(1);
@@ -116,12 +163,22 @@ export function PressableScale({
         // A press that navigates away can lose its onPressOut; never leave the pressed look behind.
         if (tracksPressed) setPressed(false);
         to(0);
+        notePressed(ownRef);
         // Navigation first; the haptic must never sit in front of it.
         onPress?.(e);
         if (haptic) buzz(haptic);
       }}
+      // A hold that opens a menu makes this the menu's opener too, so focus comes back here when it closes.
+      onLongPress={
+        rest.onLongPress
+          ? (e) => {
+              notePressed(ownRef);
+              rest.onLongPress?.(e);
+            }
+          : undefined
+      }
     >
-      <Animated.View style={[inner, styles.fill, animated]}>{children}</Animated.View>
+      <Animated.View style={[inner, fillStyle({ ...outer, ...StyleSheet.flatten(containerStyle) }), animated]}>{children}</Animated.View>
     </Pressable>
   );
 }

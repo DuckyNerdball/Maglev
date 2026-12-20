@@ -67,7 +67,7 @@
         "height": 630
       },
       "datePublished": "2026-11-12",
-      "dateModified": "2026-12-10",
+      "dateModified": "2026-12-20",
       "author": {
         "@id": "https://harshdayal.dev/#person"
       },
@@ -95,9 +95,9 @@
       "applicationCategory": "UtilitiesApplication",
       "applicationSubCategory": "Download manager",
       "operatingSystem": "Android 7.0 or later",
-      "softwareVersion": "1.6",
+      "softwareVersion": "1.7",
       "datePublished": "2026-11-12",
-      "dateModified": "2026-12-10",
+      "dateModified": "2026-12-20",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -209,6 +209,12 @@
       "author": {
         "@id": "https://harshdayal.dev/#person"
       }
+    },
+    {
+      "@type": "SiteNavigationElement",
+      "@id": "https://harshdayal.dev/maglev#nav-docs",
+      "name": "Docs",
+      "url": "https://harshdayal.dev/maglev/docs"
     }
   ]
 }
@@ -503,7 +509,7 @@
       "name": "Can I download only on Wi-Fi?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. You can set Maglev to download only on Wi-Fi, only on specific Wi-Fi network names, only when a VPN is on, or only while charging. You can also set speed limits and a schedule for when downloads run or slow down."
+        "text": "Yes. You can set Maglev to download only on Wi-Fi, only when a VPN is on, or only while charging. You can also set speed limits and a schedule for when downloads run or slow down."
       }
     },
     {
@@ -590,6 +596,7 @@
     <a class="brand" href="/maglev"><img src="/maglev/assets/mark.svg" width="46" height="19" alt=""><span class="word">Maglev</span></a>
     <nav class="links" aria-label="Main">
       <a href="/maglev#features">Features</a>
+      <a href="/maglev/docs">Docs</a>
       <a href="/maglev/compare">Compare</a>
       <a href="/maglev#install">Install</a>
       <a href="/maglev#faq">FAQ</a>
@@ -599,6 +606,7 @@
       <summary aria-label="Menu"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M15 3v2h-2V3zm0 8v2h-2v-2zm0 8v2h-2v-2zM13 1v2h-2V1zm0 8v2h-2V9zm0 8v2h-2v-2zM11 3v2H9V3zm0 8v2H9v-2zm0 8v2H9v-2zm2-14v2h-2V5zm0 8v2h-2v-2zm0 8v2h-2v-2z"/></svg><span>Menu</span></summary>
       <nav aria-label="Main">
         <a href="/maglev#features">Features</a>
+        <a href="/maglev/docs">Docs</a>
         <a href="/maglev/compare">Compare</a>
         <a href="/maglev#install">Install</a>
         <a href="/maglev#faq">FAQ</a>
@@ -607,7 +615,7 @@
       </nav>
     </details>
     <a class="gh" href="https://github.com/Kaos599/Maglev" rel="noopener" aria-label="GitHub"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M5 2h4v2H7v2H5V2Zm0 10H3V6h2v6Zm2 2H5v-2h2v2Zm2 2v-2H7v2H3v-2H1v2h2v2h4v4h2v-4h2v-2H9Zm0 0v2H7v-2h2Zm6-12v2H9V4h6Zm4 2h-2V4h-2V2h4v4Zm0 6V6h2v6h-2Zm-2 2v-2h2v2h-2Zm-2 2v-2h2v2h-2Zm0 2h-2v-2h2v2Zm0 0h2v4h-2v-4Z"/></svg><span>GitHub</span></a>
-    <a class="btn primary dl" href="https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-universal.apk" data-dl="link" rel="noopener"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21 15v4h-2v-4zm-2 4v2H5v-2zM5 15v4H3v-4zm8-12v14h-2V3zM7 11v2h10v-2zm2 2v2h2v-2zm4 0v2h2v-2zM15 11v2h2v-2z"/></svg><span>Download</span></a>
+    <a class="btn primary dl" href="https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-universal.apk" data-dl="link" rel="noopener"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21 15v4h-2v-4zm-2 4v2H5v-2zM5 15v4H3v-4zm8-12v14h-2V3zM7 11v2h10v-2zm2 2v2h2v-2zm4 0v2h2v-2zM15 11v2h2v-2z"/></svg><span>Download</span></a>
   </div>
 </header>
 <main id="main">
@@ -619,12 +627,12 @@
       <h1 id="hero-title">Download videos, files and torrents on Android</h1>
       <p class="lede">Paste, share or select a link from YouTube, Instagram, X, Reddit, Vimeo or TikTok, a web file, a magnet or a torrent. Maglev downloads it in the background with pause, resume, a quality picker for videos, an ad-blocking browser, subtitles and optional debrid services. Free, open source, no ads.</p>
       <div class="ctas">
-        <a class="btn primary" href="https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-universal.apk" data-dl="main" title="Download Maglev 1.6" aria-label="Download Maglev 1.6" rel="noopener"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21 15v4h-2v-4zm-2 4v2H5v-2zM5 15v4H3v-4zm8-12v14h-2V3zM7 11v2h10v-2zm2 2v2h2v-2zm4 0v2h2v-2zM15 11v2h2v-2z"/></svg><span data-dl-label>Download latest</span></a>
+        <a class="btn primary" href="https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-universal.apk" data-dl="main" title="Download Maglev 1.7" aria-label="Download latest, Maglev 1.7" rel="noopener"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21 15v4h-2v-4zm-2 4v2H5v-2zM5 15v4H3v-4zm8-12v14h-2V3zM7 11v2h10v-2zm2 2v2h2v-2zm4 0v2h2v-2zM15 11v2h2v-2z"/></svg><span data-dl-label>Download latest</span></a>
         <a class="btn" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Kaos599/Maglev" rel="noopener"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16 4h2v6h-2zm-2-2h2v2h-2zm0 2h2v8h-2zM4 8H2v5h2zM4 6h16v2H4zm4 14H6v-6h2zm2 2H8v-2h2zm0-2H8v-8h2zm10-4h2v-5h-2zM20 18H4v-2h16z"/></svg><span>Get updates with Obtainium</span></a>
       </div>
       <p class="cta-note" data-dl-note>The button picks the right file for your phone, and you can choose another one after you tap it.</p>
       <p class="cta-note" data-dl-note-desktop hidden>Maglev is an Android app. Click Download, then scan the code that appears with your phone.</p>
-      <p class="meta">v1.6 · updated <time datetime="2026-12-10">10 December 2026</time> · by <a href="https://harshdayal.dev" rel="author">Harsh Dayal</a></p>
+      <p class="meta">v1.7 · updated <time datetime="2026-12-20">20 December 2026</time> · by <a href="https://harshdayal.dev" rel="author">Harsh Dayal</a></p>
       <ul class="facts" aria-label="At a glance">
         <li>Free</li><li>No ads</li><li>Open source, GPL-3.0</li><li>Android 7 and up</li>
       </ul>
@@ -869,7 +877,7 @@
         <p>Rules, backups, stats and themes built around your data plan, battery, storage and taste, with no ads and no analytics.</p>
       </div>
       <ul class="specs cols">
-        <li>Wi-Fi only, allowed Wi-Fi network names, VPN only, charging only, low-battery pause, speed limits and schedules</li>
+        <li>Wi-Fi only, VPN only, charging only, low-battery pause, speed limits and schedules</li>
         <li>Verified app updates: daily background check with signed release info, exact file hash check, resumable downloads and github.com fallback</li>
         <li>Search sources, subtitle sources, trackers and the filter lists update once a day on Wi-Fi without an app update</li>
         <li>OLED, Dim, Light and System themes, 8 accent colours, Clean, Retro and Mono font styles, 20 launcher icons, and customizable tabs</li>
@@ -903,6 +911,20 @@
     </article>
     </div>
     <p class="switch-links">Video guides: <a href="/maglev/youtube-downloader-android">YouTube downloader for Android</a> · <a href="/maglev/instagram-reels-downloader">Instagram Reels downloader for Android</a> · <a href="/maglev/twitter-video-downloader">X (Twitter) video downloader for Android</a></p>
+  </div>
+</section>
+
+<section id="docs" class="docs" aria-labelledby="docs-title">
+  <div class="wrap">
+    <h2 id="docs-title" class="h2">Read the docs</h2>
+    <p class="section-lede">The full user guide: every screen, every setting and every error message, with search. Four ways in:</p>
+    <div class="how-grid">
+      <div class="how-item"><h3>Install and first steps</h3><p>Pick the right APK, verify it, and save your first video, file or torrent.</p><p class="more-link"><a href="/maglev/docs/start/install">Open the start guide</a></p></div>
+      <div class="how-item"><h3>Save videos, audio and photos</h3><p>Qualities, sound languages, playlists, music and photo posts.</p><p class="more-link"><a href="/maglev/docs/guides/video-and-audio">Open the video guide</a></p></div>
+      <div class="how-item"><h3>Torrents, search and feeds</h3><p>Magnet links, file picking, seeding limits, your own sources and automatic downloads.</p><p class="more-link"><a href="/maglev/docs/guides/torrents">Open the torrent guide</a></p></div>
+      <div class="how-item"><h3>Fix a problem</h3><p>A diagnosis checklist, common symptoms, and every error message in plain words.</p><p class="more-link"><a href="/maglev/docs/troubleshooting">Open troubleshooting</a></p></div>
+    </div>
+    <p class="more-link"><a class="btn" href="/maglev/docs"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16 13v-2h-2v2h2Zm-2-2V9h-2v2h2Zm0 4v-2h-2v2h2Zm-2-6V7h-2v2h2Zm0 8v-2h-2v2h2ZM10 7V5H8v2h2Zm0 12v-2H8v2h2Z"/></svg><span>Browse all docs</span></a> <a class="btn" href="/maglev/docs/settings"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16 13v-2h-2v2h2Zm-2-2V9h-2v2h2Zm0 4v-2h-2v2h2Zm-2-6V7h-2v2h2Zm0 8v-2h-2v2h2ZM10 7V5H8v2h2Zm0 12v-2H8v2h2Z"/></svg><span>All settings</span></a></p>
   </div>
 </section>
 
@@ -954,7 +976,7 @@
         <span class="n">1</span>
         <h3>Download the APK</h3>
         <p>Tap Download on your phone. The button picks the right file for your phone and the newest version, and the file starts downloading.</p>
-        <div class="ctas"><a class="btn primary" href="https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-universal.apk" data-dl="main" title="Download Maglev 1.6" aria-label="Download Maglev 1.6" rel="noopener"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21 15v4h-2v-4zm-2 4v2H5v-2zM5 15v4H3v-4zm8-12v14h-2V3zM7 11v2h10v-2zm2 2v2h2v-2zm4 0v2h2v-2zM15 11v2h2v-2z"/></svg><span data-dl-label>Download latest</span></a></div>
+        <div class="ctas"><a class="btn primary" href="https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-universal.apk" data-dl="main" title="Download Maglev 1.7" aria-label="Download latest, Maglev 1.7" rel="noopener"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21 15v4h-2v-4zm-2 4v2H5v-2zM5 15v4H3v-4zm8-12v14h-2V3zM7 11v2h10v-2zm2 2v2h2v-2zm4 0v2h2v-2zM15 11v2h2v-2z"/></svg><span data-dl-label>Download latest</span></a></div>
       </li>
       <li class="card">
         <span class="n">2</span>
@@ -976,8 +998,8 @@
           <p>To check a file on a computer with the Android SDK, run <code>apksigner verify --print-certs</code> on the APK and compare the line "Signer #1 certificate SHA-256 digest" with the fingerprint above. If it doesn't match, don't install it.</p>
         </div>
       </details>
-      <noscript><p class="nojs">Other files: <a href="https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-arm64-v8a.apk" rel="noopener">arm64-v8a</a>, <a href="https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-armeabi-v7a.apk" rel="noopener">armeabi-v7a</a>, <a href="https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-x86_64.apk" rel="noopener">x86_64</a>, <a href="https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-universal.apk" rel="noopener">universal</a>. <a href="https://github.com/Kaos599/Maglev/releases" rel="noopener">All releases on GitHub</a></p></noscript>
-      <a class="btn small" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Kaos599/Maglev" rel="noopener" aria-label="Add Maglev to Obtainium, a free app that installs new versions from GitHub as they come out"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16 4h2v6h-2zm-2-2h2v2h-2zm0 2h2v8h-2zM4 8H2v5h2zM4 6h16v2H4zm4 14H6v-6h2zm2 2H8v-2h2zm0-2H8v-8h2zm10-4h2v-5h-2zM20 18H4v-2h16z"/></svg><span>Add to Obtainium</span></a>
+      <noscript><p class="nojs">Other files: <a href="https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-arm64-v8a.apk" rel="noopener">arm64-v8a</a>, <a href="https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-armeabi-v7a.apk" rel="noopener">armeabi-v7a</a>, <a href="https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-x86_64.apk" rel="noopener">x86_64</a>, <a href="https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-universal.apk" rel="noopener">universal</a>. <a href="https://github.com/Kaos599/Maglev/releases" rel="noopener">All releases on GitHub</a></p></noscript>
+      <a class="btn small" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Kaos599/Maglev" rel="noopener" aria-label="Add to Obtainium, a free app that installs new versions of Maglev from GitHub as they come out"><svg class="px" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16 4h2v6h-2zm-2-2h2v2h-2zm0 2h2v8h-2zM4 8H2v5h2zM4 6h16v2H4zm4 14H6v-6h2zm2 2H8v-2h2zm0-2H8v-8h2zm10-4h2v-5h-2zM20 18H4v-2h16z"/></svg><span>Add to Obtainium</span></a>
     </div>
   </div>
 </section>
@@ -1127,7 +1149,7 @@
     </details>
     <details>
       <summary><span class="q">Can I download only on Wi-Fi?</span><svg class="px chev" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13 16h-2v-2h2v2Zm-2-2H9v-2h2v2Zm4 0h-2v-2h2v2Zm-6-2H7v-2h2v2Zm8 0h-2v-2h2v2ZM7 10H5V8h2v2Zm12 0h-2V8h2v2Z"/></svg></summary>
-      <div class="a"><p>Yes. You can set Maglev to download only on Wi-Fi, only on specific Wi-Fi network names, only when a VPN is on, or only while charging. You can also set speed limits and a schedule for when downloads run or slow down.</p></div>
+      <div class="a"><p>Yes. You can set Maglev to download only on Wi-Fi, only when a VPN is on, or only while charging. You can also set speed limits and a schedule for when downloads run or slow down.</p></div>
     </details>
     <details>
       <summary><span class="q">Does Maglev drain the battery?</span><svg class="px chev" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13 16h-2v-2h2v2Zm-2-2H9v-2h2v2Zm4 0h-2v-2h2v2Zm-6-2H7v-2h2v2Zm8 0h-2v-2h2v2ZM7 10H5V8h2v2Zm12 0h-2V8h2v2Z"/></svg></summary>
@@ -1182,7 +1204,8 @@
   <div class="wrap foot-in">
     <p class="made">Made by <a href="https://harshdayal.dev" rel="author">Harsh Dayal</a></p>
     <ul class="foot-links">
-      <li><a href="https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-universal.apk" data-dl="link" rel="noopener">Download</a></li>
+      <li><a href="https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-universal.apk" data-dl="link" rel="noopener">Download</a></li>
+      <li><a href="/maglev/docs">Docs</a></li>
       <li><a href="https://github.com/Kaos599/Maglev" rel="noopener">Source code</a></li>
       <li><a href="/maglev/compare">Compare apps</a></li>
       <li><a href="/maglev#faq">FAQ</a></li>
@@ -1193,7 +1216,7 @@
       <li><a href="/maglev/brand">Brand</a></li>
       <li><a href="https://github.com/Kaos599/Maglev/blob/main/LICENSE" rel="noopener">GPL-3.0 licence</a></li>
     </ul>
-    <p class="fine">Icons are <a href="https://github.com/halfmage/pixelarticons" rel="noopener">Pixelarticons</a> by Gerrit Halfmann (MIT). Fonts are Inter and Silkscreen (SIL Open Font License), served from this site. Maglev v1.6, page updated 10 December 2026.</p>
+    <p class="fine">Icons are <a href="https://github.com/halfmage/pixelarticons" rel="noopener">Pixelarticons</a> by Gerrit Halfmann (MIT). Fonts are Inter and Silkscreen (SIL Open Font License), served from this site. Maglev v1.7, page updated 20 December 2026.</p>
   </div>
 </footer>
 </body>

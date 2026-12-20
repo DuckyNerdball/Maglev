@@ -48,7 +48,7 @@ check('the copied row reuses toBrowserUrl', /toBrowserUrl\(clip,/.test(sugg));
 console.log('settings');
 check('three history toggles', /prefs\.saveHistory/.test(settings) && /prefs\.suggestFromHistory/.test(settings) && /prefs\.clearHistoryOnClose/.test(settings));
 check('toggles write their prefs', /setPrefs\(\{ saveHistory \}\)/.test(settings) && /setPrefs\(\{ suggestFromHistory \}\)/.test(settings) && /setPrefs\(\{ clearHistoryOnClose \}\)/.test(settings));
-check('clear-on-close subtitle is exact', copy.includes("clearOnCloseSubtitle: 'Clears history when you close Maglev, and again when it next starts.'") && /historyCopy\.settings\.clearOnCloseSubtitle/.test(settings));
+check('clear-on-close row has no subtitle (the title says it)', !copy.includes('clearOnCloseSubtitle') && !/historyCopy\.settings\.clearOnCloseSubtitle/.test(settings));
 check('History row opens the screen', /router\.push\('\/browser-history'\)/.test(settings));
 check('Clear history row opens the range sheet', /setClearMode\('range'\)/.test(settings));
 check('Clear browsing data uses the shared sheet in browsing-data mode', /setClearMode\('browsing-data'\)/.test(settings) && /<ClearHistorySheet/.test(settings));
@@ -66,7 +66,7 @@ check('copy has both notices', /historyCleared: 'History cleared\.'/.test(copy) 
 
 console.log('history screen');
 check('screen is registered', /<Stack\.Screen name="browser-history" \/>/.test(layout));
-check('initHistory is called in _layout', /import \{ initHistory \} from '\.\.\/utils\/history'/.test(layout) && /initHistory\(\)\.catch/.test(layout));
+check('initHistory is called in _layout', /require\('\.\.\/utils\/history'\)/.test(layout) && /initHistory\(\)\.catch/.test(layout));
 check('rows page 100 at a time', /const PAGE = 100/.test(screen) && /before: last\.lastVisited/.test(screen));
 check('every day is a section with a full-date sticky header, Today and Yesterday named', /<SectionList/.test(screen) && /stickySectionHeadersEnabled/.test(screen) && /historyCopy\.todayDate/.test(screen) && /historyCopy\.yesterdayDate/.test(screen) && /weekday: 'short'/.test(screen) && /year: 'numeric'/.test(screen));
 check('day headers are buttons that report expanded and collapse their rows', /accessibilityState=\{\{ expanded: !isCollapsed \}\}/.test(screen) && /collapsed\.has\(day\)/.test(screen) && /historyCopy\.pageCount/.test(screen));

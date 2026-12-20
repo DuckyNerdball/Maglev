@@ -41,12 +41,21 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     strip: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       alignItems: 'center',
       justifyContent: 'space-between',
+      columnGap: spacing.sm,
+      rowGap: spacing.sm,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.sm,
       backgroundColor: c.bg,
     },
-    speeds: { flexDirection: 'row', gap: spacing.lg, flexShrink: 1 },
+    speeds: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      columnGap: spacing.lg,
+      rowGap: spacing.xs,
+      flexShrink: 1,
+    },
     speed: { ...type.monoBold, fontSize: type.size.md },
   });

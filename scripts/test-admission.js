@@ -80,7 +80,7 @@ async function main() {
   check('admissionFree on a small volume uses the 500 MiB floor', admissionFree({ freeBytes: 2 * GiB, totalBytes: 16 * GiB }) === 2 * GiB - 300 * MB);
   check('admissionFree never goes negative', admissionFree({ freeBytes: 500 * MB, totalBytes: 231 * GiB }) === 0);
   check('admissionFree uses the smaller of folder and SAF target', admissionFree({ freeBytes: 5 * GiB, targetFreeBytes: 2 * GiB, totalBytes: 16 * GiB }) === 2 * GiB - 300 * MB);
-  for (const f of ['app/add-torrent.tsx', 'app/(tabs)/search.tsx', 'utils/useDownloadAdmission.ts', 'utils/assistant/toolRunner.ts']) {
+  for (const f of ['app/add-torrent.tsx', 'utils/useDownloadAdmission.ts', 'utils/assistant/toolRunner.ts']) {
     const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     check(`${f}: admission gets admissionFree, not the raw free space`, /admissionFree\(/.test(src) && !/admit\(\{\s*freeBytes: Math\.min\(/.test(src) && (!f.includes('toolRunner') || /admit\(\{ freeBytes: s\.usableBytes/.test(src)));
   }
@@ -107,7 +107,7 @@ async function main() {
   check('Add torrent uses the same refresh', /useFreeSpace\(/.test(addTorrentSrc) && /useSpaceRecheck\(.*doesntFit, recheckSpace\)/.test(addTorrentSrc) && !/setFreeSpace/.test(addTorrentSrc));
   for (const f of ['components/browser/StreamSheet.tsx', 'app/download-options.tsx']) {
     const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-    check(`${f}: a stream or site size is passed as an estimate`, /useDownloadAdmission\([^;]*\{ estimate: true \}\)/.test(src));
+    check(`${f}: a stream or site size is passed as an estimate`, /useDownloadAdmission\([^;]*\{ estimate: true, folder: save\.target\.folder \}\)/.test(src));
   }
   // An estimate larger than the whole volume is a bad playlist, not a file: unknown, never a refusal.
   const { usableEstimate, biggestPending } = await import('../utils/admission.ts');
@@ -150,7 +150,7 @@ async function main() {
   check('2.8 GB free on a 221 GB phone lets a 30 MB video in', phone.result !== 'DoesntFit', JSON.stringify(phone));
   check('the budget there is free less the 1 GiB guard reserve, once', phone.budget === Math.round(2.8 * 1000 ** 3) - GiB, String(phone.budget));
   // Admission counts link downloads: every caller must hand pendingNeedOf the downloads as well as the torrents.
-  for (const f of ['app/add-torrent.tsx', 'app/(tabs)/search.tsx', 'components/transfers/lowSpace.ts', 'utils/useDownloadAdmission.ts', 'utils/assistant/toolRunner.ts']) {
+  for (const f of ['app/add-torrent.tsx', 'components/transfers/lowSpace.ts', 'utils/useDownloadAdmission.ts', 'utils/assistant/toolRunner.ts']) {
     const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     const calls = [...src.matchAll(/pendingNeedOf\(([\s\S]*?)\)\s*;?\s*$/gm)];
     const real = src.split('\n').filter((l) => /pendingNeedOf\(/.test(l) && !/^\s*(import|\/\/|\*)/.test(l));

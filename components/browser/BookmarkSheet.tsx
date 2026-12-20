@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { useMaglevEngine } from '../../context/EngineContext';
+import { useEngineActions } from '../../context/EngineContext';
 import { ThemeColors, spacing, type } from '../../constants/theme';
 import { bookmarkCopy } from '../../constants/bookmarkCopy';
 import { useBookmarks, findBookmark, renameBookmark } from '../../utils/browser/bookmarks';
-import { Button, ListRow, Sheet, TextField } from '../ui';
+import { Button, ButtonPair, ListRow, Sheet, TextField } from '../ui';
 import { addWithNotice, removeWithUndo } from './bookmarkActions';
 
 export interface BookmarkSheetProps {
@@ -24,7 +24,7 @@ export interface BookmarkSheetProps {
 export function BookmarkSheet({ visible, onClose, url, title }: BookmarkSheetProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const list = useBookmarks();
   const existing = findBookmark(list, url);
   const [name, setName] = useState('');
@@ -62,10 +62,10 @@ export function BookmarkSheet({ visible, onClose, url, title }: BookmarkSheetPro
             {url}
           </Text>
         </View>
-        <View style={styles.actions}>
-          <Button label={c.save} onPress={save} />
-          <Button label={c.cancel} variant="secondary" onPress={onClose} />
-        </View>
+        <ButtonPair>
+          <Button label={c.save} fullWidth onPress={save} />
+          <Button label={c.cancel} variant="secondary" fullWidth onPress={onClose} />
+        </ButtonPair>
         {existing ? (
           <ListRow
             icon="trash"
@@ -88,5 +88,4 @@ const makeStyles = (c: ThemeColors) =>
     address: { gap: spacing.xs },
     addressLabel: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     addressValue: { ...type.mono, fontSize: type.size.sm, color: c.text },
-    actions: { gap: spacing.sm },
   });

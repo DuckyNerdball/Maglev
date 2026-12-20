@@ -35,6 +35,8 @@ enum class CardAction {
     CHANGE_SETTINGS,
     // Paste another link, on a cloud share link with no file behind it: opens Add a link.
     PASTE_ANOTHER,
+    // Add to queue: the same add as Download, but paused, so it waits on Transfers under Not started.
+    ADD_TO_QUEUE,
 }
 
 enum class Glyph { MAGNET, FILE, PAGE, WARNING }
@@ -109,6 +111,8 @@ data class CardState(
     val secondary: CardButton?,
     /** A moving bar under the text: the card is waiting on something with no amount to show. */
     val busy: Boolean = false,
+    /** Add to queue, above the primary button. Null where adding makes no sense (an error, or already in Maglev). */
+    val queue: CardButton? = null,
 )
 
 /** Colours of the three app themes (constants/theme.ts palettes). Kotlin holds a copy because the card runs with no JS. */
@@ -282,7 +286,9 @@ class QuickShareCard(
         s.savesTo?.let { body.addView(label("${QuickShareText.SAVES_TO} $it", 13f, palette.muted).apply { setPadding(0, dp(14), 0, 0); maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }) }
         // Balanced line breaks: a two-line warning splits evenly instead of leaving one word on the last line.
         s.warning?.let { body.addView(label(it, 13f, palette.warning, bold = true).apply { setPadding(0, dp(10), 0, 0); breakStrategy = Layout.BREAK_STRATEGY_BALANCED }) }
-        body.addView(button(s.primary, primary = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(16) })
+        // Add to queue sits above the main button so a thumb reaching for the bottom never queues by mistake.
+        s.queue?.let { body.addView(flexButton(it), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) }) }
+        body.addView(button(s.primary, primary = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = if (s.queue != null) dp(8) else dp(16) })
         s.secondary?.let { body.addView(button(it, primary = false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) }) }
     }
 
@@ -320,13 +326,17 @@ class QuickShareCard(
         }
         v.warning?.let { gap(label(it, 13f, palette.warning, bold = true).apply { breakStrategy = Layout.BREAK_STRATEGY_BALANCED }) }
         v.savesTo?.let { gap(label("${QuickShareText.SAVES_TO} $it", 12f, palette.muted).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }) }
+        // Add to queue sits above the main button so a thumb reaching for the bottom never queues by mistake.
+        val queueFirst = v.row.isNotEmpty() && v.row.any { it.primary }
+        val aboveRow = if (queueFirst) v.stack.filter { it.action == CardAction.ADD_TO_QUEUE } else emptyList()
+        aboveRow.forEachIndexed { i, b -> gap(flexButton(CardButton(b.action, b.label, b.enabled)), ViewGroup.LayoutParams.WRAP_CONTENT, top = if (i == 0) 16 else 8) }
         if (v.row.isNotEmpty()) {
             val row = LinearLayout(context)
             row.orientation = LinearLayout.HORIZONTAL
             v.row.forEachIndexed { i, b ->
                 row.addView(button(CardButton(b.action, b.label, b.enabled), b.primary), LinearLayout.LayoutParams(0, dp(48), 1f).apply { if (i > 0) leftMargin = dp(8) })
             }
-            gap(row, dp(48), top = 16)
+            gap(row, dp(48), top = if (aboveRow.isEmpty()) 16 else 8)
         }
         v.question?.let { q ->
             gap(label(q.text, 14f, palette.text, bold = true), top = 16)
@@ -338,8 +348,8 @@ class QuickShareCard(
             }
             gap(answers, dp(48), top = 8)
         }
-        v.stack.forEach { b ->
-            gap(button(CardButton(b.action, b.label, b.enabled), b.primary), dp(48), top = 8)
+        v.stack.filter { it !in aboveRow }.forEach { b ->
+            gap(if (b.primary) button(CardButton(b.action, b.label, b.enabled), true) else flexButton(CardButton(b.action, b.label, b.enabled)), if (b.primary) dp(48) else ViewGroup.LayoutParams.WRAP_CONTENT, top = 8)
             b.caption?.let { gap(label(it, 12f, palette.muted), top = 4) }
         }
         v.hint?.let { h ->
@@ -563,6 +573,12 @@ class QuickShareCard(
     }
 
     // endregion
+
+    /** A secondary button that grows with the text size instead of cutting its label at a fixed height. */
+    private fun flexButton(b: CardButton): View = button(b, primary = false).apply {
+        (this as TextView).minHeight = dp(48)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+    }
 
     private fun button(b: CardButton, primary: Boolean): View {
         val fill = if (primary) palette.accent else Color.TRANSPARENT

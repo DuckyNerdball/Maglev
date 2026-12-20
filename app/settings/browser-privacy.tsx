@@ -80,7 +80,6 @@ export default function BrowserPrivacySettings() {
           />
           <ListRow
             title={historyCopy.settings.clearOnClose}
-            subtitle={historyCopy.settings.clearOnCloseSubtitle}
             accessory={<Toggle value={prefs.clearHistoryOnClose} onValueChange={(clearHistoryOnClose) => setPrefs({ clearHistoryOnClose })} accessibilityLabel={historyCopy.settings.clearOnClose} />}
           />
           <ListRow

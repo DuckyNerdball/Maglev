@@ -27,6 +27,8 @@ export function createAppToolRunner(): ToolRunner {
         extraProviders,
         signal: opts.signal,
         onUpdate: opts.onUpdate,
+        // The assistant's progress line reads only which sources answered.
+        streamResults: false,
       });
     },
     async browse(kind, order, period, opts) {
@@ -47,7 +49,7 @@ export function createAppToolRunner(): ToolRunner {
     },
     async resolveResult(result, signal) {
       const extra = await loadExtraProviders(getSearchPrefs().torznab);
-      return resolveResult(result, signal, extra);
+      return resolveResult(result, signal, extra, getSearchPrefs().mirrorOverride);
     },
     engine: maglevEngine,
     playbackSupport: () => maglevEngine.getPlaybackSupport().catch(() => null),

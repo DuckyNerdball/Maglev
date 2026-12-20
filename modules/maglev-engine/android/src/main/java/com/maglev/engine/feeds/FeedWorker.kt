@@ -8,9 +8,9 @@ import androidx.work.WorkerParameters
 import com.maglev.engine.service.BackgroundStart
 import com.maglev.engine.service.MaglevTorrentService
 import com.maglev.engine.service.Notifications
+import com.maglev.engine.util.OwnNetwork
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Fetches feeds, matches rules and queues adds. Runs with the app closed.
@@ -27,12 +27,8 @@ class FeedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         fun fetch(url: String): ByteArray? {
             var conn: HttpURLConnection? = null
             return try {
-                conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = TIMEOUT_MS
-                    readTimeout = TIMEOUT_MS
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "Maglev")
-                }
+                // Feeds are read directly (no proxy). An outside feed may not redirect into the own network.
+                conn = OwnNetwork.open(url, null, TIMEOUT_MS)
                 if (conn.responseCode !in 200..299) return null
                 val out = java.io.ByteArrayOutputStream()
                 val buf = ByteArray(16 * 1024)
@@ -108,6 +104,10 @@ class FeedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             return emptyList()
         }
         val seenSet = HashSet(seen)
+        // A feed on the own network is the user's own; an outside feed may not point the downloader at the own network.
+        // Only the item's literal host is read here: looking its name up could reach past the user's proxy, so the drain,
+        // which knows the proxy, judges names.
+        val ownFeed = OwnNetwork.isOwnLink(feed.url, true)
         val rules = cfg.rules.filter { it.enabled && (it.feedIds.isEmpty() || it.feedIds.contains(feed.id)) }
         val out = ArrayList<PendingAdd>()
         // Feeds list newest first. Walk oldest first so "new_only" keeps the earliest release of an episode.
@@ -116,7 +116,7 @@ class FeedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             val key = keys[i]
             if (seenSet.contains(key)) continue
             seen.add(key)
-            val source = item.source ?: continue
+            val source = item.source?.takeUnless { !ownFeed && OwnNetwork.isOwnLink(it, false) } ?: continue
             for (rule in rules) {
                 val eps = episodes.getOrPut(rule.id) { FeedStore.seenEpisodes(c, rule.id).apply { addAll(FeedEpisodes.inFlight(queuedBefore, rule.id)) } }
                 if (!FeedRuleMatcher.matches(rule, item.title, eps)) continue
@@ -132,9 +132,6 @@ class FeedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     /** Background-start rule: a refused start becomes a "Tap to download." notification per rule. */
     private fun startDrain(c: Context, justQueued: List<PendingAdd>) {
         if (BackgroundStart.start(c, MaglevTorrentService.ACTION_DRAIN_FEED_ADDS)) return
-        val all = FeedStore.pending(c)
-        for ((ruleId, group) in all.groupBy { it.ruleId }) {
-            Notifications.notifyFeedMatches(c, ruleId, group.first().ruleName, group.size)
-        }
+        Notifications.notifyFeedMatches(c, FeedStore.pending(c))
     }
 }

@@ -14,6 +14,7 @@ import { IconButton, PressableScale, ProgressBar, ProgressTone } from '../ui';
 import { CARD_HEIGHT, NAME_LINE, cardMinHeights } from '../TransferCard';
 import { DEFAULT_NAME_LINES, type NameLines } from '../../utils/prefs/transfers';
 import { useBlockContext } from '../../utils/blocks/useActiveBlocks';
+import { useRefreshMarks } from './useVideoSiteRefresh';
 import { SwipeRow } from './SwipeRow';
 import { swipePlan, SELECT_HOLD_MS } from './swipe';
 import { SubtitleCardIcon } from '../subtitles/SubtitleCardIcon';
@@ -76,11 +77,13 @@ function DownloadCardImpl({ download: d, onPress, onAction: onActionProp, select
     else onActionProp(dl, a);
   };
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const heights = useMemo(() => cardMinHeights(nameLines), [nameLines]);
   const etaRef = useRef<string | null>(null);
   const etaLabel = formatEta(d.state === 'downloading' ? d.eta : -1, etaRef.current);
   etaRef.current = etaLabel === '—' ? null : etaLabel;
   const blockCtx = useBlockContext();
+  // A failed read of a waiting download's page changes no snapshot, so same() can't see it: this draws the card again
+  // when one is noted, and the row of a paused wait then says why it waits.
+  useRefreshMarks();
   const action = downloadAction(d, blockCtx);
   const statusOpts = useStatusOpts(d.id, d.state === 'downloading' ? d.downBps : 0, { hasRail: selectionMode || showFileIcon, hasPlay: false, hasAction: !!action && !selectionMode }, d.state === 'downloading');
   // Boosting right now: bytes are arriving and part of the file runs over mobile data.
@@ -96,6 +99,12 @@ function DownloadCardImpl({ download: d, onPress, onAction: onActionProp, select
     selectionMode,
   );
 
+  // The subtitle icon and the action button share one column, each with its own 44 dp touch area.
+  const hasSub = !!subtitle && !!onSubtitles && !selectionMode;
+  const hasAct = (!!action || finishing) && !selectionMode;
+  // The height follows the icon alone, so a card does not jump when its button goes or a selection starts.
+  const tall = !!subtitle && !!onSubtitles;
+  const heights = useMemo(() => cardMinHeights(nameLines, tall), [nameLines, tall]);
   const swipe = swipePlan({ action, busy: false, selectionMode, enabled: swipeEnabled });
   const onSwipeRight = () => {
     if (action) onAction(d, action);
@@ -139,15 +148,15 @@ function DownloadCardImpl({ download: d, onPress, onAction: onActionProp, select
         <StatusLine status={status} />
         </View>
       </PressableScale>
-      {subtitle && onSubtitles && !selectionMode ? (
-        <View style={styles.subtitleAnchor}>
-          <SubtitleCardIcon model={subtitle} onPress={() => onSubtitles(d.id)} />
-        </View>
-      ) : null}
-      {(action || finishing) && !selectionMode ? (
-        <View style={styles.actionAnchor}>
-          {action ? <IconButton icon={action.icon} accessibilityLabel={`${action.label} ${d.name}`} onPress={() => onAction(d, action)} /> : null}
-          {finishing ? <FinishFlip key={d.id} color={colors.accentText} cover={colors.surface} onDone={endFinish} /> : null}
+      {hasSub || hasAct ? (
+        <View pointerEvents="box-none" style={[styles.actionColumn, hasSub && !hasAct && styles.columnTop]}>
+          {hasSub && subtitle && onSubtitles ? <SubtitleCardIcon model={subtitle} onPress={() => onSubtitles(d.id)} /> : null}
+          {hasAct ? (
+            <View style={styles.actionSlot}>
+              {action ? <IconButton icon={action.icon} accessibilityLabel={`${action.label} ${d.name}`} onPress={() => onAction(d, action)} /> : null}
+              {finishing ? <FinishFlip key={d.id} color={colors.accentText} cover={colors.surface} onDone={endFinish} /> : null}
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -198,7 +207,19 @@ function same(a: DownloadCardProps, b: DownloadCardProps): boolean {
     x.copyFailed === y.copyFailed &&
     x.copyPending === y.copyPending &&
     x.activeSecs === y.activeSecs &&
-    x.finishedAt === y.finishedAt
+    x.finishedAt === y.finishedAt &&
+    // What decides a waiting row's words and buttons (Paused and Resume while a pause is kept, Update or Paste new link,
+    // Start over), the answer a file already in the folder waits for, and where a sorted file went.
+    x.keepsPause === y.keepsPause &&
+    x.unprovenWhole === y.unprovenWhole &&
+    x.linkNotKept === y.linkNotKept &&
+    x.notStarted === y.notStarted &&
+    x.pageUrl === y.pageUrl &&
+    x.fromRead === y.fromRead &&
+    x.debridJobId === y.debridJobId &&
+    !!x.existing === !!y.existing &&
+    x.sortFallback === y.sortFallback &&
+    x.folder === y.folder
   );
 }
 
@@ -226,8 +247,11 @@ const makeStyles = (c: ThemeColors) =>
     },
     rail: { width: 24, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
     body: { flex: 1, gap: spacing.sm, justifyContent: 'space-between' },
-    actionAnchor: { position: 'absolute', right: spacing.sm, top: '50%', marginTop: -22, width: touch.min, height: touch.min },
-    subtitleAnchor: { position: 'absolute', right: spacing.sm + 8, top: 4, width: 28, height: 28 },
+    // The right-hand column: its items are centred on the card, so a lone action sits where it always did and a
+    // subtitle icon above it moves both together. The column lets touches through where it holds nothing.
+    actionColumn: { position: 'absolute', right: spacing.sm, top: 0, bottom: 0, width: touch.min, justifyContent: 'center', gap: spacing.xs },
+    columnTop: { justifyContent: 'flex-start' },
+    actionSlot: { width: touch.min, height: touch.min },
     cardSelected: { borderColor: c.accent, backgroundColor: alpha(c.accent, 0.08) },
     name: { ...type.mono, fontSize: type.size.md, lineHeight: NAME_LINE, color: c.text, flex: 1 },
   });

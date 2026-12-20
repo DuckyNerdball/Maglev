@@ -48,7 +48,7 @@ export function PopupCard({ prompt, onBlock, onAllowOnce, onAlwaysAllow, onDismi
   const sourceHost = normalizeSiteHost(p.first.sourceUrl);
   const allowOnce = onAllowOnce ?? onOpen;
   return (
-    <FloatingSheet visible={prompt != null} onClose={onDismiss ?? onBlock} title={TITLES[p.first.kind]}>
+    <FloatingSheet visible={prompt != null} onClose={onDismiss ?? onBlock} title={TITLES[p.first.kind]} returnFocusRef={null}>
       <View style={styles.body}>
         <Text style={styles.target} numberOfLines={2}>
           {popupTarget(p.first.kind, p.first.url)}

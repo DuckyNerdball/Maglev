@@ -1,5 +1,6 @@
 package com.maglev.engine.videosites
 
+import com.maglev.engine.util.OwnNetwork
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -21,6 +22,8 @@ object PhotoReader {
     private const val TIMEOUT_MS = 15_000
     private const val MAX_BYTES = 3 * 1024 * 1024
     private const val MAX_PHOTOS = 20
+    /** As many redirects as HttpURLConnection followed on its own, so a post that read before still does. */
+    private const val MAX_HOPS = 20
     private const val UA = "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
 
     /** The sites this reads, by the name `videoHosts.json` gives them. */
@@ -165,10 +168,10 @@ object PhotoReader {
     /** A GET of a fixed public address (never one taken whole from the shared link). Null on any failure or a non-200. */
     /** Whether [url] answers a one-byte read now (200 or 206), without taking its body. */
     private fun reachable(url: String): Boolean {
-        if (!url.startsWith("https://", ignoreCase = true)) return false
         val stop = current.get()
         if (stop?.over() == true) return false
-        val conn = URL(url).openConnection() as HttpURLConnection
+        val u = publicHttps(url) ?: return false
+        val conn = u.openConnection() as HttpURLConnection
         stop?.track(conn)
         // A redirect could lead to a local address the host check never saw: it counts as not reachable.
         conn.instanceFollowRedirects = false
@@ -186,37 +189,64 @@ object PhotoReader {
         }
     }
 
-    private fun get(url: String, ua: String = UA, headers: Map<String, String> = emptyMap()): String? {
-        if (!url.startsWith("https://", ignoreCase = true)) return null
-        val stop = current.get()
-        if (stop?.over() == true) return null
-        val conn = URL(url).openConnection() as HttpURLConnection
-        stop?.track(conn)
-        conn.connectTimeout = TIMEOUT_MS
-        conn.readTimeout = TIMEOUT_MS
-        conn.setRequestProperty("User-Agent", ua)
-        conn.setRequestProperty("Accept-Language", "en")
-        for ((k, v) in headers) conn.setRequestProperty(k, v)
-        return try {
-            if (conn.responseCode != 200) return null
-            // An https address may only redirect to https (HttpURLConnection never follows a change of protocol).
-            if (!conn.url.protocol.equals("https", ignoreCase = true)) return null
-            val bytes = conn.inputStream.use { s ->
-                val out = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    val n = s.read(buf)
-                    if (n < 0) break
-                    out.write(buf, 0, n)
-                    if (out.size() > MAX_BYTES || stop?.over() == true) return null
+    private fun get(url: String, ua: String = UA): String? {
+        var next = url
+        // Redirects are followed by hand so every hop is judged like the first: a site's own redirect (a Tumblr blog
+        // on its own domain) may lead anywhere public, never to the local network or this phone, and only over https.
+        for (hop in 0..MAX_HOPS) {
+            // Stop first: the name lookup in publicHttps can hang, and a stopped read must not wait for it.
+            val stop = current.get()
+            if (stop?.over() == true) return null
+            val u = publicHttps(next) ?: return null
+            val conn = u.openConnection() as HttpURLConnection
+            stop?.track(conn)
+            try {
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = TIMEOUT_MS
+                conn.readTimeout = TIMEOUT_MS
+                conn.setRequestProperty("User-Agent", ua)
+                conn.setRequestProperty("Accept-Language", "en")
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    next = URL(u, conn.getHeaderField("Location") ?: return null).toString()
+                    continue
                 }
-                out.toByteArray()
+                if (code != 200) return null
+                return body(conn, stop)
+            } finally {
+                stop?.untrack(conn)
+                conn.disconnect()
             }
-            String(bytes, Charsets.UTF_8)
-        } finally {
-            stop?.untrack(conn)
-            conn.disconnect()
         }
+        return null
+    }
+
+    /** The answer of [conn] as UTF-8 text, or null past [MAX_BYTES] or a Stop. */
+    private fun body(conn: HttpURLConnection, stop: Stop?): String? {
+        val bytes = conn.inputStream.use { s ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = s.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                if (out.size() > MAX_BYTES || stop?.over() == true) return null
+            }
+            out.toByteArray()
+        }
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    /**
+     * [url] when it is https and its host is neither on the local network nor this phone, by its written form or by what
+     * its name answers; else null. The connection looks the name up again, but Android keeps a lookup's answer for two
+     * seconds, so it nearly always meets the addresses judged here.
+     */
+    private fun publicHttps(url: String): URL? = try {
+        val u = URL(url)
+        if (u.protocol.equals("https", ignoreCase = true) && !OwnNetwork.isOwn(OwnNetwork.hostOf(u), resolve = true)) u else null
+    } catch (_: Exception) {
+        null
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -351,23 +381,11 @@ object PhotoReader {
             val end = sv.optString("serviceEndpoint").trimEnd('/')
             // The host comes from the author's own document: never one on the local network.
             val host = end.removePrefix("https://")
-            // A public-looking name can still point at a phone on the local network, so the name is looked up too.
-            if (Regex("^https://[\\w.-]+$").matches(end) && !com.maglev.engine.browser.LocalHost.isLanHost(host) && !resolvesLocally(host)) return end
+            // A public-looking name can still point at a phone on the local network, so the name is looked up too, and a
+            // name that does not answer is refused: its server is read later, when the name may answer differently.
+            if (Regex("^https://[\\w.-]+$").matches(end) && !OwnNetwork.isOwn(host, resolve = true, unresolvedIsOwn = true)) return end
         }
         return null
-    }
-
-    /** True when [host] resolves to this phone or to any address on a local network, or does not resolve at all. */
-    private fun resolvesLocally(host: String): Boolean = try {
-        java.net.InetAddress.getAllByName(host).any { a ->
-            val b = a.address
-            a.isAnyLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress || a.isMulticastAddress ||
-                // Unique-local IPv6 (fc00::/7) and shared carrier-grade IPv4 (100.64.0.0/10) are not covered by the checks above.
-                (b.size == 16 && (b[0].toInt() and 0xFE) == 0xFC) ||
-                (b.size == 4 && b[0].toInt() == 100 && (b[1].toInt() and 0xC0) == 64)
-        }
-    } catch (_: Exception) {
-        true
     }
 
     /** The blob ids and file types of the post's own images, in order (`record.embed.images[].image`). */

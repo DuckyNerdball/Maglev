@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Dimensions, ScrollView, StyleSheet, Text, View, findNodeHandle, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { AccessibilityInfo, AppState, Dimensions, ScrollView, StyleSheet, Text, View, findNodeHandle, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMaglevEngine } from '../../context/EngineContext';
@@ -22,11 +22,9 @@ import { useOpenFeeds } from '../../components/tabs/useOpenFeeds';
 import { SORT_LABEL, SortFilterSheet, type SortKey } from '../../components/search/SortFilterSheet';
 import { FollowSheet } from '../../components/search/FollowSheet';
 import { followRuleFromResult, type FollowTarget } from '../../utils/follow';
-import { NoticeBanner, addErrorNotice, useNotice, type NoticeState } from '../../components/search/Notice';
+import { NoticeBanner, addErrorNotice, useNotice } from '../../components/search/Notice';
 import { buildExtraProviders, loadExtraProviders } from '../../components/search/extra';
 import { CATEGORY_LABEL, formatAge, providerMap } from '../../components/search/meta';
-import { admissionFree, admit, oneTapDecision, pendingNeedOf } from '../../utils/admission';
-import { formatBytes } from '../../constants/format';
 import { riskySources } from '../../utils/search/safety';
 import { addRecentSearch, clearRecentSearches, getSearchPrefs, removeRecentSearch, useSearchPrefs } from '../../utils/prefs/search';
 import { PROVIDERS, availableCategories, directAddRoute, eligibleProviders, mergeInto, rerunProvider, resolveResult, searchAll, sortResults } from '../../utils/search/aggregate';
@@ -36,21 +34,15 @@ import { formatAgeLong } from '../../utils/search/age';
 import { CATEGORY_ORDER, type Category, type MergedResult, type SearchUpdate } from '../../utils/search/types';
 import { ResultPreviewSheet } from '../../components/search/ResultPreviewSheet';
 import { UnansweredSheet } from '../../components/search/UnansweredSheet';
-import { MobileDataSheet } from '../../components/search/MobileDataSheet';
 import { passesResultFilter } from '../../components/search/sharing';
 import { hasSizeFilter, type SizeFilter } from '../../components/search/sizeRange';
 import { SizeFilterChip } from '../../components/search/SizeFilterChip';
-import { oneTapAddNote } from '../../utils/addChecks';
 import { SEARCH_ADD_SOURCES, SEARCH_TURN_ON_MORE, empty, watchCopy } from '../../constants/copy';
 import { countOffSources } from '../../utils/search/offSources';
 import { addWatchToStore } from '../../utils/watch/store';
 import { Reveal } from '../../components/motion';
 import { openBrowser } from '../../utils/browser/openBrowser';
 import { noteOrigin } from '../../utils/stats/sourceStore';
-import { useAddedTray } from '../../components/search/AddedTray';
-import { useSubtitleAvailability } from '../../components/subtitles/useSubtitleEntry';
-import { bannerPlan, buildAsk } from '../../utils/addedTray';
-import { isVideoResult } from '../../utils/mediaKind';
 
 const DEBOUNCE_MS = 400;
 const MIN_QUERY = 2;
@@ -80,9 +72,10 @@ const FIX_AFTER = 3;
 
 export default function SearchScreen() {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
-  const { startTorrent, restartEngine, telemetry, getFreeSpace, downloads, onMeteredNetwork } = useMaglevEngine();
+  const { telemetry, downloads } = useMaglevEngine();
   const { settings } = useSettings();
   const [prefs, updatePrefs] = useSearchPrefs();
 
@@ -110,9 +103,7 @@ export default function SearchScreen() {
   // Session-only: it lives in this screen, which the tab bar keeps alive, so it survives tab switches and new searches.
   const [sizeFilter, setSizeFilter] = useState<SizeFilter>({});
   const [preview, setPreview] = useState<MergedResult | null>(null);
-  const [mobileAsk, setMobileAsk] = useState<{ result: MergedResult; note: string } | null>(null);
   const [recents, setRecents] = useState<string[]>(() => prefs.recents);
-  const [sessionAdded, setSessionAdded] = useState<Set<string>>(() => new Set());
   // Adds in flight: each row with its add under way shows a spinner, however many are running.
   const [busyHashes, setBusyHashes] = useState<Set<string>>(() => new Set());
   const setBusy = useCallback((hash: string, on: boolean) => {
@@ -142,37 +133,10 @@ export default function SearchScreen() {
   const browserTabShown = !tabs.hidden.includes('browse');
   const [following, setFollowing] = useState<FollowTarget | null>(null);
   const followCache = useRef(new Map<string, FollowTarget | null>());
-  const { notice, show: showBanner, dismiss } = useNotice();
-  // One slot for the Added message and the banner: whichever comes last is the one on screen.
+  const { notice, show, dismiss } = useNotice();
   const tabFocused = useIsFocused();
-  const tray = useAddedTray({ onView: () => router.push('/' as never), onAnnounce: announce, focused: tabFocused });
-  const trayHide = tray.hideMessage;
-  const trayAdd = tray.add;
-  // A banner hides the message but never closes a sheet that is open; it waits for the sheet.
-  const sheetOpenRef = useRef(false);
-  sheetOpenRef.current = tray.sheetOpen;
-  const waitingBanner = useRef<NoticeState | null>(null);
-  const show = useCallback(
-    (next: NoticeState) => {
-      if (bannerPlan({ sheetOpen: sheetOpenRef.current }) === 'wait') {
-        waitingBanner.current = next;
-        return;
-      }
-      trayHide();
-      showBanner(next);
-    },
-    [trayHide, showBanner],
-  );
-  useEffect(() => {
-    if (tray.sheetOpen || !waitingBanner.current) return;
-    const next = waitingBanner.current;
-    waitingBanner.current = null;
-    trayHide();
-    showBanner(next);
-  }, [tray.sheetOpen, trayHide, showBanner]);
-  const subs = useSubtitleAvailability();
-  const subsAvailable = subs.master && subs.sourcesOn > 0;
-  const autoSubtitles = settings.subtitles.autoNewVideos;
+  const tabFocusedRef = useRef(tabFocused);
+  tabFocusedRef.current = tabFocused;
   const reqId = useRef(0);
   const controller = useRef<AbortController | null>(null);
   // Stable order while sources answer (components/search/stableOrder.ts): the keys last shown, and
@@ -263,7 +227,6 @@ export default function SearchScreen() {
     const id = solving;
     setSolving(null);
     if (!id) return;
-    if (!fixing.current) focusView(fixBtnRef.current);
     updatePrefs((p) => ({ needsCheck: p.needsCheck.filter((x) => x !== id) }));
     const next = fixing.current
       ? (update?.sources ?? []).find((x) => x.state === 'challenge' && x.providerId !== id && providers.get(x.providerId)?.cloudflare)
@@ -311,28 +274,16 @@ export default function SearchScreen() {
   // Keyed by the ids, not the array: telemetry ticks every second, and a new Set would re-render every row.
   const inListKey = useMemo(() => telemetry.torrents.map((t) => t.id.toLowerCase()).join(','), [telemetry.torrents]);
   const inList = useMemo(() => new Set(inListKey ? inListKey.split(',') : []), [inListKey]);
-  // `sessionAdded` only bridges the moment between an add and the torrent showing up in Transfers. Once it shows up,
-  // Transfers is the truth, so it leaves this set: removing it from Transfers then makes the result addable again.
-  useEffect(() => {
-    setSessionAdded((prev) => {
-      if (prev.size === 0) return prev;
-      let changed = false;
-      const next = new Set<string>();
-      prev.forEach((h) => {
-        if (inList.has(h)) changed = true;
-        else next.add(h);
-      });
-      return changed ? next : prev;
-    });
-    // Also on a sessionAdded change: the torrent can reach Transfers before the add's own update lands.
-  }, [inList, sessionAdded]);
-  const isAdded = useCallback((infoHash: string) => {
-    const h = infoHash.toLowerCase();
-    return sessionAdded.has(h) || inList.has(h);
-  }, [sessionAdded, inList]);
-
   // Magnets fetched from a detail page, by info hash, so Share, Copy and Add never fetch the same result twice.
   const resolvedMagnets = useRef(new Map<string, string>());
+  // A row shows as added only once the torrent is in Transfers, never while its Add torrent screen is still open.
+  const isAdded = useCallback((infoHash: string) => {
+    if (inList.has(infoHash.toLowerCase())) return true;
+    // A result whose magnet sits on its detail page carries a stand-in key: its real hash is in the magnet read for it.
+    const magnet = resolvedMagnets.current.get(infoHash);
+    const real = magnet ? infoHashFromMagnet(magnet) : null;
+    return real ? inList.has(real.toLowerCase()) : false;
+  }, [inList]);
   const previewRef = useRef<MergedResult | null>(null);
   previewRef.current = preview;
   const getShareLink = useCallback(async (signal: AbortSignal): Promise<string> => {
@@ -342,17 +293,27 @@ export default function SearchScreen() {
     if (r.directUrl) return r.directUrl;
     const hit = resolvedMagnets.current.get(r.infoHash);
     if (hit) return hit;
-    const ready = await resolveResult(r, signal);
+    const ready = await resolveResult(r, signal, undefined, getSearchPrefs().mirrorOverride);
     resolvedMagnets.current.set(r.infoHash, ready.magnet);
     return ready.magnet;
   }, []);
 
-  /** Read by the one-tap add, which is defined before the accounts below. */
-  const peersFirstRef = useRef(false);
+  // Adds still reading their link, by row, and when an add screen was last opened: a second tap while it slides in must
+  // not open another. Coming back to this tab lets adds through at once, and so does a second passing if no screen came.
+  const opening = useRef(new Set<string>());
+  const leftAt = useRef(0);
+  const leaving = () => Date.now() - leftAt.current < 1000;
+  useEffect(() => {
+    if (tabFocused) leftAt.current = 0;
+  }, [tabFocused]);
+  // Every torrent from Search goes through Add torrent: files, folder and options are chosen there, and it holds the
+  // free-space, mobile-data, subtitle, already-in-Transfers and stopped-engine checks. Back from it lands on this tab as it was.
   const handleAdd = useCallback(
-    async (r: MergedResult, skipMobileAsk = false) => {
+    async (r: MergedResult) => {
+      if (leaving()) return;
       const direct = directAddRoute(r);
       if (direct) {
+        leftAt.current = Date.now();
         // A plain file: the link flow probes, names and starts it.
         remember(trimmed);
         router.push(direct);
@@ -364,6 +325,8 @@ export default function SearchScreen() {
         return;
       }
       const busyKey = r.infoHash;
+      if (opening.current.has(busyKey)) return;
+      opening.current.add(busyKey);
       setBusy(busyKey, true);
       remember(trimmed);
       const wait = new AbortController();
@@ -371,86 +334,28 @@ export default function SearchScreen() {
       try {
         // Some sources only show the magnet on a detail page: read it now.
         const cached = r.magnet ? undefined : resolvedMagnets.current.get(r.infoHash);
-        const ready = cached ? { ...r, magnet: cached } : await resolveResult(r, wait.signal);
+        const ready = cached ? { ...r, magnet: cached } : await resolveResult(r, wait.signal, undefined, getSearchPrefs().mirrorOverride);
         if (!r.magnet && !cached && ready.magnet) resolvedMagnets.current.set(r.infoHash, ready.magnet);
+        // Reading the link can take seconds: someone who has moved on doesn't get a screen over the one they are on.
+        if (!tabFocusedRef.current || leaving()) return;
         // Stats: remember which source this came from for when it finishes.
         // A cached magnet comes with the stand-in key again, so the real hash is read from the magnet itself.
         noteAddedFrom(infoHashFromMagnet(ready.magnet) ?? ready.infoHash, { pageUrl: r.detailUrl, torrentUrl: r.torrentUrl });
         noteOrigin(ready.magnet, { source: r.sources?.[0] ?? r.providerId, category: (r.category ?? category) === 'all' ? null : (r.category ?? category) });
-        // With a debrid default (or one that can't be used now, or accounts not known yet) the one-tap add would reach
-        // peers before the user chose: Add torrent makes that choice.
-        if (!peersFirstRef.current) {
-          router.push({ pathname: '/add-torrent', params: { source: ready.magnet } });
-          return;
-        }
-        // The metadata size is not known before the add, so the search result's size decides.
-        let tightNotice: string | null = null;
-        const size = ready.sizeBytes ?? r.sizeBytes;
-        if (size && size > 0) {
-          try {
-            const fs = await getFreeSpace();
-            if (fs.ok) {
-              const out = admit({
-                freeBytes: admissionFree(fs),
-                pendingNeed: pendingNeedOf(telemetry.torrents, downloads),
-                stagingFactor: fs.mode === 'staging' ? 2 : 1,
-                selectionBytes: size,
-              });
-              const decision = oneTapDecision(out.result);
-              if (decision === 'openSheet') {
-                // Doesn't fit: let the user pick files in the add flow instead of adding it all.
-                router.push({ pathname: '/add-torrent', params: { source: ready.magnet } });
-                return;
-              }
-              if (decision === 'addWithNotice') tightNotice = `Leaves ${formatBytes(out.leftAfter)} free`;
-            }
-          } catch {
-            // Free space unknown: add as before.
-          }
-        }
-        // On mobile data a big file should never start by surprise. With Wi-Fi only on, the add just waits.
-        const mobileNote = oneTapAddNote({ sizeBytes: size, onMetered: onMeteredNetwork, wifiOnly: settings.network.wifiOnly });
-        if (mobileNote && !settings.network.wifiOnly && !skipMobileAsk) {
-          setMobileAsk({ result: r, note: mobileNote });
-          return;
-        }
-        // Added directly: a background read of the same torrent is no longer needed.
-        const readHash = magnetHash(ready.magnet);
-        if (readHash) metadataPrefetch.cancelIf(readHash);
-        await startTorrent(ready.magnet);
-        setSessionAdded((prev) => new Set(prev).add(r.infoHash.toLowerCase()));
-        // The Added message takes the banner's slot (and the banner steps aside).
-        dismiss();
-        trayAdd({
-          hash: (readHash ?? r.infoHash).toLowerCase(),
-          name: r.name,
-          ask: isVideoResult({ category: r.category ?? (category === 'all' ? undefined : category), name: r.name }) && subsAvailable
-            ? buildAsk({ infoHash: readHash ?? r.infoHash, name: r.name, sizeBytes: size, sourceName: providers.get(r.sources?.[0] ?? r.providerId)?.name })
-            : null,
-          auto: autoSubtitles,
-          note: tightNotice ?? mobileNote ?? undefined,
-          sizeBytes: size,
-        });
+        leftAt.current = Date.now();
+        router.push({ pathname: '/add-torrent', params: { source: ready.magnet } });
       } catch (e) {
-        const { duplicate, notice: n } = addErrorNotice(e, () => {
-          void restartEngine().then((ok) => {
-            if (ok) void handleAdd(r);
-          });
-        });
-        if (duplicate) {
-          setSessionAdded((prev) => new Set(prev).add(r.infoHash.toLowerCase()));
-          dismiss();
-          trayAdd({ hash: r.infoHash, name: r.name, ask: null, alreadyThere: true, auto: false });
-        } else show(n);
+        show(addErrorNotice(e).notice);
       } finally {
         clearTimeout(timer);
         setBusy(busyKey, false);
+        opening.current.delete(busyKey);
       }
     },
-    [remember, show, dismiss, trayAdd, subsAvailable, autoSubtitles, providers, category, setBusy, startTorrent, restartEngine, trimmed, getFreeSpace, telemetry.torrents, downloads, router, onMeteredNetwork, settings.network.wifiOnly],
+    [remember, show, category, setBusy, trimmed, router],
   );
 
-  // Tapping Add on a warned row asks first; with the warning off it is one tap.
+  // Tapping Add on a warned row asks first; with the warning off it goes straight to Add torrent.
   const requestAdd = useCallback(
     (r: MergedResult) => {
       const risky = riskySources(r, providers, prefs.warnUnsafe);
@@ -502,6 +407,16 @@ export default function SearchScreen() {
   const answered = tally.answered;
   const [unansweredOpen, setUnansweredOpen] = useState(false);
   const noteBtnRef = useRef<any>(null);
+  // Where focus goes when the check closes, read at that moment: the Fix button, gone once every source passed (the end
+  // of a Fix run), then the line saying which sources answered, then the search field.
+  const fixReturnRef = useMemo(
+    () => ({
+      get current() {
+        return fixBtnRef.current ?? noteBtnRef.current ?? inputRef.current;
+      },
+    }),
+    [],
+  );
   const missed = useMemo(() => unansweredSources(sources, nameOf), [sources, nameOf]);
   const total = update?.sources.length ?? 0;
 
@@ -554,7 +469,6 @@ export default function SearchScreen() {
     unusableDefault(debridDefault, debridAccounts, debridFailed, DEBRID_SERVICES),
     debridEnabled ? debridLoaded : true,
   );
-  peersFirstRef.current = peersFirst;
   const netOk = useMemo(
     () => peersFirst && prefetchAllowed({ wifiOnly: settings.network.wifiOnly, torrents: telemetry.torrents, downloads }),
     [peersFirst, settings.network.wifiOnly, telemetry.torrents, downloads],
@@ -771,7 +685,7 @@ export default function SearchScreen() {
           keyExtractor={(item: ListItem) => ('fixHint' in item ? 'fix-hint' : keyOfResult(item))}
           getItemType={(item: ListItem) => ('fixHint' in item ? 'fix' : 'result')}
           renderItem={renderItem}
-          contentContainerStyle={tray.inset ? { ...styles.list, paddingBottom: spacing.xxxl + tray.inset } : styles.list}
+          contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
           onScroll={onListScroll}
           ListFooterComponent={searching && shown.length > 0 ? <SkeletonRows count={SKELETON_MORE_COUNT} /> : null}
@@ -807,7 +721,8 @@ export default function SearchScreen() {
             </>
           ) : (
             <View style={styles.summaryRow}>
-              <View style={styles.summaryText}>
+              {/* At large text the counts ask for a real width, so Watch and Sort move to their own row and the counts stay whole. */}
+              <View style={[styles.summaryText, fontScale > 1.15 && { flexBasis: 110 * fontScale }]}>
                 <Text style={styles.count} numberOfLines={1}>{`${stopped ? 'Stopped · ' : ''}${shown.length} ${shown.length === 1 ? 'result' : 'results'}`}</Text>
                 {srcLine ? (
                   <View style={styles.noteRow}>
@@ -827,7 +742,7 @@ export default function SearchScreen() {
                   </View>
                 ) : null}
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={styles.resultTools}>
                 <Button
                   label={watchCopy.watchButton}
                   icon="alarm"
@@ -964,11 +879,9 @@ export default function SearchScreen() {
           visible
           providerName={solvingProvider.name}
           solverUrl={solvingProvider.cloudflare.solverUrl}
-          onClose={() => {
-            setSolving(null);
-            focusView(fixBtnRef.current);
-          }}
+          onClose={() => setSolving(null)}
           onSolved={handleSolved}
+          returnFocusRef={fixReturnRef}
         />
       ) : null}
       <UnansweredSheet sources={unansweredOpen ? missed : null} onClose={() => setUnansweredOpen(false)} returnFocusRef={noteBtnRef} />
@@ -1027,16 +940,6 @@ export default function SearchScreen() {
           if (url) openBrowser(router, { url });
         }}
       />
-      <MobileDataSheet
-        note={mobileAsk?.note ?? null}
-        onClose={() => setMobileAsk(null)}
-        onConfirm={() => {
-          const r = mobileAsk?.result;
-          setMobileAsk(null);
-          if (r) void handleAdd(r, true);
-        }}
-      />
-      {tray.node}
       <Sheet visible={!!confirm} onClose={() => setConfirm(null)} title="Add from a risky source?" subtitle={confirm?.reason}>
         <View style={styles.confirmActions}>
           <ButtonPair>
@@ -1085,16 +988,17 @@ const makeStyles = (c: ThemeColors) =>
     fix: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 64, paddingVertical: spacing.sm, paddingLeft: spacing.md, paddingRight: spacing.xs, marginBottom: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface },
     fixMark: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, borderWidth: 1, borderColor: c.accent },
     fixMarkText: { ...type.monoBold, fontSize: type.size.base, color: c.accentText },
-    fixText: { flex: 1, gap: 2 },
+    fixText: { flex: 1, gap: spacing.xs },
     fixTitle: { ...type.bodyStrong, fontVariant: ['tabular-nums'], fontSize: type.size.md, color: c.text },
     fixBody: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     sources: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.sm },
     summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+    resultTools: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' },
     summaryText: { flex: 1, minWidth: 0, justifyContent: 'center', minHeight: touch.min },
     count: { ...type.bodyStrong, fontVariant: ['tabular-nums'], fontSize: type.size.md, lineHeight: 18, color: c.text },
     noteRow: { flexDirection: 'row' },
     chipRow: { flexDirection: 'row' },
-    noteBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start' },
+    noteBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start' },
     note: { ...type.body, fontSize: type.size.sm, lineHeight: 17, color: c.textMuted },
     noteBad: { color: c.danger },
     summary: { ...type.body, fontVariant: ['tabular-nums'], flex: 1, fontSize: type.size.sm, lineHeight: 17, color: c.textMuted },

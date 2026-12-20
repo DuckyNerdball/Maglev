@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, alpha, radius, spacing, touch, type } from '../../constants/theme';
+import { ThemeColors, alpha, radius, spacing, type } from '../../constants/theme';
 import { tipsCopy, type Tip, type TipTopicId } from '../../constants/tipsCopy';
 import { PixelIcon } from '../PixelIcon';
-import { Button, PressableScale, Sheet } from '../ui';
+import { Button, ButtonPair, PressableScale, Sheet } from '../ui';
 import type { DeckTopic } from './tipsLogic';
 
 /** Every topic with its icon and tip count. The current one is marked. */
@@ -38,7 +38,7 @@ export function TopicPicker({
               accessibilityState={{ selected: on }}
               style={[s.topicRow, on && s.topicRowOn]}
             >
-              <PixelIcon name={t.icon} size={24} color={on ? colors.accent : colors.textMuted} />
+              <PixelIcon name={t.icon} size={24} color={on ? colors.accentText : colors.textMuted} />
               <Text style={s.topicName}>{t.name}</Text>
               <Text style={s.topicCount}>{t.tips.length}</Text>
             </PressableScale>
@@ -79,8 +79,10 @@ export function StepsSheet({
         ))}
       </ScrollView>
       <View style={s.stepsActions}>
-        {shown?.action.route ? <Button label={shown.action.routeLabel ?? shown.action.label} onPress={onOpen} /> : null}
-        <Button label="Got it" variant={shown?.action.route ? 'ghost' : 'primary'} onPress={onClose} />
+        <ButtonPair>
+          {shown?.action.route ? <Button label={shown.action.routeLabel ?? shown.action.label} fullWidth onPress={onOpen} /> : null}
+          <Button label="Got it" variant={shown?.action.route ? 'ghost' : 'primary'} fullWidth onPress={onClose} />
+        </ButtonPair>
       </View>
     </Sheet>
   );
@@ -116,5 +118,5 @@ const makeStyles = (c: ThemeColors) =>
     },
     stepNumberText: { ...type.monoBold, fontSize: type.size.md, color: c.accentText },
     stepText: { ...type.body, fontSize: type.size.lg, lineHeight: 22, color: c.text, flex: 1, paddingTop: spacing.xs },
-    stepsActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.lg, minHeight: touch.min },
+    stepsActions: { marginTop: spacing.lg },
   });

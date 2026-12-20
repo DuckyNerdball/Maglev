@@ -11,16 +11,19 @@ export interface ChipProps {
   count?: number;
   disabled?: boolean;
   testID?: string;
-  /** `radio` for a single-choice group: reports a checked state. Default `button`. */
-  role?: 'button' | 'radio';
+  /** `radio` for a single-choice group: reports a checked state. `tab` for a bar that switches sections. Default `button`. */
+  role?: 'button' | 'radio' | 'tab';
+  /** Ref to the chip's pressable, so a sheet it opens can return screen reader focus to it. */
+  pressableRef?: React.Ref<any>;
 }
 
-export function Chip({ label, selected = false, onPress, count, disabled = false, testID, role = 'button' }: ChipProps) {
+export function Chip({ label, selected = false, onPress, count, disabled = false, testID, role = 'button', pressableRef }: ChipProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const hasCount = typeof count === 'number';
   return (
     <PressableScale
+      pressableRef={pressableRef}
       onPress={onPress}
       haptic="select"
       disabled={disabled}
@@ -34,12 +37,12 @@ export function Chip({ label, selected = false, onPress, count, disabled = false
         disabled && styles.disabled,
       ]}
     >
-      <Text style={[styles.label, { color: selected ? colors.accentText : colors.text }]}>
+      <Text style={[styles.label, { color: colors.text }]}>
         {label}
       </Text>
       {hasCount ? (
-        <View style={[styles.count, selected && styles.countSelected]}>
-          <Text style={[styles.countText, { color: selected ? colors.accentText : colors.textMuted }]}>{count}</Text>
+        <View style={styles.count}>
+          <Text style={[styles.countText, { color: selected ? colors.text : colors.textMuted }]}>{count}</Text>
         </View>
       ) : null}
     </PressableScale>
@@ -50,8 +53,10 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     chip: {
       minHeight: touch.min,
+      minWidth: touch.min,
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'center',
       gap: spacing.sm,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.xs,
@@ -72,6 +77,5 @@ const makeStyles = (c: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    countSelected: { backgroundColor: alpha(c.accent, 0.2) },
     countText: { ...type.mono, fontSize: type.size.xs },
   });

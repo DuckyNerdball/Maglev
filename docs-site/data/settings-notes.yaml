@@ -1,0 +1,817 @@
+# Hand-written notes for the Settings reference, keyed by entry id from utils/settingsIndex.ts.
+# Keep each note to 1-2 short sentences: summary, optional default, optional when.
+about-built-by:
+  summary: Credits the developer, Kaos, and opens the Maglev source code on GitHub.
+about-clear-slow-start-notes:
+  summary: Removes the recorded slow start notes.
+about-copy-crash-report:
+  summary: Copies the crash report so you can paste it into a bug report.
+  when: It only shows when a crash log exists.
+about-copy-slow-start-report:
+  summary: Copies the slow start report to the clipboard, ready to paste into a
+    bug report.
+about-crash-log:
+  summary: Deletes the saved crash log from this phone.
+  when: It only shows when a crash log exists.
+about-export-debug-log:
+  summary: Makes a debug log and opens the share sheet, after a warning that it
+    can include file names and website addresses.
+  when: Use it when you report a bug, and share it only with someone you trust.
+about-help:
+  summary: Opens the Maglev user guide in your browser.
+about-open-source-licence:
+  summary: Shows GPL-3.0 and opens the licenses page.
+about-privacy:
+  summary: Opens the privacy policy in your browser.
+  when: It only appears when the build includes a privacy policy address.
+about-reddit:
+  summary: Opens r/MaglevDownloader, the Maglev community on Reddit.
+about-report-bug:
+  summary: Opens GitHub's bug form with the app version and phone details filled in.
+  when: Include the debug log or crash report when you can.
+about-source-code:
+  summary: Opens the Maglev source code on GitHub.
+about-support-maglev:
+  summary: "Opens the ways to support Maglev: GitHub Sponsors, Ko-fi and UPI."
+  when: Use it if you want to help keep Maglev free and ad-free.
+about-website:
+  summary: Opens the Maglev website in your browser.
+  when: It only appears when the build includes a website address.
+appearance-accent:
+  summary: Picks the highlight color used for buttons, active states and progress.
+  default: Lime
+appearance-app-icon:
+  summary: Picks the launcher icon Maglev uses on your home screen.
+  default: Teal
+  when: Android only; the change appears after you leave Maglev.
+appearance-file-icons:
+  summary: Shows an icon for the kind of file on each download in Transfers.
+  default: On
+appearance-file-name-lines:
+  summary: Sets how many lines a long file or folder name can use in a torrent's
+    file list, or Full name to show all of it.
+  default: "2"
+appearance-font:
+  summary: "Picks the font style for the interface: Clean, Retro or Mono."
+  default: Clean
+  when: It applies as soon as you pick it.
+appearance-mode:
+  summary: "Sets the look of the app: OLED, Dim, Light or System."
+  default: OLED
+  when: Pick System to follow your phone's dark or light setting.
+appearance-reorder-tabs:
+  summary: Opens a sheet where you move tabs up or down to change their order.
+appearance-speed-totals:
+  summary: Shows total download and upload speed above your transfers, with Pause all.
+  default: Off
+appearance-swipe-actions:
+  summary: Lets you swipe a download right to pause or resume it, or left to
+    remove it from the list.
+  default: On
+  when: Removing a download from the list keeps its files.
+appearance-tabs:
+  summary: Chooses which tabs appear in the bar and their order; Transfers and
+    Settings always show.
+  default: Feeds is hidden
+  when: The Assistant tab only appears while the Assistant is on in Settings.
+appearance-transfer-details:
+  summary: "Chooses how much each download shows on the download page: Compact or
+    Detailed."
+  default: Compact
+  when: Detailed adds amounts, connections and timing.
+appearance-transfer-name-lines:
+  summary: Sets how many lines a long transfer name can use on its card, or Full
+    name to show all of it.
+  default: "2"
+appearance-vibration:
+  summary: Turns short buzzes on taps, on downloads that start and on downloads
+    that finish on or off.
+  default: On
+  when: Notification vibration is set in Android settings instead.
+assistant-enable:
+  summary: Adds the Assistant tab; when off, the tab is hidden and nothing is sent
+    anywhere.
+  default: Off
+assistant-notice:
+  summary: Brings back the usage notice the next time you open the Assistant tab.
+    It shows only after you have accepted the notice once.
+assistant-provider-address:
+  summary: The address of the computer running your own OpenAI-compatible server,
+    such as Ollama. It appears for the Custom provider, where http is allowed on
+    a private address.
+assistant-provider-paste-key:
+  summary: Opens the provider form to choose a provider, paste its API key, pick a
+    model and test it. The key is kept in secure storage.
+assistant-tokens:
+  summary: The tokens the Assistant has sent and received on this phone, with
+    input and output on the second line. It appears only after the first use.
+backup-export:
+  summary: Saves your settings, bookmarks, lists, torrents and downloads to one
+    backup file, without passwords, API keys or tokens.
+  when: Do it before changing phones or after setting things up the way you like.
+backup-include-stats:
+  summary: Adds your download stats to the backup, including the names of what you
+    downloaded and the sites they came from.
+  default: Off
+backup-part-assistant:
+  summary: Restores your assistant preferences.
+backup-part-downloads:
+  summary: Adds the backup's downloads again, paused.
+  when: Files are not in the backup, so Maglev checks the saved folder first.
+backup-part-feeds:
+  summary: Restores your feeds, their auto-download rules and the titles you watch.
+backup-part-schedule:
+  summary: Restores your scheduled downloads and their rules.
+backup-part-search:
+  summary: Restores your search sources and which ones are on.
+backup-part-settings:
+  summary: Restores your settings, browser preferences, bookmarks and your update
+    and list choices.
+  when: It replaces the settings on this phone after you confirm.
+backup-part-stats:
+  summary: Restores the stats saved in the backup file.
+  when: It only shows when the file has stats.
+backup-part-torrents:
+  summary: Adds the backup's torrents again, paused.
+  when: Files are not in the backup, so Maglev checks the saved folder first.
+backup-restore:
+  summary: Opens a backup file and shows what it holds so you can pick what to restore.
+browser-ad-blocking:
+  summary: Blocks ads and trackers on the pages you open.
+  default: On
+  when: Turn it off only when a site won't work with blocking on.
+browser-ad-sites-search:
+  summary: Filters the allowed sites as you type part of an address.
+browser-add-list:
+  summary: Adds your own hosts or filter list from an https address.
+  when: Use it for a list that a site or a friend gives you as a link.
+browser-add-search-engine:
+  summary: Adds your own search engine, up to eight, with %s where the search words go.
+  when: Use it for an engine such as SearXNG or Kagi that isn't in the list.
+browser-allowed-ads:
+  summary: Sites where blocking is off, so their ads and trackers load.
+  when: Remove a site here to block on it again.
+browser-block-cookies:
+  summary: Refuses cookies set by sites other than the one in the address bar.
+  default: On
+browser-block-lists:
+  summary: Opens the lists that decide what is blocked, with a switch for each.
+  when: Open it to turn a list on or off, or to update them.
+browser-blocked-popups-search:
+  summary: Filters the blocked pop-ups list by site or by the address of a blocked link.
+browser-blocking-this-site:
+  summary: The sites where Blocking on this site is off, so their ads load. Turn
+    it off for a site from the page's ⋮ menu, and remove it here to block on it
+    again.
+browser-clear-data:
+  summary: Clears history, cookies, site data and cached pages, each with its own
+    checkbox.
+  when: Use it when you want to sign out of sites or free space.
+browser-clear-history:
+  summary: Removes saved history for a range you choose, from the last hour to all time.
+browser-clear-on-close:
+  summary: Clears history when Maglev closes and again when it next starts.
+  default: Off
+browser-dark-pages:
+  summary: Darkens pages that only have a light look while Maglev is dark.
+  default: On
+browser-desktop-site:
+  summary: Asks sites for their desktop version by default.
+  default: Off
+browser-engine-bing:
+  summary: Searches with Bing when you type words instead of an address.
+browser-engine-brave:
+  summary: Searches with Brave when you type words instead of an address.
+browser-engine-duckduckgo:
+  summary: "The default engine: searches with DuckDuckGo when you type words
+    instead of an address."
+browser-engine-google:
+  summary: Searches with Google when you type words instead of an address.
+browser-export-bookmarks:
+  summary: Saves your bookmarks as an HTML file that other browsers can import.
+browser-gpc:
+  summary: Sends the Global Privacy Control signal that asks sites not to sell or
+    share your data.
+  default: On
+browser-files-button:
+  summary: Shows a Files button over web pages. Hold and drag it to move it; Files
+    is always in the page's ⋮ menu too.
+  default: On
+browser-group-annoyances:
+  summary: The Annoyances group of lists that hide cookie notices, social widgets
+    and pop-up overlays.
+browser-group-malware:
+  summary: The Malware group of uBlock Origin lists, for sites that spread scams,
+    phishing and malicious downloads.
+browser-group-multipurpose:
+  summary: The Multipurpose group of general hosts lists that block ad and
+    tracking servers.
+browser-hide-small:
+  summary: Hides video and audio under 1 MB and images under 50 KB in the list of
+    found files.
+  default: On
+browser-https-first:
+  summary: Tries the secure https address of a page before the plain http one.
+  default: On
+browser-hub-blocking:
+  summary: Opens ad blocking, filter lists, allowed sites and pop-up settings.
+browser-hub-general:
+  summary: "Opens the browser's general settings: search engine, text size, pages,
+    links and tabs."
+browser-hub-more:
+  summary: Opens the found-files and security switches.
+browser-hub-privacy:
+  summary: Opens private browsing, history, cookie and clear-data settings.
+browser-hub-start:
+  summary: Opens the start page settings for often visited sites and bookmarks.
+browser-import-bookmarks:
+  summary: Adds bookmarks from an HTML file or a Safari ZIP.
+browser-keep-private-site-choices:
+  summary: Keeps the pop-up and ad choices you make in private tabs after private
+    browsing ends.
+  default: Off
+  when: Turn it on if you want those choices to stick.
+browser-links-in-group:
+  summary: Puts a link that a tab opens into that tab's group.
+  default: Off
+  when: Turn it on if you keep your tabs in groups.
+browser-list-anti-adblock:
+  summary: Turns off the “turn off your ad blocker” walls some sites show.
+  default: On
+browser-list-easylist:
+  summary: Blocks ads on most websites.
+  default: On
+browser-list-easyprivacy:
+  summary: Blocks trackers that follow you from site to site.
+  default: On
+browser-list-hagezi-pro:
+  summary: Blocks tracking, telemetry and ad servers that DNS blockers catch.
+  default: On
+browser-list-maglev-fixes:
+  summary: Catches sign-in pop-ups and open-in-app banners that other lists miss.
+  default: On
+browser-list-regions:
+  summary: Shows the lists for languages and countries, and how many of them are on.
+browser-list-stevenblack:
+  summary: Adds a large hosts list of ad and malware addresses.
+  default: Off
+  when: Turn it on if you want extra coverage beyond the built-in lists.
+browser-list-ubo-badware:
+  summary: Blocks sites known for scams and malware.
+  default: On
+browser-list-ubo-filters:
+  summary: Blocks more ads and pop-ups that EasyList misses.
+  default: On
+browser-list-ubo-privacy:
+  summary: Blocks more trackers, including tracking added to links.
+  default: On
+browser-list-ubo-quick-fixes:
+  summary: Applies same-day fixes for sites that the other lists break.
+  default: On
+browser-list-ubo-unbreak:
+  summary: Lets through what sites need so pages keep working.
+  default: On
+browser-name-after-page:
+  summary: Names a found file after the page when the site gives it a meaningless name.
+  default: On
+browser-open-bookmarks:
+  summary: Opens your saved pages, where you can search, rename or remove them.
+browser-open-history:
+  summary: Opens the pages you visited, grouped by day.
+browser-open-links:
+  summary: Makes Maglev your default browser for links that other apps open.
+  default: On
+  when: Turn it off to let Android use another browser or ask you each time.
+browser-popups-allow:
+  summary: Lets pop-ups open in a new tab without asking.
+browser-popups-ask:
+  summary: Asks with a card before a pop-up opens; this is the default.
+browser-popups-block:
+  summary: Blocks pop-ups and redirects without asking.
+browser-popups-blocked:
+  summary: Lists the pop-ups blocked for each site, where you can unblock them or
+    allow them instead.
+browser-private-browsing:
+  summary: Keeps no history or open tabs and clears cookies and cached pages when
+    you leave the browser.
+  default: Off
+  when: Turn it on for browsing you don't want saved.
+browser-redirect-add-site:
+  summary: Opens a site's own settings after you type its address.
+  when: Use it when one site needs its own pop-up or redirect rules.
+browser-redirect-toggle:
+  summary: Stops this site from moving you to another site by itself.
+  default: Off
+  when: Turn it on for a site that keeps redirecting you somewhere.
+browser-save-history:
+  summary: Keeps the pages you open on this phone.
+  default: On
+browser-site-list:
+  summary: Every site where you set pop-up or redirect rules just for that site.
+browser-site-popup-control:
+  summary: "Chooses this site's pop-ups: browser default, always allow or always block."
+  default: Use browser default
+browser-site-redirect-destination:
+  summary: Adds an address that this site may redirect you to, even on its own.
+browser-site-rules-search:
+  summary: Filters the site list as you type part of an address.
+browser-start-bookmarks:
+  summary: Shows your bookmarks as tiles on a blank tab.
+  default: On
+browser-start-frequent:
+  summary: Shows the sites you open most, from your history, on a blank tab.
+  default: On
+browser-suggest-history:
+  summary: Shows matching pages under the address bar as you type.
+  default: On
+browser-text-size:
+  summary: Sets the text size for pages, from 50% to 200%.
+  default: 100%
+  when: Raise it when text is hard to read on small pages.
+browser-update-list:
+  summary: Downloads the newest version of every list that is on.
+  when: Tap it when a list looks out of date or blocking misses something.
+debrid-alldebrid:
+  summary: Opens AllDebrid's sheet to sign in with a PIN or paste an API key, and
+    to disconnect.
+  when: It is experimental and needs a paid plan.
+debrid-default:
+  summary: Sets what Add torrent starts on, Direct or a connected service.
+  default: Direct
+debrid-not-cached:
+  summary: "Chooses what happens when the service doesn't have a torrent cached:
+    ask, fetch it there, or download directly."
+  default: Ask
+debrid-offcloud:
+  summary: Opens Offcloud's sheet to paste an API key and to disconnect.
+  when: It is experimental and needs a paid plan.
+debrid-realdebrid:
+  summary: Opens Real-Debrid's sheet to sign in with a code or paste an API token,
+    and to disconnect.
+  when: It is experimental and needs a paid plan.
+debrid-remove-done:
+  summary: Removes the torrent from your debrid account once the files are on your
+    phone, which frees space.
+  default: On
+debrid-services:
+  summary: Connects a paid debrid service that downloads torrents on its servers
+    and sends you the files over a direct link. Maglev works the same without
+    one.
+debrid-torbox:
+  summary: Opens TorBox's sheet to sign in with a code or paste an API key, and to
+    disconnect.
+  when: A Free plan cannot be used from apps, so it needs a paid plan.
+debrid-use:
+  summary: Shows a Direct or Debrid choice when you add a torrent.
+  default: Off
+downloads-add-without-asking:
+  summary: Starts shared magnets, torrent files and file links at once with all
+    their files, with no card.
+  default: Off
+  when: A torrent file from a file manager still asks which files, and web pages
+    still show the card.
+downloads-close-when-done:
+  summary: Closes Maglev after the last download finishes.
+  default: Off
+downloads-keep-trying:
+  summary: Keeps retrying a failed download at the same wait instead of stopping
+    after three tries.
+  default: Off
+  when: Only shown when Retry failed downloads is not Off.
+downloads-offer-links:
+  summary: Asks whether to download a link on your clipboard when you open Maglev.
+  default: On
+  when: Android shows a notice when Maglev reads the clipboard.
+downloads-parts:
+  summary: Sets how many connections a link download uses.
+  default: "8"
+  when: More parts can be faster; some servers refuse many at once and Maglev then
+    uses one.
+downloads-resume-restart:
+  summary: Continues downloads after the phone restarts or Maglev updates.
+  default: On
+downloads-retry:
+  summary: Sets the wait before a failed link download tries again by itself, from
+    1 to 1440 minutes, or Off.
+  default: 5 min
+  when: Only downloads that failed on a bad connection or a busy server try again.
+downloads-stream-chunks:
+  summary: Sets how many pieces of a video stream are fetched at once.
+  default: "6"
+  when: More can be faster on a fast connection and uses more memory.
+feeds-add-rule:
+  summary: Opens the rule editor to choose which new feed items are downloaded and
+    from which feeds.
+feeds-auto:
+  summary: Checks your feeds in the background and adds matching torrents.
+  default: Off
+feeds-check-now:
+  summary: Runs a feed check right away instead of waiting for the next one; the
+    status above shows what it found.
+feeds-interval:
+  summary: How often the background check runs while auto-download is on.
+  default: 30 min
+feeds-open:
+  summary: Opens the Feeds tab, where you follow feeds; it replaces Add rule until
+    you follow one.
+feeds-rule-enabled:
+  summary: Whether this rule runs; off keeps it in the list but it adds nothing.
+  default: On
+feeds-rule-skip-episodes:
+  summary: Adds each episode once, even when other qualities of it appear; off
+    adds every matching item.
+  default: On
+feeds-rule-start-paused:
+  summary: Added torrents wait until you resume them.
+  default: Off
+licenses-built-with:
+  summary: The open-source projects Maglev is built with, each with its license;
+    tap one to open its page.
+licenses-read:
+  summary: Opens the full GNU General Public License v3.0 text, the license Maglev
+    uses, on GitHub.
+network-advanced:
+  summary: Opens the advanced network settings for port, peer finding, proxy,
+    encryption and the IP blocklist.
+network-dht:
+  summary: Finds peers without a tracker through the distributed hash table.
+  default: On
+network-encryption:
+  summary: Chooses whether peer connections are encrypted when possible, always,
+    or never.
+  default: When possible
+network-ip-blocklist:
+  summary: Blocks peers whose addresses are on the blocklist file you choose.
+  default: Off
+network-lsd:
+  summary: Finds peers for the same torrent on your local network.
+  default: On
+network-port:
+  summary: The port Maglev listens on for incoming peer connections, from 1024 to 65535.
+  default: "6881"
+network-proxy-enable:
+  summary: Sends peer and web traffic through a SOCKS5 proxy.
+  default: Off
+network-proxy-host:
+  summary: The address of the SOCKS5 proxy.
+  default: 127.0.0.1
+network-proxy-pass:
+  summary: The password for a proxy that needs a login.
+  default: None
+network-proxy-port:
+  summary: The port the SOCKS5 proxy listens on.
+  default: "1080"
+network-proxy-user:
+  summary: The user name for a proxy that needs a login.
+  default: None
+network-share-mobile:
+  summary: Lets finished torrents keep uploading on mobile data; with it off,
+    sharing waits for Wi-Fi.
+  default: Off
+network-upnp:
+  summary: Asks your router to open the incoming port automatically.
+  default: On
+network-vpn-only:
+  summary: Pauses downloads while no VPN is connected.
+  default: Off
+network-wifi-only:
+  summary: Pauses downloads while you are on mobile data.
+  default: Off
+notifications-big-own:
+  summary: Gives downloads over 1 GB their own notification while the summary is used.
+  default: Off
+  when: Only shown when downloads use one summary.
+notifications-downloads:
+  summary: Chooses whether downloads share one summary notification or get one
+    each, up to five.
+  default: One summary
+notifications-finished:
+  summary: Opens Android's settings for finished-download alerts, where you choose
+    their sound and banners.
+notifications-progress:
+  summary: Shows download progress at the top of your screen on Android 16 and later.
+  when: The row opens Android's live update settings for Maglev.
+opensubtitles-auto:
+  summary: Lets automatic subtitle searches for new videos use your OpenSubtitles
+    downloads, up to your daily limit.
+  default: Off
+opensubtitles-enabled:
+  summary: Searches OpenSubtitles by file fingerprint and title.
+  default: Off until you add an API key
+power-charging-only:
+  summary: Downloads only while the phone is plugged in.
+  default: Off
+power-pause-below:
+  summary: Pauses downloads when the battery drops below this level.
+  default: 20%
+  when: Set it to Off to let downloads run at any battery level.
+saved-folders-clear:
+  summary: Empties the saved folder list after you confirm. Your files stay where
+    they are.
+scheduling-add-rule:
+  summary: Opens a new rule, where you pick the days, times and whether it pauses
+    downloads or limits their speed.
+  when: The sheet opens on Pause from 09:00 to 17:00 on every day; change any of
+    it before saving.
+scheduling-night:
+  summary: Adds a rule that pauses downloads from 07:00 to 01:00, so they only run
+    between 01:00 and 07:00.
+  when: The button disappears once that rule exists.
+scheduling-use:
+  summary: Turns the schedule on, so your rules pause or slow downloads at set times.
+  default: Off
+  when: The line below shows the active rule or when the next change happens.
+search-adult:
+  summary: Lists adult sources under Off so you can turn them on; turning it off
+    switches them all off and drops the Adult category.
+  default: Off
+search-adult-in-all:
+  summary: With adult sources on, also mixes their results into All; off keeps
+    them under the Adult chip only.
+  default: Off
+search-category:
+  summary: Filters the On and Off lists to the sources for one kind of content,
+    such as Movies or TV.
+  default: All
+search-clear-checks:
+  summary: Forgets the robot-check passes saved for each site, so you are asked
+    again. It appears only after you pass one.
+search-hide-dead:
+  summary: Leaves out results no one is sharing.
+  default: On
+search-jackett:
+  summary: Adds a Jackett or Prowlarr server you already run as a Torznab source,
+    so you can search the trackers it supports, private ones included.
+search-name-lines:
+  summary: How many lines a long result name can use in Search; Full name shows
+    all of it.
+  default: 2 lines
+search-results-per-source:
+  summary: The most results taken from each source in one search.
+  default: "50"
+search-trusted-uploaders:
+  summary: Hides Pirate Bay uploads from ordinary members.
+  default: On
+search-wait-slow:
+  summary: How long Maglev waits for a slow source before giving up on it for that
+    search.
+  default: 8 s
+search-warn-unsafe:
+  summary: Marks results from sources known for fake or harmful uploads.
+  default: On
+settings-stop-maglev:
+  summary: Stops every download and closes Maglev after you confirm. Downloads
+    stay stopped until you open Maglev again.
+speed-active-downloads:
+  summary: Sets how many torrents download at once; extra torrents wait in the queue.
+  default: "3"
+  when: Enter a number from 1 to 100.
+speed-boost:
+  summary: Uses Wi-Fi and mobile data together to speed up downloads.
+  default: Off
+  when: It uses more battery and mobile data, and stops at your limit, while
+    roaming or while a VPN is on.
+speed-boost-charging:
+  summary: Pauses Boost mode while the phone is not charging.
+  default: Off
+speed-boost-limit:
+  summary: Sets how much mobile data Boost mode may use before it stops.
+  default: 1 GB
+  when: Pick between 50 MB and 1 TB, or turn the limit off for No limit.
+speed-boost-month-start:
+  summary: Sets the day of the month your plan renews, so the monthly count resets
+    on that day.
+  default: "1"
+  when: Only shown when the limit counts per month.
+speed-boost-period:
+  summary: Chooses whether the mobile data limit counts per day or per month.
+  default: Per day
+  when: Only shown when a limit is set.
+speed-connections:
+  summary: Sets how many peer connections one torrent may use.
+  default: "60"
+  when: Enter a whole number from 10 to 500.
+speed-download-limit:
+  summary: Caps the download speed, or leaves it at No limit.
+  default: No limit
+speed-peer-timeout:
+  summary: Stops a torrent that finds no one after this long and frees its place
+    in the queue.
+  default: 10 min
+  when: Pick Never to wait with no time limit.
+speed-share-for:
+  summary: Stops sharing a torrent after this long.
+  default: 6 hours
+  when: Unlimited turns the time limit off.
+speed-sharing-at-once:
+  summary: Sets how many finished torrents share at once.
+  default: "3"
+  when: Enter a number from 1 to 100.
+speed-stop-when-done:
+  summary: Stops a finished torrent instead of sharing it.
+  default: Off
+  when: The two limits below still apply to torrents set to keep sharing in their
+    own options.
+speed-upload-limit:
+  summary: Caps the upload speed used for sharing, or leaves it at No limit.
+  default: No limit
+speed-upload-until-shared:
+  summary: Stops sharing after you upload this many times the torrent's size.
+  default: ×1.5
+  when: Unlimited turns the ratio limit off, and 1 means one full copy.
+stats-forget:
+  summary: Removes every recorded download, day and month from Stats; your
+    downloaded files stay. It can't be undone.
+stats-keep:
+  summary: Keeps counting new downloads in Stats on this phone; off stops new
+    counting, and what is kept stays until you forget it.
+  default: On
+stats-open:
+  summary: "Opens Stats: what you downloaded by week, month, year or all time,
+    across Overview, Cargo, Saved, Speed, Blocker and Records."
+stats-share-card:
+  summary: Shares the year card as an image through Android's share sheet, after
+    you pick what it shows.
+stats-year-ticket:
+  summary: The Year in review card, offered from 1 December to 31 January, where
+    you pick what it shows and share it. It needs at least one finished download
+    that year.
+storage-change:
+  summary: Opens Android's folder picker to choose another download folder.
+  when: New downloads go there; files already saved stay where they are.
+storage-default:
+  summary: Switches back to the default download folder.
+  when: It only shows when you have picked a custom folder.
+storage-folder:
+  summary: Shows where finished downloads are saved.
+  default: Download/Maglev
+storage-hide-gallery:
+  summary: Keeps Maglev's downloads out of the phone's Photos and video apps.
+  default: Off
+storage-saved-folders:
+  summary: The folders you picked for one download, kept ready on the Save to
+    card. Removing one leaves its files where they are.
+  when: To re-pick one or clear the list.
+storage-sort-by-type:
+  summary: Puts new downloads into a folder for their type, such as Videos or Music.
+  default: On
+storage-type-folders:
+  summary: "Lets you rename the folder each type saves into: Videos, Music,
+    Documents, Archives, Apps, Images and Other."
+  when: The rows are disabled while Sort by type is off.
+subtitle-languages-all:
+  summary: Search every language and tap one to add it to your list.
+subtitle-languages-yours:
+  summary: The languages Maglev tries, first to last, with arrows to reorder and a
+    close button to remove each.
+  default: Empty, following your phone
+subtitle-sources-list:
+  summary: Each subtitle source with its switch, the languages it finds, and a
+    note when Maglev turned it off.
+subtitles-auto-new-videos:
+  summary: Gets subtitles for new videos in your languages while Maglev is open;
+    turning it on asks first, because video names go to your sources.
+  default: Off
+subtitles-enabled:
+  summary: Shows Find subtitles on videos; off dims every option below and stops
+    lookups.
+  default: On
+subtitles-hearing:
+  summary: "Chooses what to do with subtitles that describe sounds: show them next
+    to the others, prefer them, or avoid them."
+  default: Show both
+subtitles-languages:
+  summary: The languages Maglev looks for, in order, on the Languages screen.
+  default: Empty, following your phone
+subtitles-opensubtitles-account:
+  summary: Opens OpenSubtitles, where you add an API key and can sign in to raise
+    your daily download limit.
+subtitles-privacy:
+  summary: A note that a subtitle lookup sends the video's file name and a
+    fingerprint of the file to the sources you use, and nothing is sent before
+    you tap Find subtitles.
+subtitles-sources:
+  summary: Opens the list of subtitle sources, where each one can be turned on or off.
+tips-open:
+  summary: "Opens the Tips deck: short how-to cards by topic, one at a time, and
+    it remembers where you stopped."
+updates-ad-list:
+  summary: Shows when the ad and tracker filter list last updated, with a Check
+    now button.
+  when: Check now if ads get through or a page looks broken.
+updates-auto-check:
+  summary: Asks GitHub for the latest version once a day.
+  default: On
+updates-check:
+  summary: Checks GitHub for a newer version now and shows the result under the row.
+  when: Use it when you don't want to wait for the daily check.
+updates-highlights:
+  summary: Shows a short card about a new feature after an update.
+  default: On
+updates-lists-auto:
+  summary: Updates the filter lists, search sources and trackers once a day.
+  default: On
+updates-mode:
+  summary: "Chooses what happens when a new version is found: tell you, download
+    it on Wi-Fi and ask, or install it automatically."
+  default: Download on Wi-Fi, then ask
+updates-sources:
+  summary: Shows when the search sources and tracker list last updated, with a
+    Check now button.
+  when: Check now if searches miss sources or a torrent finds no peers.
+updates-unsigned:
+  summary: Checks GitHub's release list directly when the normal signed check fails.
+  when: Use it only if the usual check fails; Maglev asks first and remembers
+    nothing it finds.
+updates-version:
+  summary: Shows the version of Maglev on this phone, with an Update available
+    badge when a newer one is known.
+video-sites-audio-format:
+  summary: "Sets how audio saves are written: Best quality, Original, Opus, M4A or MP3."
+  default: Best quality
+video-sites-audio-quality:
+  summary: Sets the highest audio bitrate Maglev takes; Best and Smallest sit at
+    the ends.
+  default: Best
+video-sites-embed:
+  summary: Puts the title, channel, date, cover, chapters and chosen subtitles
+    inside saved videos.
+  default: On
+  when: Subtitles are still saved as their own file too.
+video-sites-helper:
+  summary: Shows the reader's version and last check, with Check now to update it.
+  when: The line under it says why the last check did not update.
+video-sites-keep-working:
+  summary: Updates the video site reader in the background once a day on Wi-Fi.
+  default: On
+  when: Some sites stop working when the reader is old.
+video-sites-lyrics:
+  summary: Saves song lyrics next to the audio file and inside it when they can be
+    found.
+  default: On
+  when: When the site has none, the song's name, artist, album and length go to
+    LRCLIB, never for private videos.
+video-sites-mp3-bitrate:
+  summary: Sets the bitrate for MP3 saves, or Variable to adapt to the sound.
+  default: Variable
+  when: Only shown when the audio format is MP3.
+video-sites-page:
+  summary: The defaults for links from video and music sites, from sharing and
+    quality to playlists and the reader.
+video-sites-playlist-folders:
+  summary: Saves a playlist or album in a folder named after it.
+  default: On
+video-sites-playlist-numbering:
+  summary: Starts each file with its place in the playlist, like 01 - Title.
+  default: On
+video-sites-quality:
+  summary: Sets the tallest video height Maglev takes, or Ask each time.
+  default: 1080p
+  when: Maglev takes this height or the closest one below it; HDR versions are
+    never picked for you.
+video-sites-share-action:
+  summary: "Chooses what sharing a video link does: show the card or download
+    right away."
+  default: Show the card
+  when: With Ask each time for video quality, video links still open the card.
+video-sites-sign-in:
+  summary: Opens the sites you have signed in to, so Maglev can use your account
+    for videos that need it.
+video-sites-sign-in-add:
+  summary: Adds a site whose sign-in Maglev can use for downloads; enter an
+    address like youtube.com.
+video-sites-sign-in-other:
+  summary: "Expands the cookies-file import: export cookies.txt on a computer,
+    send it to your phone and import it here for sites that will not sign in in
+    Maglev's browser. The file is kept encrypted on this phone and never backed
+    up."
+video-sites-sound-language:
+  summary: "Chooses the sound track for videos with more than one: Original or
+    your phone's language."
+  default: Original
+  when: If there is no track in your language, you get the original.
+video-sites-type:
+  summary: Chooses whether video links save as Video or Audio.
+  default: Video
+  when: Links from music sites always start on Audio.
+video-sites-update-mobile:
+  summary: Lets the daily reader update use mobile data as well as Wi-Fi.
+  default: Off
+  when: Leave it off to keep updates on Wi-Fi.
+watch-interval:
+  summary: How often this watch is checked for new copies of the title.
+  default: 6 hours
+watch-list:
+  summary: Your watches, each with its filters, last check and last new copy, plus
+    Pause and Delete. Search for a title and tap Watch to add one.
+watch-mobile-data:
+  summary: Lets this watch check over mobile data; off means Wi-Fi only.
+  default: Off
+watch-risky-sources:
+  summary: Lets a watch's notification offer Download for a new copy that only
+    risky sources list. Off opens Search instead, where the copy carries its
+    warning, and the switch stays disabled unless Warn about risky sources is
+    on.
+whats-new-latest:
+  summary: The release notes for the version you have installed, one card per
+    heading. Open it after an update to see what changed.

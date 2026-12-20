@@ -68,7 +68,7 @@ export const nyaa: SearchProvider = {
   async search(q, category, page, ctx) {
     const code = NYAA_CODES[category] ?? '0_0';
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/?page=rss&f=0&c=${code}&q=${encodeURIComponent(q)}&p=${page}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'application/rss+xml, application/xml, text/xml' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'application/rss+xml, application/xml, text/xml' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

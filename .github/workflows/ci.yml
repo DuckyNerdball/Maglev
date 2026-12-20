@@ -76,6 +76,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      # Kotlin, Gradle files or plugins/ changed (the Android Lint job's trigger). True whenever everything runs.
+      native: ${{ steps.diff.outputs.native }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -105,10 +107,12 @@ jobs:
             # A pull request into main is the release: it always runs everything on the exact tree main will ship.
             echo "Everything runs ($EVENT${BASE_REF:+ into $BASE_REF})."
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "native=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           CHANGED=$(git diff --name-only "$BASE" HEAD)
           echo "Changed since $BASE:"; echo "$CHANGED" | awk '{print "  " $0}'
+          if echo "$CHANGED" | grep -qE '\.(kt|kts|gradle)$|^plugins/'; then echo "native=true" >> "$GITHUB_OUTPUT"; else echo "native=false" >> "$GITHUB_OUTPUT"; fi
           # Docs: any .md file, docs/, screens/, handbook/ and LICENSE. Nothing the APK, the Rust crate, the contract
           # tests or TLC reads is among them; the JS tests that read .md files run either way.
           NOT_DOCS=$(echo "$CHANGED" | grep -vE '\.md$|^(docs|screens|handbook)/|^LICENSE$' || true)
@@ -132,7 +136,8 @@ jobs:
     runs-on: ubuntu-latest
     # Nothing waits for it except the job `sign`, so the builds start at once. A failing model still fails the run
     # and blocks the merge (CI / Models is a required check), and no build is signed with the release key after it.
-    timeout-minutes: 15
+    # The full model set takes about 10 minutes on a quiet runner and up to twice that on a busy one.
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -300,6 +305,55 @@ jobs:
         # run.js exits 1 when any check fails or a scenario errors.
         run: node scripts/eval-assistant/run.js --fake
 
+  # The docs site copies its settings, tips, errors and changelog pages from the app. This job fails the pull request
+  # when the app's copy changed and the pages were not regenerated (npm run gen in docs-site), and when the docs
+  # build breaks, so neither surprises main. Astro needs Node 22.23.4 or newer, so it has its own job on Node 24.
+  docs:
+    name: Docs site (pages match the app, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          # The cache is restored and saved below, so a pull request only reads it.
+          package-manager-cache: false
+
+      - name: Restore docs npm cache
+        id: docs-npm-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: docs-npm-${{ runner.os }}-${{ hashFiles('docs-site/package-lock.json') }}
+          restore-keys: docs-npm-${{ runner.os }}-
+
+      - name: Install docs dependencies
+        working-directory: docs-site
+        # One more try after a pause: a registry hiccup should not fail the pull request.
+        run: npm ci --no-audit --no-fund || { sleep 15; npm ci --no-audit --no-fund; }
+
+      - name: Save docs npm cache
+        # Pull requests only read: their save would sit in a scope nothing else can read (SAVE_CACHES).
+        if: steps.docs-npm-cache.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.npm
+          key: ${{ steps.docs-npm-cache.outputs.cache-primary-key }}
+
+      - name: Docs pages match the app copy
+        working-directory: docs-site
+        run: npm run gen:check
+
+      - name: Docs site builds
+        working-directory: docs-site
+        run: npm run build
+
   # On a push to main: if this merge commit has exactly the tree of the pull request it came from, and that
   # pull request's CI (base main) passed, the job `sign` re-signs that run's test-signed com.maglev APKs
   # instead of building them again, and Models is skipped (that run checked every model on this tree). Otherwise main
@@ -460,7 +514,7 @@ jobs:
           test -f "$ANDROID_HOME/ndk/27.1.12297006/source.properties" || { echo "NDK install failed"; exit 1; }
 
       - name: Restore C++ compile cache (ccache)
-        uses: hendrikmuhs/ccache-action@v1.2.27
+        uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           # One cache for every build: dev now builds all three ABIs, and an arm64-only build finds its objects in it.
           key: android-all-abis
@@ -560,12 +614,12 @@ jobs:
       - name: List APKs
         run: ls -lh android/app/build/outputs/apk/release/*.apk
 
-      - name: Verify every APK carries the nine filter lists
+      - name: Verify every APK carries the ten filter lists
         # Without them the first launch has nothing to compile and the browser shows "Blocking couldn't start".
         shell: bash
         run: |
           for apk in android/app/build/outputs/apk/release/*.apk; do
-            for id in easylist ubo-filters easyprivacy ubo-privacy ubo-badware ubo-unbreak ubo-quick-fixes hagezi-pro maglev-fixes; do
+            for id in easylist ubo-filters easyprivacy ubo-privacy ubo-badware ubo-unbreak ubo-quick-fixes anti-adblock hagezi-pro maglev-fixes; do
               SIZE=$(unzip -l "$apk" "assets/filters/$id.txt" | awk '$4 == "assets/filters/'"$id"'.txt" {print $1}')
               [ "${SIZE:-0}" -gt 1000 ] || { echo "::error::$(basename "$apk") has no usable assets/filters/$id.txt"; exit 1; }
             done
@@ -678,10 +732,107 @@ jobs:
           retention-days: 7
 
       # After the upload, so a test failure never costs us the APK. AGP 9 creates host tests for debug only.
-      - name: Kotlin unit tests (schedule, feed rules, restart policy)
+      # One Gradle call for the unit tests and the lint (one startup). Lint is only NewApi (plugins/withNewApiLint.js),
+      # switched on by -PmaglevNewApiLint: a call newer than minSdk 24 with no Build.VERSION.SDK_INT guard fails here
+      # instead of crashing an Android 7 to 10 phone. A pull request into dev lints in the job `lint` instead.
+      - name: Kotlin unit tests and Android Lint (calls newer than minSdk 24)
         run: |
           cd android
-          bash ../scripts/ci/gradle-retry.sh :maglev-engine:testDebugUnitTest --stacktrace
+          LINT=""
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || [ "$GITHUB_BASE_REF" = main ]; then LINT=":maglev-engine:lintRelease :app:lintRelease -PmaglevNewApiLint"; fi
+          bash ../scripts/ci/gradle-retry.sh --continue :maglev-engine:testDebugUnitTest $LINT --stacktrace
+
+      - name: Print the lint findings
+        if: failure()
+        run: |
+          for f in android/app/build/reports/lint-results-release.txt modules/maglev-engine/android/build/reports/lint-results-release.txt; do
+            echo "::group::$f"; cat "$f" || true; echo "::endgroup::"
+          done
+
+      - name: Upload lint reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lint-reports
+          path: |
+            android/app/build/reports/lint-results-*
+            modules/maglev-engine/android/build/reports/lint-results-*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Android Lint for NewApi on a pull request into dev (or another branch) that touched Kotlin, Gradle files or plugins/.
+  # Not gated on the label `build-apk`: the lint needs the prebuilt android/ project but not the Rust library, so it
+  # costs a few minutes, not a full APK build. Pushes, the nightly run, runs by hand and pull requests into main lint
+  # inside Build APK instead.
+  lint:
+    name: Android Lint (NewApi)
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref != 'main' && needs.changes.outputs.native == 'true' && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      GRADLE_OPTS: "-Xmx4g -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false -Dorg.gradle.caching=true"
+      MAGLEV_ABIS: arm64-v8a
+      MAGLEV_APP_VARIANT: pr
+      MAGLEV_DEBUG_LEVEL: 'on'
+      MAGLEV_KEYSTORE_PATH: ${{ github.workspace }}/android-test-key/maglev-test.jks
+      MAGLEV_KEYSTORE_PASSWORD: maglev-test
+      MAGLEV_KEY_ALIAS: maglev-test
+      MAGLEV_KEY_PASSWORD: maglev-test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Setup Gradle (dependency and build cache)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+
+      - name: Prebuild Android project
+        run: npx expo prebuild --platform android --clean
+
+      - name: Android Lint (calls newer than minSdk 24)
+        run: |
+          cd android
+          chmod +x gradlew
+          bash ../scripts/ci/gradle-retry.sh :maglev-engine:lintRelease :app:lintRelease -PmaglevNewApiLint --stacktrace
+
+      - name: Print the lint findings
+        if: failure()
+        run: |
+          for f in android/app/build/reports/lint-results-release.txt modules/maglev-engine/android/build/reports/lint-results-release.txt; do
+            echo "::group::$f"; cat "$f" || true; echo "::endgroup::"
+          done
+
+      - name: Upload lint reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lint-reports
+          path: |
+            android/app/build/reports/lint-results-*
+            modules/maglev-engine/android/build/reports/lint-results-*
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The Accrescent APK set is off: Accrescent isn't accepting new developers, and its rules forbid an app that updates
   # itself. This job runs only when CI is started by hand with `accrescent: true`. It builds the app bundle (a separate
@@ -759,7 +910,7 @@ jobs:
           test -f "$ANDROID_HOME/ndk/27.1.12297006/source.properties" || { echo "NDK install failed"; exit 1; }
 
       - name: Restore C++ compile cache (ccache)
-        uses: hendrikmuhs/ccache-action@v1.2.27
+        uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           # Shares the `apk` job's all-abis cache (same sources, same flags). Only `apk` saves it, so the two jobs
           # never write the same key.
@@ -1071,7 +1222,7 @@ jobs:
   # signature must also have happened: those runs exist to produce the signed `apks`.
   ci-result:
     name: CI result
-    needs: [changes, models, rust-test, js, reuse, rust-android, apk, apk-set, sign, updater-reach, cache-prune]
+    needs: [changes, models, rust-test, js, docs, reuse, rust-android, apk, lint, apk-set, sign, updater-reach, cache-prune]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

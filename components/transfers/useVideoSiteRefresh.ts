@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { maglevEngine, type DownloadOptions, type DownloadSnapshot, type EngineResult } from 'maglev-engine';
 import { useEngineActions, useEngineState, useEngineTelemetry } from '../../context/EngineContext';
@@ -6,7 +6,27 @@ import { useSettings } from '../../context/SettingsContext';
 import { useUpdatePrefs } from '../../utils/prefs/update';
 import { buildVideoSiteInfo, engineHeaders, partsOption, postLink } from '../../utils/videoSites';
 import { isVideoSiteUrl } from '../../utils/videoSites';
-import { isPhotoName, noteRefreshFailed, noteRefreshWorked, optionMatchesDownloadKind, pickSameOption, pickSamePhoto, shouldRefresh } from '../../utils/videoSiteRefresh';
+import { loadPlaybackSupport } from '../../utils/playbackSupport';
+import {
+  forgetLeftWaits,
+  isPhotoName,
+  noteRefreshFailed,
+  noteRefreshWorked,
+  optionMatchesDownloadKind,
+  pickSameOption,
+  pickSamePhoto,
+  refreshMarksVersion,
+  shouldRefresh,
+  subscribeRefreshMarks,
+} from '../../utils/videoSiteRefresh';
+
+/**
+ * Draws the caller again whenever a read's outcome was noted: a failed read changes no snapshot, but the row of a
+ * paused wait then says why it waits instead of Paused (`downloadStatus`, `downloadActions`).
+ */
+export function useRefreshMarks(): number {
+  return useSyncExternalStore(subscribeRefreshMarks, refreshMarksVersion, refreshMarksVersion);
+}
 
 type RefreshUrl = (id: string, url: string, options?: import('maglev-engine').DownloadOptions) => Promise<EngineResult>;
 
@@ -67,7 +87,8 @@ async function readAgain(d: DownloadSnapshot, refreshDownloadUrl: RefreshUrl, up
     const raw = JSON.parse(res.json);
     // A page off the list that now holds a playlist has no one video to pick, so it takes a pasted link.
     if (!listed && (raw?._type === 'playlist' || Number(raw?.playlist_count) > 1)) return READ_FAILED;
-    const info = buildVideoSiteInfo(raw);
+    // The same probe the add used, so the same height gives the same picture (a joined download must keep its format).
+    const info = buildVideoSiteInfo(raw, {}, await loadPlaybackSupport());
     // A photo of a post is found again by its place in the post, never by its size.
     if (isPhotoName(d.name) && !d.stream && info.photos.length > 0) {
       const photo = pickSamePhoto(info, pageUrl);
@@ -131,6 +152,11 @@ export function useVideoSiteRefresh(): void {
     run(downloads);
   }, [downloads, run]);
 
+  // A download that took a link some other way (pasted, Start over) or was removed has no failed read any more.
+  useEffect(() => {
+    forgetLeftWaits(downloads);
+  }, [downloads]);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') run(downloadsRef.current);
@@ -138,7 +164,7 @@ export function useVideoSiteRefresh(): void {
     return () => sub.remove();
   }, [run]);
 
-  // "Keep video sites working" and "Update on mobile data" reach the daily background update (WorkManager) here, at
+  // Video support's "Update automatically" and "Update on mobile data" reach the daily background update (WorkManager) here, at
   // start and on every change. Off cancels it.
   const { videoSitesAuto, videoSitesMobile } = updatePrefs;
   useEffect(() => {

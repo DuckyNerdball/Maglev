@@ -54,24 +54,37 @@ impl Downloads {
         }) else {
             return Inspect::Fresh;
         };
+        // Another download of the list has this name: its part and record are its own, and this one gets a free name.
+        let taken = self.inner.lock().records.values().any(|r| r.id != id && r.name == wanted && Path::new(&r.folder) == folder);
+        if taken {
+            return Inspect::Fresh;
+        }
         let origin = video.as_ref().and_then(|v| v.sidecar_origin());
         let final_link = safe_url(&reply.final_url);
         let part = part_path(&folder, wanted);
         let side_path = sidecar_path(&folder, wanted);
         if let (Some(mut side), true) = (Sidecar::load(&side_path), part.is_file()) {
             let same_link = links.iter().chain(std::iter::once(&final_link)).any(|l| may_adopt(&side, l, origin.as_deref()));
-            let held = side.resume_offset();
+            // A split download has holes between its parts: its bytes are summed, and the file must reach the end of
+            // the last range it claims.
+            let held = side.held();
+            let ranges = complete_ranges(&side.segments);
+            let last_end = ranges.last().map(|r| r.1).unwrap_or(0);
             let len = part.metadata().map(|m| m.len()).unwrap_or(0);
-            if same_link && held > 0 && len >= held && side.total == reply.info.size {
+            // A stream record of the same video is a different layout, never a single file's offset.
+            if same_link && side.stream.is_none() && held > 0 && len >= last_end && side.total == reply.info.size {
                 if origin.is_none() {
                     return Inspect::Adopt;
                 }
-                // A video's media link is signed anew on every read, so its validator may differ: the bytes just
-                // before the resume point are compared with the new link instead.
-                let ok = if side.validator == reply.info.validator {
+                // A video's media link is signed anew on every read, so its validator may differ: the last bytes of
+                // the longest finished range are compared with the new link instead. Two links without a validator prove
+                // nothing either.
+                let ok = if side.validator.is_some() && side.validator == reply.info.validator {
                     true
                 } else {
-                    let (off, n) = (held.saturating_sub(existing::SAMPLE_LEN), held.min(existing::SAMPLE_LEN));
+                    let (lo, hi) = ranges.iter().copied().max_by_key(|(lo, hi)| hi - lo).unwrap_or((0, 0));
+                    let n = (hi - lo).min(existing::SAMPLE_LEN);
+                    let off = hi - n;
                     match (fetch_slice(client, &url, auth.as_ref(), &hdrs, off, n).await, read_local(&part, off, n)) {
                         (Some(a), Ok(b)) => a == b,
                         _ => false,
@@ -152,43 +165,46 @@ impl Downloads {
 
     /// The same look for a stream or a joined pair of a video-site read: Maglev's own parts of the same video, or its
     /// finished file. A stream with no video mark (a browser find) is never adopted.
-    pub(super) fn inspect_stream(&self, id: &str, wanted: &str, tracks: &[(String, usize)]) -> Inspect {
-        let Some((folder, video)) = self.update(id, |r, _| (PathBuf::from(&r.folder), r.video.clone())) else { return Inspect::Fresh };
-        let Some(video) = video else { return Inspect::Fresh };
-        let Some(origin) = video.sidecar_origin() else { return Inspect::Fresh };
+    pub(super) fn inspect_stream(&self, id: &str, wanted: &str, tracks: &[(String, usize)]) -> (Inspect, u64) {
+        let fresh = (Inspect::Fresh, 0);
+        let Some((folder, video)) = self.update(id, |r, _| (PathBuf::from(&r.folder), r.video.clone())) else { return fresh };
+        let Some(video) = video else { return fresh };
+        let Some(origin) = video.sidecar_origin() else { return fresh };
         let part_names = [format!("{wanted}.part"), format!("{wanted}.video.part"), format!("{wanted}.audio.part")];
         let any_part = part_names.iter().any(|n| folder.join(n).is_file());
         if any_part {
             let side = Sidecar::load(&sidecar_path(&folder, wanted));
             let Some(st) = side.as_ref().filter(|s| s.origin.as_deref() == Some(origin.as_str())).and_then(|s| s.stream.as_ref()) else {
-                return Inspect::Fresh;
+                return fresh;
             };
             let same_shape = st.tracks.len() == tracks.len() && st.tracks.iter().zip(tracks).all(|(a, (_, n))| a.total == *n);
             let readable = part_names.iter().filter(|n| folder.join(n).is_file()).all(|n| File::open(folder.join(n)).is_ok());
             if same_shape && readable && st.tracks.iter().any(|t| t.done > 0) {
                 let facts = st.tracks.iter().zip(tracks).map(|(a, (role, n))| TrackFact { role: role.clone(), done: a.done as u64, total: *n as u64, unit: TrackUnit::Parts }).collect();
-                return Inspect::Hold(Existing { kind: Kind::Part, own: true, checked: true, size: None, height: None, duration_secs: None, tracks: facts });
+                // The facts count parts for the sheet; what the part files hold is bytes, kept apart for `held`.
+                let bytes = st.tracks.iter().map(|t| t.bytes).sum();
+                return (Inspect::Hold(Existing { kind: Kind::Part, own: true, checked: true, size: None, height: None, duration_secs: None, tracks: facts }), bytes);
             }
-            return Inspect::Fresh;
+            return fresh;
         }
         let fin = final_path(&folder, wanted);
-        let Ok(meta) = std::fs::metadata(&fin) else { return Inspect::Fresh };
+        let Ok(meta) = std::fs::metadata(&fin) else { return fresh };
         if !meta.is_file() {
-            return Inspect::Fresh;
+            return fresh;
         }
         let mut found = Existing { kind: Kind::Finished, own: false, checked: false, size: Some(meta.len()), height: None, duration_secs: None, tracks: Vec::new() };
         if let Ok(mut f) = File::open(&fin) {
             found.own = true;
             if let Some(m) = mp4_facts(&mut f) {
                 if !video_matches(&m, video.duration_sec, video.height) {
-                    return Inspect::Different;
+                    return (Inspect::Different, 0);
                 }
                 found.checked = true;
                 found.height = m.height;
                 found.duration_secs = Some(m.duration_secs.round() as u64);
             }
         }
-        Inspect::Hold(found)
+        (Inspect::Hold(found), 0)
     }
 
     /// Stores what the probe found on the record (the lock is held by the caller). Picks the name: the wanted one for a
@@ -204,7 +220,7 @@ impl Downloads {
             Inspect::Hold(e) => {
                 rec.name = wanted.to_string();
                 rec.adopted = e.kind == Kind::Part;
-                rec.held = if e.kind == Kind::Part { e.tracks.iter().map(|t| t.done).sum::<u64>().min(rec.size.unwrap_or(u64::MAX)) } else { 0 };
+                rec.held = if e.kind == Kind::Part { existing::held_bytes(&e).min(rec.size.unwrap_or(u64::MAX)) } else { 0 };
                 rec.existing = Some(e);
             }
             other => {
@@ -301,7 +317,7 @@ impl Downloads {
                 Ok(())
             }
             (Kind::Part, "start_over") => {
-                self.update(id, |r, _| {
+                self.update_side(id, |r, _| {
                     delete_partial(r);
                     r.existing = None;
                     r.adopted = false;

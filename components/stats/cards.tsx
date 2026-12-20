@@ -5,7 +5,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
-import { ThemeColors, radius, spacing, type } from '../../constants/theme';
+import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme';
 import type { Slice } from '../../utils/stats/slice';
 import type { cardsOf } from '../../utils/stats/slice';
 import { statsInk } from './ink';
@@ -110,7 +110,7 @@ const makeStyles = (c: ThemeColors) =>
     card: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: radius.lg, padding: spacing.lg, marginBottom: spacing.sm },
     flush: { padding: 0, overflow: 'hidden' },
     gap: { gap: spacing.sm },
-    head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginTop: spacing.xl, marginBottom: spacing.sm, marginHorizontal: 2, minHeight: 44 },
+    head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginTop: spacing.xl, marginBottom: spacing.sm, marginHorizontal: 2, minHeight: touch.min },
     headTitle: { ...type.bodyStrong, fontSize: type.size.lg, color: c.text, flexShrink: 1 },
     scope: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
     tag: { minHeight: 22, paddingHorizontal: spacing.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: c.border, justifyContent: 'center', alignSelf: 'flex-start' },

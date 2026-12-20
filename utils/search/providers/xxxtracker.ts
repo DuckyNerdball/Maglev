@@ -72,7 +72,7 @@ export const xxxtracker: SearchProvider = {
     if (ctx.hideAdult) return [];
     // The site's pages are 0-based.
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/b.php?search=${encodeURIComponent(q.trim())}${page > 1 ? `&page=${page - 1}` : ''}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

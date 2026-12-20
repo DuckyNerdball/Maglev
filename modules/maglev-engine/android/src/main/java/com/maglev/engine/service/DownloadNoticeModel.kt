@@ -69,7 +69,6 @@ object DownloadNoticeModel {
         val publicText: String,
         val pauseAll: Boolean,
         val resumeAll: Boolean,
-        val openLabel: String,
         /** Key of the one item a tap opens, or null for Transfers. */
         val tapKey: String?,
         /** A route of its own (`free-space`), or null. */
@@ -361,7 +360,7 @@ object DownloadNoticeModel {
 
         fun state(title: String, text: String, tapKey: String? = null) = Notice(
             title, text, emptyList(), false, emptyList(), false, -1, null, false,
-            title, "", pauseAll, resumeAll, DownloadNoticeText.OPEN_MAGLEV, tapKey, route,
+            title, "", pauseAll, resumeAll, tapKey, route,
             boostText = s.boostText, boostStoppable = s.boostStoppable,
         )
 
@@ -455,7 +454,6 @@ object DownloadNoticeModel {
             publicText = if (publicTitle != null) DownloadNoticeText.UNLOCK_TO_SEE_MORE else "",
             pauseAll = pauseAll,
             resumeAll = resumeAll,
-            openLabel = if (saved.isNotEmpty()) DownloadNoticeText.OPEN else DownloadNoticeText.OPEN_MAGLEV,
             tapKey = tapKey,
             tapRoute = route,
             boostText = s.boostText,

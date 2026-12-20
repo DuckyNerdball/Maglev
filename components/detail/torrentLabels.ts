@@ -1,6 +1,6 @@
 import type { PausedBy, TorrentState } from 'maglev-engine';
 import type { ThemeColors } from '../../constants/theme';
-import { formatSpeed } from '../../constants/format';
+import { formatLimit } from '../../utils/speedLimits';
 import { fileKind } from '../../utils/fileKind';
 import { buildMagnet } from './magnet';
 import { resolvingLine } from './fileHealthMachine';
@@ -119,10 +119,10 @@ export function streamReadiness(file: {
   return { ready: done || (file.streamReadyBytes >= need && file.tailReady), percent };
 }
 
-/** "Down 1 MB/s · Up 512 KB/s" for the limits that are set, or undefined when there are none. */
+/** "Down 1 MB/s · Up 512 KB/s" for the limits that are set, or undefined when there are none. Same words as the sheet. */
 export function limitText(l: { downBps: number; upBps: number }): string | undefined {
   const parts: string[] = [];
-  if (l.downBps > 0) parts.push(`Down ${formatSpeed(l.downBps)}`);
-  if (l.upBps > 0) parts.push(`Up ${formatSpeed(l.upBps)}`);
+  if (l.downBps > 0) parts.push(`Down ${formatLimit(l.downBps)}`);
+  if (l.upBps > 0) parts.push(`Up ${formatLimit(l.upBps)}`);
   return parts.length ? parts.join(' · ') : undefined;
 }

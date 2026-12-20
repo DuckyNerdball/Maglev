@@ -52,12 +52,19 @@ function scan(dirs, { skip = () => false, test }) {
   return hits;
 }
 
+const DESIGN_EXCEPTION = /design-exception:/;
+const FOREGROUND_ACCENT_STYLE = /\bcolor\s*:\s*(?:[^,}\n]*[?:]\s*)?(?:c|colors)\.accent\b/;
+const FOREGROUND_ACCENT_PROP = /\bcolor=\{\s*(?:[^}\n]*[?:]\s*)?(?:c|colors)\.accent\b/;
+
 // Allowlist. Each entry says why it is there.
 const ALLOW = {
   // ErrorScreen is the crash fallback. It renders outside the providers, with no custom fonts loaded,
   // so its two fontWeight uses sit on system text, where fontWeight works.
   // TODO: give it the Inter faces if the fallback ever loads fonts.
   fontWeight: new Set(['components/ErrorScreen.tsx']),
+  // Station passes colors.accent via a `color` prop into its local fill-only artwork helpers
+  // (Pixel, Dust, Cross, Spark -> backgroundColor or SVG Path fill). Its text already uses colors.accentText.
+  accentFillProp: new Set(['components/highlight/Station.tsx']),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -69,6 +76,17 @@ check(
     test: (line) => {
       if (/['"`]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})['"`]/.test(line)) return 'hex colour';
       if (/['"`]\s*(rgba?|hsla?)\(/.test(line)) return 'rgb/hsl colour';
+      return null;
+    },
+  }),
+);
+check(
+  'no foreground c.accent or colors.accent in app/ components/ (use accentText for text and icons, or // design-exception:)',
+  scan(['app', 'components'], {
+    test: (line, r) => {
+      if (DESIGN_EXCEPTION.test(line)) return null;
+      if (FOREGROUND_ACCENT_STYLE.test(line)) return 'foreground accent style (use accentText)';
+      if (!ALLOW.accentFillProp.has(r) && FOREGROUND_ACCENT_PROP.test(line)) return 'foreground accent prop (use accentText)';
       return null;
     },
   }),
@@ -289,7 +307,6 @@ function moduleLevelTypeUse(src) {
 // Every animation length is a token from constants/theme.ts (`motion.duration`, `motion.loop`), never a bare number.
 // A bare number is allowed only with `// design-exception: <why>` (or the block form) on the same line. Timers that are
 // not animation (setTimeout, setInterval, debounce) are not checked.
-const DESIGN_EXCEPTION = /design-exception:/;
 // Files allowed a bare duration. Empty: every animation reads `motion`. Add an entry only with a reason.
 const DURATION_ALLOW = new Set([]);
 const numericConsts = (text) => {
@@ -347,12 +364,30 @@ const REDUCE_ALLOW = {
   check('every file that animates reads reduce motion (useReduceMotion, useMotion, animateTo or a reduce param)', problems);
 }
 
+console.log('Touch targets');
+// The minimum touch target is `touch.min`, never a bare 44, so it can't drift from DESIGN.md. A drawing that happens
+// to be 44 wide says `// design-exception: <why>` on its line.
+check(
+  'no hardcoded 44 dp minHeight/minWidth/height/width in app/ or components/ (use touch.min, or // design-exception:)',
+  scan(['app', 'components'], {
+    test: (line) =>
+      /\b(?:minHeight|minWidth|height|width)\s*:\s*44\b/.test(line) && !DESIGN_EXCEPTION.test(line) ? 'hardcoded 44 (use touch.min)' : null,
+  }),
+);
+
 console.log('One text input, token font sizes');
 check(
   'no raw <TextInput in app/ or components/ outside components/ui/ (use TextField)',
   scan(['app', 'components'], {
     skip: (r) => r.startsWith('components/ui/'),
     test: (line) => (/<TextInput\b/.test(line) ? 'raw <TextInput' : null),
+  }),
+);
+check(
+  'no raw <Pressable in components/ outside components/ui/, components/brand/ or ErrorScreen (use PressableScale, or // design-exception:)',
+  scan(['components'], {
+    skip: (r) => r.startsWith('components/ui/') || r.startsWith('components/brand/') || r === 'components/ErrorScreen.tsx',
+    test: (line) => (/<Pressable\b/.test(line) && !/\/\/\s*design-exception:/.test(line) ? 'raw <Pressable (use PressableScale)' : null),
   }),
 );
 // Sizes come from `type.size.*` (or a constant built from it). A bare number is allowed only for fixed geometry,
@@ -363,6 +398,141 @@ check(
     test: (line) => (/\bfontSize:\s*\d/.test(line) && !/\/\/\s*design-exception:/.test(line) ? 'numeric fontSize' : null),
   }),
 );
+
+// ---------------------------------------------------------------------------------------------
+console.log('Sheet and dialog footers');
+
+// Two short actions at the end of a Sheet or Dialog go in `ButtonPair` (DESIGN.md).
+// Pre-existing layouts that cannot use ButtonPair (3-action rows, MorphButton, or non-footer inline controls) are listed here with a reason.
+const FOOTER_ROW_ALLOW = new Set([
+  // Copy link + MorphButton Start, with a third Add to queue button above.
+  'components/browser/StreamSheet.tsx',
+  // Up to three actions (Cancel, Use default, Rename) in a wrapping row.
+  'components/settings/RenameTypeFolderSheet.tsx',
+]);
+const BUTTON_PAIR_ALLOW = new Set([
+  // Three-action delete sheet (Remove from list, Delete with files, Cancel) with an inline SD-card hint between buttons 2 and 3.
+  'components/detail/sheets.tsx',
+  // Inline priority controls (Move up / Move down) and Remove indexer + Done in a scrolling settings sheet.
+  'components/search-providers/ProviderSheet.tsx',
+  // Action menu sheet (Sign in / Stop using), not a confirm/cancel footer; its confirmation Dialog uses ButtonPair.
+  'components/settings/SignInSiteSheet.tsx',
+]);
+
+// 1. Hand-rolled `flexDirection: 'row'` + `justifyContent: 'flex-end'` footer styles in Sheet/Dialog files.
+{
+  const problems = [];
+  for (const d of ['app', 'components']) {
+    for (const f of walk(path.join(root, d))) {
+      const r = rel(f);
+      if (isGenerated(r) || r.startsWith('components/ui/') || FOOTER_ROW_ALLOW.has(r)) continue;
+      const text = read(f);
+      if (!/<(Sheet|Dialog)\b/.test(text)) continue;
+      const lines = text.split('\n');
+      for (const m of text.matchAll(/(\w+)\s*:\s*\{([^{}]*)\}/g)) {
+        const body = m[2];
+        if (!/\bflexDirection\s*:\s*['"]row['"]/.test(body)) continue;
+        if (!/\bjustifyContent\s*:\s*['"]flex-end['"]/.test(body)) continue;
+        if (/\bposition\s*:\s*['"]absolute['"]/.test(body)) continue;
+        const lineNum = text.slice(0, m.index).split('\n').length;
+        const prevLine = lineNum > 1 ? lines[lineNum - 2] : '';
+        if (DESIGN_EXCEPTION.test(m[0]) || DESIGN_EXCEPTION.test(prevLine)) continue;
+        problems.push(`${r}:${lineNum}  hand-rolled right-aligned row style '${m[1]}' in Sheet/Dialog file (use ButtonPair or // design-exception:)`);
+      }
+    }
+  }
+  check('no hand-rolled flexDirection row + justifyContent flex-end footer styles in Sheet/Dialog files (use ButtonPair)', problems);
+}
+
+// 2. Consecutive two-button `<Button` siblings inside `<Sheet` or `<Dialog` outside `<ButtonPair>`.
+function findStackedSheetButtons(text) {
+  const lines = text.split('\n');
+  const hits = [];
+  let inSheetOrDialog = 0;
+  let inButtonPair = 0;
+  let inMap = false;
+  let run = [];
+
+  const flush = () => {
+    if (run.length === 2) {
+      const firstLine = run[0];
+      const lastLine = run[run.length - 1];
+      const windowText = lines.slice(Math.max(0, firstLine - 2), lastLine + 1).join('\n');
+      if (!DESIGN_EXCEPTION.test(windowText)) {
+        hits.push(firstLine + 1);
+      }
+    }
+    run = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (isCommentLine(line) || /^\{\s*\/\*[\s\S]*\*\/\s*\}$/.test(trimmed)) continue;
+
+    if (/<(Sheet|Dialog)\b/.test(line)) {
+      flush();
+      inSheetOrDialog++;
+    }
+    if (/<ButtonPair\b/.test(line)) {
+      flush();
+      inButtonPair++;
+    }
+
+    if (inSheetOrDialog > 0 && inButtonPair === 0) {
+      if (/\.map\s*\(/.test(line)) {
+        flush();
+        inMap = true;
+      }
+      if (inMap && /^\s*\)\}/.test(line)) {
+        inMap = false;
+        continue;
+      }
+      if (!inMap) {
+        if (/<Button\b/.test(line)) {
+          // A ternary branch like `a ? <Button .../> : <Button .../>` on one line renders one button, not two.
+          const btnCount = (line.match(/<Button\b/g) || []).length;
+          if (btnCount === 1) run.push(i);
+          else flush();
+        } else if (
+          !/<View\b[^>]*\/>\s*$/.test(trimmed) &&
+          /<\/?(View|ScrollView|FlatList|Text|TextField|ListRow|Banner|Chip|Toggle|RangeSlider|SectionHeader|Card|PressableScale|MorphButton|Animated\.View)\b|<\/?>|^\s*:\s*\(/.test(
+            line,
+          )
+        ) {
+          flush();
+        }
+      }
+    }
+
+    if (/<\/ButtonPair>/.test(line)) {
+      flush();
+      inButtonPair = Math.max(0, inButtonPair - 1);
+    }
+    if (/<\/(Sheet|Dialog)>/.test(line)) {
+      flush();
+      inSheetOrDialog = Math.max(0, inSheetOrDialog - 1);
+    }
+  }
+  flush();
+  return hits;
+}
+
+{
+  const problems = [];
+  for (const d of ['app', 'components']) {
+    for (const f of walk(path.join(root, d))) {
+      const r = rel(f);
+      if (isGenerated(r) || r.startsWith('components/ui/') || BUTTON_PAIR_ALLOW.has(r)) continue;
+      const text = read(f);
+      if (!/<(Sheet|Dialog)\b/.test(text)) continue;
+      for (const lineNum of findStackedSheetButtons(text)) {
+        problems.push(`${r}:${lineNum}  two consecutive <Button> siblings in Sheet/Dialog outside <ButtonPair> (use ButtonPair or // design-exception:)`);
+      }
+    }
+  }
+  check('no unannotated consecutive <Button> pairs inside <Sheet>/<Dialog> outside <ButtonPair>', problems);
+}
 
 console.log(failed === 0 ? '\ndesign-system: all checks passed' : `\ndesign-system: ${failed} check(s) failed`);
 process.exit(failed === 0 ? 0 : 1);

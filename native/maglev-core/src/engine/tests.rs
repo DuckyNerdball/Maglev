@@ -1934,7 +1934,13 @@ fn new_folder_after_single_file_takeover_mismatch_restores_the_file() {
     let id = added.id;
     let (_, hash) = MaglevEngine::parse_id(&id).unwrap();
     assert_eq!(engine.take_over(&id, &mut PathIo).unwrap(), TakeoverEnd::Done { taken: 0, different: 1 });
-    wait_added(&engine, hash).expect("added after take-over");
+    let added = wait_added(&engine, hash).expect("added after take-over");
+    // A new folder is refused while the files are still being checked, so wait for the check to end.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while matches!(rq_state(&added.stats()), crate::scheduler::RqState::Initializing { .. }) {
+        assert!(Instant::now() < deadline, "never checked");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     engine.set_transfers_allowed(true, STARTUP_HOLD).unwrap();
     engine.meta.lock().update(&id, |m| {
         m.paused_by = Some(HEALTH_FILES_MISMATCH.to_string());
@@ -2058,6 +2064,119 @@ fn new_folder_after_multi_file_takeover_mismatch_preserves_skipped_files_and_use
     assert_eq!(m.ready, None);
     assert_eq!(m.paused_by.as_deref(), Some(PAUSED_BY_USER), "user pause stays");
     assert_eq!(std::fs::read(dir.join("b.bin")).unwrap(), theirs, "old foreign file untouched");
+    let _ = engine.shutdown();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// A governance or file health pass blocks its thread on folder reads, stats and flushes. It runs on the blocking pool,
+// so even a runtime with a single worker keeps serving other tasks (transfers, the stream server) meanwhile, and the
+// pass can still use timers and spawn on the runtime.
+#[test]
+fn a_blocking_pass_leaves_the_runtime_workers_free() {
+    use std::sync::atomic::AtomicU64;
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+    let beats = Arc::new(AtomicU64::new(0));
+    let b = beats.clone();
+    let beater = rt.spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            b.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let seen = beats.clone();
+    let (during, spawned) = rt.block_on(async {
+        super::tick::off_workers(&Handle::current(), move || async move {
+            let before = seen.load(Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(300));
+            let during = seen.load(Ordering::SeqCst) - before;
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            (during, tokio::spawn(async { 7 }).await.unwrap())
+        })
+        .await
+        .unwrap()
+    });
+    beater.abort();
+    assert_eq!(spawned, 7);
+    assert!(during >= 10, "the worker stood still while the pass blocked: {during} beats");
+}
+
+// The loop itself must hand both passes to `off_workers`: a plain spawn would put their file IO back on a worker. The
+// loop runs every second for the engine's whole life, so this reads its source rather than waiting on one.
+#[test]
+fn the_tick_loop_runs_both_passes_through_off_workers() {
+    let src = include_str!("tick.rs");
+    let start = src.find("fn start_tick_loop").expect("start_tick_loop");
+    let body = &src[start..start + src[start..].find("\n    }\n").expect("its end")];
+    let flat: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("off_workers(&handle, move || async move { e.tick().await })"), "the governance pass: {flat}");
+    assert!(flat.contains("off_workers(&handle, move || async move { e.scan_file_health().await; })"), "the file health scan: {flat}");
+    assert!(!flat.contains("tokio::spawn"), "a pass spawned on the workers: {flat}");
+}
+
+#[test]
+fn torrent_snapshots_expose_boost_mobile_bytes_separately_from_regular_mobile() {
+    let (engine, base) = debrid_test_engine("boost-snap");
+    let id = "1111111111111111111111111111111111111111";
+    let mut m = TorrentMeta {
+        added_at: now_secs(),
+        timing: Timing::new(),
+        ..Default::default()
+    };
+    // Simulate torrent tick accounting: 20_000 verified bytes, 6_000 from Boost mobile peers on Wi-Fi, plus 2_000 on cellular.
+    let mut seen = (0u64, 0u64);
+    let boosted = crate::timing::mobile_share(&mut seen, 6_000, 20_000);
+    m.timing.add_down(20_000 - boosted, false);
+    m.timing.add_boost_down(boosted);
+    m.timing.add_down(2_000, true);
+    assert_eq!(m.timing.session_bytes, 22_000);
+    assert_eq!(m.timing.bytes_wifi, 14_000);
+    assert_eq!(m.timing.bytes_mobile, 8_000);
+    assert_eq!(m.timing.boost_mobile_bytes, 6_000);
+
+    let pending = PendingAdd {
+        source: String::new(),
+        name: Some("boosted.bin".into()),
+        only_files: None,
+        output_folder: None,
+        sequential: false,
+        file_priorities: None,
+        error: None,
+        sort: None,
+        category: None,
+        sort_folders: None,
+        folder_exact: false,
+        total_bytes: 22_000,
+        foreign_left: vec![],
+    };
+    let psnap = engine.pending_snapshot(id, &m, &pending);
+    assert_eq!(psnap.boost_mobile_bytes, 6_000);
+    assert_eq!(psnap.bytes_mobile, 8_000);
+    let json = serde_json::to_value(&psnap).unwrap();
+    assert_eq!(json["boost_mobile_bytes"].as_u64(), Some(6_000));
+    assert_eq!(json["bytes_mobile"].as_u64(), Some(8_000));
+
+    let moving = MoveEntry {
+        name: "boosted.bin".into(),
+        folder: base.to_string_lossy().into_owned(),
+        progress_bytes: 22_000,
+        total_bytes: 22_000,
+        finished: true,
+        progress: Arc::new(MoveProgress::new(22_000)),
+    };
+    let msnap = engine.moving_snapshot(id, &m, &moving);
+    assert_eq!(msnap.boost_mobile_bytes, 6_000);
+
+    // Non-boosted cellular torrent keeps boost_mobile_bytes at 0.
+    let mut plain = TorrentMeta {
+        added_at: now_secs(),
+        timing: Timing::new(),
+        ..Default::default()
+    };
+    plain.timing.add_down(10_000, true);
+    let plain_snap = engine.pending_snapshot(id, &plain, &pending);
+    assert_eq!(plain_snap.bytes_mobile, 10_000);
+    assert_eq!(plain_snap.boost_mobile_bytes, 0);
+
     let _ = engine.shutdown();
     let _ = std::fs::remove_dir_all(&base);
 }

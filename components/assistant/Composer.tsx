@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
 import { PixelIcon } from '../PixelIcon';
-import { TextField } from '../ui';
+import { PressableScale, TextField } from '../ui';
 
 export interface ComposerProps {
   /** A turn is in flight: Send becomes Stop. */
@@ -38,9 +38,9 @@ export function Composer({ busy, onSend, onStop, modelText, onOpenModel, context
   return (
     <View style={styles.outer}>
     <View style={styles.meta}>
-      <Pressable
+      <PressableScale
         onPress={onOpenModel}
-        style={({ pressed }) => [styles.model, pressed && styles.pressed]}
+        style={(pressed) => [styles.model, pressed && styles.pressed]}
         accessibilityRole="button"
         accessibilityLabel={`Model: ${modelText}. Open Assistant settings`}
       >
@@ -48,7 +48,7 @@ export function Composer({ busy, onSend, onStop, modelText, onOpenModel, context
         <Text style={styles.modelText} numberOfLines={1}>
           {modelText}
         </Text>
-      </Pressable>
+      </PressableScale>
       <Text style={styles.context} accessibilityLabel={contextText}>
         {contextText}
       </Text>
@@ -68,25 +68,25 @@ export function Composer({ busy, onSend, onStop, modelText, onOpenModel, context
         />
       </View>
       {busy ? (
-        <Pressable
+        <PressableScale
           onPress={onStop}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          style={(pressed) => [styles.action, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Stop"
         >
           <Text style={[styles.actionText, { color: colors.danger }]}>Stop</Text>
-        </Pressable>
+        </PressableScale>
       ) : (
-        <Pressable
+        <PressableScale
           onPress={submit}
           disabled={!canSend}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed, !canSend && styles.off]}
+          style={(pressed) => [styles.action, pressed && styles.pressed, !canSend && styles.off]}
           accessibilityRole="button"
           accessibilityLabel="Send"
           accessibilityState={{ disabled: !canSend }}
         >
           <Text style={[styles.actionText, { color: colors.accentText }]}>Send</Text>
-        </Pressable>
+        </PressableScale>
       )}
     </View>
     </View>
@@ -99,7 +99,7 @@ const makeStyles = (c: ThemeColors) =>
     meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.lg },
     model: { flexShrink: 1, minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     modelText: { ...type.mono, flexShrink: 1, fontSize: type.size.sm, color: c.textMuted },
-    context: { ...type.mono, flexShrink: 0, fontSize: type.size.sm, color: c.textFaint },
+    context: { ...type.mono, flexShrink: 0, fontSize: type.size.sm, color: c.textMuted },
     bar: {
       flexDirection: 'row',
       alignItems: 'flex-end',
@@ -109,7 +109,7 @@ const makeStyles = (c: ThemeColors) =>
     },
     inputWrap: { flex: 1 },
     action: { minWidth: 56, minHeight: touch.min, paddingHorizontal: spacing.xs, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
-    actionText: { ...type.heading, fontSize: type.size.md },
+    actionText: { ...type.bodyStrong, fontSize: type.size.md },
     pressed: { backgroundColor: c.surfaceRaised },
     off: { opacity: 0.4 },
   });

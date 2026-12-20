@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { empty, statsCopy as C } from '../../constants/copy';
-import { ThemeColors, spacing, type } from '../../constants/theme';
+import { ThemeColors, spacing, touch, type } from '../../constants/theme';
 import { SegmentedControl } from '../ui';
 import { PressableScale } from '../ui/PressableScale';
 import { CargoTrain, RouteLine, type CargoKind } from './pictures';
@@ -25,7 +25,7 @@ export function CargoSection({ slice, kind }: SectionProps) {
   const cargo = cargoByVia(slice, measure);
   const sites = topSites(slice, by);
   const topSite = Math.max(1, ...sites.map((x) => (by === 'count' ? x.count : x.bytes)));
-  const valueOf = (v: { bytes: number; count: number }) => (measure === 'size' ? fmtSize(v.bytes) : C.cargo.items(fmtCount(v.count)));
+  const valueOf = (v: { bytes: number; count: number }) => (measure === 'size' ? fmtSize(v.bytes) : C.cargo.items(v.count, fmtCount(v.count)));
   const chosen = pick >= 0 && pick < cargo.rows.length ? cargo.rows[pick] : cargo.rows[0];
   const sel = pick >= 0 && pick < cargo.rows.length;
   void kind;
@@ -99,7 +99,7 @@ export function CargoSection({ slice, kind }: SectionProps) {
             stops={sites.map((x, i) => ({
               name: x.host,
               note: x.debrid ? C.sites.debridTag : i === 0 ? C.sites.mainTag : undefined,
-              valueText: by === 'count' ? C.cargo.items(fmtCount(x.count)) : fmtSize(x.bytes),
+              valueText: by === 'count' ? C.cargo.items(x.count, fmtCount(x.count)) : fmtSize(x.bytes),
               fraction: (by === 'count' ? x.count : x.bytes) / topSite,
             }))}
             label={sites.map((x) => x.host).join(', ')}
@@ -114,7 +114,7 @@ export function CargoSection({ slice, kind }: SectionProps) {
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     seg: { width: 150 },
-    leg: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.xs, borderTopWidth: 1, borderTopColor: c.border },
+    leg: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touch.min, paddingHorizontal: spacing.xs, borderTopWidth: 1, borderTopColor: c.border },
     legOn: { backgroundColor: c.surfaceRaised },
     legName: { ...type.body, fontSize: type.size.md, color: c.text, flex: 1 },
     legPct: { ...type.bodyStrong, fontSize: type.size.md, color: c.text, minWidth: 40, textAlign: 'right', fontVariant: ['tabular-nums'] },

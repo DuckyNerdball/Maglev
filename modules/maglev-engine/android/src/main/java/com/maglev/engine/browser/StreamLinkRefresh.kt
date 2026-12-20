@@ -1,6 +1,7 @@
 package com.maglev.engine.browser
 
 import com.maglev.engine.util.Json
+import com.maglev.engine.util.OwnNetwork
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
@@ -36,8 +37,12 @@ object StreamLinkRefresh {
         val outer = referer?.takeIf { it.isNotBlank() && originOnly(frameUrl) }
         val page = outer ?: frameUrl
         val sites = listOfNotNull(hostOf(frameUrl), hostOf(page))
+        // The page the user has open: the tab's page when [frameUrl] is a frame in it, else [frameUrl] itself. When that
+        // page is on the own network (a media server at home, a Tailscale address), it is the user's own choice, so its
+        // refresh may read there too, as the rule for feeds and torrent links allows a start at home.
+        val homeStart = startsAtHome(referer?.takeIf { it.isNotBlank() } ?: frameUrl)
         val html = try {
-            fetch(page, userAgent, if (RegistrableHost.same(hostOf(page), hostOf(frameUrl))) cookie else null, if (outer != null) null else referer, readMs)
+            fetch(page, userAgent, cookie, frameUrl, if (outer != null) null else referer, readMs, homeStart)
         } catch (e: IllegalArgumentException) {
             return Json.failure("INVALID_SOURCE", "That page address isn't one Maglev can read.")
         } catch (e: java.net.SocketTimeoutException) {
@@ -49,7 +54,7 @@ object StreamLinkRefresh {
         // The player is often an iframe of the page: read those too, a few at most, the player's own site first.
         for (src in iframeSources(html, page, sites).take(MAX_IFRAMES)) {
             val inner = try {
-                fetch(src, userAgent, if (RegistrableHost.same(hostOf(src), hostOf(frameUrl))) cookie else null, page, readMs)
+                fetch(src, userAgent, cookie, frameUrl, page, readMs, homeStart)
             } catch (e: Exception) {
                 continue
             }
@@ -107,13 +112,40 @@ object StreamLinkRefresh {
     private fun pathOf(url: String): String? = try { URI(url).rawPath?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
     private fun hostOf(url: String): String? = try { URI(url).host?.lowercase() } catch (_: Exception) { null }
 
-    private fun fetch(start: String, ua: String, cookie: String?, referer: String?, readMs: Int): String {
+    /**
+     * True when [page]'s host is written as an own-network address: a private or loopback literal, a Tailscale 100.64/10
+     * address or a local name. A public name is never a home start, even if it answers with a home address now: that is
+     * how an outside page would send the re-read inside, and fetch() judges its answer on every hop.
+     */
+    internal fun startsAtHome(page: String): Boolean = try {
+        OwnNetwork.isOwn(OwnNetwork.hostOf(URL(page)), resolve = false)
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Reads [start], following redirects. [cookie] is the one the browser holds for [cookieUrl]. [homeStart] lets the first
+     * address be on the own network; after that, as in OwnNetwork.open, no outside hop may lead there.
+     */
+    private fun fetch(start: String, ua: String, cookie: String?, cookieUrl: String, referer: String?, readMs: Int, homeStart: Boolean): String {
         var url = start
+        var own = homeStart
+        // An address that isn't a web page's owns no cookie; the page itself can still be read.
+        val owner = try { URL(cookieUrl) } catch (_: Exception) { null }
         for (hop in 0..MAX_REDIRECTS) {
             val u = URL(url)
             require(u.protocol == "http" || u.protocol == "https")
-            // A page address that points at the local network is never read.
-            require(!LocalHost.isLanHost(u.host))
+            // An outside page never leads to the local network or this phone, whether an address says so or a public-looking
+            // name answers with such an address. Asked again on every hop, so a redirect cannot lead there either. An
+            // address two URL parsers could read as different hosts is refused: the host judged must be the one reached.
+            val host = try {
+                OwnNetwork.hostOf(u)
+            } catch (e: java.net.MalformedURLException) {
+                throw IllegalArgumentException("unclear host", e)
+            }
+            val hopOwn = OwnNetwork.isOwn(host, resolve = true)
+            require(own || !hopOwn)
+            own = hopOwn
             val conn = u.openConnection() as HttpURLConnection
             try {
                 conn.connectTimeout = CONNECT_MS
@@ -122,7 +154,10 @@ object StreamLinkRefresh {
                 conn.setRequestProperty("User-Agent", ua)
                 conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
                 if (!referer.isNullOrBlank()) conn.setRequestProperty("Referer", referer)
-                if (!cookie.isNullOrBlank()) conn.setRequestProperty("Cookie", cookie)
+                // Asked again on every hop: another site must not receive the cookie, and neither must a plain http
+                // address when it belongs to an https page, where anyone on the network could read it.
+                val ownSite = owner != null && RegistrableHost.sameSite(u.host, owner.host) && (u.protocol == "https" || owner.protocol == "http")
+                if (ownSite && !cookie.isNullOrBlank()) conn.setRequestProperty("Cookie", cookie)
                 val code = conn.responseCode
                 if (code in 300..399) {
                     val loc = conn.getHeaderField("Location") ?: throw IllegalStateException("redirect without target")

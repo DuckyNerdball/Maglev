@@ -4,7 +4,15 @@
  */
 import { kvGet, kvSet } from '../../utils/prefs/kv.ts';
 import type { SubtitleTarget } from './flow.ts';
-import { clearStaleStates, clearSubtitleState, getSubtitleState, setSubtitleState, type SubtitleState } from '../../utils/subtitles/prefs.ts';
+import {
+  clearStaleStates,
+  clearSubtitleState,
+  clearSubtitleStates,
+  getSubtitleState,
+  setSubtitleState,
+  setSubtitleStates,
+  type SubtitleState,
+} from '../../utils/subtitles/prefs.ts';
 
 // Loading this module is app start: a "getting" state left by a killed process is cleared.
 try {
@@ -35,14 +43,19 @@ const TARGETS_KEY = 'subtitles.targets';
 const MAX_TARGETS = 100;
 type StoredTarget = Pick<SubtitleTarget, 'videoPath' | 'fileName' | 'videoBytes'>;
 
+/** Parsed once: cards recall their target on every render, and this module is the only writer of the key. */
+let targetsCache: Record<string, StoredTarget> | null = null;
+
 function readTargets(): Record<string, StoredTarget> {
+  if (targetsCache) return targetsCache;
   try {
     const raw = kvGet(TARGETS_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, StoredTarget>) : {};
+    targetsCache = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, StoredTarget>) : {};
   } catch {
-    return {};
+    targetsCache = {};
   }
+  return targetsCache;
 }
 
 /** Which video a card key stands for, so the card icon can reopen the sheet without a file list. */
@@ -69,8 +82,10 @@ export function recallTarget(ownerKey: string): SubtitleTarget | null {
 
 /** Stores one entry under the video path and the card key, and remembers the video for the card. */
 export function recordState(t: SubtitleTarget, entry: SubtitleState): void {
-  setSubtitleState(t.videoPath, entry);
-  setSubtitleState(normKey(t.ownerKey), entry);
+  setSubtitleStates([
+    [t.videoPath, entry],
+    [normKey(t.ownerKey), entry],
+  ]);
   rememberTarget(t);
   bump();
 }
@@ -89,8 +104,7 @@ export function recordOwnerState(t: SubtitleTarget, entry: SubtitleState): void 
 }
 
 export function forgetState(t: Pick<SubtitleTarget, 'videoPath' | 'ownerKey'>): void {
-  if (t.videoPath) clearSubtitleState(t.videoPath);
-  clearSubtitleState(normKey(t.ownerKey));
+  clearSubtitleStates([t.videoPath, normKey(t.ownerKey)]);
   bump();
 }
 
@@ -108,8 +122,7 @@ export function forgetOwnerState(ownerKey: string): void {
 
 /** Clears the stored state of every given video path and the card key at once. */
 export function forgetAll(ownerKey: string, videoPaths: readonly string[]): void {
-  for (const p of videoPaths) if (p) clearSubtitleState(p);
-  clearSubtitleState(normKey(ownerKey));
+  clearSubtitleStates([...videoPaths, normKey(ownerKey)]);
   bump();
 }
 

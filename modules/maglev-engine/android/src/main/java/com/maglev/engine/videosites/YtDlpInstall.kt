@@ -55,6 +55,39 @@ object YtDlpInstall {
     private val lock = ReentrantReadWriteLock()
     private val killer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "maglev-ytdlp-test").apply { isDaemon = true } }
 
+    private const val PLUGIN_ASSET = "yt-dlp-plugins"
+    private const val PLUGIN_DIR = "maglev-ytdlp-plugins"
+    private val FIRST_WITH_PLUGIN_DIRS = listOf(2025, 1, 1)
+    private val pluginLock = Any()
+
+    /**
+     * The folder to pass to yt-dlp's `--plugin-dirs`, or null when yt-dlp [version] is too old to know the option.
+     * The plugin lives beside yt-dlp's file, not inside it, so an update of yt-dlp keeps it. It is copied from the
+     * app's assets again whenever the copy differs, so an app update that changes it reaches the phone.
+     */
+    fun pluginDir(context: Context, version: String?): File? {
+        val nums = version?.trim()?.split('.')?.take(3)?.map { p -> p.takeWhile { it.isDigit() }.toIntOrNull() ?: return null }
+        if (nums == null || nums.size < 3) return null
+        for (i in 0 until 3) if (nums[i] != FIRST_WITH_PLUGIN_DIRS[i]) { if (nums[i] < FIRST_WITH_PLUGIN_DIRS[i]) return null; break }
+        return try {
+            synchronized(pluginLock) {
+                val root = File(context.noBackupFilesDir, PLUGIN_DIR)
+                val rel = "maglev/yt_dlp_plugins/extractor/maglev_tls.py"
+                val bytes = context.assets.open("$PLUGIN_ASSET/$rel").use { it.readBytes() }
+                val target = File(root, rel)
+                if (!target.isFile || !target.readBytes().contentEquals(bytes)) {
+                    target.parentFile?.mkdirs()
+                    target.writeBytes(bytes)
+                }
+                root
+            }
+        } catch (t: Throwable) {
+            // Without the plugin a read still runs; only Bandcamp-style TLS checks may fail.
+            Log.w("YtDlpInstall", "TLS plugin not placed: ${t.javaClass.simpleName}")
+            null
+        }
+    }
+
     fun dir(context: Context): File = File(File(context.noBackupFilesDir, YoutubeDL.baseName), YoutubeDL.ytdlpDirName)
     fun file(context: Context): File = File(dir(context), YoutubeDL.ytdlpBin)
     fun downloadFile(context: Context): File = File(dir(context), YoutubeDL.ytdlpBin + NEW)
@@ -137,7 +170,7 @@ object YtDlpInstall {
                 prev.delete()
                 return InstallResult(Outcome.FAILED)
             }
-            val test = testRun(expectedVersion)
+            val test = testRun(context, expectedVersion)
             if (test.ok) {
                 prev.delete()
                 // Reads cached by the old copy may hold what it got wrong: the next read uses the new one.
@@ -163,7 +196,7 @@ object YtDlpInstall {
      * The library throws a [YoutubeDLException] holding stderr when the exit code isn't 0, so that message is the reason.
      * A failure is logged with its reason (redacted), because "didn't run" alone can't be fixed from a bug report.
      */
-    private fun testRun(expectedVersion: String?): TestRun {
+    private fun testRun(context: Context, expectedVersion: String?): TestRun {
         val id = "maglev-ytdlp-test-${System.nanoTime()}"
         val timedOut = AtomicBoolean(false)
         val started = System.nanoTime()
@@ -173,7 +206,12 @@ object YtDlpInstall {
         }, TEST_RUN_MS, TimeUnit.MILLISECONDS)
         fun took() = "${(System.nanoTime() - started) / 1_000_000_000L} s"
         val result = try {
-            val out = YoutubeDL.execute(YoutubeDLRequest(emptyList<String>()).addOption("--version"), id, null)
+            val request = YoutubeDLRequest(emptyList<String>()).addOption("--version")
+            // Same plugin option a read passes, so a release that rejects it or breaks on the plugin is rolled back here.
+            pluginDir(context, expectedVersion)?.let { request.addOption("--plugin-dirs", it.absolutePath) }
+            val out = YoutubeDL.execute(request, id, null)
+            // How long a bare Python start plus yt-dlp import takes, to compare with a read's process time.
+            Log.i(YouTubePeek.TIMING_TAG, "ytdlp --version stage=python_start ms=${(System.nanoTime() - started) / 1_000_000L}")
             val first = out.out.trim().lineSequence().firstOrNull()?.trim().orEmpty()
             when {
                 first.isEmpty() -> TestRun(false, reasonOf("printed nothing after ${took()}", out.err))

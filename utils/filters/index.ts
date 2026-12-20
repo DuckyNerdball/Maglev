@@ -16,6 +16,7 @@ import {
 } from 'maglev-engine';
 import { getBrowserPrefs, subscribeBrowserPrefs, updateBrowserPrefs } from '../prefs/browser.ts';
 import { filterConfigOf } from './catalog.ts';
+import { guardedFetch } from '../guardedFetch.ts';
 import { getUboLists, refreshUboCatalog, subscribeUboLists } from './catalogStore.ts';
 import { autoSwitchOn, limitedFeed, markApplied, parseLocale, withToggle, type FeedFetch, type PhoneLocale } from './uboCatalog.ts';
 
@@ -60,13 +61,18 @@ export function useFilterStatus(): FilterStatus | null {
 function onStatus(next: FilterStatus) {
   status = next;
   const prefs = getBrowserPrefs();
-  const failed = new Set(next.lists.filter((l) => l.failed === 'download' || l.failed === 'refused').map((l) => l.id));
+  const failed = new Set(next.lists.filter((l) => l.failed === 'download' || l.failed === 'refused' || l.failed === 'load').map((l) => l.id));
   const newlyFailed = [...failed].filter((id) => !seenFailed.has(id));
   seenFailed = failed;
   // A list Maglev switched on is recorded as applied only now that it is on and on the phone.
   const landed = next.lists.filter((l) => l.on && l.onPhone && autoThisRun.has(l.id)).map((l) => l.id);
-  for (const l of next.lists) if (l.onPhone) autoThisRun.delete(l.id);
-  if (landed.length > 0) updateBrowserPrefs({ filterAutoApplied: markApplied(prefs.filterAutoApplied, landed) });
+  // One the engine refused to compile is recorded too: switching it on again at every start would download and compile it
+  // again each time. Its row says so, and turning it on is a new try. A compile that only ran out of time or hit a file
+  // error marks nothing: the list is offered again next session, and native spaces those tries out (once a day after two).
+  const notLoaded = next.lists.filter((l) => l.failed === 'load' && autoThisRun.has(l.id)).map((l) => l.id);
+  for (const l of next.lists) if (l.onPhone || l.failed === 'load') autoThisRun.delete(l.id);
+  const decided = [...landed, ...notLoaded];
+  if (decided.length > 0) updateBrowserPrefs({ filterAutoApplied: markApplied(prefs.filterAutoApplied, decided) });
   const reverted = next.revertCount > seenRevert && next.reverted != null;
   seenRevert = Math.max(seenRevert, next.revertCount);
   if (reverted || newlyFailed.length > 0) {
@@ -152,8 +158,12 @@ export function startFilters(): () => void {
   };
 }
 
-/** The catalog feed: React Native's fetch with a User-Agent, a 15 s abort and a 512 KB cap. */
-export const catalogFeed: FeedFetch = limitedFeed(((url, init) => fetch(url, init as RequestInit)) as FeedFetch);
+/**
+ * The catalog feed: a fetch whose redirects are judged hop by hop (no outside host may send it home), with a User-Agent, a
+ * 15 s abort and a 512 KB cap. No cookies: GitHub and jsDelivr need none.
+ */
+export const catalogFeed: FeedFetch = limitedFeed(((url, init) =>
+  guardedFetch(url, { headers: init?.headers, signal: init?.signal as AbortSignal | undefined, credentials: 'omit' })) as FeedFetch);
 
 /**
  * Update now. The catalog of lists refreshes after the lists, and only when the update was allowed to start (a failure

@@ -35,8 +35,12 @@ impl MaglevEngine {
         }
     }
 
+    /// Both passes read folders, stat every file of every torrent and write files with a flush to the disk. On a big
+    /// library that blocks for long stretches, and the runtime has only two workers, which also carry every transfer
+    /// and the stream server: run there, a pass stalls them all. So each pass runs on the blocking pool instead.
     pub(super) fn start_tick_loop(self: &Arc<Self>) {
         let me = self.clone();
+        let handle = self.handle.clone();
         let jh = self.handle.spawn(async move {
             let mut iv = tokio::time::interval(Duration::from_secs(1));
             iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -45,15 +49,17 @@ impl MaglevEngine {
                 iv.tick().await;
                 passes += 1;
                 let e = me.clone();
+                // Awaited, so a slow pass delays the next one (missed seconds are skipped) and passes never pile up.
                 // A panic in one tick must not stop the loop.
-                let _ = tokio::spawn(async move { e.tick().await }).await;
-                // The file health scan runs on its own task, outside the tick lock,
-                // because fixing a torrent can mean a recheck.
-                if passes % FILE_SCAN_EVERY_PASSES == 0 {
+                let _ = off_workers(&handle, move || async move { e.tick().await }).await;
+                // The file health scan runs on its own thread, outside the tick lock, because fixing a torrent can
+                // mean a recheck. Not awaited; while one still runs, the next is skipped before it takes a thread
+                // (`scan_file_health` also refuses to overlap itself).
+                if passes % FILE_SCAN_EVERY_PASSES == 0 && !me.scanning.load(Ordering::SeqCst) {
                     let e = me.clone();
-                    tokio::spawn(async move {
+                    drop(off_workers(&handle, move || async move {
                         e.scan_file_health().await;
-                    });
+                    }));
                 }
             }
         });
@@ -444,7 +450,7 @@ impl MaglevEngine {
                         crate::timing::mobile_share(seen.entry(id.clone()).or_default(), now_mobile, got)
                     };
                     m.timing.add_down(got - boosted, metered);
-                    m.timing.add_down(boosted, true);
+                    m.timing.add_boost_down(boosted);
                     m.timing.add_up(uploaded.saturating_sub(prev_uploaded), metered);
                     if downloading
                         && !h.with_metadata(|md| md.info.info().private).unwrap_or(true)
@@ -605,4 +611,16 @@ pub(super) fn lifts_rule(m: &TorrentMeta) -> bool {
         && m.paused_by.as_deref().is_some_and(|t| {
             t != PAUSED_BY_USER && t != crate::scheduler::TAG_STORAGE_FULL && t != super::STARTUP_HOLD
         })
+}
+
+/// Runs an async pass on the runtime's blocking pool, driven there by `Handle::block_on` (the way the JNI calls already
+/// run engine work), so the blocking file IO inside it never holds one of the runtime's workers. Whatever the pass
+/// spawns or awaits still uses the runtime. The future is made on the blocking thread, so it need not be `Send`.
+pub(super) fn off_workers<T, F>(handle: &Handle, make: impl FnOnce() -> F + Send + 'static) -> JoinHandle<T>
+where
+    T: Send + 'static,
+    F: std::future::Future<Output = T>,
+{
+    let h = handle.clone();
+    handle.spawn_blocking(move || h.block_on(make()))
 }

@@ -19,6 +19,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.youtubedl_android.YoutubeDLResponse
 import java.io.BufferedInputStream
+import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 import org.json.JSONArray
@@ -98,6 +99,13 @@ object VideoSites {
      * can't fix that, so it is never reported as [OUTDATED].
      */
     const val JS_ENGINE_FAILED = "SITE_JS_ENGINE_FAILED"
+    /**
+     * The site answered with a check page meant to keep programs out (Bandcamp's "Client Challenge", a Cloudflare
+     * anti-bot page), and yt-dlp could only get past it by posing as a desktop browser, which Maglev's yt-dlp can't do.
+     * A second read gets the same page and a newer yt-dlp doesn't change that, so it is never [FAILED] or [OUTDATED].
+     */
+    const val BLOCKS_READER = "SITE_BLOCKS_READER"
+    private const val BLOCKS_READER_MESSAGE = "This site isn't letting Maglev read this page right now. Open it in Maglev's browser instead."
     private const val JS_ENGINE_FAILED_MESSAGE = "YouTube needs a part of Maglev that doesn't run on this phone. Reinstalling Maglev may fix it."
 
     @Volatile
@@ -363,9 +371,20 @@ object VideoSites {
         if (ready) return
         synchronized(this) {
             if (ready) return
+            // The first start after an install unpacks Python, which is most of the wait on a cold read.
+            val firstRun = !java.io.File(context.noBackupFilesDir, YoutubeDL.baseName).exists()
+            val began = ReadTiming.now()
             try {
                 YtDlpInstall.recover(context)
-                YoutubeDL.init(context)
+                try {
+                    YoutubeDL.init(context)
+                } catch (e: NoSuchMethodError) {
+                    // Replacing an older app version's Python, the library deletes it with a call that needs API 26. Gone
+                    // already, there is nothing to delete, and the library unpacks its own.
+                    File(File(context.noBackupFilesDir, YoutubeDL.baseName), "packages/python").deleteRecursively()
+                    YoutubeDL.init(context)
+                }
+                ReadTiming.mark("-", null, "prepare", began, "python_unpacked=$firstRun")
             } catch (t: Throwable) {
                 throw VideoSitesException(UNAVAILABLE, "Video sites aren't available in this build.")
             }
@@ -591,6 +610,9 @@ object VideoSites {
         }
     }
 
+    /** The number in `maglev-read-<n>`, to tie a read's timing lines together. */
+    private fun readId(read: Read): String = read.processId.removePrefix("maglev-read-")
+
     /** How long a read took, by host only (never the link, which can name a private video), to compare with the peek. */
     private fun logReadTime(link: String, began: Long, how: String) {
         Log.i(YouTubePeek.TIMING_TAG, "read ${VideoHosts.hostOf(link) ?: "?"} ${android.os.SystemClock.elapsedRealtime() - began} ms $how")
@@ -599,7 +621,11 @@ object VideoSites {
     /** The read itself, on the caller's thread. Records the answer on [read] and wakes every holder. */
     private fun run(context: Context, read: Read) {
         try {
+            val host = VideoHosts.hostOf(read.url)
+            val id = readId(read)
+            val began = ReadTiming.now()
             ensureInit(context) // never downloads here: a read must not wait on yt-dlp's download (VideoSitesUpdater does that)
+            ReadTiming.mark(id, host, "init", began)
             if (VideoHosts.isSnapchat(read.url)) read.target = snapchatTarget(read)
             read.answer = withPolicy(
                 context, read,
@@ -837,14 +863,24 @@ object VideoSites {
             // The read lock keeps a swap of the yt-dlp file away while this runs, so the version checked for the JavaScript
             // engine is the copy that runs. The library passes the engine itself (`--js-runtimes`, see JsEngine).
             YtDlpInstall.reading {
+                val host = VideoHosts.hostOf(read.url)
+                val id = readId(read)
+                val engineBegan = ReadTiming.now()
                 val engine = youtube && JsEngine.used(context, installedVersion(context))
+                if (youtube) ReadTiming.mark(id, host, "engine", engineBegan, "used=$engine")
+                YtDlpInstall.pluginDir(context, installedVersion(context))?.let { request.addOption("--plugin-dirs", it.absolutePath) }
                 playerClientOption(read.url, acct != null, engine)?.let { request.addOption("--extractor-args", it) }
                 // The first YouTube read with the engine keeps yt-dlp's warnings, so a failed challenge reaches the log.
                 logRun = engine && JsEngine.claimFirstRunLog()
                 if (acct == null && !logRun) request.addOption("--no-warnings")
                 // Past the file lock: the process starts now.
                 onRunning?.invoke()
-                YoutubeDL.execute(request, read.processId, null)
+                val ranAt = ReadTiming.now()
+                try {
+                    YoutubeDL.execute(request, read.processId, null)
+                } finally {
+                    ReadTiming.mark(id, host, "process", ranAt)
+                }
             }
         } catch (e: YoutubeDL.CanceledException) {
             throw VideoSitesException(CANCELLED, "Stopped.")
@@ -896,7 +932,7 @@ object VideoSites {
     private fun keepsPhotos(url: String): Boolean = VideoHosts.isInstagram(url) || VideoHosts.isPinterest(url)
 
     /** The read's errors that can mean "a post of photos" on a site [PhotoReader] reads. */
-    private val PHOTO_FALLBACK = setOf(NO_VIDEO, NOT_SUPPORTED, FAILED, OUTDATED, "SITE_NO_FORMAT")
+    private val PHOTO_FALLBACK = setOf(NO_VIDEO, NOT_SUPPORTED, FAILED, OUTDATED, BLOCKS_READER, "SITE_NO_FORMAT")
 
     /**
      * The read on a site with photo posts: yt-dlp first (it reads the videos); when it finds no video, the site's own
@@ -948,11 +984,15 @@ object VideoSites {
     )
 
     private fun finishVideo(context: Context, read: Read, resp: YoutubeDLResponse, acct: Account?): Answer {
+        val id = readId(read)
+        val host = VideoHosts.hostOf(read.url)
+        val parseBegan = ReadTiming.now()
         val raw = try {
             JSONObject(resp.out.trim())
         } catch (e: Exception) {
             throw VideoSitesException(FAILED, "Couldn't read this video. Try again.")
         }
+        ReadTiming.mark(id, host, "json", parseBegan, "bytes=${resp.out.length}")
         val use = useOf(context, read.url, acct, resp)
         // An Instagram link with `img_index` (a carousel item Maglev saved by its place) reads the video at that place.
         val position = if (VideoHosts.isInstagram(read.url)) VideoHosts.photoPosition(read.url) else null
@@ -960,7 +1000,9 @@ object VideoSites {
         // Only a queue read is that strict: a link someone pasted with a place that holds a photo still opens the post's choices.
         if (read.queueId != null && requestedVideoMissing(raw, position)) throw VideoSitesException(FAILED, "Couldn't read this video. Try again.")
         val cookies = HashMap<String, String>()
+        val trimBegan = ReadTiming.now()
         val trimmed = trim(raw, position, cookies)
+        ReadTiming.mark(id, host, "trim", trimBegan)
         // A post with neither a video nor a photo: what yt-dlp would have said without --ignore-no-formats-error.
         if ((trimmed.optJSONArray("formats")?.length() ?: 0) == 0 && !trimmed.has("images") && keepsPhotos(read.url)) {
             throw VideoSitesException(NO_VIDEO, "There's no video in this post. Open it in Maglev's browser to see it.")
@@ -1241,10 +1283,12 @@ object VideoSites {
                 failed(NOT_SUPPORTED, "No video Maglev can read here. Open it in Maglev's browser to find the video.")
             NO_VIDEO_HINTS.any { m.contains(it) } -> failed(NO_VIDEO, "There's no video in this post. Open it in Maglev's browser to see it.")
             DRM_HINTS.any { m.contains(it) } -> failed(PROTECTED, "The site locks this video, so Maglev can't save it.")
-            m.contains("rate-limited by youtube") -> failed(RATE_LIMITED, "YouTube is limiting this connection or account for up to an hour.")
+            m.contains("rate-limited by youtube") ->
+                VideoSitesException(RATE_LIMITED, "YouTube is limiting this connection or account for up to an hour.", SignInSites.YOUTUBE, null, stale)
             m.contains("--cookies") -> signIn { it.contains("--cookies") }
             UNAVAILABLE_HINTS.any { m.contains(it) } -> failed(VIDEO_UNAVAILABLE, "It may be private, removed or blocked where you are.")
             UPCOMING_HINTS.any { m.contains(it) } -> failed(UPCOMING, "Try again once it's out.")
+            BLOCKS_READER_HINTS.any { m.contains(it) } -> failed(BLOCKS_READER, BLOCKS_READER_MESSAGE)
             LOGIN_HINTS.any { m.contains(it) } -> signIn { line -> LOGIN_HINTS.any { line.contains(it) } }
             else -> failed(FAILED, "Couldn't read this video. Try again.")
         }
@@ -1262,6 +1306,14 @@ object VideoSites {
         // X on a photo picked by its place ("Media #1 is not a video"), Imgur and Flickr on a photo.
         "is not a video",
     )
+
+    /**
+     * What yt-dlp says when a site keeps its reader out with a check page: "The extractor is attempting impersonation, but
+     * no impersonate target is available", "Got client challenge webpage response", or a Cloudflare "anti-bot challenge;
+     * try again with --extractor-args generic:impersonate". Whole phrases only: a page name such as "the-impersonators"
+     * sits in the same `ERROR:` line. Read after the unavailable words, so a removed video stays removed.
+     */
+    private val BLOCKS_READER_HINTS = listOf("attempting impersonation", "impersonate target", "client challenge webpage", "anti-bot challenge")
 
     private val DRM_HINTS = listOf("drm protected", "widevine", "is drm", "drm-protected")
 

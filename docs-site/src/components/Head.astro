@@ -1,0 +1,179 @@
+---
+import DefaultHead from '@astrojs/starlight/components/Head.astro';
+
+const DOCS_URL = 'https://harshdayal.dev/maglev/docs';
+const SITE_URL = 'https://harshdayal.dev/maglev';
+const PERSON_ID = 'https://harshdayal.dev/#person';
+const APP_ID = 'https://harshdayal.dev/maglev#app';
+
+const pathname = Astro.url.pathname.replace(/\/$/, '') || '/maglev/docs';
+const canonicalUrl = new URL(pathname, 'https://harshdayal.dev').href;
+const SECTION_OG = new Set(['start', 'guides', 'errors', 'faq', 'reference', 'settings', 'changelog', 'troubleshooting']);
+const section = pathname.split('/')[3];
+const ogImageUrl = section && SECTION_OG.has(section) ? `${DOCS_URL}/og/${section}.png` : `${DOCS_URL}/og.png`;
+const isHome = pathname === '/maglev/docs';
+const isNotFound = pathname.endsWith('/404');
+// Every page also exists as plain Markdown, for assistants and other readers.
+const markdownUrl = isHome ? `${DOCS_URL}/index.md` : `${pathname}.md`;
+const pageTitle = Astro.locals.starlightRoute?.entry?.data?.title;
+const title = isHome
+  ? 'Maglev Docs: Android Video, File & Torrent Downloader Guide'
+  : pageTitle || 'Maglev Docs';
+const description =
+  Astro.locals.starlightRoute?.entry?.data?.description ||
+  'User guide, troubleshooting, error messages and settings reference for Maglev on Android.';
+
+// BreadcrumbList JSON-LD: only real pages, and the page's own title, never a slug.
+const crumbs = [
+  { name: 'Maglev', item: SITE_URL },
+  { name: 'Docs', item: isHome ? undefined : DOCS_URL },
+  ...(isHome ? [] : [{ name: pageTitle || 'Docs', item: undefined }]),
+];
+const breadcrumbItems = crumbs.map((c, i) => ({
+  '@type': 'ListItem',
+  position: i + 1,
+  name: c.name,
+  ...(c.item ? { item: c.item } : {}),
+}));
+
+// One entity per thing, with stable @ids shared across pages and with the main site.
+const webSite = {
+  '@type': 'WebSite',
+  '@id': `${DOCS_URL}#website`,
+  name: 'Maglev Docs',
+  url: DOCS_URL,
+  description: 'User guide, troubleshooting, error messages and settings reference for Maglev on Android.',
+  inLanguage: 'en',
+  isPartOf: { '@id': `${SITE_URL}#website` },
+  publisher: { '@id': PERSON_ID },
+};
+
+const app = {
+  '@type': 'SoftwareApplication',
+  '@id': APP_ID,
+  name: 'Maglev',
+  url: SITE_URL,
+  applicationCategory: 'UtilitiesApplication',
+  operatingSystem: 'Android 7.0 or later',
+};
+
+// FAQ pages get their FAQPage markup from the page itself, so it can never drift from what is visible.
+const plainText = (md: string) =>
+  md
+    .replace(/<[^>]+>/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const faqPairs: { q: string; a: string }[] = [];
+if (pathname.startsWith('/maglev/docs/faq') && Astro.locals.starlightRoute?.entry?.body) {
+  for (const part of Astro.locals.starlightRoute.entry.body.split(/^## /m).slice(1)) {
+    const [heading, ...rest] = part.split('\n');
+    const q = plainText(heading);
+    const a = plainText(rest.join('\n').split(/^### /m)[0]);
+    if (q && a) faqPairs.push({ q, a });
+  }
+}
+
+// HowTo comes from the page's own <Steps> block, so it describes what the page shows.
+const stepsFromMarkdown = (md: string): string[] => {
+  const block = md.match(/<Steps>\n([\s\S]*?)<\/Steps>/)?.[1];
+  if (!block) return [];
+  const steps: string[] = [];
+  for (const line of block.split('\n')) {
+    if (/^\d+\.\s/.test(line)) steps.push(line.replace(/^\d+\.\s*/, ''));
+    else if (steps.length && line.trim()) steps[steps.length - 1] += ` ${line.trim()}`;
+  }
+  return steps.map(plainText).filter(Boolean);
+};
+
+const howToSteps =
+  !isHome && !isNotFound && Astro.locals.starlightRoute?.entry?.body
+    ? stepsFromMarkdown(Astro.locals.starlightRoute.entry.body)
+    : [];
+
+// The page's last git commit, the same source Starlight's "Last updated" line uses.
+let dateModified: string | undefined;
+const entryPath = Astro.locals.starlightRoute?.entry?.filePath;
+if (entryPath) {
+  try {
+    const { execFileSync } = await import('node:child_process');
+    const gitRoot = new URL('../../../../', import.meta.url).pathname;
+    const out = execFileSync('git', ['-C', gitRoot, 'log', '-1', '--format=%cI', '--', `docs-site/${entryPath}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (out) dateModified = out;
+  } catch {
+    // No git (a tarball build): leave the date out rather than guess.
+  }
+}
+
+const graph: Record<string, unknown>[] = isNotFound
+  ? []
+  : [
+      { '@type': 'BreadcrumbList', '@id': `${canonicalUrl}#breadcrumb`, itemListElement: breadcrumbItems },
+      app,
+      ...(faqPairs.length
+        ? [
+            {
+              '@type': 'FAQPage',
+              '@id': `${canonicalUrl}#faq`,
+              mainEntity: faqPairs.map((p) => ({
+                '@type': 'Question',
+                name: p.q,
+                acceptedAnswer: { '@type': 'Answer', text: p.a },
+              })),
+            },
+          ]
+        : []),
+      ...(howToSteps.length
+        ? [
+            {
+              '@type': 'HowTo',
+              '@id': `${canonicalUrl}#howto`,
+              name: title,
+              step: howToSteps.map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text })),
+            },
+          ]
+        : []),
+      isHome
+        ? webSite
+        : {
+            '@type': 'TechArticle',
+            '@id': `${canonicalUrl}#article`,
+            headline: title,
+            description,
+            url: canonicalUrl,
+            mainEntityOfPage: canonicalUrl,
+            image: ogImageUrl,
+            inLanguage: 'en',
+            isPartOf: { '@id': `${DOCS_URL}#website` },
+            about: { '@id': APP_ID },
+            author: { '@id': PERSON_ID },
+            publisher: { '@id': PERSON_ID },
+            ...(dateModified ? { dateModified } : {}),
+          },
+    ];
+
+const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(
+  /</g,
+  '\\u003c',
+);
+---
+
+<DefaultHead {...Astro.props} />
+<meta name="robots" content={isNotFound ? 'noindex' : 'index, follow, max-image-preview:large'} />
+<meta name="author" content="Harsh Dayal" />
+<meta name="theme-color" content="#05070a" />
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+<link rel="alternate" type="text/plain" title="llms.txt" href={`${DOCS_URL}/llms.txt`} />
+<link rel="alternate" type="text/plain" title="llms-full.txt" href={`${DOCS_URL}/llms-full.txt`} />
+<link rel="alternate" type="text/markdown" title="Markdown" href={markdownUrl} />
+<meta property="og:image" content={ogImageUrl} />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Maglev pixel train logo with Download almost any link. One small app." />
+<meta name="twitter:image" content={ogImageUrl} />
+{graph.length > 0 && <script type="application/ld+json" set:html={jsonLd} />}

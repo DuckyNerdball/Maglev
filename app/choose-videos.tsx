@@ -1,22 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Image, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { maglevEngine, type SignInMode, type VideoQueue } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
-import { PLAYLIST_COPY as C, playlistCopy, linkBatchCopy as BC, signInCopy } from '../constants/copy';
+import { PLAYLIST_COPY as C, playlistCopy, linkBatchCopy as BC, signInCopy, videoReadErrorTitle } from '../constants/copy';
 import { ArrivalSlide, useArrival } from '../components/ui/ArrivalSlide';
-import { Button, EmptyBlock, ListRow, MorphButton, ProgressBar, Screen, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
+import { Button, EmptyBlock, ListRow, MorphButton, PressableScale, ProgressBar, Screen, Sheet, TextField, Toggle, useMorphSettle } from '../components/ui';
 import { SignInErrorBlock } from '../components/videoSites/SignInBlock';
 import { isSignInCode } from '../utils/signIn';
 import { ChipGroup } from '../components/settings/SettingsParts';
 import { Checkbox } from '../components/detail/Checkbox';
 import { useBrowserPrefs } from '../utils/prefs/browser';
-import { isMusicLink, isVideoSiteErrorCode, videoSiteErrorMessage, type VideoSiteErrorDetails } from '../utils/videoSites';
+import { isMusicLink, isVideoSiteErrorCode, videoSiteErrorAction, videoSiteErrorMessage, type VideoSiteErrorDetails, type VideoSiteErrorStep } from '../utils/videoSites';
+import { openBrowser } from '../utils/browser/openBrowser';
 import {
-  PLAYLIST_QUALITIES, addedCount, buildVideoPlaylistInfo, canTryWithAccount, defaultPlaylistQuality, needAccountCount, entryResultLabel, formatPlaylistDuration,
-  playlistNumber, rangeIndexes, retryableEntries, type PlaylistQuality, type VideoPlaylistEntry,
+  PLAYLIST_QUALITIES, addedCount, alreadyCount, buildVideoPlaylistInfo, canTryWithAccount, defaultPlaylistQuality, needAccountCount, entryResultLabel, formatPlaylistDuration,
+  blocksRetry, notAddedCount, playlistNumber, rangeIndexes, retryableEntries, type PlaylistQuality, type VideoPlaylistEntry,
 } from '../utils/videoPlaylist';
 import { batchDone, listStoppedLine } from '../components/transfers/useVideoWork';
 
@@ -331,15 +332,26 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
     );
   }
   if (phase === 'error') {
+    // The buttons are the code's own steps, as on Add a link: a site that blocks the reader or a page Maglev can't read
+    // offers Maglev's browser, and Try again only shows where a second read can work. Update has no button here: Try again.
+    const steps = videoSiteErrorAction(errorCode ?? undefined);
+    const button = (step: VideoSiteErrorStep) =>
+      step === 'browser'
+        ? { label: "Open in Maglev's browser", onPress: () => openBrowser(router, { url }, 'replace') }
+        : step === 'close'
+          ? { label: C.back, onPress: onClose }
+          : { label: C.tryAgain, onPress: () => void read() };
+    // A code with its own title says it; the rest keep the playlist's.
+    const ownTitle = errorCode ? videoReadErrorTitle(errorCode) : null;
     return (
       <Screen title={C.title} onBack={onClose}>
         <EmptyBlock
           icon="warning"
           error
-          title={C.readFailedTitle}
+          title={ownTitle && ownTitle !== videoReadErrorTitle(null) ? ownTitle : C.readFailedTitle}
           body={error}
-          primary={{ label: C.tryAgain, onPress: () => void read() }}
-          secondary={{ label: C.back, onPress: onClose }}
+          primary={button(steps.primary)}
+          secondary={steps.secondary ? button(steps.secondary) : steps.primary === 'close' ? undefined : { label: C.back, onPress: onClose }}
         />
       </Screen>
     );
@@ -347,7 +359,7 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
 
   const header = (
     <View style={styles.header}>
-      <Text style={styles.listTitle} numberOfLines={2}>{title}</Text>
+      <Text style={styles.listTitle} numberOfLines={2} accessibilityRole="header">{title}</Text>
       {more && total ? <Text style={styles.meta}>{C.showingFirst(entries.length, total)}</Text> : null}
       <Text style={styles.count} accessibilityLiveRegion="polite">{C.picked(count, entries.length)}</Text>
       <View style={styles.actions}>
@@ -381,7 +393,7 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
             <ArrivalSlide index={arriving ? index : undefined}>
             <View style={styles.row}>
               <Checkbox checked={on} disabled={item.unavailable} onChange={(next) => toggle(item, next)} accessibilityLabel={`${index + 1}. ${item.title}`} />
-              <Pressable
+              <PressableScale
                 style={styles.rowPress}
                 onPress={() => toggle(item, !on)}
                 disabled={item.unavailable}
@@ -393,7 +405,7 @@ function PickerView({ url, onClose }: { url: string; onClose: () => void }) {
                   <Text style={[styles.rowTitle, item.unavailable && styles.rowMuted]} numberOfLines={2}>{`${index + 1}. ${item.title}`}</Text>
                   {item.unavailable ? <Text style={styles.rowMeta}>{C.unavailable}</Text> : dur ? <Text style={styles.rowMeta}>{dur}</Text> : null}
                 </View>
-              </Pressable>
+              </PressableScale>
             </View>
             </ArrivalSlide>
           );
@@ -604,6 +616,8 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
   }
 
   const added = isBatch ? queue.counts?.added ?? addedCount(queue.entries) : addedCount(queue.entries);
+  // Already in Maglev is said apart from what this list added (a batch's summary counts it its own way).
+  const already = isBatch ? 0 : alreadyCount(queue.entries);
   const needAccount = isBatch ? 0 : needAccountCount(queue);
   const sites = Object.keys(queue.stoppedSites ?? {});
   const stoppedLine = isBatch ? (sites.length ? sites.map((site) => BC.siteStopped(site)).join(' ') : null) : listStoppedLine(queue);
@@ -621,10 +635,10 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
     : running
       ? C.adding(Math.min(queue.done + 1, queue.total), queue.total)
       : queue.state === 'full'
-        ? C.summary.full(added, queue.total)
+        ? C.summary.full(added, queue.total, already)
         : queue.state === 'stopped'
-          ? C.summary.stopped(added, queue.total)
-          : C.summary.done(added, queue.total, retryable);
+          ? C.summary.stopped(added, queue.total, already)
+          : C.summary.done(added, queue.total, notAddedCount(queue.entries), already);
 
   return (
     <Screen title={isBatch ? BC.detailsTitle : queue.title || C.title} onBack={onClose}>
@@ -644,7 +658,7 @@ function QueueView({ id, onClose }: { id: string; onClose: () => void }) {
         renderItem={({ item, index }) => {
           const failed = item.result === 'failed';
           // One failed video can run again by itself once the list has ended.
-          const canRetryOne = !isBatch && settled && queue.state === 'done' && (failed || item.result === 'timeout');
+          const canRetryOne = !isBatch && settled && queue.state === 'done' && (failed || item.result === 'timeout') && !blocksRetry(item.code);
           return (
             <View style={[styles.resultRow, canRetryOne && styles.resultRowInline]}>
               <View style={styles.resultText}>
@@ -689,7 +703,7 @@ const makeStyles = (c: ThemeColors) =>
     thumb: { width: 96, height: 54, borderRadius: radius.sm, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
     rowTitle: { ...type.mono, fontSize: type.size.md, color: c.text },
     rowMuted: { color: c.textMuted },
-    rowMeta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, marginTop: 2 },
+    rowMeta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted, marginTop: spacing.xs },
     failed: { color: c.danger },
     resultRow: {
       marginHorizontal: spacing.lg,

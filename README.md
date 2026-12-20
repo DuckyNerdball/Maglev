@@ -58,10 +58,10 @@ Needs Android 7.0 or later. Not sure which one? Take the first. You can also see
 
 | APK | For | Link |
 | --- | --- | --- |
-| `Maglev-v1.6-arm64-v8a.apk` | Most phones (recommended) | [Download](https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-arm64-v8a.apk) |
-| `Maglev-v1.6-armeabi-v7a.apk` | Older 32-bit phones | [Download](https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-armeabi-v7a.apk) |
-| `Maglev-v1.6-x86_64.apk` | Emulators and Chromebooks | [Download](https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-x86_64.apk) |
-| `Maglev-v1.6-universal.apk` | Any device | [Download](https://github.com/Kaos599/Maglev/releases/download/v1.6/Maglev-v1.6-universal.apk) |
+| `Maglev-v1.7-arm64-v8a.apk` | Most phones (recommended) | [Download](https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-arm64-v8a.apk) |
+| `Maglev-v1.7-armeabi-v7a.apk` | Older 32-bit phones | [Download](https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-armeabi-v7a.apk) |
+| `Maglev-v1.7-x86_64.apk` | Emulators and Chromebooks | [Download](https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-x86_64.apk) |
+| `Maglev-v1.7-universal.apk` | Any device | [Download](https://github.com/Kaos599/Maglev/releases/download/v1.7/Maglev-v1.7-universal.apk) |
 
 <details>
 <summary>Verify APK signature and SHA-256 checksums</summary>
@@ -72,7 +72,7 @@ Every release APK is built by GitHub Actions and signed with the same key. Its S
 c8e15bd47fb39fb2248d8b501a677e61be564d52ba535e31a1608564e35df3c4
 ```
 
-Run `apksigner verify --print-certs <file.apk>` and match the `SHA-256 digest` line against that fingerprint. Each release also includes a [`SHA256SUMS`](https://github.com/Kaos599/Maglev/releases/download/v1.6/SHA256SUMS) file:
+Run `apksigner verify --print-certs <file.apk>` and match the `SHA-256 digest` line against that fingerprint. Each release also includes a [`SHA256SUMS`](https://github.com/Kaos599/Maglev/releases/download/v1.7/SHA256SUMS) file:
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS
@@ -81,6 +81,8 @@ sha256sum -c --ignore-missing SHA256SUMS
 On Windows, compare `Get-FileHash <file> -Algorithm SHA256` against `SHA256SUMS`.
 
 </details>
+
+The full user guide, every setting and every error message are in [Maglev Docs](https://harshdayal.dev/maglev/docs).
 
 ## Features
 
@@ -233,6 +235,23 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md), the [handbook](handbook/README.md) and 
 ## Disclaimer
 
 Maglev does not host, store or share any content. Search asks public torrent sites. The browser talks only to the sites you open and to the sites its filter lists come from (for example easylist.to, ublockorigin.github.io, filters.adtidy.org, malware-filter.gitlab.io, GitHub and cdn.jsdelivr.net), and it sends the Global Privacy Control signal. The assistant sends your messages only to the AI provider you pick, and only when you use it. A custom search engine gets your search words when you use it. If you set up OpenSubtitles.com, it gets the file names and a 64 KB fingerprint of finished videos, your API key, and your username only if you sign in (the password is never saved).
+
+## Contributors
+
+Maglev is made with help from these people:
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/confusedjpeg"><img src="https://github.com/confusedjpeg.png?size=96" width="64" height="64" alt="confusedjpeg" /><br /><sub>confusedjpeg</sub></a></td>
+    <td align="center"><a href="https://github.com/jawz26"><img src="https://github.com/jawz26.png?size=96" width="64" height="64" alt="jawz26" /><br /><sub>jawz26</sub></a></td>
+    <td align="center"><a href="https://github.com/Avithegod2010"><img src="https://github.com/Avithegod2010.png?size=96" width="64" height="64" alt="Avithegod2010" /><br /><sub>Avithegod2010</sub></a></td>
+    <td align="center"><a href="https://github.com/Rahul482694"><img src="https://github.com/Rahul482694.png?size=96" width="64" height="64" alt="Rahul482694" /><br /><sub>Rahul482694</sub></a></td>
+    <td align="center"><a href="https://github.com/gietabhi10"><img src="https://github.com/gietabhi10.png?size=96" width="64" height="64" alt="gietabhi10" /><br /><sub>gietabhi10</sub></a></td>
+    <td align="center"><a href="https://github.com/shamilhabeebnelli"><img src="https://github.com/shamilhabeebnelli.png?size=96" width="64" height="64" alt="shamilhabeebnelli" /><br /><sub>shamilhabeebnelli</sub></a></td>
+  </tr>
+</table>
+
+Thanks also to everyone who reports bugs, tests new builds and suggests ideas in [Issues](https://github.com/Kaos599/Maglev/issues) and on [Reddit](https://www.reddit.com/r/MaglevDownloader/).
 
 ## Credits
 

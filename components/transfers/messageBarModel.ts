@@ -12,7 +12,7 @@ export type MessageTone = 'neutral' | 'download' | 'warning' | 'danger';
 
 /**
  * What an item is, which sets how long it waits before it shows, how long it stays after it goes, and its place on
- * the bar: storage full or low space (danger), links being added, a network or rule hold, Boost, a copied link.
+ * the bar: storage full or low space (danger), links being added, a network or rule hold, a copied link, Boost.
  */
 export type MessageKind = 'danger' | 'adding' | 'rule' | 'boost' | 'clip';
 
@@ -30,6 +30,8 @@ export interface MessageItem {
   announce?: string;
   body?: string;
   actions: MessageAction[];
+  /** Drawn as a button on the folded bar while this item leads, so its main answer is one tap away. */
+  quick?: MessageAction & { spoken: string };
 }
 
 /*
@@ -64,8 +66,11 @@ export const ABSENCE_GRACE_MS = 10000;
 /** An open bar folds only once it has been gone this long (or the screen loses focus): a short hide keeps it open. */
 export const OPEN_FORGET_MS = 3000;
 
-/** The bar's order, which is also who leads: danger, then links being added, a hold, Boost, a copied link. */
-const RANK: Readonly<Record<MessageKind, number>> = { danger: 0, adding: 1, rule: 2, boost: 3, clip: 4 };
+/**
+ * The bar's order, which is also who leads: danger, then links being added, a hold, a copied link, Boost. The copied
+ * link is an offer with a button, and Boost only reports, so Boost never hides the button behind its own line.
+ */
+const RANK: Readonly<Record<MessageKind, number>> = { danger: 0, adding: 1, rule: 2, clip: 3, boost: 4 };
 
 /** [items] in the bar's order; items of one kind keep the order they came in. */
 export function byPriority<T extends { item: MessageItem; pos: number }>(entries: readonly T[]): T[] {

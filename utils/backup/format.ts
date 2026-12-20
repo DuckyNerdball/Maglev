@@ -34,6 +34,7 @@ export const PREF_KEYS = {
   clipboard: 'maglev.clipboard.catch.v1',
   transfersSort: 'maglev.transfers.sort',
   transfersNameLines: 'maglev.transfers.nameLines.v1',
+  filesNameLines: 'maglev.files.nameLines.v1',
   // The Watch for a title list. The check record is left out so a restored watch checks afresh without re-alerting.
   watch: 'maglev.watch.v1',
 } as const;
@@ -59,6 +60,7 @@ export const PART_PREFS: Record<Exclude<BackupPart, 'torrents' | 'downloads'>, r
     PREF_KEYS.clipboard,
     PREF_KEYS.transfersSort,
     PREF_KEYS.transfersNameLines,
+    PREF_KEYS.filesNameLines,
   ],
   search: [PREF_KEYS.search],
   feeds: [PREF_KEYS.feeds, PREF_KEYS.feedAutomation, PREF_KEYS.watch],
@@ -198,7 +200,6 @@ export function stripDeviceBound(settings: MaglevSettings): MaglevSettings {
   delete storage.customSafPath;
   const net = s.network as unknown as Record<string, unknown>;
   delete net.ipFilterPath;
-  delete net.currentSsid;
   delete net.mappedPort;
   const proxy = net.proxy as Record<string, unknown> | undefined;
   if (proxy) {
@@ -218,7 +219,7 @@ export function mergeDeviceBound(imported: MaglevSettings, current: MaglevSettin
     if (c.storage[k] === undefined) delete o.storage[k];
     else o.storage[k] = c.storage[k];
   }
-  for (const k of ['ipFilterPath', 'currentSsid', 'mappedPort', 'ipFilterEnabled', 'ipFilterRulesCount', 'networkType', 'portForwardingStatus']) {
+  for (const k of ['ipFilterPath', 'mappedPort', 'ipFilterEnabled', 'ipFilterRulesCount', 'networkType', 'portForwardingStatus']) {
     if (c.network[k] === undefined) delete o.network[k];
     else o.network[k] = c.network[k];
   }

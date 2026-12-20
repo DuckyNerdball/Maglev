@@ -138,7 +138,7 @@ CREATE TABLE IF NOT EXISTS stats_monthly_part (
 
 Two parts are approximate across months, and the cards must not claim more:
 
-- `host` keeps a month's top 50 by count. "Top stations by Size" over folded months is close but can miss a site that was never in a month's top 50.
+- `host` keeps a month's top 50 by count. "Top sites by Size" over folded months is close but can miss a site that was never in a month's top 50.
 - `albums` counts distinct playlists per month. A playlist spread over two months counts twice.
 
 The `via` row's `bytes` hold all session bytes, while its `secs` hold only the timed rows' seconds. Average speed must divide `viat.bytes` by `via.secs`, never `via.bytes` by `via.secs`. Writing `viat` is what keeps that honest.
@@ -425,7 +425,7 @@ From top to bottom, as in the mockup:
 | Section | Cards |
 |---|---|
 | Overview | Hero (big total, caption, vs line, Pixel city, readout), then 4 tiles: Finished → Saved, Time spent → Speed, Top place → Cargo, Blocked → Blocker |
-| Cargo | Where it came from (Size / Count), Top stations (Count / Size) |
+| Where from | Where it came from (Size / Count), Top sites (Count / Size) |
 | Saved | What you saved (4 tiles), Records, Quality and format |
 | Speed | Speed corner (fastest, average by source), Boost, Busiest day and hour (heatmap), speed histogram |
 | Blocker | Ad blocker |
@@ -500,7 +500,7 @@ Notation:
 | Wagons and legend, Count | Per via: count of rows | same | same |
 | Unknown row | Rows with `via` NULL, as "Unknown (before the update)". Shown on the All tab only; on other tabs those rows are left out of the percentages and the card adds "Some older downloads aren't counted here" | rows | — |
 | "Biggest share" / "Selected" | The top via, or the tapped one | — | — |
-| Top stations | Top 7 `host` by count (or by bytes), excluding NULL. Debrid service names carry the "debrid service" tag, and the first row says "main station" | rows, parts `host` | "No sites yet. Torrents have no site." |
+| Top sites | Top 7 `host` by count (or by bytes), excluding NULL. Debrid service names carry the "debrid service" tag, and the first row says "top" | rows, parts `host` | "No sites yet. Torrents have no site." |
 
 ### Saved
 
@@ -664,7 +664,7 @@ export const statsCopy = {
   title: 'Stats',
   ranges: { week: 'Week', month: 'Month', year: 'Year', all: 'All' },
   allTitle: 'All time',
-  sections: { overview: 'Overview', cargo: 'Cargo', saved: 'Saved', speed: 'Speed', blocker: 'Blocker', records: 'Records' },
+  sections: { overview: 'Overview', cargo: 'Where from', saved: 'Saved', speed: 'Speed', blocker: 'Blocker', records: 'Records' },
   sectionBarLabel: 'Stats sections',
   hero: {
     week: 'downloaded this week', weekOpen: 'downloaded this week so far',
@@ -691,8 +691,8 @@ export const statsCopy = {
     ofFinishedBytes: 'of finished bytes',
   },
   sites: {
-    title: 'Top stations', rankLabel: 'Rank sites by', lead: 'Where your cargo was loaded. Torrents have no site and are left out.',
-    debridTag: 'debrid service', mainTag: 'main station',
+    title: 'Top sites', rankLabel: 'Rank sites by', lead: 'The sites your downloads came from. Torrents have no site and are left out.',
+    debridTag: 'debrid service', mainTag: 'top',
   },
   saved: {
     title: 'What you saved',
@@ -757,7 +757,7 @@ export const statsCopy = {
     privacy: 'Counts and site names only. Never titles, file names, page addresses or search words.',
     shareImage: 'Share image', close: 'Close',
     admit: (from: string, to: string) => `Admit one · ${from} to ${to}`,
-    rows: { sites: 'Top stations', hour: 'Usually departs', nightTrain: ', a night train', streak: 'Longest run', streakValue: (n: string) => `${n} days in a row`, quality: 'Favourite quality', ads: 'Ads blocked' },
+    rows: { sites: 'Top sites', hour: 'Usually departs', nightTrain: ', a night train', streak: 'Longest run', streakValue: (n: string) => `${n} days in a row`, quality: 'Favourite quality', ads: 'Ads blocked' },
     stub: { year: 'Year', no: (n: string) => `No. ${n}` },
   },
   board: {

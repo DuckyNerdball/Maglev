@@ -1,6 +1,6 @@
 // Ported from prajwalch/TorrentSearch (MIT), https://github.com/prajwalch/TorrentSearch/blob/main/app/src/main/kotlin/com/prajwalch/torrentsearch/providers/ZeroMagnet.kt
 import type { ParseContext, SearchProvider, SearchResult } from '../types.ts';
-import { httpText, ProviderError } from '../http.ts';
+import { httpText, ProviderError, onUserHost } from '../http.ts';
 import { infoHashFromMagnet } from '../magnet.ts';
 import { decodeEntities, parseSize, stripTags, toMs } from '../text.ts';
 
@@ -59,17 +59,17 @@ export const zeromagnet: SearchProvider = {
   mirrors: ['https://9mag.net'],
   categories: ['adult'],
   nsfw: true,
-  unsafeReason: 'A search over the public DHT. Nobody checks what gets listed, so fake and harmful files turn up. Check the name and size before opening anything.',
+  unsafeReason: 'Anyone can list files here and nobody checks them, so fake and harmful files turn up. Check the name and size before opening anything.',
   enabledByDefault: false,
   method: 'html',
   canPage: false,
   async search(q, category, _page, ctx) {
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/search?q=${encodeURIComponent(q.trim())}`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
-  async resolveMagnet(result, signal) {
+  async resolveMagnet(result, signal, userBase) {
     if (!result.detailUrl || !/^https?:\/\//i.test(result.detailUrl)) throw new ProviderError('parse', 'No page to read the magnet from');
-    return parseMagnet(await httpText(result.detailUrl, { signal, accept: 'text/html' }));
+    return parseMagnet(await httpText(result.detailUrl, { signal, allowOwnStart: onUserHost(result.detailUrl, userBase), accept: 'text/html' }));
   },
 };

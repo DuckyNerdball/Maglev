@@ -53,7 +53,7 @@ function check(name, cond, extra) {
   const routeFile = `app${e.tryRoute}.tsx`;
   check('the entry route is a real screen, registered in the layout', exists(routeFile) && read('app/_layout.tsx').includes(`name="${e.tryRoute.slice(1)}"`));
   const e10 = HIGHLIGHTS['1.0'];
-  check('1.0 entry has icon, route, experimental and note', e10 && e10.icon === 'link' && e10.tryRoute === '/add-torrent' && e10.experimental === true && typeof e10.note === 'string' && e10.note.length > 0);
+  check('1.0 entry has icon, route and note', e10 && e10.icon === 'link' && e10.tryRoute === '/add-torrent' && typeof e10.note === 'string' && e10.note.length > 0);
   const e13 = HIGHLIGHTS['1.3'];
   check('1.3 lists its headline changes as short points, and says there is much more in the notes', e13 && Array.isArray(e13.points) && e13.points.length >= 4 && e13.points.every((p) => p.split(' ').length <= 10) && /release notes/i.test(e13.note || '') && typeof e13.notesLabel === 'string');
   check('the sheet shows the points and the per-release notes label', /highlight\.points/.test(read('components/HighlightSheet.tsx')) && /highlight\.notesLabel \?\? highlightCopy\.allNotes/.test(read('components/HighlightSheet.tsx')));
@@ -169,7 +169,8 @@ function check(name, cond, extra) {
   check('HighlightPreview is exported for review', /export function HighlightPreview/.test(sheet));
 
   const layout = read('app/_layout.tsx');
-  check('mounted at the app root next to the star prompt, inside the signed-in guard only', /\{main \? <HighlightSheet \/> : null\}/.test(layout) && layout.indexOf('<HighlightSheet') > layout.indexOf('</Stack>'));
+  check('mounted at the app root next to the star prompt, inside the signed-in guard only', /<HighlightSheet \/>/.test(layout) && /\{main \? \(\s*<AfterFirstPaint>/.test(layout) && layout.indexOf('<HighlightSheet') > layout.indexOf('</Stack>'));
+  check('ShareHandoff is mounted after HighlightSheet, so the sheet listens before a waiting link is taken', layout.indexOf('<ShareHandoff />') > layout.indexOf('<HighlightSheet />') && layout.indexOf('<HighlightSheet />') > -1);
   const onb = read('app/onboarding.tsx');
   check('onboarding sets lastSeenVersion on both ways of finishing', (onb.match(/markHighlightsSeen\(\);/g) || []).length === 2 && /setLastSeenVersion\(v\)/.test(onb));
   check('not shown during onboarding: the sheet is not mounted until the user is onboarded', !/<HighlightSheet/.test(onb));

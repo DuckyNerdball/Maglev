@@ -20,7 +20,7 @@ export default function AssistantSettings() {
       <Card>
         <ListRow
           title="Assistant"
-          subtitle="Adds an Assistant tab. When off, the tab is gone and nothing is sent anywhere."
+          subtitle="Adds an Assistant tab. Nothing is sent while it's off."
           accessory={
             <Toggle
               value={p.enabled}

@@ -6,10 +6,12 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Handler
 import android.util.Log
+import com.maglev.engine.CodecProbe
 import com.maglev.engine.browser.LocalHost
 import com.maglev.engine.videosites.AudioAdd
 import com.maglev.engine.videosites.AudioLadder
 import com.maglev.engine.videosites.PlaylistQueue
+import com.maglev.engine.videosites.ReadTiming
 import com.maglev.engine.videosites.VideoHosts
 import com.maglev.engine.videosites.VideoJobs
 import com.maglev.engine.videosites.VideoSiteInfo
@@ -116,6 +118,8 @@ class QuickVideoFlow(
     private var picked: Int? = null
     /** Download or More options was tapped: the card is on its way out and ignores any answer. */
     private var leaving = false
+    /** The button whose add is being written: it says "Adding…" until the card closes. Null when none is. */
+    private var addingBy: CardAction? = null
     private var addFailed = false
     /**
      * A muted line the share adds when Download right away is on but the card opened anyway because notifications are
@@ -168,6 +172,13 @@ class QuickVideoFlow(
 
     /** The lines the share path adds to a reading or read card. */
     private fun shareLines(): List<String> = listOfNotNull(shareNote, if (asks) QuickShareText.ASK_HINT else null)
+
+    /** Add to queue: the same job as Download, saved paused. Only while a single video is in view (not a post's photos or All). */
+    private fun queueButton(): List<VButton> =
+        if (photo || all) emptyList() else listOf(VButton(CardAction.ADD_TO_QUEUE, addLabel(CardAction.ADD_TO_QUEUE, QuickShareText.ADD_TO_QUEUE), primary = false, enabled = downloadEnabled()))
+
+    /** [label], or "Adding…" while [action] is the button that was tapped. */
+    private fun addLabel(action: CardAction, label: String): String = if (addingBy == action) QuickShareText.ADDING else label
 
     /** Change, beside the Ask each time hint: Settings › Video sites with Video quality in view. */
     private fun changeButton(): List<VButton> = if (asks) listOf(VButton(CardAction.CHANGE_SETTINGS, QuickShareText.CHANGE, primary = false)) else emptyList()
@@ -306,8 +317,13 @@ class QuickVideoFlow(
     private fun hasSwitch(): Boolean = kinds().size > 1
 
     /** The rows "Ask each time" lists as chips: with the switch on the card, Audio is the switch's job, not a chip's. */
-    private fun askIndexes(): List<Int> =
-        video?.info?.options?.withIndex()?.filter { !hasSwitch() || !it.value.audioOnly }?.map { it.index } ?: emptyList()
+    private fun askIndexes(): List<Int> {
+        val options = video?.info?.options ?: return emptyList()
+        // A height this phone can't play is left off the chips while another one plays (Download options lists it and
+        // says so): a chip becomes a height for the job, and `VideoSiteInfo.pick` would not take that height anyway.
+        val plays = options.any { !it.audioOnly && !it.wontPlay }
+        return options.withIndex().filter { !hasSwitch() || !it.value.audioOnly }.filter { !(plays && it.value.wontPlay) }.map { it.index }
+    }
 
     private fun downloadEnabled(): Boolean {
         if (leaving) return false
@@ -334,10 +350,12 @@ class QuickVideoFlow(
      * `YouTapDownload`. The job is written to disk before the card closes. A read still running goes to the job; a
      * fresh answer is added as it is; a stale one (10 minutes old) is read again by the job.
      */
-    fun download(anyway: Boolean = false) {
+    fun download(anyway: Boolean = false, queued: Boolean = false) {
         if (!downloadEnabled()) return
+        // Add to queue is not offered for a post's photos or All: they go to the playlist queue, which has its own list.
         if (photo || all) { downloadItems(all); return }
         leaving = true
+        addingBy = if (queued) CardAction.ADD_TO_QUEUE else if (anyway) CardAction.DOWNLOAD_ANYWAY else CardAction.DOWNLOAD
         addFailed = false
         clocks(false)
         val reading = phase == Phase.READING || phase == Phase.SLOW
@@ -350,15 +368,16 @@ class QuickVideoFlow(
         val link = url
         host.render()
         worker.execute {
-            val id = VideoJobs.create(app, link, title, q, cardHolder, answer, at, anyway = anyway)
+            val id = VideoJobs.create(app, link, title, q, cardHolder, answer, at, anyway = anyway, queued = queued)
             ui.post {
                 if (id != null) {
                     // The read is the job's now: closing the card must not kill it.
                     if (cardHolder != null) { holder = null; readId = 0 }
-                    host.toast(QuickShareText.ADDING_TO_MAGLEV)
+                    host.toast(if (queued) QuickShareText.ADDING_TO_QUEUE else QuickShareText.ADDING_TO_MAGLEV)
                     host.finishCard()
                 } else {
                     leaving = false
+                    addingBy = null
                     addFailed = true
                     host.render()
                 }
@@ -377,6 +396,7 @@ class QuickVideoFlow(
         val photos = v.info.photos
         if (photos.isEmpty()) return
         leaving = true
+        addingBy = CardAction.DOWNLOAD
         addFailed = false
         clocks(false)
         host.render()
@@ -393,6 +413,7 @@ class QuickVideoFlow(
                     host.finishCard()
                 } else {
                     leaving = false
+                    addingBy = null
                     addFailed = true
                     host.render()
                 }
@@ -465,6 +486,7 @@ class QuickVideoFlow(
         readId = id
         holder = h
         readStartedAt = System.currentTimeMillis()
+        val arrived = ReadTiming.now()
         phase = Phase.READING
         errCode = null
         errSite = null
@@ -483,6 +505,7 @@ class QuickVideoFlow(
             val result = try {
                 // The first read after an install unpacks Python. The clocks start once that's done.
                 VideoSites.prepare(app)
+                ReadTiming.mark("card$id", VideoHosts.hostOf(link), "card_prepared", arrived)
                 ui.post { if (id == readId) { preparing = false; clocks(true); host.render() } }
                 if (list) playlistResult(VideoSites.readPlaylist(app, link, 1, h, mode).json)
                 else videoResult(VideoSites.read(app, link, h, fresh, null, mode), q)
@@ -493,7 +516,11 @@ class QuickVideoFlow(
                 Log.w(TAG, "read failed: ${t.javaClass.simpleName}")
                 Result.Failed(VideoSites.FAILED)
             }
-            ui.post { onAnswer(id, result) }
+            ReadTiming.mark("card$id", VideoHosts.hostOf(link), "card_answer", arrived)
+            ui.post {
+                onAnswer(id, result)
+                ReadTiming.mark("card$id", VideoHosts.hostOf(link), "card_shown", arrived)
+            }
         }
     }
 
@@ -502,7 +529,9 @@ class QuickVideoFlow(
         val json = answer.json
         val trimmed = JSONObject(json)
         if (trimmed.optString("_type") == "playlist") return Result.Failed(PLAYLIST)
-        val info = VideoSiteInfo.build(trimmed, phoneLanguage) { VideoHosts.siteOf(VideoHosts.all(app), it) != null }
+        val buildBegan = ReadTiming.now()
+        val info = VideoSiteInfo.build(trimmed, phoneLanguage, CodecProbe.get(app)) { VideoHosts.siteOf(VideoHosts.all(app), it) != null }
+        ReadTiming.mark("card", VideoHosts.hostOf(url), "info_build", buildBegan)
         // A page no site-specific reader knows: no formats at all is just a page, not a video Maglev can't save.
         if (via == "page" && (trimmed.optJSONArray("formats")?.length() ?: 0) == 0 && info.photos.isEmpty()) return Result.Failed(VideoSites.NOT_SUPPORTED)
         if (info.options.isEmpty() && info.photos.isEmpty()) return Result.Failed("SITE_NO_FORMAT")
@@ -730,8 +759,9 @@ class QuickVideoFlow(
                     preparing -> QuickShareText.GETTING_READY
                     still -> QuickShareText.STILL_READING
                     known != null -> waiting
-                    // Only once Download was tapped: the job then waits for the read. Before that nothing is queued.
-                    leaving && !list && via != "page" -> QuickShareText.DOWNLOAD_AFTER_READ
+                    // Only once Download was tapped: the job then waits for the read. Before that nothing is queued. Not for Add
+                    // to queue, which saves nothing until it is started.
+                    leaving && addingBy != CardAction.ADD_TO_QUEUE && !list && via != "page" -> QuickShareText.DOWNLOAD_AFTER_READ
                     else -> null
                 }
                 val slow = phase == Phase.SLOW
@@ -746,7 +776,7 @@ class QuickVideoFlow(
                         VButton(CardAction.TRY_AGAIN, QuickShareText.TRY_AGAIN, primary = false),
                         VButton(CardAction.OPEN_BROWSER, QuickShareText.OPEN_IN_BROWSER, primary = false),
                     // A guess on an unlisted page can be called off: Close stops the read with the card.
-                    ) else if (via == "page") listOf(VButton(CardAction.CLOSE, QuickShareText.CANCEL, primary = false)) else changeButton(),
+                    ) else if (via == "page") listOf(VButton(CardAction.CLOSE, QuickShareText.CANCEL, primary = false)) else (if (list) emptyList() else queueButton()) + changeButton(),
                     null,
                     if (list) emptyList() else segment(),
                     channel = if (list) null else peeked?.channel,
@@ -768,12 +798,18 @@ class QuickVideoFlow(
                 val want = quality.removeSuffix("p").toIntOrNull()
                 val tallest = info.options.filter { !it.audioOnly }.maxOfOrNull { it.height ?: 0 } ?: 0
                 if (!audio && !ask && want != null && pick?.height != null && pick.height < want && pick.height == tallest) lines += QuickShareText.TALLEST
+                // A picture this phone can't decode is said plainly: the row it got, or the taller ones the setting skipped.
+                if (!audio && pick != null && !pick.audioOnly) {
+                    val skipped = !ask && pick.height != null &&
+                        info.options.any { !it.audioOnly && it.wontPlay && it.height != null && it.height > pick.height && (want == null || it.height <= want) }
+                    if (pick.wontPlay) lines += QuickShareText.WONT_PLAY else if (skipped) lines += QuickShareText.TALLER_WONT_PLAY
+                }
                 lines += shareLines()
                 val low = if (ask) null else if (audio) v.lowAudio else v.lowVideo
                 val row = if (low != null) {
                     listOf(
                         VButton(CardAction.FREE_UP_SPACE, QuickShareText.FREE_UP_SPACE, primary = false),
-                        VButton(CardAction.DOWNLOAD_ANYWAY, QuickShareText.DOWNLOAD_ANYWAY, primary = true, enabled = !leaving),
+                        VButton(CardAction.DOWNLOAD_ANYWAY, addLabel(CardAction.DOWNLOAD_ANYWAY, QuickShareText.DOWNLOAD_ANYWAY), primary = true, enabled = !leaving),
                     )
                 } else {
                     listOf(VButton(CardAction.MORE_OPTIONS, QuickShareText.MORE_OPTIONS, primary = false, enabled = !leaving), downloadButton())
@@ -790,7 +826,7 @@ class QuickVideoFlow(
                     if (ask) null else if (audio && v.plan != null) QuickShareText.youllGetLine(v.plan.line) else pick?.let { QuickShareText.youllGet(if (it.audioOnly) (if (audioPrefs.format == "mp3") QuickShareText.MP3_AUDIO else QuickShareText.M4A_AUDIO) else (it.height?.let { h -> "${h}p video" } ?: "video") + (info.soundName?.let { n -> ", $n sound" } ?: ""), it.estBytes?.let { b -> if (it.extractAudio) "downloads ${VideoSiteInfo.sizeLabel(b, false)}" else VideoSiteInfo.sizeLabel(b, it.sizeExact) }) }, lines,
                     if (ask) askIndexes().map { i -> VChip(chipLabel(info.options[i]), picked == i) } else emptyList(),
                     warning, folder, row,
-                    if (low != null) listOf(VButton(CardAction.MORE_OPTIONS, QuickShareText.MORE_OPTIONS, primary = false, enabled = !leaving)) else changeButton(),
+                    if (low != null) listOf(VButton(CardAction.MORE_OPTIONS, QuickShareText.MORE_OPTIONS, primary = false, enabled = !leaving)) + queueButton() else queueButton() + changeButton(),
                     if (playlistOf(url) != null) VButton(CardAction.GET_PLAYLIST, QuickShareText.GET_PLAYLIST, primary = false) else null,
                     // One choice isn't a switch: a read with only pictures or only audio leaves it out.
                     if (hasSwitch()) segment() else emptyList(),
@@ -965,7 +1001,7 @@ class QuickVideoFlow(
 
     private fun downloadButton(): VButton {
         val label = if (asks && !(phase == Phase.VIDEO && picked != null)) QuickShareText.PICK_QUALITY else QuickShareText.DOWNLOAD
-        return VButton(CardAction.DOWNLOAD, label, primary = true, enabled = downloadEnabled())
+        return VButton(CardAction.DOWNLOAD, addLabel(CardAction.DOWNLOAD, label), primary = true, enabled = downloadEnabled())
     }
 
     private fun stepButton(s: ErrorStep, primary: Boolean): VButton = when (s) {
@@ -1007,7 +1043,7 @@ class QuickVideoFlow(
         /** The failures of an unlisted page's read that prove a video is there, so they keep their own message. */
         private val PAGE_KEEPS = setOf(
             "SITE_NEEDS_LOGIN", "SITE_PROTECTED", "VIDEO_SITES_OUTDATED", "SITE_STREAM_ONLY", "STREAM_LIVE", "SITE_UPCOMING",
-            "NETWORK", "LAN_ADDRESS", VideoSites.READ_TIMEOUT, VideoSites.CANCELLED,
+            "NETWORK", "LAN_ADDRESS", VideoSites.READ_TIMEOUT, VideoSites.CANCELLED, VideoSites.BLOCKS_READER,
             VideoSites.SIGN_IN_REFUSED, VideoSites.BLOCKED_WITH_SIGN_IN, VideoSites.RATE_LIMITED, SIGN_MISSING, SIGN_PRIVATE,
             SIGN_BROWSER_UNSUPPORTED, SIGN_FILE_UNREADABLE, SIGN_UNAVAILABLE,
         )

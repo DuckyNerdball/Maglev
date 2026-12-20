@@ -2,10 +2,11 @@
 export const clipboardCopy = {
   title: 'Download the copied link?',
   download: 'Download',
+  downloadSpoken: 'Download the copied link',
   notNow: 'Not now',
   torrentFallback: 'Torrent from your clipboard',
-  settingTitle: 'Offer to download copied links',
-  settingSubtitle: 'Asks when you open Maglev with a link copied. Android shows a notice when it reads it.',
+  settingTitle: 'Ask about copied links',
+  settingSubtitle: 'Maglev reads the clipboard when you open it. Android 12+ shows a notice.',
 } as const;
 
 const MAGNET = /^magnet:/i;

@@ -33,9 +33,11 @@ check('input label is "Link" and the help names videos, pages, files and torrent
 check('placeholder is not a magnet URI', !/placeholder="magnet:/.test(addTorrent) && /placeholder="Paste a link"/.test(addTorrent));
 check('Open .torrent file is kept', addTorrent.includes('Open .torrent file'));
 
-check('add-download has a Save to row', addDownload.includes('Save to'));
-check('add-download can change the folder', /maglevEngine\.pickFolder\(\)/.test(addDownload) && /Change/.test(addDownload));
-check('add-download keeps 44px row', /touch\.min/.test(addDownload));
+const saveToCard = read('components', 'add', 'SaveToCard.tsx');
+const useSaveTo = read('components', 'add', 'useSaveTo.ts');
+check('add-download has a Save to card', /<SaveToCard/.test(addDownload) && /title: 'Save to'/.test(read('constants', 'copy.ts')));
+check('add-download can pick a folder from the phone', /maglevEngine\.pickFolder\(\)/.test(useSaveTo) && /Choose from phone/.test(read('constants', 'copy.ts')));
+check('the Save to card keeps 44px chips and rows', /<Chip/.test(saveToCard) && /<ListRow/.test(saveToCard) && !/numberOfLines/.test(saveToCard));
 
 check('empty state copy mentions links and torrents', /Nothing downloading/.test(copy) && /link/i.test(copy.match(/none:\s*\{[^}]*\}/)[0]) && /torrent/i.test(copy.match(/none:\s*\{[^}]*\}/)[0]));  // 0.15: new title
 // 0.15: Search and Browser are now always-shown tiles (required props), not optional quiet buttons.
@@ -51,14 +53,14 @@ const links = read('app', 'add-links.tsx');
 check('+ menu has Add multiple links and opens the paste box', /multipleTitle: 'Add multiple links'/.test(copy) && /onAddMultiple=\{\(\) => router\.push\(\{ pathname: '\/add-torrent', params: \{ multiple: '1' \} \}\)\}/.test(indexTabs));
 check('paste box counts links, offers Review and Import a .txt file', /Import a \.txt file/.test(copy) && /linkBatchCopy\.review\(found\.length\)/.test(addTorrent) && /type: \['text\/plain'\]/.test(addTorrent) && /MAX_TEXT_BYTES/.test(addTorrent));
 check('review list is a screen and routes engine-first', /name="add-links"/.test(read('app', '_layout.tsx')) && /AddLinksScreen/.test(links));
-check('every addable kind can be ticked and the options sheet is there', !/ADDABLE/.test(links) && /linkQueueStart/.test(links) && /router\.dismissTo\('\/'\)/.test(links) && !/linkQueueUndo/.test(links) && /pickFolderForThisDownload/.test(links) && /mobileDataCountLine/.test(links));
+check('every addable kind can be ticked and the options sheet is there', !/ADDABLE/.test(links) && /linkQueueStart/.test(links) && /router\.dismissTo\('\/'\)/.test(links) && !/linkQueueUndo/.test(links) && /useSaveTo\(\{ batch: true/.test(links) && /mobileDataCountLine/.test(links));
 check('the review list reads a shared list by id', /linkShareTake/.test(links) && /MAX_TEXT_BYTES/.test(links));
 check('a second share while the review list is open replaces the list, not ignored', /if \(taken\.current === token\) return/.test(links) && !/if \(taken\.current\) return/.test(links) && /if \(taken\.current !== token\) return;/.test(links) && /\[params\.batch, params\.file\]\)/.test(links));
 const queueKt = read('modules', 'maglev-engine', 'android', 'src', 'main', 'java', 'com', 'maglev', 'engine', 'videosites', 'PlaylistQueue.kt');
 check('batch: an entry cut off at adding waits for Wi-Fi like a waiting one', /NETWORK_WAITS = setOf\("waiting", "adding"\)/.test(queueKt) && /optString\("result"\) in NETWORK_WAITS && BatchRules\.needsNetwork/.test(queueKt));
 const hostKt = read('modules', 'maglev-engine', 'android', 'src', 'main', 'java', 'com', 'maglev', 'engine', 'EngineHost.kt');
 check('batch: every .torrent source (http, https, content, file) is read once and that copy is hashed and added', /fun fetchTorrentOnce\(source: String\): Pair<String, Map<String, Any\?>\?> = localizeSource\(source\)/.test(hostKt) && /if \(!TorrentFetcher\.isWeb\(source\)\) return source to null/.test(hostKt) && /fun isWeb\(source: String\)[^\n]*http:\/\//.test(read('modules', 'maglev-engine', 'android', 'src', 'main', 'java', 'com', 'maglev', 'engine', 'util', 'TorrentFetcher.kt')) && /local != url && EngineHost\.isTempCopy\(url\)/.test(queueKt));
-check('batch: a fetched .torrent link goes through the saved SOCKS5 proxy, and an unreadable proxy fails the fetch', /TorrentFetcher\.socksFrom\(config\["proxy_url"\] as\? String\)/.test(hostKt) && /savedConfig\(\) \?: return source to Json\.failure/.test(hostKt) && /if \(badProxy != null\) return source to badProxy/.test(hostKt) && /openConnection\(socks\.proxy\)/.test(read('modules', 'maglev-engine', 'android', 'src', 'main', 'java', 'com', 'maglev', 'engine', 'util', 'TorrentFetcher.kt')));
+check('batch: a fetched .torrent link goes through the saved SOCKS5 proxy, and an unreadable proxy fails the fetch', /TorrentFetcher\.socksFrom\(config\["proxy_url"\] as\? String\)/.test(hostKt) && /savedConfig\(\) \?: return source to Json\.failure/.test(hostKt) && /if \(badProxy != null\) return source to badProxy/.test(hostKt) && /OwnNetwork\.open\(url, socks\?\.proxy, TIMEOUT_MS\)/.test(read('modules', 'maglev-engine', 'android', 'src', 'main', 'java', 'com', 'maglev', 'engine', 'util', 'TorrentFetcher.kt')));
 check('batch: a magnet with percent-encoded colons still yields its hash', /xt=urn\(\?::\|%3A\)btih\(\?::\|%3A\)/.test(read('modules', 'maglev-engine', 'android', 'src', 'main', 'java', 'com', 'maglev', 'engine', 'share', 'ShareClassify.kt')));
 check('batch: a file link is never matched against the shortened saved link', !/url_display/.test(queueKt.slice(queueKt.indexOf('private fun claimLink'), queueKt.indexOf('private fun adoptByMark'))));
 check('batch: Undo deletes a torrent\'s files only when none was on disk before the add', /deleteTorrent\(target, withFiles\)/.test(queueKt) && /torrentFilesOurs\(row: Map<String, Any\?>\?\): Boolean = row\?\.get\("files_were_there"\) == false/.test(queueKt) && /m\.files_were_there = Some\(were_there\)/.test(readRustModule('native/maglev-core/src/engine.rs')));

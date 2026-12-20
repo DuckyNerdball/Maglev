@@ -6,16 +6,17 @@ name: browser-menu
 - runFlow: subflows/onboard-if-needed.yaml
 - openLink: "maglev://browser?url=https%3A%2F%2Ftest-videos.co.uk%2Fbigbuckbunny%2Fmp4-h264"
 - extendedWaitUntil:
-    visible: "Address"
+    visible: "Address.*"
     timeout: 30000
 - extendedWaitUntil:
     visible: ".*test-videos\\.co\\.uk.*"
     timeout: 60000
-# The menu: five icons (Back, Bookmark, Reload, Share, Forward) and six rows, all on screen without scrolling.
+# The menu: five icons (Files, Bookmark, Reload, Share, Block ads) and six rows, all on screen without scrolling.
 - tapOn: "More"
 - assertNotVisible: "This page" # the menu has no title (Sheet hideTitle)
-- assertVisible: "Back" # icon row: pageMenuCopy in constants/copy.ts
-- assertVisible: "Forward"
+- assertVisible: "Files.*" # icon row: pageMenuCopy in constants/copy.ts
+- assertVisible: "Block ads"
+- assertNotVisible: "Back" # the phone's Back goes back; Forward is a row only when there is a page ahead
 - assertVisible: "Reload"
 - assertVisible: "Bookmark"
 - assertVisible: "Share"

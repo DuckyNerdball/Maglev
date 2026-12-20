@@ -479,11 +479,11 @@ async function main() {
   );
   for (const t of [
     "Hide from gallery",
-    "Offer to download copied links",
+    "Ask about copied links",
     "Parts per download",
-    "Video stream chunks at once",
+    "Video stream parts at once",
     "Retry failed downloads",
-    "Keep trying",
+    "Retry with no limit",
     "Read the license",
     "Built with",
     "Open-source license",
@@ -564,12 +564,12 @@ async function main() {
 
   // Moved, renamed and merged rows: the index points at the page that shows them, under the visible label.
   for (const [id, page, title] of [
-    ["video-sites-keep-working", "video-sites", "Keep video sites working"],
+    ["video-sites-keep-working", "video-sites", "Update automatically"],
     ["video-sites-update-mobile", "video-sites", "Update on mobile data"],
-    ["video-sites-helper", "video-sites", "Video site helper"],
+    ["video-sites-helper", "video-sites", "Video reader"],
     ["video-sites-type", "video-sites", "Save as"],
     ["browser-hide-small", "browser-more", "Hide small files in Find videos"],
-    ["browser-https-first", "browser-more", "Try https first"],
+    ["browser-https-first", "browser-more", "Use https when possible"],
     ["browser-keep-private-site-choices", "browser-privacy", "Keep pop-up and ad choices from private tabs"],
   ]) {
     const entry = SETTINGS_INDEX.find((x) => x.id === id);

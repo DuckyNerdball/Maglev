@@ -129,6 +129,15 @@ export function isPlaceholderFileName(name?: string | null): boolean {
 }
 
 /**
+ * True when a filename's stem is one long number, such as a site's own id (`6647508`). Short numbers (`01`, `1080`) and
+ * dates (`20240501`) say something about the file, so they don't count.
+ */
+function isNumericId(name: string): boolean {
+  const stem = splitExtension(name.trim()).stem;
+  return /^\d{5,}$/.test(stem) && !/^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(stem);
+}
+
+/**
  * Default display name for an HLS/DASH stream: the page title captured with the stream, then the current tab's
  * title only while that tab still shows the stream's page, then the stream's own title, then the manifest name.
  */
@@ -162,6 +171,72 @@ export function foundStreamItemName(item: { stream?: string | null; name: string
   return usablePageTitle(item.pageTitle, item.pageUrl) || hostOf(item.pageUrl) || item.name;
 }
 
+// A page title can be a whole sentence. File systems limit a name to 255 bytes, and a title in another script takes up
+// to four bytes a character, so the stem is cut by bytes, leaving room for the extension and the " (n)" the engine adds.
+const TITLE_STEM_MAX_BYTES = 200;
+
+// Endings that are really two extensions. Splitting at the last dot would call `foo.tar.gz` a file named `foo.tar`, and
+// swapping the stem would lose the volume number of `movie.part2.rar`.
+const COMPOUND_EXT = /^(.+?)(\.tar\.(?:gz|bz2|xz|zst|lz|lz4)|\.part\d+\.rar|\.user\.js)$/i;
+
+// Names that a server or player uses for whatever it serves, so they say nothing about the file.
+const GENERIC_STEMS = new Set([
+  'videoplayback', 'video', 'file', 'download', 'index', 'master', 'playlist', 'manifest', 'media', 'stream', 'chunk',
+  'get', 'view', 'watch', 'untitled',
+]);
+
+function splitCompound(name: string): { stem: string; ext: string } {
+  const m = COMPOUND_EXT.exec(name);
+  return m ? { stem: m[1], ext: m[2] } : splitExtension(name);
+}
+
+/**
+ * True when a server's file name says nothing about the file: empty, only digits, no letters at all, a generic word
+ * such as `videoplayback` or `master`, or a long random token. Only these give way to the page's title. A name with
+ * words in it, a version, a volume number or a release name is real and is kept.
+ */
+export function isMeaninglessFileName(name?: string | null): boolean {
+  const stem = splitCompound((name ?? '').trim()).stem.trim();
+  if (!stem) return true;
+  if (isPlaceholderFileName(name)) return true;
+  const lower = stem.toLowerCase();
+  if (/^\d+$/.test(stem) || !/\p{L}/u.test(stem)) return true;
+  if (GENERIC_STEMS.has(lower.replace(/[\s_-]*\(?\d*\)?$/, ''))) return true;
+  if (/^[0-9a-f]{12,}$/.test(lower)) return true;
+  // base64-like: one long run of letters and digits, mixed, with no word breaks
+  return /^[A-Za-z0-9_-]{20,}$/.test(stem) && /\d/.test(stem) && /[A-Za-z]/.test(stem) && !/[_-]\w*[_-]/.test(stem);
+}
+
+/** The text cut to at most `max` UTF-8 bytes, never in the middle of a character. */
+function cutToBytes(text: string, max: number): string {
+  let bytes = 0;
+  let out = '';
+  for (const ch of text) {
+    const n = ch.codePointAt(0)! < 0x80 ? 1 : ch.codePointAt(0)! < 0x800 ? 2 : ch.codePointAt(0)! < 0x10000 ? 3 : 4;
+    if (bytes + n > max) break;
+    bytes += n;
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * "Name found files after the page", for a file whose own name is meaningless: the page's title, cleaned of its site tail and cut to a safe length, with the
+ * file's own extension (or the one its type gives). Empty when there is no usable title or no extension to give it, so
+ * the caller keeps the server's name rather than save a file with no type.
+ */
+function titledFileName(args: { pageTitle?: string | null; pageUrl?: string | null; mime?: string | null }, rawName: string): string {
+  const title = stripSiteSuffix(usablePageTitle(args.pageTitle, args.pageUrl), args.pageUrl);
+  if (!title) return '';
+  let ext = splitCompound(rawName).ext;
+  if (/^\.\d+$/.test(ext) || SCRIPT_EXTS.has(ext.slice(1).toLowerCase())) ext = '';
+  if (!ext) ext = mimeExt(args.mime);
+  if (!ext) return '';
+  let stem = title.toLowerCase().endsWith(ext.toLowerCase()) ? title.slice(0, -ext.length).trim() : title;
+  stem = cutToBytes(stem, TITLE_STEM_MAX_BYTES).trim();
+  return stem ? `${stem}${ext}` : '';
+}
+
 /**
  * Default filename for a direct browser file download. The file's own name is kept unless it is empty or a
  * placeholder and `pageTitle` (passed only when the file is the page's own resource) is usable. The title takes the
@@ -174,9 +249,21 @@ export function preferredFoundFileName(args: {
   itemName?: string | null;
   pageUrl?: string | null;
   mime?: string | null;
+  /** The file is a video found playing on the page (its type may be missing or generic). */
+  video?: boolean;
+  /** "Name found files after the page" is on: a usable title names the file when its own name is meaningless. */
+  titleFirst?: boolean;
 }): string {
   const rawName = (args.probeName || args.itemName || '').trim();
-  if (rawName && !isPlaceholderFileName(rawName)) {
+  if (args.titleFirst && isMeaninglessFileName(rawName)) {
+    const titled = titledFileName(args, rawName);
+    if (titled) return titled;
+  }
+  // A video's address often ends in an id (`6647508.mp4`) that says nothing to the person; the page's title does.
+  // Only this narrow case gives way: a number on any other file is still its real name.
+  const isVideo = args.video === true || /^\s*video\//i.test(args.mime ?? '');
+  const numericVideoName = isVideo && isNumericId(rawName) && usablePageTitle(args.pageTitle, args.pageUrl) !== '';
+  if (rawName && !isPlaceholderFileName(rawName) && !numericVideoName) {
     if (splitExtension(rawName).ext) return rawName;
     // A bare name (a signed link has none of its own): the page's own name for it, else the type's extension.
     const item = (args.itemName ?? '').trim();

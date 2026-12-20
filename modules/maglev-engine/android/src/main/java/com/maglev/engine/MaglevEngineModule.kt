@@ -148,6 +148,7 @@ class MaglevEngineModule : Module() {
             promise.resolve(Json.failure(VideoSites.UNAVAILABLE, "Video sites aren't available in this build."))
             return
         }
+        val arrived = com.maglev.engine.videosites.ReadTiming.now()
         EngineHost.ioScope.launch {
             val result: Map<String, Any?> = try {
                 val answer = lookup(c)
@@ -166,6 +167,9 @@ class MaglevEngineModule : Module() {
                 Json.failure(VideoSites.FAILED, "Couldn't read this video. Try again.")
             }
             promise.resolve(result)
+            // The last mark Kotlin can make for a screen's read: the screen shows its qualities after this, and no clock
+            // on the JavaScript side reaches logcat in a release build.
+            android.util.Log.i(com.maglev.engine.videosites.YouTubePeek.TIMING_TAG, "screen read stage=handed_to_js ms=${com.maglev.engine.videosites.ReadTiming.now() - arrived} bytes=${(result["json"] as? String)?.length ?: 0}")
         }
     }
 
@@ -444,7 +448,21 @@ class MaglevEngineModule : Module() {
             io(promise) { EngineHost.call { NativeCore.nativeRecheck(id, true) } }
         }
         AsyncFunction("pauseAll") { promise: Promise ->
+            // Counted on this thread: queued on the engine thread it would wait behind a Start all that is still going.
+            EngineHost.pauseAllRequested()
             engine(promise) { EngineHost.pauseAll() }
+        }
+        // Start all on the Not started group, one call so a Pause all from anywhere stops it between two rows.
+        // A call retried after an engine restart is handed the count of the first tap, so a Pause all made during the
+        // restart still stops it.
+        AsyncFunction("startQueued") { rows: List<Map<String, Any?>>, firstTapPauses: Double?, promise: Promise ->
+            val pausesBefore = firstTapPauses?.toLong() ?: EngineHost.pauseAllsSoFar()
+            engine(promise) { EngineHost.startQueued(rows, pausesBefore) }
+        }
+        // Not queued behind a running Start all: a removal made while it walks its rows must reach its next row.
+        AsyncFunction("setLeaving") { keys: List<String>, on: Boolean, promise: Promise ->
+            EngineHost.setLeaving(keys, on)
+            promise.resolve(null)
         }
         AsyncFunction("resumeAll") { promise: Promise ->
             engine(promise) { EngineHost.resumeAll() }
@@ -614,6 +632,7 @@ class MaglevEngineModule : Module() {
             if (c == null) promise.resolve(mapOf("ok" to true))
             else EngineHost.scope.launch {
                 StorageManager.clearCustomFolder(c)
+                EngineHost.forgetCopyNoAutoRetry()
                 com.maglev.engine.storage.GalleryHide.apply(c) // the folder changed: re-check the .nomedia
                 promise.resolve(mapOf("ok" to true))
                 EngineHost.emitStorageStatus(probeTypes = true)
@@ -627,8 +646,11 @@ class MaglevEngineModule : Module() {
         AsyncFunction("getStorageStatus") { promise: Promise ->
             engine(promise) { EngineHost.storageStatus() }
         }
-        AsyncFunction("getFreeSpace") { promise: Promise ->
-            io(promise) { EngineHost.freeSpace() }
+        AsyncFunction("folderWritable") { path: String, promise: Promise ->
+            io(promise) { EngineHost.folderWritable(path) }
+        }
+        AsyncFunction("getFreeSpace") { folder: String?, promise: Promise ->
+            io(promise) { EngineHost.freeSpace(folder) }
         }
         AsyncFunction("openFile") { id: String, fileIndex: Int, promise: Promise ->
             engine(promise) { EngineHost.openFile(id, fileIndex) }
@@ -730,8 +752,8 @@ class MaglevEngineModule : Module() {
             promise.resolve(if (err == null) mapOf("ok" to true) else Json.failure("INTERNAL", err))
         }
         AsyncFunction("requestLegacyStorage") { promise: Promise ->
-            // Only API 28 and below use the runtime permission. Newer versions answer "n/a" in the status.
-            requestRuntimePermission(promise, Manifest.permission.WRITE_EXTERNAL_STORAGE, 0, false, maxSdk = Build.VERSION_CODES.P)
+            // Only API 29 and below use the runtime permission. Newer versions answer "n/a" in the status.
+            requestRuntimePermission(promise, Manifest.permission.WRITE_EXTERNAL_STORAGE, 0, false, maxSdk = Build.VERSION_CODES.Q)
         }
     }
 
@@ -966,6 +988,7 @@ class MaglevEngineModule : Module() {
             AsyncFunction("loadUrl") { view: MaglevBrowserView, url: String -> view.loadTyped(url) }
             AsyncFunction("setVisitExempt") { view: MaglevBrowserView, on: Boolean -> view.setVisitExempt(on) }
             AsyncFunction("openAnyway") { view: MaglevBrowserView, url: String -> view.openAnyway(url) }
+            AsyncFunction("forgetPage") { view: MaglevBrowserView -> view.forgetPage() }
             AsyncFunction("scan") { view: MaglevBrowserView -> view.scan() }
             AsyncFunction("resetFound") { view: MaglevBrowserView, promise: Promise -> view.resetFound(promise) }
             AsyncFunction("clearData") { view: MaglevBrowserView, options: Map<String, Any?> ->
@@ -988,8 +1011,6 @@ class MaglevEngineModule : Module() {
     private fun ModuleDefinitionBuilder.governanceFunctions() {
         AsyncFunction("setGovernance") { rules: Map<String, Any?>, promise: Promise ->
             engine(promise) {
-                @Suppress("UNCHECKED_CAST")
-                val ssids = (rules["ssidWhitelist"] as? List<Any?>)?.mapNotNull { it?.toString() } ?: emptyList()
                 // Read headless by RestartEntry after a reboot or update, so it lives in SharedPreferences.
                 context?.let { RestartPrefs.setResumeAfterRestart(it, rules["resumeAfterRestart"] != false) }
                 // Quick share reads these headless, in its own activity.
@@ -1006,7 +1027,6 @@ class MaglevEngineModule : Module() {
                 EngineHost.setGovernance(
                     Governance(
                         wifiOnly = rules["wifiOnly"] == true,
-                        ssidWhitelist = ssids,
                         chargingOnly = rules["chargingOnly"] == true,
                         batteryCutoffPct = (rules["batteryCutoffPct"] as? Number)?.toInt() ?: 0,
                         autoExitOnComplete = rules["autoExitOnComplete"] == true,
@@ -1217,6 +1237,12 @@ class MaglevEngineModule : Module() {
 
         AsyncFunction("videoWorkList") { promise: Promise ->
             videoWork(promise) { com.maglev.engine.videosites.VideoWork.list(it) }
+        }
+
+        // Resume on a queue or job that Stop Maglev left paused: video work carries on (Resume all does the same).
+        // A row's Resume passes its id and carries on that one only; no id carries on every held item.
+        AsyncFunction("videoWorkResume") { id: String?, promise: Promise ->
+            videoWork(promise) { com.maglev.engine.videosites.VideoWork.resumeHeld(it, id) }
         }
 
         AsyncFunction("videoWorkDismiss") { id: String, promise: Promise ->
@@ -1490,7 +1516,7 @@ class MaglevEngineModule : Module() {
     }
 
     /**
-     * On Android 9 and older the default folder is Download/Maglev only while storage access is granted, so the folder's
+     * On Android 10 and older the default folder is Download/Maglev only while storage access is granted, so the folder's
      * .nomedia and the status the screens hold (read before the grant) must be redone when access changes. It runs from
      * the permission answer and from every permission read (the app reads it on each return to the foreground), so a
      * grant made in system settings is covered too. The last answer is remembered, so a change is acted on once.
@@ -1556,6 +1582,8 @@ class MaglevEngineModule : Module() {
             val mode = if (direct) "direct" else "staging"
             val name = SafStorageManager.displayName(c, tree)
             if (saves) StorageManager.saveCustomFolder(c, tree.toString(), if (direct) path else null, mode, name)
+            // Picking a folder, even the same one again, is how a copy that failed gets tried again.
+            if (saves) EngineHost.forgetCopyNoAutoRetry()
             if (saves) com.maglev.engine.storage.GalleryHide.apply(c) // the folder changed: re-check the .nomedia
             promise.resolve(
                 linkedMapOf(

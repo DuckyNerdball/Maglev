@@ -135,6 +135,7 @@ impl MaglevEngine {
             session_bytes: m.timing.session_bytes,
             bytes_wifi: m.timing.bytes_wifi,
             bytes_mobile: m.timing.bytes_mobile,
+            boost_mobile_bytes: m.timing.boost_mobile_bytes,
             sorted_into: m.sorted_into.clone(),
             sort_fallback: m.sort_fallback,
             stats: m.stats.clone(),
@@ -150,7 +151,7 @@ impl MaglevEngine {
     }
 
     /// A torrent that is mid-move and has no librqbit handle for a moment (between forget and re-add).
-    fn moving_snapshot(&self, id: &str, m: &TorrentMeta, e: &MoveEntry) -> Snapshot {
+    pub(super) fn moving_snapshot(&self, id: &str, m: &TorrentMeta, e: &MoveEntry) -> Snapshot {
         let (down_limit_bps, up_limit_bps) = self.limit_pair(id);
         Snapshot {
             id: id.to_string(),
@@ -206,6 +207,7 @@ impl MaglevEngine {
             session_bytes: m.timing.session_bytes,
             bytes_wifi: m.timing.bytes_wifi,
             bytes_mobile: m.timing.bytes_mobile,
+            boost_mobile_bytes: m.timing.boost_mobile_bytes,
             sorted_into: m.sorted_into.clone(),
             sort_fallback: m.sort_fallback,
             stats: m.stats.clone(),
@@ -284,6 +286,7 @@ impl MaglevEngine {
             session_bytes: m.timing.session_bytes,
             bytes_wifi: m.timing.bytes_wifi,
             bytes_mobile: m.timing.bytes_mobile,
+            boost_mobile_bytes: m.timing.boost_mobile_bytes,
             sorted_into: m.sorted_into.clone(),
             sort_fallback: m.sort_fallback,
             stats: m.stats.clone(),
@@ -333,11 +336,16 @@ impl MaglevEngine {
                 out.push(self.moving_snapshot(&id, m, &e));
             }
         }
+        // Let go of the torrent metadata before reading the link downloads: their list lock is held while a pause
+        // writes a resume file or a finish renames the file, and waiting for it here would hold up the governance
+        // pass and every other call that needs `meta`.
+        drop(meta);
         out.sort_by(|a, b| a.added_at.cmp(&b.added_at).then_with(|| a.id.cmp(&b.id)));
+        let downloads = self.downloads.snapshots();
         Ok(serde_json::json!({
             "torrents": out,
             "streaming": stream_active(),
-            "downloads": self.downloads.snapshots(),
+            "downloads": downloads,
             "debrid_jobs": debrid_jobs,
             "debrid_accounts": debrid_accounts,
         }))
@@ -383,7 +391,7 @@ impl MaglevEngine {
             .unwrap_or_else(|| default_meta(&h, now_secs()));
         let snapshot = self.snapshot(&id, &h, &m, &stats);
 
-        let only = h.only_files();
+        let only: Option<HashSet<usize>> = h.only_files().map(|o| o.into_iter().collect());
         let first: Vec<u32> = self
             .priorities
             .lock()

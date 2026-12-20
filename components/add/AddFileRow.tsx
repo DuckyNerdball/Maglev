@@ -6,6 +6,7 @@ import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme
 import { formatBytes } from '../../constants/format';
 import { addTorrentSpaceCopy } from '../../constants/copy';
 import { fileGlyph } from '../../utils/fileKind';
+import { fileNameTextProps, useFileNameLines } from '../../utils/prefs/transfers';
 import { PixelIcon } from '../PixelIcon';
 import { PressableScale } from '../ui';
 import { ArrivalSlide } from '../ui/ArrivalSlide';
@@ -31,6 +32,7 @@ interface Props {
 function AddFileRowBase({ file, label = file.path, checked, first, onToggle, onLongPress, fitsIfUnticked = false, arrivalIndex }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [nameLines] = useFileNameLines();
   // Plays once, when the row mounts as the file list arrives: 3 hard steps, 150 ms, 20 ms after the row above.
   return (
     <ArrivalSlide index={arrivalIndex}>
@@ -51,7 +53,7 @@ function AddFileRowBase({ file, label = file.path, checked, first, onToggle, onL
       >
         <PixelIcon name={fileGlyph(file.path)} size={20} color={checked ? colors.textMuted : colors.textFaint} />
         <View style={styles.body}>
-          <Text style={[styles.name, !checked && styles.off]} numberOfLines={1} ellipsizeMode="middle">
+          <Text style={[styles.name, !checked && styles.off]} {...fileNameTextProps(nameLines)}>
             {label}
           </Text>
           <Text style={styles.size}>{checked ? formatBytes(file.length) : `Skipped · ${formatBytes(file.length)}`}</Text>

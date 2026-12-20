@@ -16,6 +16,14 @@ struct Server {
     change_at: AtomicUsize,
     flip_on_start: AtomicUsize,
     flip_to: usize,
+    /// The next request with no Range stops after this many bytes (a dropped connection), then this is `NONE` again.
+    cut: AtomicUsize,
+    /// Once the request at `flip_on_start` came, this many slices (closed ranges) are answered with `refuse`.
+    armed: std::sync::atomic::AtomicBool,
+    refuse: AtomicUsize,
+    refusals: AtomicUsize,
+    /// The next resume (an open range past byte 0) gets the whole file as a 200 with no length: a node that ignores Range.
+    whole_once: std::sync::atomic::AtomicBool,
     asked: std::sync::Mutex<Vec<String>>,
 }
 
@@ -60,9 +68,23 @@ async fn answer(mut sock: TcpStream, srv: Arc<Server>) -> std::io::Result<()> {
     if let Some((a, _)) = asked {
         if a == srv.flip_on_start.load(SeqCst) {
             srv.change_at.store(srv.flip_to, SeqCst);
+            srv.armed.store(true, SeqCst);
         }
     }
+    let open = range.as_deref().is_some_and(|r| r.ends_with('-'));
+    if range.is_some() && !open && srv.armed.load(SeqCst) && srv.refusals.load(SeqCst) > 0 {
+        srv.refusals.fetch_sub(1, SeqCst);
+        let s = srv.refuse.load(SeqCst);
+        sock.write_all(format!("HTTP/1.1 {s} No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+        return sock.shutdown().await;
+    }
+    let whole = open && matches!(asked, Some((a, _)) if a > 0) && srv.whole_once.swap(false, SeqCst);
     let (head, from, to) = match asked {
+        _ if whole => (
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n".to_string(),
+            0,
+            total,
+        ),
         Some((a, b)) if a <= b => (
             format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {a}-{b}/{total}\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", b - a + 1),
             a,
@@ -75,6 +97,10 @@ async fn answer(mut sock: TcpStream, srv: Arc<Server>) -> std::io::Result<()> {
         ),
     };
     sock.write_all(head.as_bytes()).await?;
+    let to = match srv.cut.load(SeqCst) {
+        c if asked.is_none() && c != NONE => srv.cut.swap(NONE, SeqCst).min(to),
+        _ => to,
+    };
     let mut at = from;
     while at < to {
         let next = (at + 64 * 1024).min(to);
@@ -92,6 +118,11 @@ async fn serve(total: usize, flip_on_start: usize, flip_to: usize) -> (u16, Arc<
         change_at: AtomicUsize::new(NONE),
         flip_on_start: AtomicUsize::new(flip_on_start),
         flip_to,
+        cut: AtomicUsize::new(NONE),
+        armed: Default::default(),
+        refuse: AtomicUsize::new(0),
+        refusals: AtomicUsize::new(0),
+        whole_once: Default::default(),
         asked: std::sync::Mutex::new(Vec::new()),
     });
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -263,5 +294,145 @@ async fn a_split_download_keeps_every_complete_segment_on_a_link_with_no_etag() 
     d.resume("dl_a").unwrap();
     wait_for(&d, State::Finished).await;
     assert_eq!(std::fs::read(final_path(&dir, "a.bin")).unwrap(), content(0, total, NONE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Waits until download `id` is in `want`.
+async fn wait_id(d: &Arc<Downloads>, id: &str, want: State) -> DlRecord {
+    let t0 = Instant::now();
+    loop {
+        let r = d.inner.lock().records.get(id).cloned().unwrap();
+        if r.state == want {
+            return r;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(30), "timed out in {:?}", r.state);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_download_from_a_server_with_no_etag_resumes_after_a_drop_and_is_looked_at_once_finished() {
+    // The server answers the probe with a 206 and the total, and sends no ETag or date (issue #930).
+    let total = 9 * 1024 * 1024;
+    let (dir, (port, srv)) = (tmp("first-bare"), serve(total, NONE, NONE).await);
+    srv.cut.store(3_000_000, SeqCst);
+    let d = build(&dir);
+    // Four connections asked for: with no If-Range a new download still uses one.
+    let id = d.add(&format!("http://127.0.0.1:{port}/bare.bin"), r#"{"segments":4}"#).unwrap().id;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert_eq!(r.validator, None);
+    assert!(r.resumable);
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, total, NONE));
+    let asked = srv.asked.lock().unwrap().clone();
+    // It went on from the byte where the connection dropped, not from 0.
+    let resumed = asked.iter().position(|a| a == "bytes=3000000-").unwrap_or_else(|| panic!("{asked:?}"));
+    // One connection: no part of a split (a closed range longer than a 64 KiB slice) was ever asked for.
+    let closed = |a: &String| a.strip_prefix("bytes=").and_then(|r| r.split_once('-')).and_then(|(s, e)| Some((s.parse::<u64>().ok()?, e.parse::<u64>().ok()?)));
+    assert!(!asked.iter().filter_map(closed).any(|(s, e)| e - s + 1 > 64 * 1024), "split: {asked:?}");
+    // The bytes came from two answers, so slices were read again once every byte was in.
+    assert!(asked[resumed + 1..].iter().any(|a| closed(a).is_some()), "no final look: {asked:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_download_with_no_etag_sent_whole_by_one_answer_needs_no_final_look() {
+    let total = 1_000_000;
+    let (dir, (port, srv)) = (tmp("first-bare-whole"), serve(total, NONE, NONE).await);
+    let d = build(&dir);
+    let id = d.add(&format!("http://127.0.0.1:{port}/bare.bin"), r#"{"segments":1}"#).unwrap().id;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert!(r.resumable);
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, total, NONE));
+    // Only the probe asked for a range: one answer sent every byte, so there was nothing to stitch or look at.
+    assert_eq!(*srv.asked.lock().unwrap(), vec!["bytes=0-0".to_string()]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A new download from a server with no ETag or date, cut at 3,000,000 bytes so it resumes once (its bytes come from
+/// two answers and get the final look); the final look's slices are answered with `refuse`, `refusals` times.
+async fn finish_with_a_refused_look(tag: &str, refuse: usize, refusals: usize) -> (PathBuf, Arc<Downloads>, String, Arc<Server>) {
+    let total = 9 * 1024 * 1024;
+    let (dir, (port, srv)) = (tmp(tag), serve(total, 3_000_000, NONE).await);
+    srv.cut.store(3_000_000, SeqCst);
+    srv.refuse.store(refuse, SeqCst);
+    srv.refusals.store(refusals, SeqCst);
+    let d = build(&dir);
+    let id = d.add(&format!("http://127.0.0.1:{port}/bare.bin"), r#"{"segments":1}"#).unwrap().id;
+    (dir, d, id, srv)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_final_look_waits_for_a_new_link_with_every_byte() {
+    for (status, tag) in [(403, "end-403"), (404, "end-404")] {
+        let (dir, d, id, _srv) = finish_with_a_refused_look(tag, status, usize::MAX).await;
+        let r = wait_id(&d, &id, State::NeedsLink).await;
+        assert_eq!(r.held, 9 * 1024 * 1024, "{status}: every byte is kept");
+        assert_eq!(r.status, if status == 403 { Some(403) } else { None }, "{status}");
+        assert!(!final_path(&dir, &r.name).exists(), "{status}: a file nothing vouched for is not reported done");
+        assert_eq!(std::fs::read(part_path(&dir, &r.name)).unwrap(), content(0, 9 * 1024 * 1024, NONE), "{status}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_403_at_the_final_look_is_asked_again_and_the_file_finishes() {
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-403-once", 403, 1).await;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert_eq!(srv.refusals.load(SeqCst), 0, "the look met the refusal once");
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, 9 * 1024 * 1024, NONE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_403s_at_the_final_look_are_asked_again_and_the_file_finishes() {
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-403-twice", 403, 2).await;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert_eq!(srv.refusals.load(SeqCst), 0, "the look met both refusals");
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, 9 * 1024 * 1024, NONE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_third_403_at_the_final_look_waits_for_a_link_and_a_401_waits_at_once() {
+    // Three refusals in a row end in the wait with the 403 kept, so the file was asked about three times.
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-403-third", 403, 3).await;
+    let r = wait_id(&d, &id, State::NeedsLink).await;
+    assert_eq!(r.status, Some(403));
+    assert_eq!(srv.refusals.load(SeqCst), 0, "three refusals were met before the wait");
+    assert_eq!(r.held, 9 * 1024 * 1024, "every byte is kept");
+    let _ = std::fs::remove_dir_all(&dir);
+    // A 401 does not get the retries: one refusal is the wait.
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-401", 401, usize::MAX).await;
+    let r = wait_id(&d, &id, State::NeedsLink).await;
+    assert_eq!(r.status, Some(401));
+    assert_eq!(srv.refusals.load(SeqCst), usize::MAX - 1, "one refusal was enough");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_busy_host_at_the_final_look_is_asked_again_and_the_file_finishes() {
+    let (dir, d, id, srv) = finish_with_a_refused_look("end-503", 503, 1).await;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert_eq!(srv.refusals.load(SeqCst), 0, "the look met the busy host once");
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, 9 * 1024 * 1024, NONE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resume_sent_the_whole_file_by_a_node_that_ignores_range_starts_over_by_itself() {
+    // One node answers ranges (the probe got a 206 and the total, no ETag or date), another sends the whole file
+    // as a 200 with no length: the download starts over from byte 0 instead of waiting for a new link.
+    let total = 9 * 1024 * 1024;
+    let (dir, (port, srv)) = (tmp("mixed-nodes"), serve(total, NONE, NONE).await);
+    srv.cut.store(3_000_000, SeqCst);
+    srv.whole_once.store(true, SeqCst);
+    let d = build(&dir);
+    let id = d.add(&format!("http://127.0.0.1:{port}/bare.bin"), r#"{"segments":1}"#).unwrap().id;
+    let r = wait_id(&d, &id, State::Finished).await;
+    assert_eq!(std::fs::read(final_path(&dir, &r.name)).unwrap(), content(0, total, NONE));
+    let asked = srv.asked.lock().unwrap().clone();
+    let resumed = asked.iter().position(|a| a == "bytes=3000000-").unwrap_or_else(|| panic!("{asked:?}"));
+    // The file came whole from byte 0 in one answer after that, so nothing was stitched or looked at again.
+    assert!(asked[resumed + 1..].is_empty(), "{asked:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

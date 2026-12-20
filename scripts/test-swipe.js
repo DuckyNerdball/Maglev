@@ -82,7 +82,7 @@ function check(name, cond, extra) {
   check('UI only: toNativeConfig never reads it', !/swipeActions/.test(nativeCfg));
 
   const ui = read('app/settings/interface.tsx');
-  check('Interface has the switch with the agreed copy', /Swipe to pause or remove/.test(ui) && /Swipe a download right to pause or resume it, or left to remove it from the list\. Files are kept\./.test(ui) && /swipeActions/.test(ui));
+  check('Interface has the switch with the agreed copy', /Swipe to pause or remove/.test(ui) && /In Transfers\. Files are kept\./.test(ui) && /swipeActions/.test(ui));
 
   console.log('[wiring]');
   const row = read('components/transfers/SwipeRow.tsx');
@@ -105,7 +105,7 @@ function check(name, cond, extra) {
   check('screen passes the setting to all three cards', (screen.match(/swipeEnabled=\{swipeEnabled\}/g) || []).length === 3);
   const debridCard = fs.readFileSync(path.join(root, 'components/transfers/DebridCard.tsx'), 'utf8');
   check('the debrid card wraps in SwipeRow, offers Remove to accessibility, and its memo reads the swipe props', /<SwipeRow/.test(debridCard) && /swipePlan\(/.test(debridCard) && /name: 'remove'/.test(debridCard) && /swipeEnabled/.test(debridCard.split('function same(')[1]));
-  check('a debrid swipe remove asks first: the screen opens its sheet, never removeTransfers', /onRemove=\{setRemoveJobId\}/.test(screen));
+  check('a debrid swipe remove asks first: the screen opens its sheet, never removeTransfers', /onRemove=\{onSwipeRemoveDebrid\}/.test(screen) && /onSwipeRemoveDebrid\s*=\s*useCallback\([^)]*\)\s*=>\s*\{[\s\S]{0,120}haptic\('warn'\)[\s\S]{0,120}setRemoveJobId\(id\)/.test(screen));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

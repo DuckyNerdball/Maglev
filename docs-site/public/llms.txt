@@ -1,0 +1,93 @@
+# Maglev Docs
+
+> Documentation for Maglev, a free open-source Android app (Android 7.0+) for downloading videos, audio, photos, direct files, magnet links, and torrents. No ads, no tracking, no account required.
+
+- Website: https://harshdayal.dev/maglev
+- Full docs (single file): https://harshdayal.dev/maglev/docs/llms-full.txt
+- Source code: https://github.com/Kaos599/Maglev
+- Privacy policy: https://harshdayal.dev/maglev/privacy
+- Comparison: https://harshdayal.dev/maglev/compare
+
+How to read this site:
+- Every page is also plain Markdown: add .md to the page URL, for example https://harshdayal.dev/maglev/docs/guides/torrents.md. The home page is https://harshdayal.dev/maglev/docs/index.md.
+- llms-full.txt is every page in one file, with the changelog last.
+- Pages are grouped below; the URL in each list item is the canonical one.
+
+## Start here
+
+- [Find your way around](https://harshdayal.dev/maglev/docs/start/find-your-way): What each tab in Maglev does and how to customize tabs and search Settings.
+- [Your first download](https://harshdayal.dev/maglev/docs/start/first-download): Three ways to save a video, audio track, photo, or file in Maglev on Android.
+- [Install Maglev](https://harshdayal.dev/maglev/docs/start/install): Install Maglev on Android 7.0 or later in under a minute, pick the right file, and keep it up to date.
+- [Permissions and first launch](https://harshdayal.dev/maglev/docs/start/permissions): What the first-launch screens ask for, what each choice does, and where to change it later.
+
+## Guides
+
+- [Ad blocking and browser privacy](https://harshdayal.dev/maglev/docs/guides/ad-blocking-and-privacy): Manage filter lists, pop-ups, redirects and site data in Maglev's browser.
+- [Appearance and tabs](https://harshdayal.dev/maglev/docs/guides/appearance-and-tabs): Change the theme, accent, font style, download page look, tab bar and app icon.
+- [Assistant](https://harshdayal.dev/maglev/docs/guides/assistant): Turn on the optional Assistant, connect your own AI provider, and confirm the changes it suggests.
+- [Backup and restore](https://harshdayal.dev/maglev/docs/guides/backup-and-restore): Save your settings, bookmarks and lists to one file, and choose what to bring back on a new phone.
+- [The browser](https://harshdayal.dev/maglev/docs/guides/browser): Use Maglev's built-in browser to open pages, find videos and files, manage tabs, bookmarks and history.
+- [Files already on your phone](https://harshdayal.dev/maglev/docs/guides/continue-existing-files): What Maglev checks when files for a torrent, link or video are already in the download folder, and what each choice does.
+- [Mobile data, Boost and pause rules](https://harshdayal.dev/maglev/docs/guides/data-and-rules): Control Wi-Fi only, mobile data Boost limits, VPN-only protection, battery limits, charging rules, and schedules.
+- [Debrid services](https://harshdayal.dev/maglev/docs/guides/debrid): Send torrents to your own TorBox, AllDebrid, Real-Debrid or Offcloud account and save the result over a direct link.
+- [Download options](https://harshdayal.dev/maglev/docs/guides/download-options): Every choice on Download options for one video link: what to save, quality, sound format, subtitles, file name and folder.
+- [Feeds and auto-download](https://harshdayal.dev/maglev/docs/guides/feeds): Follow RSS feeds and add matching episodes automatically with rules.
+- [Files, links and batches](https://harshdayal.dev/maglev/docs/guides/files-and-links): Download direct files, handle expired links, save cloud share links, and add many links at once.
+- [Add many links at once](https://harshdayal.dev/maglev/docs/guides/multiple-links): Paste a list of links or import a .txt file, review what Maglev found, and add the ones you want.
+- [Notifications and running in the background](https://harshdayal.dev/maglev/docs/guides/notifications-and-background): Keep downloads going with the screen off, choose how notifications look, and use the notification and Quick Settings controls.
+- [Save photos from posts](https://harshdayal.dev/maglev/docs/guides/photos): Save photos from public posts on Instagram, X, Bluesky, Pinterest, Tumblr and Flickr.
+- [Play while downloading](https://harshdayal.dev/maglev/docs/guides/play-while-downloading): Watch or listen to a torrent's video before it finishes downloading.
+- [Playlists and albums](https://harshdayal.dev/maglev/docs/guides/playlists): Pick exactly which videos to save from a playlist, channel or album, and keep them in order.
+- [Save to and saved folders](https://harshdayal.dev/maglev/docs/guides/save-to-and-folders): Pick where one download goes, reuse folders you saved, and change the default under Settings.
+- [Search torrent sources](https://harshdayal.dev/maglev/docs/guides/search): Search the sources you turned on, sort and filter results, and connect Jackett or Prowlarr.
+- [Get links into Maglev](https://harshdayal.dev/maglev/docs/guides/share-and-open-with): Share from another app, use Open with, the text menu or a copied link, and choose whether shares start without asking.
+- [Sign in for account-only videos](https://harshdayal.dev/maglev/docs/guides/sign-in): How to sign in through Maglev's browser or import a cookies file for sites that require an account, and how to stay safe.
+- [Speed, queue and sharing](https://harshdayal.dev/maglev/docs/guides/speed-and-seeding): Set speed limits, connections, how many transfers run at once, and when a torrent stops sharing.
+- [Stats](https://harshdayal.dev/maglev/docs/guides/stats): See what you downloaded, when, and how much, and choose what Maglev keeps.
+- [Where files go](https://harshdayal.dev/maglev/docs/guides/storage-and-folders): Find downloaded files in Download/Maglev, pick a custom folder, and avoid SD card 4 GB limits.
+- [Subtitles](https://harshdayal.dev/maglev/docs/guides/subtitles): Find subtitles for your videos, pick languages and sources, and understand what a subtitle search sends.
+- [Torrents and magnet links](https://harshdayal.dev/maglev/docs/guides/torrents): What magnet links and torrents are, how to pick files in Maglev, and how to control sharing.
+- [Managing transfers](https://harshdayal.dev/maglev/docs/guides/transfers): What a Transfers card shows, and how to filter, sort, pause, remove and queue your downloads.
+- [Updates](https://harshdayal.dev/maglev/docs/guides/updates): Update Maglev itself, video support and the lists it uses, and choose what happens when an update is found.
+- [Videos and audio](https://harshdayal.dev/maglev/docs/guides/video-and-audio): Choose video qualities, sound languages, Audio only formats (Original, Opus, M4A, MP3), tags, cover art, and video-support updates.
+- [Watches](https://harshdayal.dev/maglev/docs/guides/watches): Save a search and get a notification when a new copy of a title appears.
+
+## Troubleshooting
+
+- [The downloader didn't start](https://harshdayal.dev/maglev/docs/troubleshooting/app-wont-start): What to do when Maglev shows The downloader didn't start.
+- [Downloads stop in the background](https://harshdayal.dev/maglev/docs/troubleshooting/background): Keep Maglev downloading when you turn off the screen or switch apps on Android.
+- [Common problems](https://harshdayal.dev/maglev/docs/troubleshooting/common-problems): Short answers for the most common symptoms in Maglev.
+- [Diagnosis checklist](https://harshdayal.dev/maglev/docs/troubleshooting): Work through these seven checks when a download will not start, stops early, or fails.
+- [Report a bug](https://harshdayal.dev/maglev/docs/troubleshooting/report-a-bug): How to send a useful bug report without sharing private information.
+
+## Error messages
+
+- [App startup](https://harshdayal.dev/maglev/docs/errors/app): Messages when the downloader engine does not start.
+- [Debrid](https://harshdayal.dev/maglev/docs/errors/debrid): Messages shown when using a debrid service with torrents.
+- [Links and files](https://harshdayal.dev/maglev/docs/errors/links-and-files): Messages for direct file links, cloud share links and stream downloads.
+- [Storage](https://harshdayal.dev/maglev/docs/errors/storage): Messages about space, SD cards, folders and permissions.
+- [Torrents](https://harshdayal.dev/maglev/docs/errors/torrents): Messages when adding or downloading a torrent or magnet link.
+- [Video sites](https://harshdayal.dev/maglev/docs/errors/video-sites): Messages Maglev shows when reading or downloading from a video site, and what to do.
+
+## FAQ
+
+- [General FAQ](https://harshdayal.dev/maglev/docs/faq/general): Answers about cost, safety, ads, Android versions, iPhone support, updates, and moving to a new phone.
+- [Privacy and data](https://harshdayal.dev/maglev/docs/faq/privacy-and-data): What Maglev stores on your phone, what leaves your device, and how backups and debug logs work.
+- [Torrents FAQ](https://harshdayal.dev/maglev/docs/faq/torrents): Short answers about legality, privacy, sharing, peers and trackers, speed limits, and why a torrent may not start.
+- [Videos FAQ](https://harshdayal.dev/maglev/docs/faq/videos): Answers about supported video sites, broken links, live streams, protected video, sign-in, and audio formats.
+
+## Reference
+
+- [Changelog](https://harshdayal.dev/maglev/docs/changelog): Release notes for every version of Maglev, grouped into Stable, Beta, and Early builds.
+- [Glossary](https://harshdayal.dev/maglev/docs/reference/glossary): Plain-English explanations for words used in Maglev and these docs.
+- [Permissions](https://harshdayal.dev/maglev/docs/reference/permissions): Every Android permission Maglev declares, why it uses it, and what it never asks for.
+- [Supported sites](https://harshdayal.dev/maglev/docs/reference/supported-sites): Video, music, photo and cloud share sites that Maglev recognizes by name.
+- [Tips](https://harshdayal.dev/maglev/docs/reference/tips): All in-app tips from Maglev grouped by topic.
+- [Settings reference](https://harshdayal.dev/maglev/docs/settings): Index of all 39 Settings screens and 245 options in Maglev for Android.
+
+## More
+
+- [Contribute to the docs](https://harshdayal.dev/maglev/docs/contribute): How to report a docs mistake, edit a page, and build and check the docs site locally.
+- [Error messages](https://harshdayal.dev/maglev/docs/errors): Find the message Maglev showed by area, and what to do next.
+- [Use Maglev with an AI assistant](https://harshdayal.dev/maglev/docs/for-ai): Paste a ready prompt, or point an assistant at the Markdown version of these docs.
+- [All guides](https://harshdayal.dev/maglev/docs/guides): Every guide on this site, grouped by what you want to do.

@@ -1,10 +1,10 @@
 import React, { memo, useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, alpha, radius, spacing, type } from '../../constants/theme';
 import type { TokenKey } from '../../utils/assistant/glossary';
 import type { ResultCardView } from '../../utils/assistant/runtime';
-import { Banner, Button } from '../ui';
+import { Banner, Button, PressableScale } from '../ui';
 import { PixelIcon } from '../PixelIcon';
 import { WhatsInside } from './WhatsInside';
 
@@ -42,14 +42,14 @@ export const ResultCard = memo(function ResultCard({ view, canChoose, onChooseFi
         <View style={styles.chips}>
           {view.chips.map((chip, i) => (
             <View key={chip.key} style={styles.chipItem}>
-              <Pressable
+              <PressableScale
                 onPress={() => onChip(chip.key)}
                 hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }}
                 accessibilityRole="button"
                 accessibilityLabel={`${chip.label}, what is this?`}
               >
                 <Text style={styles.chipText}>{chip.label}</Text>
-              </Pressable>
+              </PressableScale>
               {i < view.chips.length - 1 ? <Text style={styles.dot}> · </Text> : null}
             </View>
           ))}

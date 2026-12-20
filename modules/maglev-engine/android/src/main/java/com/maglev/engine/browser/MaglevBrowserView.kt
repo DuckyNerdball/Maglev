@@ -255,6 +255,9 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     // Cleared once the http page that replaced them is recorded.
     private val failedHttpsPending = mutableSetOf<String>()
     private var fallbackHttpPending: String? = null
+    // The https address whose try failed, until the next page starts. Its error page finishes like a real page would, and
+    // must be reported as failed so it never lands in History.
+    private var failedTryKey: String? = null
     // One timer per try, so a server that never answers https still falls back to http.
     private val upgradeTimeout = Runnable { onUpgradeTimeout() }
     // Which main-frame document the last tap vouches for. docEpoch changes with every new document.
@@ -293,7 +296,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     /** The address whose certificate was refused as a main-frame load; null when none. Main thread. */
     private var sslRefusedUrl: String? = null
     /** True from a main-frame load error until the next load starts. Main thread. */
-    private var loadFailed = false
+    @Volatile private var loadFailed = false
 
     /** The current load has a page on screen (onPageCommitVisible), so WebView's raw error page is gone from view. */
     private var pageCommitted = false
@@ -309,6 +312,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     // is destroyed and restored instead of the first load when the tab wakes. restoreTried: only before the first load.
     private var tabId = ""
     private var restoreTried = false
+    private var pageForgotten = false
 
     // Fullscreen video.
     private var customView: View? = null
@@ -600,7 +604,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         privateFallbackHosts.clear()
         if (destroyed) return
         if (value) {
-            if (restoreTried || webView.url != null) rebuildForPrivacy() else applyPrivate(webView)
+            if (restoreTried || webView.url != null) {
+                rebuildForPrivacy()
+            } else {
+                applyPrivate(webView)
+                // configureWebView watched the Default profile before this; the private profile needs its own check.
+                watchServiceWorkers(webView)
+            }
         } else {
             val hadProfile = profileName != null
             releasePrivacy()
@@ -907,7 +917,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private fun saveForWake() {
         if (tabId.isEmpty() || privateMode) return
         try {
-            if (webView.copyBackForwardList().size == 0) {
+            if (pageForgotten || webView.copyBackForwardList().size == 0) {
                 TabStates.drop(tabId)
                 return
             }
@@ -923,6 +933,17 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         }
     }
 
+    /**
+     * Go back on a failed or blocked first page turns the tab into the start page. This view goes away without saving
+     * its page: the next address typed in the tab would otherwise bring the failed page back instead of loading.
+     */
+    fun forgetPage() {
+        pageForgotten = true
+    }
+
+    /** Is there a page to go back to? The error page of a failed https try is not one. */
+    private fun canStepBack(): Boolean = webView.canGoBack() && history.hasStopBehind()
+
     /** Loads the url prop the way its source says: a link through the link-tap refusals, a typed address as typed. */
     private fun loadRequested(url: String) {
         if (urlFromLink) loadFromLink(url) else loadTyped(url)
@@ -936,7 +957,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             exitFullscreen()
             return
         }
-        if (!webView.canGoBack()) return
+        if (!canStepBack()) return
         clearTypedLoad()
         cancelUpgrade()
         // Back steps over entries the page added without a tap, to the last one the user made.
@@ -1525,6 +1546,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         mainHandler.removeCallbacks(upgradeTimeout)
         failedHttpsPending.clear()
         fallbackHttpPending = null
+        failedTryKey = null
         if (!active) webView.onPause()
         loading = false
         progress = 0
@@ -1535,7 +1557,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     // region Events
 
     private fun emitPage() {
-        if (destroyed) return
+        // A forgotten page is on its way out: a late event would put its address back on the start page.
+        if (destroyed || pageForgotten) return
         val w = webView
         val url = w.url ?: ""
         curUrl = url
@@ -1553,13 +1576,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             mapOf(
                 "url" to url,
                 "title" to liveTitle,
-                "canGoBack" to (customView != null || w.canGoBack()),
+                "canGoBack" to (customView != null || canStepBack()),
                 "canGoForward" to w.canGoForward(),
                 "loading" to loading,
                 "progress" to progress,
                 "secure" to (url.startsWith("https://", ignoreCase = true) && sslRefusedUrl != url),
                 "sslRefused" to (sslRefusedUrl != null),
-                "loadFailed" to loadFailed,
+                "loadFailed" to (loadFailed || (failedTryKey != null && HttpsFirst.historyKey(url) == failedTryKey)),
                 "committed" to pageCommitted,
                 "userAgent" to w.settings.userAgentString,
                 "visitExempt" to (exemptSite != null),
@@ -1771,6 +1794,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         val ua = seen?.userAgent ?: currentUserAgent.takeIf { it.isNotEmpty() }
         val item = FoundClassifier.item(url, c, "stream-sniff", curUrl, curTitle, mime = m.mime, referer = referer, userAgent = ua) ?: return
         Log.i("MaglevBrowserView", "stream found by type: ${FoundClassifier.forLog(url)}")
+        if (loadFailed) return
         tracker.setPageUserAgents(null, currentUserAgent)
         synchronized(sniffed) { if (sniffed.size < MAX_SNIFFED) sniffed.add(item) }
         if (tracker.add(item)) scheduleFlush()
@@ -1779,6 +1803,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
     private fun onScanReport(json: String) {
         // Runs on a WebView bridge thread. The report is untrusted: parse() checks nonce, size and fields.
         val report = PageScan.parse(json, nonce) ?: return
+        // A failed load shows Maglev's error page: nothing the last page still reports belongs to it.
+        if (loadFailed) return
         var added = false
         if (report.userAgent != null && tracker.setPageUserAgents(report.userAgent, currentUserAgent)) added = true
         for (e in report.entries) {
@@ -1972,6 +1998,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             failedHttpsPending.add(HttpsFirst.historyKey(u))
         }
         fallbackHttpPending = HttpsFirst.historyKey(up.httpUrl)
+        failedTryKey = HttpsFirst.historyKey(failedUrl ?: up.lastHttps)
         pendingUserNav = true
         mainHandler.post {
             if (destroyed) return@post
@@ -2282,6 +2309,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             // a certificate error on the redirect's target must still show the refusal.
             mainRequestUrl = uri.toString()
             if (request.isRedirect && typedLoad) typedUrls += typedKey(uri.toString())
+            // The http address answered with a redirect, perhaps to the https page that failed before: that one is a new load.
+            if (request.isRedirect) failedTryKey = null
             // A link the user tapped (or a navigation with a gesture) is theirs; a script's jump is not.
             if (!request.isRedirect) {
                 clearTypedLoad()
@@ -2441,7 +2470,10 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             // A certificate failure has its own refusal (onReceivedSslError, the security banner), and Safe Browsing
             // has its own warning: this page is for network trouble only. Deliberate list blocks never get here,
             // since the blocked page is answered with a blank 200 page, not an error.
-            if (error.errorCode == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || error.errorCode == WebViewClient.ERROR_UNSAFE_RESOURCE) return
+            // -16 is WebViewClient.ERROR_UNSAFE_RESOURCE (API 26, minSdk is 24). It is compared by value so lint (NewApi,
+            // InlinedApi) does not flag a constant older Android lacks; the compiler copied the number in anyway, so the
+            // behaviour is the same on every version.
+            if (error.errorCode == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || error.errorCode == -16) return
             val kind = when {
                 lookup && isOffline() -> "offline"
                 lookup -> HttpsFirst.notFoundReason(viaRedirect)
@@ -2450,6 +2482,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
                     if (isOffline()) "offline" else "refused"
                 else -> "other"
             }
+            // The page that failed has no files. The last page can keep reporting until something replaces it (its
+            // scan, its own requests), so what it found is forgotten and nothing more is taken until the next load.
+            tracker.clear()
+            synchronized(sniffed) { sniffed.clear() }
+            mainHandler.removeCallbacks(scanRunnable)
+            scanAfterLoad = false
+            newNonce()
             loadFailed = true
             // The bar must end on an error: nothing more arrives for a load that never got a page.
             loading = false
@@ -2468,6 +2507,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             // A new load ends the last refusal; its own certificate error, if any, comes after this.
             sslRefusedUrl = null
             if (!redirectInFlight) loadFailed = false
+            if (url == null || HttpsFirst.historyKey(url) != failedTryKey) failedTryKey = null
             pageCommitted = false
             // Start the lookups for this site's remembered names now, so the first request finds them answered.
             CnameUncloak.prefetch(pageHost)
@@ -2744,6 +2784,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         val pageUrl = if (mainFrame) url else curUrl
         val pageTitle = if (mainFrame) "" else curTitle
         val item = FoundClassifier.item(url, c, "network", pageUrl, pageTitle, referer = referer, userAgent = resolvedUa) ?: return
+        // A request of the page being left, while the error page shows, is not a file of that page.
+        if (loadFailed && !mainFrame) return
         // Every distinct UA a request carried is kept (the playlist's may differ from the one the player page was served to).
         tracker.setPageUserAgents(null, currentUserAgent)
         if (tracker.add(item)) scheduleFlush()
@@ -2864,7 +2906,12 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
          */
         fun foundForDump(): Pair<String, List<FoundItem>>? {
             val views = liveViews.filter { !it.destroyed }
-            val v = views.firstOrNull { it.isShown } ?: views.lastOrNull() ?: return null
+            // A tab that is shown but scrolled or paged off screen has an empty visible rect: prefer the one on screen.
+            val onScreen = views.firstOrNull {
+                val r = android.graphics.Rect()
+                it.isShown && it.getGlobalVisibleRect(r) && r.width() > 0 && r.height() > 0
+            }
+            val v = onScreen ?: views.firstOrNull { it.isShown } ?: views.lastOrNull() ?: return null
             return v.curUrl to v.tracker.snapshot()
         }
 

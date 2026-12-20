@@ -14,6 +14,11 @@ export const aboutExtrasCopy = {
   privacy: { title: 'Privacy policy', hint: 'Opens the privacy policy in your browser' },
   reddit: { title: 'Reddit community', subtitle: 'r/MaglevDownloader', hint: 'Opens the Maglev community on Reddit' },
   sections: { help: 'Help', community: 'Community', legal: 'Legal' },
+  help: {
+    title: 'Help and guides',
+    subtitle: 'The user guide, every setting and error messages',
+    hint: 'Opens the Maglev docs in your browser',
+  },
   releaseNotes: 'Release notes',
   openFailed: "Couldn't open that link. Try again in a browser.",
   releaseNotesFor: (version: string) => `Release notes for ${version}`,
@@ -36,6 +41,7 @@ export const aboutExtrasCopy = {
   },
   notes: {
     title: "What's new",
+    noneTitle: 'No release notes',
     none: 'There are no notes for this version.',
   },
   support: {
@@ -84,8 +90,7 @@ export const aboutExtrasCopy = {
     slide: (n: number, total: number, name: string) => `${n} of ${total}: ${name}`,
     starName: 'Give Maglev a star on GitHub',
     supportName: 'Support Maglev',
-    indicator: (n: number, total: number) => `Promotions, ticket ${n} of ${total}`,
-    position: (n: number, total: number) => `${n} of ${total}`,
+    show: (n: number, total: number, name: string) => `Ticket ${n} of ${total}: ${name}`,
   },
 } as const;
 

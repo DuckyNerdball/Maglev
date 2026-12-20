@@ -200,7 +200,7 @@ async function main() {
   check('search: progress line while sources answer', /Searching… \$\{answered\} of \$\{/.test(search));
   check('search: the read waits for the top row to hold its place', /PREFETCH_STABLE_MS = 1500/.test(search) && /metadataPrefetch\.start\(/.test(search));
   check('search: the read obeys the network rule', /prefetchAllowed\(/.test(search) && /settings\.network\.wifiOnly/.test(search));
-  check('search: a direct add stops a read of the same torrent', /metadataPrefetch\.cancelIf\(readHash\)[\s\S]{0,80}startTorrent\(ready\.magnet\)/.test(search));
+  check('search: Add opens Add torrent and leaves the read for it to take', /pathname: '\/add-torrent', params: \{ source: ready\.magnet \}/.test(search) && !/cancelIf\(readHash\)/.test(search));
   check('transfers: list uses FlashList, not FlatList', /<FlashList\b/.test(transfers) && !/<FlatList\b/.test(transfers));
   check('transfers: steadyRow still shapes each card', /torrent=\{steadyRow\(item\.torrent\)\}/.test(transfers));
   check('transfers: no scroll anchoring on a live-sorted list', /maintainVisibleContentPosition=\{NO_ANCHOR\}/.test(transfers));

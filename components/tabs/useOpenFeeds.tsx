@@ -19,6 +19,9 @@ export function useOpenFeeds(): { open: () => void; dialog: React.ReactElement }
   const { colors } = useTheme();
   const [asking, setAsking] = useState(false);
   const [pending, setPending] = useState(false);
+  // Set by "Show Feeds tab": the screen is left at once, so the dialog must not give TalkBack focus back to the button
+  // on the screen behind; Feeds takes it.
+  const [leaving, setLeaving] = useState(false);
   const feedsOff = useTabPrefs().hidden.includes('feeds');
 
   // Feeds is a tab, so it opens on the tab bar as the root: pages pushed over it (Auto-download settings) are
@@ -35,11 +38,15 @@ export function useOpenFeeds(): { open: () => void; dialog: React.ReactElement }
   }, [pending, feedsOff, goFeeds]);
 
   const open = useCallback(() => {
-    if (getTabPrefs().hidden.includes('feeds')) setAsking(true);
+    if (getTabPrefs().hidden.includes('feeds')) {
+      setLeaving(false);
+      setAsking(true);
+    }
     else goFeeds();
   }, [goFeeds]);
 
   const show = useCallback(() => {
+    setLeaving(true);
     setAsking(false);
     setPending(true);
     setTabPrefs((p) => setTabShown(p, 'feeds', true));
@@ -49,6 +56,7 @@ export function useOpenFeeds(): { open: () => void; dialog: React.ReactElement }
     <Dialog
       visible={asking}
       onClose={() => setAsking(false)}
+      returnFocusRef={leaving ? null : undefined}
       title={feedsTabOffCopy.title}
       actions={
         <ButtonPair>

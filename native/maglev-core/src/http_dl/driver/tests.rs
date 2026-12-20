@@ -361,9 +361,10 @@ fn remove_keeps_or_deletes_the_files() {
     std::fs::write(d.join("a.bin.maglev-dl.json"), b"{}").unwrap();
     delete_files(&rec, false, false);
     assert!(d.join("a.bin.part").exists());
-    assert!(!d.join("a.bin.maglev-dl.json").exists());
+    assert!(d.join("a.bin.maglev-dl.json").exists(), "a kept part keeps its resume record");
     delete_files(&rec, true, false);
     assert!(!d.join("a.bin.part").exists());
+    assert!(!d.join("a.bin.maglev-dl.json").exists());
     std::fs::write(d.join("a.bin"), b"done").unwrap();
     delete_files(&rec, false, true);
     assert!(d.join("a.bin").exists());
@@ -800,6 +801,71 @@ fn put(d: &Arc<Downloads>, id: &str, state: State, f: impl FnOnce(&mut DlRecord)
     let mut inner = d.inner.lock();
     inner.live.insert(id.into(), Live::default());
     inner.records.insert(id.into(), rec);
+}
+
+/// The protocols a client offers in its TLS hello (ALPN). The listener never answers: the hello is all it reads.
+async fn alpn_offered(client: reqwest::Client) -> Vec<String> {
+    use tokio::io::AsyncReadExt;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let req = tokio::spawn(async move {
+        let _ = client.get(format!("https://127.0.0.1:{port}/seg-1.ts")).send().await;
+    });
+    let (mut sock, _) = l.accept().await.unwrap();
+    let mut buf = Vec::new();
+    // One TLS record: type, version (2), length (2), then the handshake message.
+    while buf.len() < 5 || buf.len() < 5 + usize::from(u16::from_be_bytes([buf[3], buf[4]])) {
+        let mut chunk = [0u8; 4096];
+        let n = sock.read(&mut chunk).await.unwrap();
+        assert!(n > 0, "the client hung up before its hello");
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    req.abort();
+    let be16 = |b: &[u8], i: usize| usize::from(u16::from_be_bytes([b[i], b[i + 1]]));
+    assert_eq!((buf[0], buf[5]), (22, 1), "a TLS ClientHello");
+    let h = &buf[9..];
+    // Version (2) and random (32), then the session id, the cipher suites and the compression methods.
+    let mut i = 34;
+    i += 1 + usize::from(h[i]);
+    i += 2 + be16(h, i);
+    i += 1 + usize::from(h[i]);
+    let end = i + 2 + be16(h, i);
+    i += 2;
+    while i + 4 <= end {
+        let (kind, len) = (be16(h, i), be16(h, i + 2));
+        if kind == 16 {
+            // ALPN: a two-byte list length, then each name with a one-byte length.
+            let mut out = Vec::new();
+            let mut j = i + 6;
+            while j < i + 4 + len {
+                let n = usize::from(h[j]);
+                out.push(String::from_utf8_lossy(&h[j + 1..j + 1 + n]).into_owned());
+                j += 1 + n;
+            }
+            return out;
+        }
+        i += 4 + len;
+    }
+    Vec::new()
+}
+
+#[test]
+fn download_clients_start_on_http11_and_keep_an_http2_client_that_lets_the_server_pick() {
+    // Requests start over HTTP/1.1 as before. The client asked after a refusal offers h2 and http/1.1 and lets the
+    // server pick (some CDNs serve a stream only over HTTP/2). The same holds for a part's own client.
+    let (rt, dir) = (rt(), tmp("alpn"));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_s", State::Downloading, |r| r.url = "https://cdn.test/hls/uwu.m3u8".into());
+    let h1 = vec!["http/1.1".to_string()];
+    let both = vec!["h2".to_string(), "http/1.1".to_string()];
+    for (what, c) in [
+        ("the download's client", d.client_for_id("dl_s").unwrap()),
+        ("a part's own client", d.own_client("dl_s", false).expect("a part's own client")),
+    ] {
+        assert_eq!(rt.block_on(alpn_offered(c.of(Proto::H1).unwrap().clone())), h1, "{what}, first try");
+        assert_eq!(rt.block_on(alpn_offered(c.of(Proto::H2).unwrap().clone())), both, "{what}, after a refusal");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn tag_of(d: &Arc<Downloads>, id: &str) -> Option<String> {
@@ -1351,16 +1417,44 @@ fn a_paused_secret_download_asks_for_a_fresh_link_and_stays_paused_after_a_resta
         r.secret_link = true;
         r.debrid_job_id = Some("dj_1".into());
     });
+    // A video-site read's link (signed, with the read's cookies) that Stop Maglev paused: the app reads its page again as
+    // soon as it opens, and the fresh link must not start it.
+    let video = |r: &mut DlRecord| {
+        r.needs_login = true;
+        r.from_read = true;
+        r.page_url = Some("https://www.youtube.com/watch?v=a".into());
+    };
+    put(&d, "dl_v", State::Paused(PauseReason::User), |r| {
+        video(r);
+        r.paused_tag = Some("user".into());
+    });
+    put(&d, "dl_w", State::Downloading, video);
+    put(&d, "dl_x", State::Paused(PauseReason::User), |r| {
+        video(r);
+        r.paused_tag = Some("user".into());
+    });
     d.save();
     drop(d);
+    let d1 = manager(&rt, &dir, &[]);
+    let mark = |d: &Arc<Downloads>, id: &str| d.inner.lock().records.get(id).unwrap().resume_paused;
+    assert!(mark(&d1, "dl_v") && !mark(&d1, "dl_w"));
+    // The pause survives a second restart before the link comes.
+    drop(d1);
     let d2 = manager(&rt, &dir, &[]);
-    assert_eq!(d2.state_of("dl_p"), Some(State::NeedsLink));
-    assert_eq!(d2.state_of("dl_q"), Some(State::NeedsLink));
-    d2.apply_new_link("dl_p", true);
-    d2.apply_new_link("dl_q", true);
-    assert_eq!(d2.state_of("dl_p"), Some(State::Paused(PauseReason::User)));
-    assert_eq!(d2.state_of("dl_q"), Some(State::Queued));
-    // The pause survives a second restart as well.
+    for id in ["dl_p", "dl_q", "dl_v", "dl_w", "dl_x"] {
+        assert_eq!(d2.state_of(id), Some(State::NeedsLink), "{id}");
+    }
+    let code = |id: &str| d2.snapshots().into_iter().find(|s| s["id"] == id).unwrap()["error"]["code"].clone();
+    assert_eq!(code("dl_v"), "LINK_EXPIRED");
+    assert!(mark(&d2, "dl_v"), "the mark is saved");
+    assert!(mark(&d2, "dl_p") && mark(&d2, "dl_x") && !mark(&d2, "dl_q"));
+    // A pause while it waits (Stop Maglev's pause owed from a stop that couldn't pause) is that same saved mark.
+    d2.pause("dl_w").unwrap();
+    assert_eq!(d2.state_of("dl_w"), Some(State::NeedsLink));
+    drop(d2);
+    let d3 = manager(&rt, &dir, &[]);
+    assert!(mark(&d3, "dl_w"), "a pause while it waits is saved");
+    // Taking the link through `refresh_url`: relink_tests.rs, `a_download_paused_before_the_restart_*`.
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1443,6 +1537,102 @@ fn restore_brings_back_a_start_paused_download_paused() {
 }
 
 #[test]
+fn restore_keeps_the_hold_of_an_item_whose_first_check_failed() {
+    let (rt, dir) = (rt(), tmp("restore_failed_check"));
+    let mk = |id: &str, state: State| DlRecord {
+        id: id.into(),
+        url: format!("https://x.test/{id}.bin"),
+        state,
+        start_paused: true,
+        folder: dir.to_string_lossy().into_owned(),
+        ..DlRecord::default()
+    };
+    let file = StoreFile {
+        version: 1,
+        downloads: vec![mk("dl_err", State::Error(DlError::Network)), mk("dl_chk", State::Resolving)],
+    };
+    std::fs::write(dir.join(STORE_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
+    let d = manager(&rt, &dir, &[]);
+    // The check that failed must still end paused when it runs again.
+    assert_eq!(d.state_of("dl_err"), Some(State::Error(DlError::Network)));
+    assert_eq!(d.update("dl_err", |r, _| r.start_paused), Some(true));
+    // One that was still being checked is paused by you, and its hold is spent.
+    assert_eq!(d.state_of("dl_chk"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_chk", |r, _| r.start_paused), Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_rule_during_the_first_check_pauses_by_you_and_drops_the_hold() {
+    let (rt, dir) = (rt(), tmp("rule_first_check"));
+    let d = manager(&rt, &dir, &["wifi_only"]);
+    put(&d, "dl_probe", State::Resolving, |r| r.start_paused = true);
+    put(&d, "dl_plain", State::Resolving, |_| {});
+    d.govern();
+    assert_eq!(d.state_of("dl_probe"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(tag_of(&d, "dl_probe").as_deref(), Some("user"));
+    assert_eq!(d.update("dl_probe", |r, _| r.start_paused), Some(false));
+    // An item nobody asked to wait is paused for the rule as before.
+    assert_eq!(d.state_of("dl_plain"), Some(State::Paused(PauseReason::Network)));
+    // The rule clears: only the plain one goes on.
+    d.set_blocked(&[]);
+    assert_eq!(d.state_of("dl_probe"), Some(State::Paused(PauseReason::User)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_retry_held_by_a_rule_or_by_room_pauses_by_you_and_drops_the_hold() {
+    let (rt, dir) = (rt(), tmp("retry_held"));
+    let d = manager(&rt, &dir, &["wifi_only"]);
+    put(&d, "dl_rule", State::Error(DlError::Network), |r| r.start_paused = true);
+    put(&d, "dl_plain", State::Error(DlError::Network), |_| {});
+    d.retry("dl_rule").unwrap();
+    d.retry("dl_plain").unwrap();
+    assert_eq!(d.state_of("dl_rule"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(tag_of(&d, "dl_rule").as_deref(), Some("user"));
+    assert_eq!(d.update("dl_rule", |r, _| r.start_paused), Some(false));
+    assert_eq!(d.state_of("dl_plain"), Some(State::Paused(PauseReason::Network)));
+    d.set_blocked(&[]);
+    assert_eq!(d.state_of("dl_rule"), Some(State::Paused(PauseReason::User)));
+
+    // No room: the same, for the storage hold.
+    drop(d);
+    let dir = tmp("retry_room_hold");
+    let d = manager(&rt, &dir, &[]);
+    *d.space_test.lock() = Some(Space { free: 3 * GIB, total: 64 * GIB });
+    put(&d, "dl_room", State::Error(DlError::Network), |r| {
+        r.start_paused = true;
+        r.size = Some(3 * GIB);
+    });
+    put(&d, "dl_room_auto", State::Error(DlError::Network), |r| {
+        r.start_paused = true;
+        r.size = Some(3 * GIB);
+    });
+    // Maglev's own retry: nobody asked this one to start, so it stays paused by you.
+    d.retry_auto("dl_room_auto").unwrap();
+    assert_eq!(d.state_of("dl_room_auto"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_room_auto", |r, _| r.start_paused), Some(false));
+    // A tap on Try again is the person's own start: held as Storage full, so it starts once the room is back, and the
+    // answer says held because Kotlin won't resume it a second time.
+    assert!(d.retry("dl_room").unwrap().held);
+    assert_eq!(d.state_of("dl_room"), Some(State::Paused(PauseReason::Storage)));
+    assert_eq!(tag_of(&d, "dl_room").as_deref(), Some("storage_full"));
+    assert_eq!(d.update("dl_room", |r, _| r.start_paused), Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_pause_drops_the_hold_in_the_same_step() {
+    let (rt, dir) = (rt(), tmp("pause_hold"));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_probe", State::Resolving, |r| r.start_paused = true);
+    d.pause("dl_probe").unwrap();
+    assert_eq!(d.state_of("dl_probe"), Some(State::Paused(PauseReason::User)));
+    assert_eq!(d.update("dl_probe", |r, _| r.start_paused), Some(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn restore_keeps_good_entries_and_a_copy_of_a_damaged_file() {
     let (rt, dir) = (rt(), tmp("damaged"));
     let good = serde_json::to_value(DlRecord { id: "dl_ok".into(), state: State::Queued, ..DlRecord::default() }).unwrap();
@@ -1484,6 +1674,85 @@ fn restore_sends_a_download_that_needs_a_login_to_needs_link() {
     let code = |id: &str| snap.iter().find(|s| s["id"] == id).unwrap()["error"]["code"].clone();
     assert_eq!(code("dl_a"), "AUTH_REQUIRED");
     assert_eq!(code("dl_b"), "LINK_EXPIRED");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn restore_gives_a_kept_link_back_and_waits_for_one_it_cannot_give() {
+    // A TorBox direct link: the token is the only secret, so the phone's encrypted store keeps the whole link and Kotlin
+    // hands it back before the start. The list on disk holds the path only.
+    let (rt, dir) = (rt(), tmp("kept-links"));
+    let rec = |id: &str, url: &str, state| DlRecord {
+        id: id.into(),
+        url: url.into(),
+        state,
+        needs_login: true,
+        keep_link: true,
+        ..DlRecord::default()
+    };
+    let downloads = vec![
+        // Paused by you, link kept: it comes back paused on its whole link.
+        rec("dl_k1", "https://cdn.test/a.bin", State::Paused(PauseReason::User)),
+        // Running, no link in the store (Maglev closed before Kotlin wrote it, or the Keystore key is gone).
+        rec("dl_k2", "https://cdn.test/b.bin", State::Downloading),
+        // The store holds a link to another path (one this download had before): never taken.
+        rec("dl_k3", "https://cdn.test/c.bin", State::Downloading),
+        // A link with a cookie is never kept, whatever the store holds.
+        DlRecord { keep_link: false, ..rec("dl_k4", "https://cdn.test/d.bin", State::Downloading) },
+    ];
+    std::fs::write(dir.join(STORE_FILE), serde_json::to_vec(&StoreFile { version: 1, downloads }).unwrap()).unwrap();
+    let links: HashMap<String, String> = [
+        ("dl_k1", "https://cdn.test/a.bin?token=SECRET1"),
+        ("dl_k3", "https://cdn.test/other.bin?token=SECRET3"),
+        ("dl_k4", "https://cdn.test/d.bin?token=SECRET4"),
+        ("dl_gone", "https://cdn.test/e.bin?token=SECRET5"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    set_kept_links(&dir, links);
+    let d = manager(&rt, &dir, &[]);
+    assert_eq!(d.state_of("dl_k1"), Some(State::Paused(PauseReason::User)));
+    let snap = d.snapshots();
+    let row = |id: &str| snap.iter().find(|s| s["id"] == id).unwrap().clone();
+    assert!(row("dl_k1")["error"].is_null());
+    assert_eq!(row("dl_k1")["link_not_kept"], false);
+    for id in ["dl_k2", "dl_k3"] {
+        assert_eq!(d.state_of(id), Some(State::NeedsLink), "{id}");
+        assert_eq!(row(id)["error"]["code"], "LINK_EXPIRED", "{id}");
+        assert_eq!(row(id)["error"]["message"], "Paste the link again to continue.", "{id}");
+        assert_eq!(row(id)["link_not_kept"], true, "{id}");
+    }
+    assert_eq!(row("dl_k4")["error"]["code"], "AUTH_REQUIRED");
+    assert_eq!(row("dl_k4")["link_not_kept"], false);
+    // Kotlin's next read: only the link that came back, for the store to keep; nothing left over for the others.
+    let first = d.kept_links_since(-1);
+    assert_eq!(first["links"], json!({ "dl_k1": "https://cdn.test/a.bin?token=SECRET1" }));
+    assert!(d.kept_links_since(first["gen"].as_i64().unwrap()).get("links").is_none(), "unchanged: no links sent");
+    // The two that wait: Kotlin keeps what it holds for them (a link the Keystore failed to open for a moment).
+    assert_eq!(first["waiting"], json!(["dl_k2", "dl_k3"]));
+    // Given back later, a kept link fits only its own wait and its own path; anything else changes nothing.
+    let kept = r#"{"kept_link":true}"#;
+    for (id, url) in [("dl_k3", "https://cdn.test/other.bin?token=SECRET3"), ("dl_k1", "https://cdn.test/a.bin?token=SECRET1")] {
+        let e = rt.block_on(d.refresh_url(id, url, kept)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidState, "{id}");
+    }
+    assert_eq!(d.state_of("dl_k3"), Some(State::NeedsLink));
+    // The list never holds a token; the restore took every handed link out of memory.
+    let saved = std::fs::read_to_string(dir.join(STORE_FILE)).unwrap();
+    assert!(!saved.contains("SECRET") && !saved.contains("token="), "{saved}");
+    assert!(super::manager::take_kept_links(&dir).is_empty());
+    // Removing it changes the set Kotlin reads next: the store then drops the link.
+    d.remove("dl_k1", false).unwrap();
+    let after = d.kept_links_since(first["gen"].as_i64().unwrap());
+    assert_eq!(after["links"], json!({}));
+    // Which links the phone may keep whole: the query is the only secret.
+    let plain = |url: &str| DlRecord { url: url.into(), ..DlRecord::default() };
+    assert!(keeps_whole_link(&plain("https://torbox.test/dl/1?token=abc"), false));
+    assert!(!keeps_whole_link(&plain("https://torbox.test/dl/1?token=abc"), true), "a cookie or a sign-in");
+    assert!(!keeps_whole_link(&plain("https://torbox.test/dl/1"), false), "no secret to keep");
+    assert!(!keeps_whole_link(&DlRecord { secret_link: true, ..plain("https://torbox.test/dl/1?token=abc") }, false));
+    assert!(!keeps_whole_link(&DlRecord { from_read: true, ..plain("https://v.test/x?sig=1") }, false));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1533,8 +1802,12 @@ async fn a_late_flush_cannot_bring_back_a_removed_sidecar() {
     // Present: written.
     d.flush_side("dl_a", &mut sc, &side_path, &file, 5, true);
     assert!(side_path.exists());
-    // Removed (the sidecar goes with it), then a late flush: nothing comes back.
+    // Removed with the file kept: the record stays beside the part, so adding the link again can continue.
     d.remove("dl_a", false).unwrap();
+    assert!(side_path.exists());
+    // Removed with the file (the sidecar goes with it), then a late flush: nothing comes back.
+    put(&d, "dl_a", State::Paused(PauseReason::User), |r| r.name = "a.bin".into());
+    d.remove("dl_a", true).unwrap();
     assert!(!side_path.exists());
     d.flush_side("dl_a", &mut sc, &side_path, &file, 7, true);
     assert!(!side_path.exists());
@@ -1700,4 +1973,158 @@ fn a_record_with_no_id_takes_a_short_link_of_its_own_site_and_learns_the_id() {
     assert!(another_video(&DlRecord { video: None, ..rec.clone() }, &elsewhere));
     assert_eq!(site_of("vm.tiktok.com"), "tiktok.com");
     assert_eq!(site_of("www.bbc.co.uk"), "bbc.co.uk");
+}
+
+// A transfer's sidecar write is flushed to the disk with the list unlocked, and put in place only when nothing wrote or
+// deleted the sidecar since it read its ticket: the sidecar a pause or the shutdown wrote meanwhile, or the one a
+// removal deleted, is never undone by the older snapshot. No temp file is left behind either way.
+#[test]
+fn a_sidecar_write_from_before_a_pause_a_removal_or_the_shutdown_never_lands() {
+    let (rt, dir) = (rt(), tmp("side_ticket"));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_a", State::Downloading, |r| {
+        r.name = "a.bin".into();
+        r.resumable = true;
+        r.validator = Some("\"v\"".into());
+        r.size = Some(1000);
+        r.held = 600;
+    });
+    let path = sidecar_path(&d.default_dir, "a.bin");
+    let at = |pos| {
+        let mut s = Sidecar::new("https://x.test/a.bin", "a.bin", Some(1000), Some("\"v\"".into()));
+        s.set_single_pos(pos);
+        s
+    };
+    // Nothing in between: the write lands.
+    let (t, ()) = d.side_ticket("dl_a", |_| ()).unwrap();
+    assert!(d.save_side("dl_a", t, &at(100), &path));
+    assert_eq!(Sidecar::load(&path).unwrap().resume_offset(), 100);
+    // The shutdown writes what the download holds (it stays downloading on disk); the older write is dropped.
+    let (t, ()) = d.side_ticket("dl_a", |_| ()).unwrap();
+    d.shutdown();
+    assert!(!d.save_side("dl_a", t, &at(50), &path));
+    assert_eq!(Sidecar::load(&path).unwrap().resume_offset(), 600);
+    // A pause after the ticket writes what the download holds; the older write is dropped.
+    d.update("dl_a", |r, _| r.held = 650);
+    let (t, ()) = d.side_ticket("dl_a", |_| ()).unwrap();
+    d.pause("dl_a").unwrap();
+    assert!(!d.save_side("dl_a", t, &at(50), &path));
+    assert_eq!(Sidecar::load(&path).unwrap().resume_offset(), 650);
+    // A removal after the ticket deletes the sidecar, and the older write does not bring it back.
+    let (t, ()) = d.side_ticket("dl_a", |_| ()).unwrap();
+    d.remove("dl_a", false).unwrap();
+    assert!(d.side_ticket("dl_a", |_| ()).is_none());
+    assert!(!d.save_side("dl_a", t, &at(700), &path));
+    assert!(!path.exists());
+    assert_eq!(temp_files(&d.default_dir), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The `.tmp` files in `dir`.
+pub(super) fn temp_files(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".tmp"))
+        .collect()
+}
+
+/// The steps that write or delete a running download's sidecar under the list lock while a periodic write is between
+/// its flush and its rename.
+pub(super) const GAP_EVENTS: [&str; 3] = ["pause", "remove", "shutdown"];
+
+/// The link the older, periodic write records, so the test can tell it from what the event wrote.
+pub(super) const STALE_URL: &str = "https://stale.test/a.bin";
+
+/// A manager on a one-worker runtime with `dl_a` (`a.bin`, 1000 bytes, 600 held) downloading, and its part file.
+pub(super) fn gap_download(tag: &str) -> (tokio::runtime::Runtime, PathBuf, Arc<Downloads>, File) {
+    let (rt, dir) = (rt(), tmp(tag));
+    let d = manager(&rt, &dir, &[]);
+    put(&d, "dl_a", State::Downloading, |r| {
+        r.name = "a.bin".into();
+        r.resumable = true;
+        r.validator = Some("\"v\"".into());
+        r.size = Some(1000);
+        r.held = 600;
+    });
+    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(part_path(&dir, "a.bin")).unwrap();
+    file.set_len(1000).unwrap();
+    (rt, dir, d, file)
+}
+
+/// Steps `event` on `dl_a` in the gap of the next periodic sidecar write, runs `flush` (a flusher that writes
+/// `STALE_URL`) on a runtime worker, since the flushers use `block_in_place`, and checks that the older write never
+/// landed: the sidecar is the one a pause or the shutdown wrote from the record, there is none after a removal, and no
+/// temp file is left.
+pub(super) fn flush_across_gap(rt: &tokio::runtime::Runtime, dir: &Path, d: &Arc<Downloads>, event: &'static str, flush: impl FnOnce() + Send + 'static) {
+    let d2 = d.clone();
+    d.in_side_gap(move || match event {
+        "pause" => d2.pause("dl_a").unwrap(),
+        "remove" => d2.remove("dl_a", true).unwrap(),
+        _ => d2.shutdown(),
+    });
+    rt.block_on(rt.spawn(async move { flush() })).unwrap();
+    assert!(d.side_gap_test.lock().is_none(), "{event}: the flush never reached its rename");
+    let side = Sidecar::load(&sidecar_path(dir, "a.bin"));
+    match event {
+        "remove" => assert!(side.is_none(), "a removed download's sidecar came back"),
+        _ => {
+            let side = side.unwrap_or_else(|| panic!("{event}: no sidecar"));
+            assert_eq!(side.url, "https://x.test/a.bin", "{event}: the older write landed over the event's");
+            assert!(side.stream.is_none() && side.segments.len() == 1, "{event}: {side:?}");
+        }
+    }
+    assert_eq!(temp_files(dir), Vec::<String>::new(), "{event}");
+}
+
+#[test]
+fn a_single_connection_flush_never_lands_over_what_an_event_wrote_in_its_gap() {
+    for event in GAP_EVENTS {
+        let (rt, dir, d, file) = gap_download("gap_single");
+        let path = sidecar_path(&dir, "a.bin");
+        let d2 = d.clone();
+        flush_across_gap(&rt, &dir, &d, event, move || {
+            let mut side = Sidecar::new(STALE_URL, "a.bin", Some(1000), Some("\"v\"".into()));
+            d2.flush_side("dl_a", &mut side, &path, &file, 50, true);
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// A kill between a sidecar's flush and its rename leaves its temp file in the user's download folder. The next start
+// deletes the old ones there and in every folder a download uses, and nothing else.
+#[test]
+fn the_start_sweeps_stale_sidecar_temp_files_from_download_folders() {
+    let (rt, dir) = (rt(), tmp("start_sweep"));
+    let other = dir.join("Films");
+    std::fs::create_dir_all(&other).unwrap();
+    let rec = DlRecord {
+        id: "dl_f".into(),
+        url: "https://x.test/f.mkv".into(),
+        name: "f.mkv".into(),
+        folder: other.to_string_lossy().into_owned(),
+        state: State::Paused(PauseReason::User),
+        ..DlRecord::default()
+    };
+    let file = StoreFile { version: 1, downloads: vec![rec] };
+    std::fs::write(dir.join(STORE_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
+    let ago = |p: &Path, secs: u64| {
+        std::fs::write(p, b"{}").unwrap();
+        let f = OpenOptions::new().write(true).open(p).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(secs)).unwrap();
+    };
+    let old_default = dir.join("a.bin.maglev-dl.json.77.1.tmp");
+    let old_other = other.join("f.mkv.maglev-dl.json.77.2.tmp");
+    let young = other.join("f.mkv.maglev-dl.json.77.3.tmp");
+    let users = other.join("notes.txt.77.4.tmp");
+    ago(&old_default, 3600);
+    ago(&old_other, 3600);
+    ago(&young, 10);
+    ago(&users, 3600);
+    let _d = manager(&rt, &dir, &[]);
+    assert!(!old_default.exists() && !old_other.exists());
+    assert!(young.exists(), "a young temp file may be a write still running");
+    assert!(users.exists(), "only staged sidecars are Maglev's to delete");
+    let _ = std::fs::remove_dir_all(&dir);
 }

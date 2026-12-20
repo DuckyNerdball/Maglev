@@ -191,6 +191,24 @@ impl Downloads {
         inner.records.values().filter(|r| r.state == State::Downloading).count()
     }
 
+    /// Starts the probe or the transfer of one download in place of the task it has now. The caller holds the list's
+    /// lock, so the handle is stored before the new task can change anything. Neither waits here for the old task: the
+    /// new one does (`Live::turn`).
+    pub(super) fn start_task(self: &Arc<Self>, live: &mut Live, id: &str, probe: bool) {
+        let (me, id, turn) = (self.clone(), id.to_string(), live.turn.clone());
+        let jh = self.handle.spawn(async move {
+            let _turn = turn.lock().await;
+            if probe {
+                me.run_probe(id).await
+            } else {
+                me.transfer(id).await
+            }
+        });
+        if let Some(old) = live.task.replace(jh) {
+            old.abort();
+        }
+    }
+
     /// Runs the machine for one download and executes the effects that need the whole list.
     pub(super) fn dispatch(self: &Arc<Self>, id: &str, ev: Event) -> (State, Vec<Effect>) {
         self.dispatch_inner(id, ev, None, None)
@@ -198,6 +216,28 @@ impl Downloads {
 
     pub(super) fn dispatch_tagged(self: &Arc<Self>, id: &str, ev: Event, tag: Option<&str>) -> (State, Vec<Effect>) {
         self.dispatch_inner(id, ev, tag, None)
+    }
+
+    /// `dispatch_tagged` for a rule, offline or a missing room that stops a download. One added to wait for you
+    /// (`start_paused`) is paused as paused by you instead, `by_you` being that event for the state it is in, and
+    /// loses the wait in the same lock. Paused for the rule with the wait still set, the rule's clearing would queue it
+    /// and it would download without a tap.
+    pub(super) fn dispatch_blocked(
+        self: &Arc<Self>,
+        id: &str,
+        ev: Event,
+        by_you: Event,
+        tag: Option<&str>,
+    ) -> (State, Vec<Effect>) {
+        self.dispatch_if(id, tag, None, |rec, _| {
+            if rec.start_paused {
+                rec.start_paused = false;
+                Some(by_you)
+            } else {
+                Some(ev)
+            }
+        })
+        .unwrap_or((State::Gone, vec![]))
     }
 
     pub(super) fn dispatch_inner(self: &Arc<Self>, id: &str, ev: Event, tag: Option<&str>, err_msg: Option<&str>) -> (State, Vec<Effect>) {
@@ -219,6 +259,7 @@ impl Downloads {
         let rec = inner.records.get_mut(id)?;
         let live = inner.live.entry(id.to_string()).or_default();
         let ev = prepare(rec, live)?;
+        live.sidecar_changed();
         let before = rec.state;
         let (next, effects) = step(before, ev);
         rec.state = next;
@@ -275,10 +316,14 @@ impl Downloads {
             }
             _ => {}
         }
-        // Whatever leaves the wait for a link (a pause, an error, a removal path) ends what the wait was about.
+        // Whatever leaves the wait for a link (a pause, an error, a removal path) ends what the wait was about. The pause
+        // kept from before a restart (`resume_paused`) goes too: a new link has turned it into the `start_paused` hold in
+        // this same step, before the transition, and any other way out (Start over, another file) is your own, so a
+        // later wait must not pause it again.
         if before == State::NeedsLink && next != State::NeedsLink {
             rec.page_on_resume = false;
             rec.unproven_whole = false;
+            rec.resume_paused = false;
         }
         if next == State::Downloading && before != State::Downloading {
             live.bps = 0;
@@ -295,12 +340,7 @@ impl Downloads {
                     rec.error = None;
                     rec.page_on_resume = false;
                     rec.unproven_whole = false;
-                    let me = self.clone();
-                    let id2 = id.to_string();
-                    let jh = self.handle.spawn(async move { me.run_probe(id2).await });
-                    if let Some(old) = live.task.replace(jh) {
-                        old.abort();
-                    }
+                    self.start_task(live, id, true);
                 }
                 Effect::StartSegments => {
                     live.attempts = 0;
@@ -308,12 +348,7 @@ impl Downloads {
                     live.stalls = 0;
                     live.stalled = false;
                     rec.notice = None;
-                    let me = self.clone();
-                    let id2 = id.to_string();
-                    let jh = self.handle.spawn(async move { me.transfer(id2).await });
-                    if let Some(old) = live.task.replace(jh) {
-                        old.abort();
-                    }
+                    self.start_task(live, id, false);
                 }
                 Effect::CancelTasks => {
                     if let Some(t) = live.task.take() {
@@ -362,8 +397,48 @@ impl Downloads {
         Some(f(rec, live))
     }
 
+    /// `update` for a change that writes or deletes the download's sidecar outside the machine (the shutdown, a
+    /// restart from 0): a periodic write staged before it must not land after it (`save_side`).
+    pub(super) fn update_side<R>(&self, id: &str, f: impl FnOnce(&mut DlRecord, &mut Live) -> R) -> Option<R> {
+        self.update(id, |rec, live| {
+            live.sidecar_changed();
+            f(rec, live)
+        })
+    }
+
     pub(super) fn state_of(&self, id: &str) -> Option<State> {
         self.inner.lock().records.get(id).map(|r| r.state)
+    }
+
+    /// Starts a sidecar write that runs with the list unlocked: the download's sidecar count (`Live::side_epoch`), read
+    /// with what the write needs from the record. Taken before the snapshot of the positions. None once it is gone.
+    pub(super) fn side_ticket<R>(&self, id: &str, read: impl FnOnce(&DlRecord) -> R) -> Option<(u64, R)> {
+        let guard = self.inner.lock();
+        let rec = guard.records.get(id)?;
+        Some((guard.live.get(id).map_or(0, |l| l.side_epoch), read(rec)))
+    }
+
+    /// Tests: runs `f` once, in the next periodic sidecar write, after its flush and before its rename.
+    #[cfg(test)]
+    pub(super) fn in_side_gap(&self, f: impl FnOnce() + Send + 'static) {
+        *self.side_gap_test.lock() = Some(Box::new(f));
+    }
+
+    /// Writes a running download's sidecar. The write and its flush to the disk, which can take a long while on a busy
+    /// phone, happen with no lock held, so snapshots, the governance pass and the other transfers never wait for the
+    /// disk. Only the rename runs under the list lock, and only when the download is still there and nothing has written
+    /// or deleted its sidecar since `ticket` (`Live::sidecar_changed`): a pause or the shutdown has written its own
+    /// sidecar, a removal has deleted it, and neither may be undone by an older snapshot. A write that loses is dropped
+    /// with its temp file; the next one comes 2 s later. Blocking file IO.
+    pub(super) fn save_side(&self, id: &str, ticket: u64, side: &Sidecar, path: &Path) -> bool {
+        let Ok(staged) = side.stage(path) else { return false };
+        #[cfg(test)]
+        if let Some(gap) = self.side_gap_test.lock().take() {
+            gap();
+        }
+        let guard = self.inner.lock();
+        let current = guard.records.contains_key(id) && guard.live.get(id).map_or(0, |l| l.side_epoch) == ticket;
+        current && staged.commit().is_ok()
     }
 }
 

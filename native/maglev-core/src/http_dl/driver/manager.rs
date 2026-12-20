@@ -2,6 +2,54 @@
 
 use super::*;
 
+/// The whole links Kotlin's encrypted store hands back before a start (`nativeSetKeptLinks`), by session folder. The
+/// restore of that folder's list takes them all: each goes back on its own download or is dropped from memory then.
+static KEPT_LINKS: Mutex<Vec<(PathBuf, HashMap<String, String>)>> = Mutex::new(Vec::new());
+
+/// Kotlin's whole links for the next restore of `session_dir` (`nativeSetKeptLinks`). Replaces any not yet taken.
+/// The links are never logged.
+pub fn set_kept_links(session_dir: &Path, links: HashMap<String, String>) {
+    let mut kept = KEPT_LINKS.lock();
+    kept.retain(|(dir, _)| dir != session_dir);
+    kept.push((session_dir.to_path_buf(), links));
+}
+
+pub(super) fn take_kept_links(session_dir: &Path) -> HashMap<String, String> {
+    let mut kept = KEPT_LINKS.lock();
+    match kept.iter().position(|(dir, _)| dir == session_dir) {
+        Some(i) => kept.swap_remove(i).1,
+        None => HashMap::new(),
+    }
+}
+
+/// The whole links the phone should keep: every `keep_link` download that isn't over and still holds its query.
+fn kept_set(records: &BTreeMap<String, DlRecord>) -> BTreeMap<String, String> {
+    records
+        .values()
+        .filter(|r| r.keep_link && !matches!(r.state, State::Finished | State::Gone) && has_secret_query(&r.url))
+        .map(|r| (r.id.clone(), r.url.clone()))
+        .collect()
+}
+
+/// The downloads a restart left waiting for a kept link (`lost_kept_link`). Kotlin keeps their stored links, which may
+/// only have failed to open for a moment, and gives them back once they open.
+fn waiting_set(records: &BTreeMap<String, DlRecord>) -> std::collections::BTreeSet<String> {
+    records.values().filter(|r| lost_kept_link(r)).map(|r| r.id.clone()).collect()
+}
+
+/// A short fingerprint of `kept_set` and `waiting_set`, so a save can tell Kotlin they changed without holding the links
+/// twice.
+fn kept_print(records: &BTreeMap<String, DlRecord>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    kept_set(records).hash(&mut h);
+    waiting_set(records).hash(&mut h);
+    h.finish()
+}
+
+/// How old a staged sidecar's temp file must be before the start sweeps it (`sweep_sidecar_temps`).
+const SIDECAR_TMP_MIN_AGE: Duration = Duration::from_secs(5 * 60);
+
 impl Downloads {
     pub fn new(
         handle: Handle,
@@ -41,14 +89,37 @@ impl Downloads {
             boost_test: AtomicBool::new(false),
             #[cfg(test)]
             space_test: Mutex::new(None),
+            #[cfg(test)]
+            side_gap_test: Mutex::new(None),
             admission: Mutex::new(()),
             // Unknown until Kotlin's first figure. Unit tests have no Kotlin to send one, so they start as not staging.
             target_free: std::sync::atomic::AtomicI64::new(if cfg!(test) { TARGET_NOT_STAGING } else { TARGET_UNKNOWN }),
             torrent_writers: std::sync::OnceLock::new(),
             retrying: Mutex::new(std::collections::HashSet::new()),
+            kept_gen: AtomicU64::new(0),
+            kept_print: Mutex::new(kept_print(&BTreeMap::new())),
         });
         me.restore();
+        me.sweep_sidecar_temps();
         me
+    }
+
+    /// At start, before any transfer runs: the sidecar writes a kill cut short between their flush and their rename
+    /// left temp files next to the user's downloads, in the default folder or in a download's own one. Only ones older
+    /// than `SIDECAR_TMP_MIN_AGE` go; that is long past any write, and nothing of this process has written yet.
+    fn sweep_sidecar_temps(&self) {
+        let mut folders: std::collections::BTreeSet<PathBuf> = self
+            .inner
+            .lock()
+            .records
+            .values()
+            .filter(|r| !r.folder.is_empty())
+            .map(|r| PathBuf::from(&r.folder))
+            .collect();
+        folders.insert(self.default_dir.clone());
+        for f in folders {
+            super::super::sidecar::sweep_stale_sidecar_tmp(&f, SIDECAR_TMP_MIN_AGE);
+        }
     }
 
     fn store_path(&self) -> PathBuf {
@@ -59,6 +130,8 @@ impl Downloads {
     /// A download that needs a login that was never saved waits for a new link. When anything is unreadable the
     /// original file is kept as `maglev-downloads.corrupt-<time>.json` before the list is rewritten.
     fn restore(&self) {
+        // Taken first, so a link handed over for this start never outlives it in memory, even with no list to read.
+        let mut kept = take_kept_links(&self.session_dir);
         let bytes = match std::fs::read(self.store_path()) {
             Ok(b) => b,
             Err(_) => return,
@@ -105,7 +178,11 @@ impl Downloads {
                     rec.state = st;
                     rec.paused_tag = Some("user".to_string());
                 }
-                rec.start_paused = false;
+                // An item whose first check failed keeps the hold: its next check, from auto-retry or Try again, must
+                // still end paused.
+                if !matches!(rec.state, State::Error(_)) {
+                    rec.start_paused = false;
+                }
             }
             // Older builds saved the query of the final link.
             rec.final_url = rec.final_url.as_deref().map(safe_url);
@@ -120,17 +197,32 @@ impl Downloads {
             // still downloading does, like any other link (a video-site read's pair waits as `LINK_EXPIRED`).
             // A download already waiting as an expired link (a resume got a web page back) keeps that error: the
             // link is what failed, not a sign in the restart lost.
+            // One you paused (Stop Maglev pauses everything the same way) keeps that pause through the wait: a
+            // video-site read's link is read again as soon as the app opens, and without the mark the fresh link would
+            // start it by itself. A debrid link, a browser link with cookies and a read's link are all the same here.
             let expired = rec.state == State::NeedsLink && rec.error.as_ref().is_some_and(|e| e.code == "LINK_EXPIRED");
-            if rec.needs_login && !expired && !(rec.mux_needed && rec.state == State::Verifying) {
+            // A link whose only secret is its query comes back whole from the phone's encrypted store, and the download
+            // goes on as it was. Only a link with the saved scheme, host and path is taken: one left from a link this
+            // download had before (Maglev closed before Kotlin heard of the new one) would point at another file.
+            let whole = kept
+                .remove(&rec.id)
+                .filter(|l| rec.keep_link && has_secret_query(l) && safe_url(l) == rec.url);
+            if let Some(link) = whole {
+                rec.url = link;
+            } else if rec.needs_login && !expired && !(rec.mux_needed && rec.state == State::Verifying) {
                 let (st, _) = step(rec.state, Event::SecretsLost);
                 if st == State::NeedsLink {
-                    if rec.secret_link && rec.state == State::Paused(PauseReason::User) {
+                    if rec.state == State::Paused(PauseReason::User) {
                         rec.resume_paused = true;
                     }
                     rec.state = st;
                     rec.paused_tag = None;
                     rec.status = None;
-                    rec.error = Some(needs_link_info(None, true, false, rec.from_read, false));
+                    rec.error = Some(if rec.keep_link {
+                        not_kept_info()
+                    } else {
+                        needs_link_info(None, true, false, rec.from_read, false)
+                    });
                 }
             }
             inner.live.insert(rec.id.clone(), Live::default());
@@ -138,6 +230,19 @@ impl Downloads {
         }
         drop(inner);
         self.save();
+    }
+
+    /// What Kotlin copies into the phone's encrypted store (`nativeKeptLinks`): `{gen}` when nothing changed since
+    /// `since`, else `{gen, links, waiting}`: every whole link to keep, by download id, and the downloads a restart left
+    /// waiting for their kept link. Kotlin keeps exactly `links` plus what it holds for `waiting`, so a link goes once
+    /// its download finishes, is removed or takes another link. The links are never logged.
+    pub fn kept_links_since(&self, since: i64) -> Value {
+        let gen = self.kept_gen.load(Ordering::SeqCst) as i64;
+        if gen == since {
+            return json!({ "gen": gen });
+        }
+        let inner = self.inner.lock();
+        json!({ "gen": gen, "links": kept_set(&inner.records), "waiting": waiting_set(&inner.records) })
     }
 
     /// Keeps the newest 3 `maglev-downloads.corrupt-*` copies.
@@ -156,10 +261,15 @@ impl Downloads {
         static SAVE_LOCK: Mutex<()> = Mutex::new(());
         let _one_at_a_time = SAVE_LOCK.lock();
         *self.last_save.lock() = Instant::now();
-        let file = StoreFile {
-            version: 1,
-            downloads: self.inner.lock().records.values().map(persisted).collect(),
+        let (downloads, print) = {
+            let inner = self.inner.lock();
+            (inner.records.values().map(persisted).collect(), kept_print(&inner.records))
         };
+        // Kotlin reads the whole links again only when this moves (`kept_links_since`).
+        if std::mem::replace(&mut *self.kept_print.lock(), print) != print {
+            self.kept_gen.fetch_add(1, Ordering::SeqCst);
+        }
+        let file = StoreFile { version: 1, downloads };
         match serde_json::to_vec(&file) {
             Ok(bytes) => match write_atomic(&self.store_path(), &bytes) {
                 Ok(()) => true,
@@ -270,6 +380,16 @@ impl Downloads {
         let (url, allow, pinned) = self.update(id, |r, _| (r.url.clone(), r.allow_lan, r.lan_pinned.clone()))?;
         let scope = LanScope::for_host(&host_of(&url), allow, &pinned);
         self.cached_client(Some(relay), scope, false).ok()
+    }
+
+    /// A client with connections of its own, for one part of a split file or one lane of a stream: `client_for_id`'s
+    /// (`mobile`: `boost_client`'s) rules and protocol memory, made fresh. Over HTTP/2 one client sends every request
+    /// to a host down a single connection, so parts that shared a client would share one connection and a split
+    /// download would be no faster than one connection. `None` when it can't be built; the caller keeps the shared
+    /// client.
+    pub(super) fn own_client(&self, id: &str, mobile: bool) -> Option<Client> {
+        let base = if mobile { self.boost_client(id)? } else { self.client_for_id(id).ok()? };
+        base.fresh().inspect_err(|e| warn!("part client failed: {e}")).ok()
     }
 
     /// Whether Boost may fetch parts of this download over mobile data. Decided once per run.

@@ -5,6 +5,7 @@ import { ThemeColors, radius, spacing, touch, type } from '../../constants/theme
 import { folderViewCopy as copy } from '../../constants/copy';
 import { formatBytes } from '../../constants/format';
 import type { TickState } from '../../utils/fileTree';
+import { fileNameTextProps, useFileNameLines } from '../../utils/prefs/transfers';
 import { PixelIcon } from '../PixelIcon';
 import { PressableScale, ProgressBar } from '../ui';
 import { ArrivalSlide } from '../ui/ArrivalSlide';
@@ -31,6 +32,7 @@ interface Props {
   selected?: boolean;
   /** 0 to 1: the full-width bar under the row, for the torrent page. */
   progress?: number;
+  resetKey?: string;
   paused?: boolean;
   /** The whole spoken label, built by the screen. */
   accessibilityLabel: string;
@@ -56,6 +58,7 @@ function FolderRowBase({
   selected = false,
   missing = 0,
   progress,
+  resetKey,
   paused = false,
   accessibilityLabel,
   boxLabel,
@@ -63,6 +66,7 @@ function FolderRowBase({
 }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [nameLines] = useFileNameLines();
   const skipped = skippedProp ?? state === 'none';
   return (
     <ArrivalSlide index={arrivalIndex}>
@@ -80,7 +84,7 @@ function FolderRowBase({
           >
             <PixelIcon name="folder" size={20} color={skipped ? colors.textFaint : colors.textMuted} />
             <View style={styles.body}>
-              <Text style={[styles.name, skipped && styles.nameOff]} numberOfLines={1} ellipsizeMode="middle">
+              <Text style={[styles.name, skipped && styles.nameOff]} {...fileNameTextProps(nameLines)}>
                 {name}
               </Text>
               <Text style={styles.line} numberOfLines={1}>
@@ -95,7 +99,7 @@ function FolderRowBase({
         </View>
         {progress !== undefined && !skipped && progress < 1 ? (
           <View style={styles.bar}>
-            <ProgressBar progress={progress} tone={paused ? 'paused' : 'download'} accessibilityLabel={`${Math.floor(progress * 100)} percent`} />
+            <ProgressBar progress={progress} tone={paused ? 'paused' : 'download'} resetKey={resetKey ?? name} accessibilityLabel={`${Math.floor(progress * 100)} percent`} />
           </View>
         ) : null}
       </View>

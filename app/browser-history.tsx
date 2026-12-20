@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../context/ThemeContext';
-import { useMaglevEngine } from '../context/EngineContext';
-import { ThemeColors, spacing, type } from '../constants/theme';
+import { useEngineActions } from '../context/EngineContext';
+import { ThemeColors, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { empty, historyCopy, notices } from '../constants/copy';
 import { Chip, EmptyBlock, IconButton, ListRow, PressableScale, Screen, Sheet, TextField } from '../components/ui';
@@ -125,7 +125,7 @@ export default function BrowserHistoryScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
-  const { showNotice } = useMaglevEngine();
+  const { showNotice } = useEngineActions();
   const [prefs] = useBrowserPrefs();
   const version = useHistoryVersion();
 
@@ -324,7 +324,7 @@ export default function BrowserHistoryScreen() {
           return (
             <PressableScale
               onPress={() => toggleDay(section.day)}
-              accessibilityRole="button"
+              accessibilityRole="header"
               accessibilityLabel={`${section.title}, ${count}`}
               accessibilityState={{ expanded: !isCollapsed }}
               accessibilityHint={isCollapsed ? historyCopy.expandHint : historyCopy.collapseHint}
@@ -403,12 +403,14 @@ export default function BrowserHistoryScreen() {
           keyboardShouldPersistTaps="handled"
           style={styles.chipsScroll}
           contentContainerStyle={styles.chips}
+          accessibilityRole="radiogroup"
           accessibilityLabel={historyCopy.rangesLabel}
         >
           {RANGES.map((r) => (
             <Chip
               key={r}
               label={historyCopy.ranges[r]}
+              role="radio"
               selected={range === r}
               onPress={() => setRange((cur) => (cur === r ? null : r))}
             />
@@ -443,9 +445,9 @@ const makeStyles = (c: ThemeColors) =>
     chipsScroll: { flexGrow: 0, marginBottom: spacing.xs },
     chips: { paddingHorizontal: spacing.lg, gap: spacing.sm },
     // Opaque, so rows scrolling underneath never show through the pinned header.
-    header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.lg, backgroundColor: c.bg },
+    header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: touch.min, paddingHorizontal: spacing.lg, backgroundColor: c.bg },
     headerTitle: { ...type.heading, fontSize: type.size.md, color: c.textMuted, flex: 1, minWidth: 0 },
-    headerCount: { ...type.mono, fontSize: type.size.sm, color: c.textFaint },
+    headerCount: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
     row: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.lg, paddingRight: spacing.xs },
     rowMain: { flex: 1, minHeight: 56, justifyContent: 'center', minWidth: 0 },
     title: { ...type.body, fontSize: type.size.md, color: c.text },

@@ -29,7 +29,7 @@ export interface UpdatePrefs {
   notifiedVersion: string | null;
   /** "Show new features after updates", on by default. UI only. */
   showHighlights: boolean;
-  /** "Keep video sites working": a daily background yt-dlp update. On by default. */
+  /** Video support's "Update automatically": a daily background yt-dlp update. On by default. */
   videoSitesAuto: boolean;
   /** "Update on mobile data": lets that update use a metered network. Off by default. */
   videoSitesMobile: boolean;

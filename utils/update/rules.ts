@@ -37,7 +37,7 @@ export function autoDownloadAllowed(net: UpdateNet | null, rules: { wifiOnly: bo
   return networkAllows(net, rules) && net !== null && !net.metered;
 }
 
-const UPLOAD_QUIET_MS = 60_000;
+export const UPLOAD_QUIET_MS = 60_000;
 
 export interface SafeFacts {
   now: number;
@@ -62,6 +62,19 @@ export function safeToInstall(f: SafeFacts): boolean {
   if (f.lastUploadAt !== null && f.now - f.lastUploadAt < UPLOAD_QUIET_MS) return false;
   if (f.downloads.some((d) => d.state === 'downloading' || d.state === 'resolving' || d.state === 'verifying')) return false;
   return true;
+}
+
+/**
+ * What the quiet-window timer does on a telemetry tick, for an automatic install that waits until no upload for
+ * UPLOAD_QUIET_MS. `keep`: a timer is already set for this same upload. A tick at the very end of the window reads as
+ * safe already, so had it cleared that timer and set none, nothing would wake the install. `clear`: no install waits,
+ * or the window for the last upload has ended. A number: set a timer for that many ms (a little after the window ends).
+ */
+export function quietWake(a: { waiting: boolean; lastUploadAt: number | null; now: number; timerFor: number | null }): 'keep' | 'clear' | number {
+  if (!a.waiting || a.lastUploadAt === null) return 'clear';
+  if (a.timerFor === a.lastUploadAt) return 'keep';
+  const left = a.lastUploadAt + UPLOAD_QUIET_MS - a.now;
+  return left > 0 ? left + 250 : 'clear';
 }
 
 /** Whether this tick shows upload, for the 60 s window. */

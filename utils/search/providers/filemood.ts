@@ -48,13 +48,13 @@ export const filemood: SearchProvider = {
   mirrors: ['https://filemood.com'],
   categories: ['other'],
   nsfw: false,
-  unsafeReason: 'A search over the public DHT. Nobody checks what gets listed, so fake and harmful files turn up. Check the name and size before opening anything.',
+  unsafeReason: 'Anyone can list files here and nobody checks them, so fake and harmful files turn up. Check the name and size before opening anything.',
   enabledByDefault: false,
   method: 'html',
   canPage: false,
   async search(q, category, _page, ctx) {
     const url = `${ctx.baseUrl.replace(/\/+$/, '')}/result?q=${encodeURIComponent(q.trim())}+in%3Atitle`;
-    const text = await httpText(url, { signal: ctx.signal, accept: 'text/html' });
+    const text = await httpText(url, { signal: ctx.signal, allowOwnStart: ctx.userBase, accept: 'text/html' });
     return parse(text, { baseUrl: ctx.baseUrl, category, hideAdult: ctx.hideAdult, limit: ctx.limit });
   },
 };

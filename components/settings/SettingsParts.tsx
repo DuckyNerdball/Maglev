@@ -1,26 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, StyleProp, ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SETTINGS_INDEX } from '../../utils/settingsIndex';
 import { FocusAnchor, SettingsFocusProvider, rowKey } from './settingsFocus';
 import { useTheme } from '../../context/ThemeContext';
 import { ThemeColors, radius, spacing, type } from '../../constants/theme';
-import { Button, Chip, Screen, SectionHeader, Sheet, TextField } from '../ui';
+import { Button, ButtonPair, Chip, Screen, SectionHeader, Sheet, TextField } from '../ui';
 import type { TextFieldRef } from '../ui/TextField';
+import { useKeyboardPad } from '../ui/useKeyboardPad';
 
 /** Sub-screen shell: header with back, scrolling body, instant-apply content. */
 export function SettingsPage({
   title,
   children,
   scrollToRef,
-  onScrollBeginDrag,
 }: {
   title: string;
   children: React.ReactNode;
   /** Filled with the page's scroll function, so a control on the page can bring another part into view. */
   scrollToRef?: React.MutableRefObject<((y: number, animated: boolean) => void) | null>;
-  /** The page's own scroll started a drag. */
-  onScrollBeginDrag?: () => void;
 }) {
   const router = useRouter();
   const { focus } = useLocalSearchParams<{ focus?: string }>();
@@ -50,15 +49,21 @@ export function SettingsPage({
       // Not mounted yet.
     }
   }, [router]);
+  // Sign-in and search fields sit low on some pages, and the keyboard would cover them and the button under them.
+  const { ref: kbRef, style: kbPadStyle } = useKeyboardPad();
   return (
     <Screen title={title} onBack={() => router.back()} edges={['top', 'left', 'right', 'bottom']}>
-      <ScrollView ref={scrollRef} style={pageFill} keyboardShouldPersistTaps="handled" onScrollBeginDrag={onScrollBeginDrag}>
-        <View ref={contentRef} collapsable={false} style={pageStyle}>
-          <SettingsFocusProvider target={target} contentRef={contentRef} scrollTo={scrollTo} onDone={onDone}>
-            {children}
-          </SettingsFocusProvider>
-        </View>
-      </ScrollView>
+      <View ref={kbRef} style={pageFill}>
+        <Animated.View style={[pageFill, kbPadStyle]}>
+          <ScrollView ref={scrollRef} style={pageFill} keyboardShouldPersistTaps="handled">
+            <View ref={contentRef} collapsable={false} style={pageStyle}>
+              <SettingsFocusProvider target={target} contentRef={contentRef} scrollTo={scrollTo} onDone={onDone}>
+                {children}
+              </SettingsFocusProvider>
+            </View>
+          </ScrollView>
+        </Animated.View>
+      </View>
     </Screen>
   );
 }
@@ -126,7 +131,7 @@ export function ChipGroup<T extends string | number>({
         {control ?? (
           <View style={s.chips}>
           {options.map((o) => {
-            const chip = <Chip key={String(o.value)} label={o.label} selected={o.value === value} onPress={() => onChange?.(o.value)} />;
+            const chip = <Chip key={String(o.value)} role="radio" label={o.label} selected={o.value === value} onPress={() => onChange?.(o.value)} />;
             // The wrapper sets the floor and the chip stretches to it.
             return minChipWidth ? (
               <View key={String(o.value)} style={{ minWidth: minChipWidth }}>
@@ -224,8 +229,10 @@ export function InputSheet({
         accessibilityLabel={title}
       />
       <View style={s.sheetActions}>
-        <Button label="Cancel" variant="ghost" onPress={onClose} />
-        <Button label={submitLabel} onPress={submit} disabled={!!error} />
+        <ButtonPair>
+          <Button label={submitLabel} fullWidth onPress={submit} disabled={!!error} />
+          <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
+        </ButtonPair>
       </View>
     </Sheet>
   );
@@ -243,13 +250,7 @@ export function friendlyPath(path: string): string {
   return path.replace(/^\/storage\/emulated\/0\/?/, '').replace(/^\/sdcard\/?/, '') || path;
 }
 
-const MB = 1_048_576;
-export function formatLimit(bytesPerSec: number): string {
-  if (bytesPerSec <= 0) return 'Unlimited';
-  const mb = bytesPerSec / MB;
-  return mb >= 1 ? `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB/s` : `${Math.round(bytesPerSec / 1024)} KB/s`;
-}
-export const BYTES_PER_MB = MB;
+export { BYTES_PER_MB, formatLimit } from '../../utils/speedLimits';
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
@@ -266,10 +267,5 @@ const makeStyles = (c: ThemeColors) =>
     groupLabel: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     unit: { ...type.mono, fontSize: type.size.md, color: c.textMuted, paddingHorizontal: spacing.md },
-    sheetActions: {
-      flexDirection: 'row',
-      justifyContent: 'flex-end',
-      gap: spacing.sm,
-      marginTop: spacing.lg,
-    },
+    sheetActions: { marginTop: spacing.lg },
   });

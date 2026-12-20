@@ -43,6 +43,14 @@ check('comparison ignores the fragment', !/fragment/i.test(sd.replace(/\/\/.*$/g
 check('the document url is tracked from onPageStarted', /docUrl\s*=/.test(block(view, /override fun onPageStarted\(/)));
 check('destroy cancels the scheduled scan', /mainHandler\.removeCallbacksAndMessages\(null\)/.test(block(view, /fun destroyBrowser\(/)));
 
+console.log('a failed load (view)');
+{
+  const err = view.slice(view.indexOf('// The page that failed has no files.'), view.indexOf('// The bar must end on an error'));
+  check('a failed load forgets what the last page found and refuses its late reports', /tracker\.clear\(\)/.test(err) && /sniffed\.clear\(\)/.test(err) && /removeCallbacks\(scanRunnable\)/.test(err) && /newNonce\(\)/.test(err) && /loadFailed = true/.test(err));
+  check('nothing is added while the error page shows: scan reports, sniffed streams, the last page\'s requests', /PageScan\.parse\(json, nonce\) \?: return\s+\/\/[^\n]*\n\s+if \(loadFailed\) return/.test(view) && /stream found by type[^\n]*\n\s+if \(loadFailed\) return/.test(view) && /if \(loadFailed && !mainFrame\) return/.test(view));
+  check('the flag is read from bridge threads, so it is volatile', /@Volatile private var loadFailed/.test(view));
+}
+
 console.log('resetFound (view)');
 const rf = block(view, /fun resetFound\(/);
 check('view has resetFound', rf.length > 0);
@@ -80,6 +88,17 @@ async function screen() {
   const hlsA = mk('m', { stream: 'hls', url: 'https://cdn.test/v/master.m3u8' });
   const hlsB = mk('v', { stream: 'hls', url: 'https://cdn.test/v/720/index.m3u8' });
   check('a hidden variant stays hidden after its master is dismissed', d.visibleFound([hlsA, hlsB], d.dismissIds(new Set(), [hlsA], ['m']).next).length === 0);
+  {
+    const f = await import('../components/browser/foundFilter.ts');
+    const a = mk('x', { url: 'https://cdn.test/v/film.webm' });
+    const b = mk('y', { url: 'https://CDN.test/v/film.webm#t=10' });
+    const c = mk('z', { url: 'https://cdn.test/v/film.webm?utm_source=site&utm_content=original' });
+    const other = mk('w', { url: 'https://cdn.test/v/film.webm?part=2' });
+    check('one address is listed once: fragment, host case and sharing parameters aside', d.visibleFound([a, b, c, other], new Set()).map((i) => i.id).join() === 'x,w');
+    check('the first one found stays', f.dedupeByUrl([b, a])[0].id === 'y');
+    check('removing a file does not bring back its second copy', d.visibleFound([a, b], d.dismissIds(new Set(), [a], ['x']).next).length === 0);
+    check('a list with no repeats is handed back as is', f.dedupeByUrl([a, other]).length === 2);
+  }
 
   console.log('screen wiring (app/browser.tsx, FoundTray)');
   const scr = read('app/browser.tsx');
@@ -89,6 +108,11 @@ async function screen() {
   check('Remove dismisses instead of deleting from the list', !/removeFound\(/.test(scr) && /dismissIds\(/.test(scr));
   check('Clear dismisses instead of emptying the list', !/clearFound\(/.test(scr) && /dismissAllVisible\(/.test(scr));
   check('the dismissed set resets on a new document', /d\.dismissed = new Set\(\)/.test(block(scr, /onPage: \(id, e\) =>/)));
+  {
+    const le = block(scr, /onLoadError: \(id, e\) =>/);
+    check('a failed load empties the found list, so the button and the note stop counting the last page', /d\.found = \[\]/.test(le) && /d\.dismissed = new Set\(\)/.test(le) && /d\.hint = 'idle'/.test(le) && /d\.loadError = e/.test(le));
+    check('players of one video are mapped before the list is built, so they make one row', /const list = visibleFound\(mapped, dismissed\)/.test(scr));
+  }
   check('Undo lasts 5 seconds', /UNDO_MS\s*=\s*5000/.test(scr) && /UNDO_MS/.test(scr.replace(/UNDO_MS\s*=\s*5000/, '')));
   check('Undo restores the ids', /restoreIds\(/.test(scr));
   check('Scan again empties dismissed and the list, then calls resetFound', /scanAgain/.test(scr) && /d\.dismissed = new Set\(\)/.test(block(scr, /const scanAgain = useCallback/)) && /d\.found = \[\]/.test(block(scr, /const scanAgain = useCallback/)) && /resetFound\(\)/.test(block(scr, /const scanAgain = useCallback/)));

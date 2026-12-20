@@ -10,6 +10,7 @@ import {
   clearCookies,
   getCookies,
   nameFromUrl,
+  sanitizeFileName,
   retainTabStates,
   type BrowserDownloadRequestEvent,
   type BrowserLongPressEvent,
@@ -21,14 +22,16 @@ import {
   useWebViewAvailable,
 } from 'maglev-engine';
 import { useTheme } from '../context/ThemeContext';
-import { useMaglevEngine } from '../context/EngineContext';
+import { useEngineActions } from '../context/EngineContext';
 import { ThemeColors, radius, spacing, touch, type } from '../constants/theme';
 import { haptic } from '../constants/haptics';
 import { bookmarkCopy } from '../constants/bookmarkCopy';
 import { addressCopy, banners, browserTabs, empty, findCopy, foundTray, historyCopy, notices, pageMenuCopy, RELINK, siteSheetCopy, torrentLinkCopy } from '../constants/copy';
 import { PixelIcon } from '../components/PixelIcon';
 import { Banner, Button, ButtonPair, Dialog, EmptyBlock, IconActionRow, IconButton, ListRow, PressableScale, ProgressBar, Sheet, TextField, type TextFieldRef, Toggle } from '../components/ui';
+import { ActiveDownloadChip } from '../components/browser/ActiveDownloadChip';
 import { FoundTray } from '../components/browser/FoundTray';
+import { FilesButton } from '../components/browser/FilesButton';
 import { PageSlot, TabWebView, type PageSlotName, type TabHandlers } from '../components/browser/TabWebView';
 import { TabPlaceholder } from '../components/browser/TabPlaceholder';
 import { NoWebView } from '../components/browser/NoWebView';
@@ -53,18 +56,18 @@ import { addWithNotice } from '../components/browser/bookmarkActions';
 import { BookmarkSheet } from '../components/browser/BookmarkSheet';
 import { findBookmark, useBookmarks } from '../utils/browser/bookmarks';
 import { StreamSheet } from '../components/browser/StreamSheet';
-import { isSameUrl, playlistKind } from '../components/browser/defaultName';
+import { isSameUrl, playlistKind, preferredFoundFileName } from '../components/browser/defaultName';
 import { isTorrentDownload } from '../components/browser/torrentLink';
 import { fetchTorrentToCache, removeCachedTorrent } from '../components/browser/torrentFile';
 import { FoundDownloadSheet, downloadHeaders, type DownloadTarget } from '../components/browser/FoundDownload';
-import { useRelinkHandOff } from '../components/browser/useRelinkHandOff';
+import { RelinkDownloadsWatcher, useRelinkHandOff } from '../components/browser/useRelinkHandOff';
 import { BatchSheet } from '../components/browser/BatchSheet';
 import { runBatch } from '../components/browser/foundBatch';
 import { startFound } from '../components/browser/startFound';
 import { noteBlockedTotal } from '../utils/stats/blocker';
 import { browserTag, statsOption } from '../utils/stats/tag';
 import { fillPageTitle, isInstaller, isNewDocument, mergeFound, pruneToPage } from '../components/browser/foundFilter';
-import { activeLabel, activeSummary, matchTransfers } from '../components/browser/foundTransfers';
+import { useListedCount } from '../components/browser/useFoundSize';
 import { dismissAllVisible, dismissIds, restoreIds, visibleFound } from '../components/browser/foundDismiss';
 import { getBrowserPrefs, updateBrowserPrefs, useBrowserPrefs } from '../utils/prefs/browser';
 import { tabStore } from '../utils/browser/tabStore';
@@ -100,8 +103,26 @@ import { hostAllowed, type PopupRequest, type PopupsState } from '../utils/brows
 import { hostOf, isAllowedHost, noticeAllowed, siteKey, toBrowserUrl, toggleAllowedHost } from '../utils/browserUrl';
 import { recordPopupBlockStored } from '../utils/browser/popupLog';
 import { browserSettingsCopy } from '../constants/browserSettingsCopy';
-/** The top bar's bare pressables report to the debug actions in pull request builds; elsewhere this is the plain Pressable. */
-const Pressable = withDebugPress(GesturePressable);
+/**
+ * A gesture-handler press that a screen reader can make too: its double tap sends no touch, and inside the bar's own
+ * gestures the press then never fires. The activate action runs the same onPress.
+ */
+function BarPressable({ onPress, disabled, ...rest }: Omit<React.ComponentProps<typeof GesturePressable>, 'onPress'> & { onPress: () => void }) {
+  return (
+    <GesturePressable
+      {...rest}
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityActions={[{ name: 'activate' }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'activate' && !disabled) onPress();
+      }}
+    />
+  );
+}
+
+/** The top bar's bare pressables report to the debug actions in pull request builds; elsewhere this is the plain BarPressable. */
+const Pressable = withDebugPress(BarPressable);
 
 
 /** The site's pop-up choice in the ⋮ menu: Ask (neither list), Allow (allow list), Block (block list). */
@@ -168,7 +189,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const params = useLocalSearchParams<{ url?: string; open?: string; newTab?: string; source?: string; signInFor?: string; signInRead?: string; relink?: string; relinkResume?: string }>();
-  const { showNotice, downloads, probeUrl, startDownload, resumeDownload } = useMaglevEngine();
+  const { showNotice, probeUrl, startDownload, resumeDownload } = useEngineActions();
   const [prefs] = useBrowserPrefs();
   const tabs = useTabs();
   const tabsState = tabs.state;
@@ -319,18 +340,23 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
   const found = useMemo(() => {
     // A video site's own embedded player is found as its /embed/ address, named by the bare video id. On that site's video
     // page it is the page's video, so it takes the page's address and title, like the row built below.
+    // Mapped before the list is built, so two players of one video become one row and a removed one stays removed.
     const onVideoPage = isVideoPageUrl(scanUrl);
-    const list = visibleFound(foundAll, dismissed).map((f) =>
+    const mapped = foundAll.map((f) =>
       onVideoPage && f.kind === 'video' && !f.stream && !isVideoPageUrl(f.url) && videoSiteName(f.url) !== null && videoSiteName(f.url) === videoSiteName(scanUrl)
         ? { ...f, url: scanUrl, name: scanTitle || f.name, pageUrl: scanUrl, pageTitle: scanTitle || f.pageTitle }
         : f,
     );
+    const list = visibleFound(mapped, dismissed);
     if (!onVideoPage || list.some((f) => f.kind === 'video')) return list;
     const id = `page-video:${scanUrl}`;
     if (dismissed.has(id)) return list;
     const own: FoundItem = { id, url: scanUrl, kind: 'video', mime: null, ext: null, name: scanTitle || 'Video on this page', size: null, width: null, height: null, source: 'page', stream: null, pageUrl: scanUrl, pageTitle: scanTitle };
     return [own, ...list];
   }, [foundAll, dismissed, scanUrl, scanTitle]);
+  // The one count of found files: what the Files list shows by default (Hide small files applied with what the rows
+  // looked up). The button, the found note and the list's title all give this number.
+  const foundCount = useListedCount(found, prefs.hideSmallFiles);
   const [trayOpen, setTrayOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const bookmarks = useBookmarks();
@@ -354,12 +380,13 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
   const [streamItem, setStreamItem] = useState<FoundItem | null>(null);
   // A one-line "Maglev found N files" note, once per page, until the tray opens or a few seconds pass.
   const [hintTab, setHintTab] = useState<string | null>(null);
-  const hintShown = hintTab === activeId && data.hint === 'shown' && found.length > 0 && !trayOpen;
+  const hintShown = hintTab === activeId && data.hint === 'shown' && foundCount > 0 && !trayOpen;
+  const pageLoading = page?.loading === true;
   useEffect(() => {
-    if (!hasPage || !foundHintDue(found.length, data.hint, trayOpen)) return;
+    if (!hasPage || !foundHintDue(foundCount, data.hint, trayOpen, pageLoading)) return;
     patch(activeId, (d) => void (d.hint = 'shown'));
     setHintTab(activeId);
-  }, [hasPage, found.length, data.hint, trayOpen, activeId, patch]);
+  }, [hasPage, foundCount, data.hint, trayOpen, pageLoading, activeId, patch]);
   useEffect(() => {
     if (trayOpen && data.hint !== 'done') patch(activeId, (d) => void (d.hint = 'done'));
   }, [trayOpen, data.hint, activeId, patch]);
@@ -528,8 +555,6 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     [tabs, patch, view],
   );
 
-  const transfers = useMemo(() => matchTransfers(found, downloads), [found, downloads]);
-  const active = useMemo(() => activeSummary(downloads), [downloads]);
   const openTransfers = useCallback(() => router.push('/'), [router]);
   const openTransfer = useCallback(
     (id: string) => {
@@ -632,7 +657,6 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     open: params.open,
     relinkId: params.relink,
     relinkResume: params.relinkResume,
-    downloads,
     tabIds: tabsState ? tabsState.tabs.map((t) => t.id) : [],
     focused,
     resumeDownload,
@@ -973,7 +997,16 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       patch(id, (d) => void (d.blocked = e.page));
     },
     onBlockedPage: (id, e) => patch(id, (d) => void (d.blockedPage = e)),
-    onLoadError: (id, e) => patch(id, (d) => void ((d.loadError = e), (d.loadRetrying = false))),
+    onLoadError: (id, e) =>
+      patch(id, (d) => {
+        d.loadError = e;
+        d.loadRetrying = false;
+        // The page that failed has no files, and the view forgot the last page's when this load started: neither the
+        // Files button nor the found note may keep counting them over the error page.
+        d.found = [];
+        d.dismissed = new Set();
+        d.hint = 'idle';
+      }),
     onReloadState: (id, e) => {
       if (e.state === 'start' && getData(id).blockedRedirects?.length) {
         patch(id, (d) => { d.blockedRedirects = undefined; });
@@ -1008,7 +1041,9 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         pageUrl: e.referer || d.page?.url || '',
         ...(e.noReferer ? { noReferer: true } : {}),
         // The page's title names the file only when the page is the file itself, not a page that links to it.
-        pageTitle: isSameUrl(e.url, d.page?.url) ? d.page?.title ?? '' : '',
+        // With "Name found files after the page" on, a file that page's own request started may be named after it; with
+        // no referer we cannot tell which tab started it, so the server's name stays.
+        pageTitle: isSameUrl(e.url, d.page?.url) || (getBrowserPrefs().nameFilesAfterPage && !!e.referer && isSameUrl(e.referer, d.page?.url)) ? d.page?.title ?? '' : '',
         userAgent: e.userAgent || d.page?.userAgent || '',
         ...(e.handed ? { fromPage: true, installer: e.installer === true } : {}),
       });
@@ -1138,7 +1173,15 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
   const downloadLink = useCallback(
     (url: string) => {
       const d = getData(activeIdRef.current);
-      openTarget({ url, name: nameFromUrl(url), size: null, pageUrl: d.page?.url ?? '', userAgent: d.page?.userAgent ?? '' });
+      openTarget({
+        url,
+        name: nameFromUrl(url),
+        size: null,
+        pageUrl: d.page?.url ?? '',
+        // The tab's title is read now, from this tab's view only, and kept nowhere (private tabs too).
+        ...(getBrowserPrefs().nameFilesAfterPage ? { pageTitle: d.page?.title ?? '' } : {}),
+        userAgent: d.page?.userAgent ?? '',
+      });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [openTarget],
@@ -1197,22 +1240,37 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
 
   // Each file goes through the single-download path. One failure never stops the rest; Retry runs the failed ones.
   const runBatchFor = useCallback(
-    async (items: FoundItem[]) => {
+    async (items: FoundItem[], queued: boolean) => {
+      // A file of "Download all" is named after its page like a single one. Files of one page share the title, and the
+      // engine numbers a name that is already taken, so they stay apart.
+      const batchName = (item: FoundItem): { name?: string } => {
+        if (!getBrowserPrefs().nameFilesAfterPage || item.stream) return {};
+        const pageUrl = item.pageUrl || page?.url || '';
+        const name = preferredFoundFileName({
+          pageTitle: item.pageTitle || (item.pageUrl && isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : ''),
+          itemName: item.name, pageUrl, mime: item.mime, video: item.kind === 'video', titleFirst: true,
+        });
+        return name && name !== item.name ? { name: sanitizeFileName(name) } : {};
+      };
       const deps = { headersFor: downloadHeaders, probeUrl, startDownload };
       const userAgent = page?.userAgent ?? '';
       const result = await runBatch(items, (item) =>
-        startFound(deps, { url: item.url, pageUrl: item.pageUrl || page?.url || '', userAgent: item.userAgent || userAgent, referer: item.referer, noReferer: item.noReferer }, statsOption(browserTag(getBrowserPrefs().privateBrowsing))),
+        startFound(
+          deps,
+          { url: item.url, pageUrl: item.pageUrl || page?.url || '', userAgent: item.userAgent || userAgent, referer: item.referer, noReferer: item.noReferer },
+          { ...statsOption(browserTag(getBrowserPrefs().privateBrowsing)), ...batchName(item), ...(queued ? { paused: true, queued: true } : {}) },
+        ),
       );
       haptic(result.failed.length === 0 ? 'commit' : 'fail');
       showNotice(
         {
-          message: notices.browser.batchDone(result.added, result.duplicate, result.failed.length),
-          ...(result.failed.length > 0 ? { actionLabel: 'Retry', onAction: () => void runBatchFor(result.failed) } : {}),
+          message: notices.browser.batchDone(result.added, result.duplicate, result.failed.length, queued),
+          ...(result.failed.length > 0 ? { actionLabel: 'Retry', onAction: () => void runBatchFor(result.failed, queued) } : {}),
         },
         result.failed.length > 0 ? 8000 : 5000,
       );
     },
-    [page?.url, page?.userAgent, probeUrl, startDownload, showNotice],
+    [page?.url, page?.title, page?.userAgent, probeUrl, startDownload, showNotice],
   );
 
   const pickFile = (item: FoundItem) => {
@@ -1236,8 +1294,9 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       size: item.size,
       pageUrl: item.pageUrl || page?.url || '',
       // A video belongs to the page it plays on; any other file only when the page is the file itself.
-      pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) ? item.pageTitle || (isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
+      pageTitle: item.kind === 'video' || isSameUrl(item.url, item.pageUrl || page?.url) || getBrowserPrefs().nameFilesAfterPage ? item.pageTitle || (item.pageUrl && isSameUrl(item.pageUrl, page?.url) ? page?.title ?? '' : '') : '',
       mime: item.mime,
+      ...(item.kind === 'video' ? { video: true } : {}),
       referer: item.referer,
       ...(item.noReferer ? { noReferer: true } : {}),
       userAgent: item.userAgent || page?.userAgent || '',
@@ -1316,6 +1375,18 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     view()?.setVisitExempt(on);
   };
 
+  // Nothing to go back to: the tab becomes the start page. Its view unmounts, and a kept page, address or referrer would
+  // come back with the next page typed.
+  const blankTab = (id: string) => {
+    view(id)?.forgetPage();
+    initialUrls.delete(id);
+    initialReferrers.delete(id);
+    // What the screen knew about the failed page goes too: the bar reads its address, lock and bookmark from there.
+    tabData.delete(id);
+    tabs.update(id, { url: '', title: '' });
+    notifyTabData();
+  };
+
   // The blocked page's ways out. Go back returns to the page before, or to the start page when there is none.
   const blockedPage = data.blockedPage;
   const leaveBlockedPage = () => {
@@ -1323,7 +1394,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     const id = activeIdRef.current;
     patch(id, (d) => void (d.blockedPage = null));
     if (page?.canGoBack) view()?.goBack();
-    else tabs.update(id, { url: '', title: '' });
+    else blankTab(id);
   };
   const openBlockedAnyway = () => {
     if (!blockedPage) return;
@@ -1344,7 +1415,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     const id = activeIdRef.current;
     patch(id, (d) => void ((d.loadError = null), (d.loadRetrying = false)));
     if (page?.canGoBack) view()?.goBack();
-    else tabs.update(id, { url: '', title: '' });
+    else blankTab(id);
   };
   const retryLoadError = () => {
     haptic('tap');
@@ -1362,6 +1433,12 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     haptic('select');
     setMenuOpen(false);
     showNotice({ message: nowAllowed ? notices.browser.adsAllowed(key) : notices.browser.adsBlocked(key) }, 3000);
+  };
+
+  // The menu's Block ads: flip the site's switch, then reload once as closing Site settings does.
+  const toggleAdsFromMenu = () => {
+    toggleAds();
+    closeSiteSettings();
   };
 
   // Closing Site settings applies a changed ads switch with a single reload. Leaving the page another way (following a
@@ -1415,8 +1492,14 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
     haptic('select');
   };
 
+  // The tab list is drawn over the browser, not in a modal, so a screen reader would still reach the address bar and
+  // the pages behind it. Hiding them while it is open keeps focus inside the list.
+  const behindSwitcher = switcherOpen ? ({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const) : null;
+
   return (
     <SafeAreaView style={styles.root} edges={inTab ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>
+      {/* Not collapsable: the props that hide it come and go, and the header must not be re-parented by that mid-swipe. */}
+      <View collapsable={false} {...behindSwitcher}>
       {findOpen ? (
         <FindBar
           result={findResult}
@@ -1436,7 +1519,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         <IconButton icon="back" size={24} color={colors.text} accessibilityLabel={addressCopy.back} onPress={leaveEditing} />
         <View style={[styles.address, styles.addressEditing]}>
           {prefs.privateBrowsing ? (
-            <PixelIcon name="shield" size={16} color={colors.accent} accessibilityLabel={historyCopy.settings.privateIndicator} />
+            <PixelIcon name="shield" size={16} color={colors.accentText} accessibilityLabel={historyCopy.settings.privateIndicator} />
           ) : null}
           <View style={styles.addressInput}>
             <TextField
@@ -1526,7 +1609,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         }>
         <View style={styles.address}>
           {prefs.privateBrowsing ? (
-            <PixelIcon name="shield" size={16} color={colors.accent} accessibilityLabel={historyCopy.settings.privateIndicator} />
+            <PixelIcon name="shield" size={16} color={colors.accentText} accessibilityLabel={historyCopy.settings.privateIndicator} />
           ) : null}
           {page?.url && findBookmark(bookmarks, page.url) ? (
             <PressableScale
@@ -1539,7 +1622,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
               hitSlop={14}
               style={styles.savedIcon}
             >
-              <PixelIcon name="bookmark" size={16} color={colors.accent} />
+              <PixelIcon name="bookmark" size={16} color={colors.accentText} />
             </PressableScale>
           ) : null}
           {/* A still tap opens Site settings. Like the tab count and ⋮, it is a gesture-handler press, so a swipe that starts here still switches tabs. */}
@@ -1566,14 +1649,22 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
               {hasBlockedRedirect ? <Text style={styles.redirectLabel}>{siteSheetCopy.redirectBlocked}</Text> : null}
             </Pressable>
           ) : null}
-          {/* Idle, the address is a plain label that can never take focus. AddressSwipe's tap calls startEditing. */}
-          <View pointerEvents="none" style={styles.addressInput}>
+          {/* Idle, the address is a plain label that can never take focus. AddressSwipe's tap calls startEditing; a screen
+              reader's double tap has no touch to hand it, so the activate action calls it too. The label carries the
+              address: TalkBack does not read a value on a button, so a bare "Address" label would hide it. box-none, not none: exploring by touch finds only what a
+              touch can reach. */}
+          <View pointerEvents="box-none" style={styles.addressInput}>
             <Text
               style={[styles.idleLabel, !idleText && styles.idlePlaceholder]}
               numberOfLines={1}
+              accessible
               accessibilityRole="button"
-              accessibilityLabel="Address"
+              accessibilityLabel={idleText ? `Address, ${idleText}` : 'Address, search or type an address'}
               accessibilityHint="Double tap to type an address"
+              accessibilityActions={[{ name: 'activate' }]}
+              onAccessibilityAction={(e) => {
+                if (e.nativeEvent.actionName === 'activate' && ready) startEditing();
+              }}
             >
               {idleText || 'Search or type an address'}
             </Text>
@@ -1581,12 +1672,14 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         </View>
         </AddressSwipe>
       )}
-      <View style={styles.progress}>{loading ? <ProgressBar progress={(page?.progress ?? 0) / 100} indeterminate={!page || page.progress <= 0} /> : null}</View>
+      </View>
+      <View style={styles.progress} {...behindSwitcher}>{loading ? <ProgressBar progress={(page?.progress ?? 0) / 100} indeterminate={!page || page.progress <= 0} resetKey={activeId} /> : null}</View>
 
+      {relink.handOff ? <RelinkDownloadsWatcher key={relink.handOff.open} id={relink.handOff.id} downloadRef={relink.downloadRef} onDownload={relink.onDownload} /> : null}
       {/* "Get a new link from the page": says what to tap, and Cancel puts the download back as it was. It sits above the
           page in the column, not over it: a page's own heading would draw on top of an overlay. */}
       {relink.target ? (
-        <View style={styles.relinkBanner}>
+        <View style={styles.relinkBanner} {...behindSwitcher}>
           <Banner
             tone="info"
             title={RELINK.waitingTitle}
@@ -1598,7 +1691,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
           />
         </View>
       ) : null}
-      <View style={styles.body} onLayout={(e: LayoutChangeEvent) => (pageWidth.value = e.nativeEvent.layout.width)}>
+      <View style={styles.body} {...behindSwitcher} onLayout={(e: LayoutChangeEvent) => (pageWidth.value = e.nativeEvent.layout.width)}>
         {tabsState && isOwner
           ? liveTabs(tabsState)
               .filter((t) => !isBlank(t))
@@ -1712,36 +1805,16 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         ) : null}
         {hasPage ? (
           <View style={styles.overlay} pointerEvents="box-none">
-            {active ? (
-              <PressableScale
-                onPress={() => {
-                  haptic('select');
-                  openTransfers();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={foundTray.downloadingLabel(activeLabel(active))}
-                style={styles.activeChip}
-              >
-                <Text style={styles.activeText} numberOfLines={1}>
-                  {activeLabel(active)}
-                </Text>
-              </PressableScale>
-            ) : null}
-            <Button
-              label={`Files · ${found.length}`}
-              icon="file"
-              variant="secondary"
-              accessibilityLabel={`Files, ${found.length} found`}
-              onPress={() => {
-                haptic('select');
-                setTrayOpen(true);
-              }}
+            <FilesButton
+              label={`Files · ${foundCount}`}
+              accessibilityLabel={`Files, ${foundCount} found`}
+              showButton={prefs.showFilesButton}
+              spot={prefs.filesButtonSpot}
+              onMove={(filesButtonSpot) => updateBrowserPrefs({ filesButtonSpot })}
+              onOpen={() => setTrayOpen(true)}
+              hint={hintShown ? foundHintText(foundCount) : null}
+              beside={<ActiveDownloadChip onPress={openTransfers} />}
             />
-          </View>
-        ) : null}
-        {hintShown ? (
-          <View style={styles.hint} pointerEvents="none" accessibilityLiveRegion="polite">
-            <Text style={styles.hintText}>{foundHintText(found.length)}</Text>
           </View>
         ) : null}
         {editing ? (
@@ -1766,6 +1839,7 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         ) : null}
       </View>
 
+      <View collapsable={false} {...behindSwitcher}>
       {isOwner && group && tabsState ? (
         <GroupStrip
           group={group}
@@ -1780,9 +1854,10 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
         />
       ) : null}
       {isOwner && activeSignInSite ? <SignInBar privateOn={prefs.privateBrowsing} busy={signInBusy} onDone={() => void finishSignIn(activeSignInSite)} /> : null}
+      </View>
 
-      <FoundTray visible={trayOpen} items={found} userAgent={page?.userAgent ?? ''} onRemove={removeOne} onClear={clearAll} transfers={transfers} onOpenTransfer={openTransfer} onScanAgain={scanAgain} onDownloadSelected={(items) => { setTrayOpen(false); setBatchItems(items); }} undo={undo} onUndo={undoDismiss} onClose={() => setTrayOpen(false)} onPick={pickFile} onPickStream={(item) => { setTrayOpen(false); setStreamItem(item); }} />
-      <BatchSheet items={batchItems} onClose={() => setBatchItems(null)} onStart={(items) => void runBatchFor(items)} />
+      <FoundTray visible={trayOpen} items={found} userAgent={page?.userAgent ?? ''} onRemove={removeOne} onClear={clearAll} onOpenTransfer={openTransfer} onScanAgain={scanAgain} onDownloadSelected={(items) => { setTrayOpen(false); setBatchItems(items); }} undo={undo} onUndo={undoDismiss} onClose={() => setTrayOpen(false)} onPick={pickFile} onPickStream={(item) => { setTrayOpen(false); setStreamItem(item); }} />
+      <BatchSheet items={batchItems} onClose={() => setBatchItems(null)} onStart={(items, queued) => void runBatchFor(items, queued)} />
       <FoundDownloadSheet target={target} onClose={() => setTarget(null)} onStream={(t, kind) => { setTarget(null); openStreamFor(t.url, kind, { pageUrl: t.pageUrl, pageTitle: t.pageTitle ?? '', referer: t.referer, noReferer: t.noReferer, userAgent: t.userAgent }); }} onView={openTransfer} relink={relink.target} onRelinkDone={relink.end} />
 
       <StreamSheet
@@ -1823,16 +1898,8 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
       <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={hasPage ? historyCopy.menuTitlePage : historyCopy.menuTitleBlank} hideTitle>
         <IconActionRow
           actions={[
-            {
-              key: 'back',
-              icon: 'back',
-              label: pageMenuCopy.back,
-              disabled: !page?.canGoBack,
-              onPress: () => {
-                setMenuOpen(false);
-                if (!handleBack()) leave();
-              },
-            },
+            // Back is not here: the phone's own Back already goes back in the page. Files sits at the right end, so the list is
+            // one tap away even with the floating button hidden or moved.
             {
               key: 'bookmark',
               icon: 'bookmark',
@@ -1873,21 +1940,42 @@ function BrowserScreen({ inTab = false }: { inTab?: boolean }) {
                 Share.share({ message: pageUrl, title: pageTitle }).catch(() => {});
               },
             },
+            // The same switch as "Blocking on this site" in Site settings: lit while ads are blocked here.
             {
-              key: 'forward',
-              icon: 'forward',
-              label: pageMenuCopy.forward,
-              disabled: !page?.canGoForward,
+              key: 'ads',
+              icon: 'shield',
+              label: pageMenuCopy.blockAds,
+              active: prefs.adBlock && !allowedHere,
+              disabled: !(pageHost && isWebPage && prefs.adBlock),
+              onPress: toggleAdsFromMenu,
+            },
+            {
+              key: 'files',
+              icon: 'file',
+              label: pageMenuCopy.files(foundCount),
+              disabled: !hasPage,
               onPress: () => {
+                haptic('select');
                 setMenuOpen(false);
-                patch(activeId, (d) => { d.blockedRedirects = undefined; });
-                view()?.goForward();
+                afterSheetCloses(() => setTrayOpen(true));
               },
             },
           ]}
         />
         {hasPage ? (
           <>
+            {/* Forward is rarely needed, so it is a row, and only when there is a page to go forward to. */}
+            {page?.canGoForward ? (
+              <ListRow
+                icon="forward"
+                title={pageMenuCopy.forward}
+                onPress={() => {
+                  setMenuOpen(false);
+                  patch(activeId, (d) => { d.blockedRedirects = undefined; });
+                  view()?.goForward();
+                }}
+              />
+            ) : null}
             <ListRow icon="search" title={findCopy.menuRow} onPress={openFind} />
             <ListRow
               icon="interface"
@@ -2077,41 +2165,8 @@ const makeStyles = (c: ThemeColors) =>
     // "Blocking is off for this visit": above the Files button, which sits at the bottom right.
     visitNote: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: spacing.md + touch.min + spacing.sm },
     crashed: { ...StyleSheet.absoluteFill, backgroundColor: c.bg, justifyContent: 'center' },
-    // Floats over the page, bottom-right. The body already ends at the tab bar and the safe area, so 12 px from the edges is enough.
-    overlay: {
-      position: 'absolute',
-      left: spacing.md,
-      right: spacing.md,
-      bottom: spacing.md,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'flex-end',
-      gap: spacing.sm,
-    },
-    activeChip: {
-      minHeight: touch.min,
-      paddingHorizontal: spacing.md,
-      justifyContent: 'center',
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: c.download,
-      backgroundColor: c.surface,
-      flexShrink: 1,
-    },
-    activeText: { ...type.mono, fontSize: type.size.sm, color: c.download },
-    // A one-line note above the Files button, bottom-right: 12 px edge + 44 px button + 8 px gap.
-    hint: {
-      position: 'absolute',
-      right: spacing.md,
-      bottom: spacing.md + touch.min + spacing.sm,
-      maxWidth: '80%',
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface,
-    },
+    // The page area the Files button can be dragged around. The body already ends below the address bar, at the tab bar
+    // and above the keyboard, so the button can never cover them.
+    overlay: { ...StyleSheet.absoluteFill },
     relinkBanner: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-    hintText: { ...type.body, fontSize: type.size.sm, color: c.textMuted },
   });

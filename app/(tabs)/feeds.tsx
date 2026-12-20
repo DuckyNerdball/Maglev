@@ -84,7 +84,8 @@ export default function FeedsScreen() {
   const loadOne = useCallback(async (feed: Feed) => {
     setStates((p) => ({ ...p, [feed.id]: { status: 'loading', items: p[feed.id]?.items ?? [] } }));
     try {
-      const parsed = await fetchFeed(feed.url);
+      // A feed in the list is one the user follows: it may be on their own network.
+      const parsed = await fetchFeed(feed.url, { allowOwnStart: true });
       const items: FeedItem[] = parsed.items.map((i) => ({ ...i, feedId: feed.id }));
       setStates((p) => ({ ...p, [feed.id]: { status: 'ok', items } }));
       // First successful load of a feed seeds "seen" so a new feed does not report everything as new.
@@ -155,7 +156,7 @@ export default function FeedsScreen() {
       if (!url) return 'Enter a web address that starts with http:// or https://.';
       if (feeds.some((f) => f.url === url)) return 'You already follow this feed.';
       try {
-        const parsed = await fetchFeed(url);
+        const parsed = await fetchFeed(url, { allowOwnStart: true });
         const feed: Feed = {
           id: `feed_${Date.now().toString(36)}`,
           name: parsed.title.trim() || hostOf(url),
@@ -201,7 +202,9 @@ export default function FeedsScreen() {
   );
 
   const feedById = useMemo(() => new Map(feeds.map((f) => [f.id, f])), [feeds]);
-  const inList = useMemo(() => new Set(telemetry.torrents.map((t) => t.id.toLowerCase())), [telemetry.torrents]);
+  // Keyed by the ids, not the array: telemetry ticks every second, and a new Set would re-render every row.
+  const inListKey = useMemo(() => telemetry.torrents.map((t) => t.id.toLowerCase()).join(','), [telemetry.torrents]);
+  const inList = useMemo(() => new Set(inListKey ? inListKey.split(',') : []), [inListKey]);
 
   const newCount = useMemo(() => {
     let n = 0;
@@ -370,10 +373,10 @@ export default function FeedsScreen() {
         ) : null}
         <Button label="Auto-download rules" icon="rule" variant="ghost" onPress={() => router.push('/settings/feeds' as never)} />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
-        <Chip label="All" selected={selected === ALL} onPress={() => setSelected(ALL)} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Feed">
+        <Chip label="All" role="radio" selected={selected === ALL} onPress={() => setSelected(ALL)} />
         {feeds.map((f) => (
-          <Chip key={f.id} label={f.name} selected={selected === f.id} onPress={() => setSelected(f.id)} />
+          <Chip key={f.id} label={f.name} role="radio" selected={selected === f.id} onPress={() => setSelected(f.id)} />
         ))}
       </ScrollView>
       {selectedFeed ? (

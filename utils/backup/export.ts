@@ -102,6 +102,7 @@ export function prefForExport(key: PrefKey, value: unknown): unknown {
     case PREF_KEYS.clipboard:
       return clipboardForExport(value);
     case PREF_KEYS.transfersNameLines:
+    case PREF_KEYS.filesNameLines:
       return nameLinesForExport(value);
     default:
       return value;

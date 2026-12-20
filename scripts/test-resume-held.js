@@ -125,10 +125,13 @@ const row = (o = {}) => ({
   const ra = kt.slice(raAt, raEnd < 0 ? undefined : raAt + 1 + raEnd);
   check('Kotlin resumeAll (app and notification) skips file-health holds', /heldByFiles/.test(ra) && /files_changed/.test(ra) && /files_missing/.test(ra) && /files_foreign/.test(ra) && /files_mismatch/.test(ra) && /!heldByFiles/.test(ra));
   // Resume all on the notification starts only what Pause all stopped: a download paused by hand stays paused.
-  const pa = kt.slice(kt.indexOf('fun pauseAll()'), kt.indexOf('fun pauseAll()') + 2400);
-  const rn = kt.slice(kt.indexOf('fun resumeAllFromNotification()'), kt.indexOf('fun resumeAllFromNotification()') + 500);
+  // The whole function, as for resumeAll above.
+  const paAt = kt.indexOf('fun pauseAll(');
+  const paEnd = kt.slice(paAt + 1).search(/\n    (?:(?:private|internal|suspend|@\w+) )*fun /);
+  const pa = kt.slice(paAt, paEnd < 0 ? undefined : paAt + 1 + paEnd);
+  const rn = kt.slice(kt.indexOf('fun resumeAllFromNotification()'), kt.indexOf('fun resumeAllFromNotification()') + 1600);
   check('Pause all saves what it stopped; the notification\'s Resume all starts only that', /savePausedByAll\(pausedByAll\(\) \+ stopped\)/.test(pa) && /resumeAll\(onlyPausedByAll = true\)/.test(rn) && /!in only\)+ continue/.test(ra) && /savePausedByAll\(emptySet\(\)\)/.test(ra));
-  check('a resume by hand takes the download out of Pause all\'s set, but only when the resume worked', /fun resumeTorrent\(id: String\)[\s\S]{0,200}if \(isOk\(it\)\) forgetPausedByAll/.test(kt) && /fun resumeDownload\(id: String\)[\s\S]{0,260}if \(isOk\(it\)\) forgetPausedByAll/.test(kt) && /fun resumeExempt\(key: String[\s\S]{0,200}if \(isOk\(res\)\) \{\s*forgetPausedByAll\(key\)/.test(kt));
+  check('a resume by hand takes the download out of Pause all\'s set, but only when the resume worked', /fun resumeTorrent\(id: String\)[\s\S]{0,320}if \(isOk\(it\)\) dropPausedByAll/.test(kt) && /fun resumeDownload\(id: String\)[\s\S]{0,360}if \(isOk\(it\)\) dropPausedByAll/.test(kt) && /fun resumeExempt\(key: String[\s\S]{0,200}if \(isOk\(res\)\) \{\s*forgetPausedByAll\(key\)/.test(kt));
   // Files deleted while Maglev stays on screen (split screen, a file manager on top) show up within a minute.
   const fg = kt.slice(kt.indexOf('fun onForeground()'), kt.indexOf('fun onForeground()') + 900);
   const bg = kt.slice(kt.indexOf('fun onBackground()'), kt.indexOf('fun onBackground()') + 200);

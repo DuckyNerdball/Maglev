@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import Animated, { SharedValue, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -8,10 +8,11 @@ import { tabsCopy } from '../../constants/copy';
 import { haptic } from '../../constants/haptics';
 import { useAssistantPrefs } from '../../utils/prefs/assistantApp';
 import { useReduceMotion } from '../motion';
-import { Toggle } from '../ui';
+import { ListRow, Toggle } from '../ui';
 import { Caption } from '../settings/SettingsParts';
 import { LOCKED_TABS, moveTab, reorderTabs, setTabShown, type TabId } from './tabPrefs';
 import { setTabPrefs, useTabPrefs } from './tabPrefsStore';
+import { ReorderTabsSheet } from './ReorderTabsSheet';
 
 /** Every row has this height, so a slot is a plain multiple of it. */
 const ROW_HEIGHT = 64;
@@ -162,7 +163,7 @@ function DraggableRow({ id, index, count, name, locked, shown, drag, onReorder, 
   );
 }
 
-/** Settings > Interface > Tabs: which tabs show, and their order. Hold a row and drag to reorder. Applies live. */
+/** Settings > Interface > Tabs: which tabs show, and their order. Hold a row and drag to reorder, or use Reorder tabs. Applies live. */
 export function TabsSection() {
   const prefs = useTabPrefs();
   const assistant = useAssistantPrefs();
@@ -199,6 +200,8 @@ export function TabsSection() {
 
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
+  const [reorderOpen, setReorderOpen] = useState(false);
+  const reorderRef = useRef<any>(null);
   return (
     <>
       <View style={s.list}>
@@ -218,6 +221,8 @@ export function TabsSection() {
           />
         ))}
       </View>
+      <ListRow title={tabsCopy.reorder.title} icon="sort" onPress={() => setReorderOpen(true)} pressableRef={reorderRef} />
+      <ReorderTabsSheet visible={reorderOpen} onClose={() => setReorderOpen(false)} rows={rows} onStep={onStep} returnFocusRef={reorderRef} />
       <View style={s.caption}>
         <Caption>{tabsCopy.reorderHint}</Caption>
         <Caption>{assistant.enabled ? tabsCopy.hint : `${tabsCopy.hint} ${tabsCopy.assistantNote}`}</Caption>

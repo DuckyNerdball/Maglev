@@ -354,7 +354,9 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
         if e.kind() == io::ErrorKind::AlreadyExists {
             return Err(e);
         }
-        // Older kernels and some file systems lack the flag: fall through to link and unlink.
+        // Older kernels and some file systems lack the flag: fall through to link and unlink. Android's app seccomp
+        // filter has allowed renameat2 since it began in Android 8 (bionic SECCOMP_WHITELIST.TXT), and Android 7 has
+        // no filter, so an old phone answers with an error (ENOSYS) and never kills the app.
     }
     match std::fs::hard_link(from, to) {
         Ok(()) => std::fs::remove_file(from),

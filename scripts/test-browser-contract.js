@@ -262,11 +262,43 @@ check('filter lists: functions, https only, atomic generations, 10 MB cap, 30 s 
   assert(store.includes('fd.sync()') && store.includes('renameTo'), 'tmp + fsync + rename');
   for (const c of ['NETWORK', 'HTTP_STATUS', 'LIST_INVALID', 'LIST_TOO_LARGE']) assert(fetch.includes(`"${c}"`), `${c} code`);
   assert(store.includes('BrowserGovernance.blockedReason'), 'governance check');
+  // A download's or an update's compile runs beside the engine in use, so the page's 10 s must not throw it away: a
+  // slow phone then downloaded and compiled the same list at every start. One that still fails says so on its row.
+  assert(/BACKGROUND_BUDGET_MS = 120_000L/.test(store) && /kind == "download" \|\| kind == "update" -> BACKGROUND_BUDGET_MS/.test(store), 'a download or update compile has its own limit');
+  assert(/associateWith \{ "load" \}/.test(store), 'a list that could not be loaded is marked on its row');
+  // Only the engine refusing the texts marks a list: a timeout or a file error (a full disk) is no verdict on it, and
+  // Maglev's own rule would otherwise never switch a default list on again.
+  assert(/val listAtFault = !canary && code !in setOf\(/.test(store) && /notLoaded\.isNotEmpty\(\) && listAtFault/.test(store), 'only a compile the engine refused marks a list load');
+  // The load marks outlive the process and a switch of another list; only switching that list on again clears one.
+  assert(/putString\("loadFailed"/.test(store) && /getString\("loadFailed"/.test(store) && /if \(why == "load"\) id !in switchedOn else id in next/.test(store), 'load marks are saved and cleared only by switching that list on');
+  // A list's compile that didn't finish is counted when it starts, saved at once (Android may close Maglev during it),
+  // and after LIST_TRIES its download waits a day, so the every-start loop can't come back.
+  assert(/count = staged\.keys - \(base\?\.have/.test(store) && /countTriesLocked\(count\)\s+rustCompiles\+\+/.test(store) && /saveMarksLocked\(now = true\)/.test(store) && /if \(now\) ed\.commit\(\)/.test(store), 'a download compile is counted as it starts');
+  assert(/\(retry\[it\]\?\.after \?: 0L\) > now/.test(store) && /Retry\(t, if \(t >= LIST_TRIES\) now \+ DAY_MS else 0L\)/.test(store), 'after its tries a list waits a day');
+  // At most two compiles run in Rust at once, given-up ones included (each holds every list's rules): a run of switches
+  // can't pile them up. A rebuild waits the page's budget for a slot, a download or update first waits (capped) for
+  // every given-up one, and the count starts and ends around the native call. The model is specs/filter-lists
+  // (TwoCompilesAtMost).
+  assert(/MAX_RUST_COMPILES = 2\b/.test(store), 'the cap is two');
+  const gate = (/val gate = synchronized\(lock\) \{[\s\S]*?\n        \}\n/.exec(store) || [''])[0];
+  assert(/if \(queued\) BACKGROUND_BUDGET_MS else BUDGET_MS/.test(gate) && /val full = rustCompiles >= MAX_RUST_COMPILES/.test(gate), 'a compile waits for a slot, within its budget');
+  assert(/if \(full && left <= 0 && !floorOnly\) break/.test(gate) && /rustCompiles >= MAX_RUST_COMPILES -> "full"/.test(gate) && /else -> \{[\s\S]*rustCompiles\+\+/.test(gate), 'it starts only below the cap, or fails when its wait runs out');
+  assert(/if \(gate == "full"\) \{[\s\S]{0,300}compileFailed\(e, staged\.isNotEmpty\(\), canary = false\)/.test(store), 'a compile that got no slot fails like one out of time');
+  assert(/finally \{\s+synchronized\(lock\) \{\s+rustCompiles--\s+lock\.notifyAll\(\)/.test(store), 'each compile that ends in Rust frees its slot and wakes the waiting one');
+  assert(/val r = compileRound\(e, kind, floor, b, staged, w, n\)\s+n = emptySet\(\)/.test(store), 'a second round asks for a slot again and counts no second try');
+  // A file error is the phone's trouble; FILTERS_FORMAT from a compile is the read-back of what Rust just wrote from
+  // these texts, so it is the list's. A try a switch cancelled is taken back; a list that no longer exists keeps no
+  // marks.
+  assert(/code !in setOf\("FILTERS_UNREADABLE", "FILTERS_WRITE"\)/.test(store) && /if \(job == "compile"\) uncountLocked\(\)/.test(store) && /FilterCatalog\.isCatalogId\(id\)/.test(store), 'refusals, cancelled tries and removed lists are handled');
+  // Update now during a download's compile (a wait for a slot, then the compile) waits for it instead of saying blocking
+  // is busy.
+  assert(/budget = 2 \* BACKGROUND_BUDGET_MS \+ 3 \* BUDGET_MS/.test(store), 'Update now waits out a download compile');
+  assert(/failed === 'load'/.test(read('app/settings/browser-blocklists.tsx')) && /l\.failed === 'load' && autoThisRun\.has/.test(read('utils/filters/index.ts')), 'the row shows it and Maglev does not switch it on again at every start');
 });
 
-check('the APK carries the nine filter lists, eight fetched at build time, one copied from the repo', () => {
+check('the APK carries the ten filter lists, nine fetched at build time, one copied from the repo', () => {
   const script = read('scripts/build-filter-lists.js');
-  for (const id of ['easylist', 'easyprivacy', 'ubo-filters', 'ubo-privacy', 'ubo-badware', 'ubo-unbreak', 'ubo-quick-fixes', 'hagezi-pro', 'maglev-fixes']) {
+  for (const id of ['easylist', 'easyprivacy', 'ubo-filters', 'ubo-privacy', 'ubo-badware', 'ubo-unbreak', 'ubo-quick-fixes', 'anti-adblock', 'hagezi-pro', 'maglev-fixes']) {
     assert(script.includes(`id: '${id}'`), `${id} not fetched`);
   }
   assert(read('.gitignore').includes('modules/maglev-engine/android/src/main/assets/filters/'), 'the fetched lists are not committed');

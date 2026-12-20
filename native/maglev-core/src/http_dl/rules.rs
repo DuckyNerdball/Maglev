@@ -23,9 +23,11 @@ pub struct Headers {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProbeInfo {
     pub size: Option<u64>,
-    /// A strong ETag, else Last-Modified. `None` means resume is not offered.
+    /// A strong ETag, else Last-Modified. `None` when the server sends neither: a resume then has no `If-Range`.
     pub validator: Option<String>,
-    /// The server honours ranges and we have a validator to prove the file did not change.
+    /// A resume can ask for the rest of the file: the probe got a 206 with a known total, or a 200 that says
+    /// `Accept-Ranges: bytes` with a length and a validator. A 206 with no validator resumes with a plain `Range`,
+    /// held to that total and to slices of the bytes on disk (`bare_resume_holds`, `Downloads::recheck_bare`).
     pub resumable: bool,
     /// The 0-0 probe itself returned 206 (needed for segments).
     pub probe_was_206: bool,
@@ -154,9 +156,13 @@ pub fn classify_probe(status: u16, h: &Headers, url: &str) -> ProbeVerdict {
                     .as_deref()
                     .and_then(parse_content_range)
                     .and_then(|(_, _, total)| total);
+                // The 206 itself proves the server sends ranges, and its total is what every later range is held to.
+                // With no ETag or date there is no `If-Range`: the driver asks the link itself before each resume
+                // (`recheck_bare`) and holds each 206 to this total (`bare_resume_holds`). A total of `*` gives
+                // nothing to hold it to, so that link can't resume.
                 ProbeVerdict::Ok(ProbeInfo {
                     size,
-                    resumable: validator.is_some() && size.is_some(),
+                    resumable: size.is_some(),
                     validator,
                     probe_was_206: true,
                 })
@@ -1098,15 +1104,58 @@ mod tests {
     }
 
     #[test]
-    fn probe_206_without_validator_is_not_resumable() {
+    fn probe_206_without_validator_resumes_on_its_total() {
+        // No ETag or date: the 206 and its total are enough to resume with a plain Range (a bare record).
         let hd = Headers { content_range: Some("bytes 0-0/5000".into()), ..h() };
-        match classify_probe(206, &hd, "https://x.test/f.bin") {
-            ProbeVerdict::Ok(i) => {
-                assert!(!i.resumable);
-                assert_eq!(i.size, Some(5000));
+        assert_eq!(
+            classify_probe(206, &hd, "https://x.test/f.bin"),
+            ProbeVerdict::Ok(ProbeInfo { size: Some(5000), validator: None, resumable: true, probe_was_206: true })
+        );
+    }
+
+    #[test]
+    fn probe_206_with_an_unknown_total_is_not_resumable() {
+        // `bytes 0-0/*`: no size to hold a resume to, with or without a validator.
+        for etag in [None, Some("\"v1\"")] {
+            let hd = Headers { content_range: Some("bytes 0-0/*".into()), etag: etag.map(str::to_string), ..h() };
+            match classify_probe(206, &hd, "https://x.test/f.bin") {
+                ProbeVerdict::Ok(i) => {
+                    assert!(!i.resumable, "{etag:?}");
+                    assert_eq!(i.size, None);
+                }
+                other => panic!("{other:?}"),
             }
-            other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn probe_of_a_server_with_no_etag_or_date_in_each_way_it_can_answer() {
+        // One file served four ways with no ETag and no Last-Modified, as a resume test server does (issue #930).
+        const SIZE: u64 = 200 * 1024 * 1024;
+        let file = |accept: Option<&str>| Headers {
+            content_type: Some("application/octet-stream".into()),
+            content_disposition: Some("attachment; filename=\"f.bin\"".into()),
+            accept_ranges: accept.map(str::to_string),
+            ..h()
+        };
+        let ranged = |accept: Option<&str>| Headers {
+            content_length: Some(1),
+            content_range: Some(format!("bytes 0-0/{SIZE}")),
+            ..file(accept)
+        };
+        let resumes = ProbeVerdict::Ok(ProbeInfo { size: Some(SIZE), validator: None, resumable: true, probe_was_206: true });
+        // normal: says Accept-Ranges: bytes. hidden: sends ranges but doesn't say so. nolength: like hidden, and its
+        // whole-file 200 has no length, which the 206 to the probe doesn't show.
+        assert_eq!(classify_probe(206, &ranged(Some("bytes")), "https://x.test/normal.bin"), resumes, "normal");
+        assert_eq!(classify_probe(206, &ranged(None), "https://x.test/hidden.bin"), resumes, "hidden");
+        assert_eq!(classify_probe(206, &ranged(None), "https://x.test/nolength.bin"), resumes, "nolength");
+        // norange: ignores Range and sends the whole file as a 200 with Accept-Ranges: none. It can't resume.
+        let whole = Headers { content_length: Some(SIZE), ..file(Some("none")) };
+        assert_eq!(
+            classify_probe(200, &whole, "https://x.test/norange.bin"),
+            ProbeVerdict::Ok(ProbeInfo { size: Some(SIZE), validator: None, resumable: false, probe_was_206: false }),
+            "norange"
+        );
     }
 
     #[test]

@@ -68,8 +68,10 @@ export const notices = {
     notTorrentFile: "That isn't a .torrent file.",
     openFileFailed: "Couldn't open that file.",
     clipboardEmpty: 'Your clipboard is empty.',
+    clipboardNoLink: "What you copied isn't a link.",
     startDownloadFailed: "Couldn't start this download.",
     folderPickerFailed: "Couldn't open the folder picker. Try again.",
+    defaultFolderFailed: "Couldn't reset the download folder. Try again.",
     folderNotDirect: "Maglev can't save straight into that folder. Pick another one.",
     storageRefused: 'Storage access was refused. Files are saved in app storage instead.',
     readFileFailed: "Couldn't read that file. Pick another one.",
@@ -121,13 +123,13 @@ export const notices = {
     linkCopied: 'Link copied.',
     linkCopyFailed: "Couldn't copy the link.",
     addedToTransfers: 'Added to Transfers.',
-    /** The summary after a batch. `duplicate` is files already in Transfers. */
-    batchDone: (added: string | number, duplicate: string | number, failed: string | number) => {
+    /** The summary after a batch. `duplicate` is files already in Transfers. `queued`: the batch was added with Add to queue. */
+    batchDone: (added: string | number, duplicate: string | number, failed: string | number, queued = false) => {
       const a = Number(added);
       const d = Number(duplicate);
       const f = Number(failed);
       if (a === 0 && d === 0) return `Couldn't add ${f} ${f === 1 ? 'file' : 'files'}.`;
-      return [a > 0 ? `Added ${a}.` : '', d > 0 ? `${d} already in Transfers.` : '', f > 0 ? `${f} failed.` : ''].filter(Boolean).join(' ');
+      return [a > 0 ? (queued ? `Added ${a} to queue.` : `Added ${a}.`) : '', d > 0 ? `${d} already in Transfers.` : '', f > 0 ? `${f} failed.` : ''].filter(Boolean).join(' ');
     },
     adsAllowed: (site: string | number) => `Blocking off on ${toName(site)}.`,
     adsBlocked: (site: string | number) => `Blocking on for ${toName(site)}.`,
@@ -177,6 +179,10 @@ export const notices = {
     openFolderFailed: "Couldn't open the folder.",
     stateFailed: "Couldn't change the torrent state.",
     resumedToStream: 'Resumed to stream.',
+  },
+  storage: {
+    folderUpdated: 'Download folder updated.',
+    defaultFolderRestored: 'Using the default download folder.',
   },
 } as const;
 
@@ -247,6 +253,11 @@ export const SEARCH_ADD_SOURCES = 'Add sources';
 export const offSourcesSentence = (k: number): string => (k === 1 ? '1 more source is off.' : `${k} more sources are off.`);
 
 export const empty = {
+  settingsFeedRules: { title: 'No rules yet', body: 'A rule picks which new items to download.' },
+  settingsFeedRulesNoFeeds: { title: 'No feeds followed', body: 'Add a feed in Feeds first, then make a rule here.' },
+  settingsScheduleRules: { title: 'No rules yet', body: 'Add one to pause or limit speed at certain times.' },
+  settingsSourcesNoneOn: { title: 'No sources on', body: 'Turn on a source below.' },
+  settingsSourcesNoneCover: (category: string) => ({ title: 'Nothing covers this', body: `No source that's on covers ${category}.` }),
   statsCargo: { title: 'Nothing finished here', body: 'Finished downloads in this range show up here, by where they came from.' },
   statsSites: { title: 'No sites yet', body: 'Downloads from video sites, links and the browser show their site here. Torrents have none.' },
   statsQuality: { title: 'No site downloads yet', body: 'Pick a quality when you download from a video site and it shows up here.' },
@@ -447,7 +458,7 @@ export const historyCopy = {
   settings: {
     section: 'History',
     private: 'Private browsing',
-    privateSubtitle: "Don't keep history or open tabs, and clear cookies and cached pages from sites you visit when you leave the browser. Site storage and third-party cookies can stay.",
+    privateSubtitle: 'No history or tabs kept. Cookies are cleared when you leave. Site storage and third-party cookies can stay.',
     privateIndicator: 'Private browsing is on',
     keepSiteChoices: 'Keep pop-up and ad choices from private tabs',
     keepSiteChoicesSubtitle:
@@ -459,7 +470,6 @@ export const historyCopy = {
     suggestSubtitle: 'Shows matching pages while you type an address.',
     suggestPrivateNote: 'Hidden while Private browsing is on.',
     clearOnClose: 'Clear history when Maglev closes',
-    clearOnCloseSubtitle: 'Clears history when you close Maglev, and again when it next starts.',
     open: 'History',
     clear: 'Clear history',
   },
@@ -467,7 +477,7 @@ export const historyCopy = {
     rangeTitle: 'Clear history',
     rangeSubtitle: 'Removes pages you opened in the browser.',
     dataTitle: 'Clear browsing data',
-    dataSubtitle: 'Cookies sign you out of sites. Clearing them also resets the checks Search passed with Cloudflare.',
+    dataSubtitle: 'Signs you out of sites and resets site checks passed in Search.',
     ranges: { hour: 'Last hour', today: 'Today', week: 'Last 7 days', all: 'All time' },
     history: 'History',
     cookies: 'Cookies and site data',
@@ -583,6 +593,7 @@ export const browserTabs = {
     ungroup: 'Ungroup',
     deleteGroup: 'Delete group',
     menuLabel: 'Group options',
+    tabMenuLabel: (title: string, at: number, of: number) => `Options for ${title}, ${at} of ${of}`,
     moveUp: 'Move up',
     moveDown: 'Move down',
     deleted: (name: string) => (name ? `Deleted ${name}.` : 'Deleted group.'),
@@ -615,6 +626,15 @@ export const browserTabs = {
 /** Labels on the browser's found-files list. Short field names, not notices. */
 export const foundTray = {
   title: 'Files',
+  /** The floating Files button's screen reader hint and actions (components/browser/FilesButton.tsx). */
+  buttonHint: 'Opens the list of files found on this page.',
+  buttonOpen: 'Open',
+  buttonMoveSide: 'Move to the other side',
+  buttonMoveUp: 'Move up',
+  buttonMoveDown: 'Move down',
+  buttonMovedVertical: (dir: 'up' | 'down') => `Files button moved ${dir}`,
+  /** Read out after "Move to the other side", with the side the button now sits on. */
+  buttonMoved: (side: 'left' | 'right') => `Files button moved to the ${side}`,
   count: (n: string | number) => `${n} found on this page`,
   clear: 'Clear',
   clearLabel: 'Clear the list of found files',
@@ -623,10 +643,17 @@ export const foundTray = {
   hidden: (n: string | number) => `${n} hidden`,
   showHidden: (n: string | number) => `Show ${n} hidden small files`,
   hideAgain: 'Hide small files again',
+  smallTag: 'Small file',
+  countWithSmall: (n: string | number, small: string | number) => `${n} found on this page · ${small} small shown`,
+  hideNow: (n: string | number) => `Hide ${n} small`,
   inTransfers: 'In Transfers',
   view: 'View',
   downloading: (n: string | number) => `${n} downloading`,
   downloadingLabel: (text: string) => `${text}. Open Transfers`,
+  select: 'Select',
+  /** Button on the already-in-Transfers notice. */
+  open: 'Open',
+  selectLabel: 'Select several files',
   selectAll: 'Select all',
   selectNone: 'Select none',
   cancelSelect: 'Cancel',
@@ -644,14 +671,75 @@ export const foundTray = {
   cleared: (n: string | number) => `Cleared ${n} files.`,
 } as const;
 
-/** Labels for the one-download folder choice in the browser's download sheet. Short field names. */
-export const saveTo = {
+/** The Parts row on Add a link: your Settings value, Change for this file, or the reason the file decides. */
+export const partsRow = {
+  title: 'Parts',
+  change: 'Change',
+  close: 'Close',
+  defaultTag: 'default',
+  thisFile: 'this file',
+  chipDefault: (n: number) => `${n} default`,
+  decided: {
+    sizeUnknown: 'size unknown',
+    oneServer: "this server can't be split safely",
+    small: 'small file',
+  },
+  /** Screen reader text: the row reads as one sentence, and Change stays its own button. */
+  readDefault: (n: number) => `Parts, ${n}, your default`,
+  readPicked: (n: number) => `Parts, ${n}, this download only`,
+  readDecided: (n: number, why: string) => `Parts, ${n}, ${why}`,
+} as const;
+
+/**
+ * The "Save to" card on every add screen and the browser's download card (components/add/SaveToCard.tsx): the chips,
+ * the More sheet and the New folder sheet. A pick is for one download and never changes the default folder.
+ */
+export const saveToCard = {
   title: 'Save to',
+  chipDefault: 'Default',
+  /** The type chip while Maglev can't tell the type yet, and for a batch, where each file has its own. */
+  chipByType: 'By type',
+  chipMore: 'More',
+  noteDefault: 'Straight into your download folder',
+  noteOnlyThis: 'Only for this download',
+  noteBatchByType: 'Each file goes in its type folder',
+  sheetSubtitle: 'Only for this download.',
   defaultFolder: 'Default folder',
-  subfolder: 'Subfolder',
-  namePlaceholder: 'Folder name',
-  onlyThis: 'Only for this download.',
-  nameNeeded: 'Type a folder name to continue.',
+  typeFolders: 'Type folders',
+  yourFolders: 'Your folders',
+  newFolder: 'New folder',
+  newFolderHint: (root: string) => `Made inside ${root}`,
+  choosePhone: 'Choose from phone',
+  choosePhoneHint: "Opens Android's folder picker",
+  nameTitle: 'New folder',
+  nameHint: 'Maglev remembers it under Your folders.',
+  nameLabel: 'Folder name',
+  useFolder: 'Use folder',
+  cancel: 'Cancel',
+  missingTitle: (name: string) => `Maglev can't save to ${name}`,
+  missingBody: 'The folder was moved or deleted, or access was removed.',
+  /** A folder picked just now that was never saved: it did not stop working, it never worked. */
+  neverWorkedBody: 'Pick another one.',
+  pickAgain: 'Pick again',
+  /** Spoken for the radio group of chips. */
+  groupLabel: 'Choose where to save',
+} as const;
+
+/** Settings, Storage, Saved folders: the list of folders Maglev remembers from the Save to card. */
+export const savedFoldersCopy = {
+  title: 'Saved folders',
+  subtitle: 'Folders you picked for one download',
+  caption: 'Removing a folder only takes it off this list. Your files stay where they are.',
+  clearAll: 'Clear all',
+  clearTitle: 'Clear all saved folders?',
+  clearBody: 'Maglev forgets these folders. Your files stay where they are.',
+  keep: 'Keep them',
+  remove: (name: string) => `Remove ${name}`,
+  removed: (name: string) => `Removed ${name}.`,
+  cleared: (n: number) => (n === 1 ? 'Cleared 1 saved folder.' : `Cleared ${n} saved folders.`),
+  undo: 'Undo',
+  emptyTitle: 'No saved folders yet',
+  emptyBody: 'Pick a folder from More when you add a download. Maglev keeps your last ones here.',
 } as const;
 
 /** Labels on the browser's stream sheet. Not linted as notices; they are short field names. */
@@ -693,7 +781,7 @@ export const onboarding = {
 export const addMenu = {
   title: 'Add',
   magnet: 'Magnet link',
-  copyFirst: 'Copy a link first',
+  pasteHint: 'Use the link you copied',
   typeHint: 'Enter any link, including a magnet link',
   fileHint: 'Pick one from your phone',
   searchHint: 'Look in your sources',
@@ -701,6 +789,11 @@ export const addMenu = {
   multipleTitle: 'Add multiple links',
   multipleHint: 'Paste a list or import a .txt file',
 } as const;
+
+/** The refusal shown inside the in-app browser, where "open the page in Maglev's browser" would send people in a circle. */
+export const BROWSER_LINK_REFUSED = 'The site refused this video. Play it for a moment, then try again.';
+/** The same refusal for a file in the browser sheet, where playing a video does nothing. */
+export const BROWSER_FILE_REFUSED = 'The site refused this download. Reload the page, then tap the file again.';
 
 /** Add multiple links: the Add a link field's count, the review screen, and what Add says. */
 export const linkBatchCopy = {
@@ -719,7 +812,7 @@ export const linkBatchCopy = {
     inTransfers: (n: number) => `${n} already in Transfers`,
     cantAdd: (n: number) => `${n} can't be added`,
   },
-  filters: { all: 'All', ticked: 'Ticked', notTicked: 'Not ticked', selectAll: 'Select all', clear: 'Clear' },
+  filters: { label: 'Show', all: 'All', ticked: 'Ticked', notTicked: 'Not ticked', selectAll: 'Select all', clear: 'Clear' },
   add: (n: number) => `Add ${n} ${n === 1 ? 'link' : 'links'}`,
   addNone: 'Tick at least one link',
   capNote: (n: number) => `Only the first ${n} are added`,
@@ -750,8 +843,6 @@ export const linkBatchCopy = {
     row: (folder: string, videos: string | null, paused: boolean) =>
       ['Options', folder, videos, paused ? 'Add paused' : 'Start now'].filter(Boolean).join(' · '),
     title: 'Options for these links',
-    saveTo: 'Save to',
-    change: 'Change',
     videoPages: 'Video pages',
     videoNote: (q: string) => `Each video gets the tallest picture up to ${q}. Sound follows your Audio settings.`,
     audioNote: 'Each video is saved as sound only, in your Audio settings format.',
@@ -830,27 +921,44 @@ export function mobileDataCountLine(onMetered: boolean, wifiOnly: boolean, n: nu
   if (!(n > 0)) return null;
   return `You're on mobile data. ${n} ${n === 1 ? 'link' : 'links'}. Each size is known once it's checked.`;
 }
+
+/**
+ * A link download whose link had only a private key in it (a TorBox direct link with a token): Maglev keeps such links
+ * on the phone, encrypted, so a restart resumes them. When it couldn't bring one back (the phone was restored, or Maglev
+ * closed before it saved it), the download waits with its bytes for the link again.
+ */
+export const keptLinkCopy = {
+  lead: 'Paste the link again to continue',
+  title: 'Paste the link again',
+  body: "Maglev couldn't bring this link back after it closed. Paste it again, or a fresh one, to carry on from where it stopped.",
+} as const;
+
 /**
  * Settings > Interface > Font. Each description is linted by scripts/test-copy-voice.js like a
  * banner body: at most 16 words, ends with a period. The sample is a made-up file shown in each style.
  */
 export const fontStyleCopy = {
   label: 'Font',
-  hint: 'Applies as soon as you pick it.',
   sampleName: 'Big Buck Bunny 1080p',
   sampleSize: '691 MB',
   options: [
-    { value: 'clean', title: 'Clean', description: 'Easy to read. Inter for titles, names and numbers.' },
-    { value: 'retro', title: 'Retro', description: 'Pixel titles and fixed-width numbers, like an old terminal.' },
-    { value: 'mono', title: 'Mono', description: 'Fixed-width titles, names and numbers. Labels and text stay easy to read.' },
+    { value: 'clean', title: 'Clean', description: 'Smooth and easy to read.' },
+    { value: 'retro', title: 'Retro', description: 'Pixel titles, like an old terminal.' },
+    { value: 'mono', title: 'Mono', description: 'Fixed-width titles, names and numbers.' },
   ],
 } as const;
 
 /** Settings > Interface > Tabs. */
 export const tabsCopy = {
   label: 'Tabs',
-  hint: 'Choose which tabs show and their order. Applies as soon as you change it.',
+  hint: 'Choose which tabs show and their order.',
   reorderHint: 'Hold a tab and drag to reorder.',
+  reorder: {
+    title: 'Reorder tabs',
+    position: (n: number, total: number) => `Position ${n} of ${total}`,
+    moveUp: (name: string) => `Move ${name} up`,
+    moveDown: (name: string) => `Move ${name} down`,
+  },
   alwaysShown: 'Always shown',
   assistantNote: 'Turn the Assistant on in Settings to add its tab here.',
   names: {
@@ -866,7 +974,7 @@ export const tabsCopy = {
 /** Settings > Appearance > App icon. The hint is linted like a banner body: at most 16 words, ends with a period. */
 export const appIconCopy = {
   label: 'App icon',
-  hint: 'Changes when you leave Maglev. Your home screen may take a moment to update.',
+  hint: 'Changes when you leave Maglev.',
   /** "Teal app icon, selected" */
   a11y: (name: string, selected: boolean) => `${name} app icon${selected ? ', selected' : ''}`,
 } as const;
@@ -882,7 +990,9 @@ export const errorScreenCopy = {
   about: {
     title: 'Crash report',
     subtitle: 'Saved on this phone only. Nothing is sent.',
+    copySlowStart: 'Copy slow start report',
     clear: 'Clear crash log',
+    clearSlowStart: 'Clear slow start notes',
   },
 } as const;
 
@@ -931,7 +1041,7 @@ export const sortByTypeCopy = {
   },
   section: {
     title: 'Type folders',
-    caption: 'Only new downloads are sorted. Files you already have stay where they are. A folder you pick for one download is used as it is.',
+    caption: 'Only new downloads. Files you have stay where they are.',
     captionOff: 'Turn on Sort by type to rename these.',
   },
   subtitles: {
@@ -1049,7 +1159,9 @@ export const statsCopy = {
   title: 'Stats',
   ranges: { week: 'Week', month: 'Month', year: 'Year', all: 'All' },
   allTitle: 'All time',
-  sections: { overview: 'Overview', cargo: 'Cargo', saved: 'Saved', speed: 'Speed', blocker: 'Blocker', records: 'Records' },
+  /** The city readout when the week, month or year on screen has nothing: "Nothing downloaded this week", "… in October". */
+  emptyRange: { title: (period: string) => `Nothing downloaded ${period}`, body: 'When a download finishes, its building goes up' },
+  sections: { overview: 'Overview', cargo: 'Where from', saved: 'Saved', speed: 'Speed', blocker: 'Blocker', records: 'Records' },
   sectionBarLabel: 'Stats sections',
   hero: {
     week: 'downloaded this week', weekOpen: 'downloaded this week so far',
@@ -1071,13 +1183,13 @@ export const statsCopy = {
   cargo: {
     title: 'Where it came from', size: 'Size', count: 'Count', measureLabel: 'Measure by',
     biggest: 'Biggest share', selected: 'Selected', ofDownloads: 'of all downloads',
-    items: (n: string) => `${n} items`,
+    items: (count: number, shown: string) => `${shown} ${count === 1 ? 'item' : 'items'}`,
     olderLeftOut: "Some older downloads aren't counted here",
     ofFinishedBytes: 'of finished bytes',
   },
   sites: {
-    title: 'Top stations', rankLabel: 'Rank sites by', lead: 'Where your cargo was loaded. Torrents have no site and are left out.',
-    debridTag: 'debrid service', mainTag: 'main station',
+    title: 'Top sites', rankLabel: 'Rank sites by', lead: 'The sites your downloads came from. Torrents have no site and are left out.',
+    debridTag: 'debrid service', mainTag: 'top',
   },
   saved: {
     title: 'What you saved',
@@ -1090,7 +1202,7 @@ export const statsCopy = {
   },
   quality: {
     title: 'Quality and format',
-    mostly: (q: string) => `Mostly ${q}.`, picked4k: (n: string) => ` You picked 4K ${n} times.`,
+    mostly: (q: string) => `Mostly ${q}.`, picked4k: (count: number, shown: string) => ` You picked 4K ${shown} ${count === 1 ? 'time' : 'times'}.`,
     video: 'Video', audio: 'Audio only', photo: 'Photos',
     videos: (n: number) => (n === 1 ? 'video' : 'videos'), tracks: (n: number) => (n === 1 ? 'track' : 'tracks'), photosUnit: (n: number) => (n === 1 ? 'photo' : 'photos'),
     lowest: '480p or less', original: 'Original',
@@ -1101,7 +1213,7 @@ export const statsCopy = {
     fastest: 'Fastest download', bySource: 'Average speed by where it came from',
     debridFaster: (x: string) => `Debrid ran ${x}× faster than your torrents.`,
     boostFaster: (x: string) => `Boosted downloads ran ${x}× faster than your others from the same site.`,
-    boost: 'Boost mode', boosted: 'downloads boosted', boostOf: 'Of the bytes in boosted downloads.',
+    boost: 'Boost mode', boosted: (count: number) => (count === 1 ? 'download boosted' : 'downloads boosted'), boostOf: 'Of the bytes in boosted downloads.',
     wifi: 'Wi-Fi', mobile: 'Mobile',
     busiest: 'Busiest day and hour', usually: (h: string) => `Downloads usually finish around ${h}`,
     heatHint: 'Tap or drag across the squares to read them.', heatLabel: 'Downloads finished by weekday and hour',
@@ -1109,7 +1221,7 @@ export const statsCopy = {
     histTitle: 'How fast your downloads ran, in MB/s',
     histMost: (a: string, b: string) => `Most ran at ${a} to ${b} MB/s. Tap a bar to read it.`,
     histTop: (a: string) => `Most ran at ${a} MB/s or more. Tap a bar to read it.`,
-    histRead: (k: string, n: string) => `${k} MB/s · ${n} downloads`,
+    histRead: (k: string, count: number, shown: string) => `${k} MB/s · ${shown} ${count === 1 ? 'download' : 'downloads'}`,
   },
   blocker: {
     title: 'Ad blocker', lead: 'Blocked in the browser', sub: 'ads, trackers and cookie notices',
@@ -1244,8 +1356,8 @@ export const snapchatCopy = {
 /** The card that floats over the app you shared from. Mirrored in share/QuickShareText.kt; scripts/test-quick-share.js keeps them equal. */
 export const quickShareCopy = {
   setting: {
-    title: 'Add without asking',
-    subtitle: 'Shared magnets, torrent files and file links start at once with all their files. A torrent file opened from a file manager still asks which files, and web pages still show the card.',
+    title: 'Start shared links right away',
+    subtitle: 'Magnets, torrent files and file links from other apps start at once, with all their files. With a default debrid service, magnets go there instead. Web pages still ask.',
   },
   gettingDetails: 'Getting details…',
   magnetName: 'Magnet link',
@@ -1273,6 +1385,10 @@ export const quickShareCopy = {
   copyDetails: 'Copy details',
   detailsCopied: 'Copied. Paste it into your bug report.',
   alreadyIn: 'Already in Maglev',
+  /** Add to queue: the same add, paused. Mirrored in share/QuickShareText.kt. */
+  addToQueue: 'Add to queue',
+  addedToQueue: 'Added to queue',
+  addingToQueue: 'Adding to queue',
   added: 'Added to Maglev',
   addedServiceLater: 'Added to Maglev. It starts when you open the app.',
   couldNotAdd: "Couldn't add that. Try again.",
@@ -1362,6 +1478,7 @@ export const quickShareCopy = {
       NETWORK: "You're offline",
       VIDEO_SITES_OUTDATED: 'Video support needs an update',
       SITE_JS_ENGINE_FAILED: "Can't read YouTube on this phone",
+      SITE_BLOCKS_READER: 'This site is blocking Maglev',
       PLAYLIST_EMPTY: 'Nothing to download in this playlist',
       LAN_ADDRESS: 'This address is on your own network',
       SITE_FAILED: "Couldn't read this video",
@@ -1376,8 +1493,9 @@ export const watchCopy = {
   title: 'Watches',
   rowTitle: 'Watches',
   rowValue: (n: number) => (n === 0 ? 'None' : n === 1 ? '1 title' : `${n} titles`),
-  intro: 'Maglev checks for new copies of a title in the background and tells you when one shows up.',
-  empty: 'You are not watching anything yet. Search for a title and tap Watch.',
+  intro: 'Get told when a new copy of a title shows up.',
+  emptyTitle: 'Not watching anything',
+  empty: 'Search for a title and tap Watch.',
   watchButton: 'Watch',
   watchHint: 'Watch this search',
   watching: (q: string) => `Watching "${q}"`,
@@ -1395,9 +1513,9 @@ export const watchCopy = {
   lastNew: (name: string) => `Last new: ${name}`,
   noneNew: 'Nothing new yet',
   every: 'Check every',
-  backgroundNote: 'Android decides the exact time, so a check can come later than you chose. It does not run after you force-stop Maglev, until you open it again.',
+  backgroundNote: 'Checks can run a little late. Force-stopping Maglev pauses them.',
   riskyRow: 'Download from risky sources',
-  riskyHint: 'Off: a new copy only on a source known for fakes or malware opens Search, where you see the warning.',
+  riskyHint: 'Off: a copy found only on a risky source opens in Search first, with its warning.',
   riskyHintNoWarnings: 'Turn on "Warn about risky sources" in Settings, Search sources first.',
   /** The Add screen banner for a copy a watch found only on risky sources. Same words as the Search row. */
   riskyBanner: (names: string) => `Risky source: ${names}`,
@@ -1609,11 +1727,12 @@ export const starCopy = {
 export const subtitleSettingsCopy = {
   languages: {
     title: 'Languages',
-    caption: 'Maglev looks for the first language on the list, then the next. Leave it empty to follow your phone.',
+    caption: 'First on the list wins. Empty follows your phone.',
     yours: 'Your languages',
     all: 'All languages',
     search: 'Search languages',
     followsPhone: 'Follows your phone until you pick a language.',
+    noMatchTitle: 'No language found',
     noMatch: (query: string) => `No language matches "${query}".`,
     moveUp: (name: string) => `Move ${name} up`,
     moveDown: (name: string) => `Move ${name} down`,
@@ -1631,7 +1750,8 @@ export const subtitleSettingsCopy = {
     emptyBody: 'Sources arrive with app and list updates.',
     on: (n: number) => `On · ${n}`,
     off: 'Off',
-    nothingOn: 'Nothing is on. Turn on a source below.',
+    nothingOnTitle: 'No sources on',
+    nothingOn: 'Turn on a source below.',
     footer: "Maglev doesn't host any subtitles. Sources are third-party websites.",
     listLine: (when: string) => `Source list: ${when}`,
     toggle: (name: string) => `Use ${name} for subtitles`,
@@ -1660,7 +1780,7 @@ export const subtitleSettingsCopy = {
     accountSection: 'Account',
     modeKeyOnly: 'Key only · 5/day',
     modeAccount: 'Free account · 20/day',
-    anonNote: 'Without signing in, OpenSubtitles allows 5 downloads every 24 hours per IP.',
+    anonNote: 'Without signing in, you get 5 downloads a day.',
     passwordNote: 'Exchanged once for a 24-hour token. Your password is never saved.',
     signIn: 'Sign in',
     signingIn: 'Signing in',
@@ -1700,7 +1820,7 @@ export const highlightCopy = {
   allNotes: 'All release notes',
   footer: 'You can turn these off in Settings → Updates',
   settingTitle: 'Show new features after updates',
-  settingSubtitle: 'A short card after an update, when it has a headline feature.',
+  settingSubtitle: 'A short card after a big update.',
 } as const;
 // endregion new-feature highlight
 
@@ -1708,7 +1828,7 @@ export const highlightCopy = {
 /** app/settings/network.tsx, app/settings/network-advanced.tsx, components/settings/NetworkRestartBanner.tsx, utils/networkStatus.ts */
 export const networkAdvancedCopy = {
   rowTitle: 'Advanced',
-  rowSubtitle: 'Port, encryption, peer finding, proxy and block list.',
+  rowSubtitle: 'Port, encryption, proxy, peer finding and blocked addresses.',
   pageTitle: 'Advanced network',
   restartTitle: 'Restart the downloader to apply these changes',
   restartAction: 'Restart',
@@ -1721,13 +1841,13 @@ export const networkAdvancedCopy = {
   // Peer connection encryption. Each choice says what it costs; the note is true for all three.
   encryptionTitle: 'Encrypt peer connections',
   encryptionPrefer: 'When possible',
-  encryptionPreferDetail: "Encrypts when the other side can, so your provider can't spot torrent traffic as easily. Falls back to a normal connection when it can't, and those can be spotted.",
+  encryptionPreferDetail: 'Encrypts when the other side can. Unencrypted connections can still be spotted.',
   encryptionRequire: 'Always',
-  encryptionRequireDetail: "Skips peers that don't support encryption. Harder for your provider to spot, but some torrents may find no peers. Switch to When possible to reach them.",
+  encryptionRequireDetail: "Skips peers that can't encrypt. Some torrents may find no one.",
   encryptionOff: 'Off',
-  encryptionOffDetail: "Never encrypts. Peers that insist on it won't connect.",
+  encryptionOffDetail: "Never encrypts. Some peers won't connect.",
   encryptionCaption: 'Makes torrent traffic harder for your provider to spot.',
-  encryptionNote: "Encryption doesn't hide what you download or your address from other peers. Use a VPN for that.",
+  encryptionNote: "It doesn't hide what you download or your address from peers. Use a VPN for that.",
 } as const;
 // endregion network advanced
 
@@ -1738,7 +1858,7 @@ export const networkCopy = {
     header: 'Boost mode',
     title: 'Boost mode',
     subtitle: 'Use Wi-Fi and mobile data together for faster downloads.',
-    caption: 'Some parts of each download come over mobile data. It uses more battery, and stops at your limit if you set one, while roaming and while a VPN is on.',
+    caption: 'Uses more battery. Stops at your limit, while roaming and on a VPN.',
     limitLabel: 'Mobile data limit',
     noLimit: 'No limit',
     limitRange: 'Pick between 50 MB and 1 TB.',
@@ -1749,7 +1869,7 @@ export const networkCopy = {
     perMonth: 'Per month',
     monthStartTitle: 'Month starts on',
     monthStartSheetTitle: 'Month starts on',
-    monthStartSheetBody: 'Enter the day of the month your plan renews, from 1 to 31. A day past the end of a short month means its last day.',
+    monthStartSheetBody: 'The day your plan renews, from 1 to 31.',
     monthStartInvalid: 'Enter a whole number from 1 to 31.',
     chargingTitle: 'Only while charging',
     chargingSubtitle: 'Boost mode pauses when the phone is not charging.',
@@ -1794,8 +1914,11 @@ export const networkCopy = {
 
 /** The browser's ⋮ page menu: icon-row labels and the Site settings row. */
 export const pageMenuCopy = {
-  back: 'Back',
   forward: 'Forward',
+  /** The icon row's Files: opens the found-files list, with the count once something is found. */
+  files: (n: number) => (n > 0 ? `Files · ${n}` : 'Files'),
+  /** The icon row's switch for "Blocking on this site", lit while it is on. */
+  blockAds: 'Block ads',
   reload: 'Reload',
   stop: 'Stop',
   bookmark: 'Bookmark',
@@ -1961,14 +2084,17 @@ export const PLAYLIST_COPY = {
     reading: 'Reading…',
     adding: 'Adding…',
   },
-  /** The line on Transfers and the top of the result list once a queue has ended. */
+  /**
+   * The line on Transfers and the top of the result list once a queue has ended. `added` is only what this queue added;
+   * `already` is what was in Maglev before, said apart so adding the same list again never reads as new downloads.
+   */
   summary: {
-    done: (added: number, total: number, notAdded: number) =>
-      notAdded > 0
-        ? `Added ${added} of ${total}. ${notAdded} couldn't be downloaded.`
-        : `Added ${added} of ${total}.`,
-    full: (added: number, total: number) => `Storage full. Added ${added} of ${total}.`,
-    stopped: (added: number, total: number) => `Stopped. Added ${added} of ${total}.`,
+    done: (added: number, total: number, notAdded: number, already = 0) =>
+      `Added ${added} of ${total}.${already > 0 ? ` ${already} already in Maglev.` : ''}${notAdded > 0 ? ` ${notAdded} couldn't be downloaded.` : ''}`,
+    full: (added: number, total: number, already = 0) =>
+      `Storage full. Added ${added} of ${total}.${already > 0 ? ` ${already} already in Maglev.` : ''}`,
+    stopped: (added: number, total: number, already = 0) =>
+      `Stopped. Added ${added} of ${total}.${already > 0 ? ` ${already} already in Maglev.` : ''}`,
   },
   showDetails: 'Show details',
   dismiss: 'Dismiss',
@@ -2045,12 +2171,16 @@ export const signInCopy = {
     SIGN_IN_FILE_UNREADABLE: 'Import your cookies file again.',
     SIGN_IN_BROWSER_UNSUPPORTED: "Maglev's browser can't share its sign-in on this phone.",
   },
+  listStoppedRateLimited: (site?: string | null) =>
+    site && site !== 'youtube.com'
+      ? `${site} is limiting your account or connection for now.`
+      : 'YouTube is limiting your account for up to an hour.',
   listStoppedNotSignedIn: (site: string) => `Maglev isn't signed in to ${site}.`,
   settingsRow: 'Sites that use your account',
   settingsRowNone: 'None yet',
   settingsRowMore: (site: string, n: number) => `${site} and ${n} more`,
   pageIntro:
-    "When a video needs it, Maglev uses your account for that site only. It gives the downloader a copy of that site's sign-in for one download, then deletes the copy.",
+    'Used only when a video needs it, for that site only. The downloader gets a copy of your sign-in, deleted after.',
   /** The status word of a site's row (`SignInStatusWord`). */
   status: {
     signedIn: 'Signed in',
@@ -2167,6 +2297,8 @@ export function videoReadErrorTitle(code: string | null | undefined, post = fals
       return "Video sites aren't available";
     case 'SITE_JS_ENGINE_FAILED':
       return "Can't read YouTube on this phone";
+    case 'SITE_BLOCKS_READER':
+      return 'This site is blocking Maglev';
     case 'LAN_ADDRESS':
       return empty.addDownload.badLink.title;
     default:
@@ -2220,22 +2352,21 @@ export const videoSitesCopy = {
     label: 'When you share a link',
     card: 'Show the card',
     download: 'Download right away',
-    captionCard: 'The card shows what you shared. Pick a quality or tap Download.',
-    captionDownload: 'Video links start downloading with the settings below. A playlist still opens the card.',
-    captionAsk: 'Video quality is set to Ask each time, so video links still open the card. Pick a quality below to skip it.',
-    captionNoNotifications: "Maglev needs notifications to tell you when a download can't start, so the card still opens.",
+    captionCard: 'Pick a quality or tap Download.',
+    captionDownload: 'Uses the settings below. Playlists still open the card.',
+    captionAsk: 'Video quality is Ask each time, so the card still opens.',
+    captionNoNotifications: 'The card still opens until notifications are on.',
     turnOnNotifications: 'Turn on notifications',
   },
   embedInVideo: {
-    title: 'Put subtitles, cover and chapters in the video',
-    caption:
-      'Joined videos get their title, channel, date, cover, chapters and the subtitles you pick inside the file. Subtitles are still saved as their own file too.',
+    title: 'Save extras in the video',
+    caption: 'Cover, chapters and subtitles.',
   },
   playlist: {
     folders: 'Playlists get their own folder',
-    foldersSubtitle: 'A playlist or album is saved in a folder with its name.',
+    foldersSubtitle: 'Albums too.',
     numbering: 'Number files in playlist order',
-    numberingSubtitle: 'Files start with their place in the list, like 01 - Title.',
+    numberingSubtitle: 'Example: 01 - Title',
   },
 } as const;
 
@@ -2301,7 +2432,7 @@ export const existingFilesCopy = {
 /** Audio defaults (Settings › Video sites) and the Audio section of Download options. Codec names stay; nothing else is jargon. */
 export const audioCopy = {
   qualityLabel: 'Audio quality',
-  qualityCaption: 'Maglev takes this bitrate, or the closest one below it.',
+  qualityCaption: 'Or the closest one below it.',
   qualities: {
     best: 'Best',
     '160': 'Up to 160 kbps',
@@ -2311,14 +2442,14 @@ export const audioCopy = {
     smallest: 'Smallest',
   },
   formatLabel: 'Audio format',
-  formatCaption: "Best quality takes the best sound the site has and saves it as it is. Original keeps the site's file. Opus is the best sound for its size. M4A and MP3 play everywhere.",
+  formatCaption: "Original keeps the site's file. M4A and MP3 play everywhere.",
   formats: { best: 'Best quality', original: 'Original', opus: 'Opus', m4a: 'M4A', mp3: 'MP3' },
   mp3Label: 'MP3 bitrate',
-  mp3Caption: 'Variable adapts to the sound. A fixed bitrate above the source makes a bigger file, not a better one.',
+  mp3Caption: 'Above the source, a file gets bigger, not better.',
   lyricsLabel: 'Lyrics',
-  lyricsCaption: 'Save song lyrics next to the audio and inside it, when they can be found.',
+  lyricsCaption: 'Saves lyrics with the song.',
   /** The second line under the Lyrics toggle: exactly what leaves the phone (see LyricsStaging.kt). */
-  lyricsSent: "When the site has no lyrics or is slow, LRCLIB gets the song's name, artist, album and length. Never for private videos.",
+  lyricsSent: 'If the site has none or is slow, looks them up online by title, artist, album and length. Not for private videos.',
   mp3Rates: { variable: 'Variable', '320': '320 kbps', '256': '256 kbps', '192': '192 kbps', '128': '128 kbps', '96': '96 kbps' },
   /** Download options: the section titles above the ladder, the format chips and the MP3 chips. */
   soundQuality: 'Sound quality',
@@ -2335,9 +2466,9 @@ export const audioCopy = {
 export const notificationsCopy = {
   downloadsTitle: 'How downloads look in notifications',
   summaryTitle: 'One summary',
-  summaryBody: 'One notification lists everything that is downloading, with one bar for all of it.',
+  summaryBody: 'One notification and one bar for everything.',
   eachTitle: 'One per download',
-  eachBody: 'Each download gets its own notification with its own bar, Pause and Cancel. Up to 5.',
+  eachBody: 'Each with its own bar, Pause and Cancel. Up to 5.',
   bigTitle: 'Own notification for big downloads',
   bigBody: 'Downloads over 1 GB get their own notification.',
   followTitle: 'Show in notifications',
@@ -2354,7 +2485,7 @@ export const notificationsCopy = {
 /**
  * Sample words for the drawn notification previews in Settings → Notifications. They copy the real lines built in
  * modules/maglev-engine/android/src/main/java/com/maglev/engine/service/DownloadNoticeText.kt (severalTitle,
- * everyOwnTitle, oneText, EACH_HAS_OWN, and the PAUSE, CANCEL, PAUSE_ALL and OPEN_MAGLEV labels). Names and numbers
+ * everyOwnTitle, oneText, EACH_HAS_OWN, and the PAUSE, CANCEL, PAUSE_ALL and STOP_MAGLEV labels). Names and numbers
  * are made up, never live data. With several downloads the real summary has no text line: its expanded view lists
  * one "name · percent" row per file, so the preview does the same.
  */
@@ -2368,7 +2499,7 @@ export const notificationPreviewCopy = {
     { file: 'Podcast.mp3', pct: 9, text: '9% · 1.2 MB/s' },
   ],
   pauseAll: 'Pause all',
-  openMaglev: 'Open Maglev',
+  stopMaglev: 'Stop Maglev',
   previewLabel: 'How it looks in your notifications',
   pause: 'Pause',
   cancel: 'Cancel',
@@ -2385,6 +2516,27 @@ export const feedsTabOffCopy = {
   show: 'Show Feeds tab',
   notNow: 'Not now',
 } as const;
+
+/**
+ * The queue: links added with "Add to queue" wait on Transfers, under "Not started", until Start all or their own
+ * Start. "Queued" already means waiting for a free slot, so it is never used for this. The share popup has its own
+ * words in `quickShareCopy`.
+ */
+export const queueCopy = {
+  addToQueue: 'Add to queue',
+  added: 'Added to queue',
+  view: 'View',
+  /** The row's own status line, the same words as the group header above it. */
+  rowStatus: 'Not started',
+  groupTitle: (n: number) => `Not started · ${n}`,
+  startAll: 'Start all',
+  startAllLabel: (n: number) => (n === 1 ? 'Start the 1 download that has not started' : `Start all ${n} downloads that have not started`),
+  /** Said when Start all could not start any row. */
+  startAllFailed: "Couldn't start those. Try again.",
+  /** Said when Start all left some rows: `held` ones wait for free space and start by themselves once there is room. */
+  startAllPartly: (started: number, held: number, failed: number) =>
+    [started > 0 ? `Started ${started}.` : '', held > 0 ? `${held} ${held === 1 ? 'waits' : 'wait'} for free space.` : '', failed > 0 ? `Couldn't start ${failed}.` : ''].filter(Boolean).join(' '),
+};
 
 /** The header menu on the Transfers tab. */
 export const transfersMenuCopy = {
@@ -2549,8 +2701,10 @@ export const messageBarCopy = {
   label: (n: number, line: string) => `Message bar, ${n} ${n === 1 ? 'item' : 'items'}. ${line}`,
   openHint: 'Shows the details.',
   foldHint: 'Hides the details.',
-  /** The screen reader's action on one open message. */
+  /** The screen reader's action on one open message, and the spoken name of its Hide button. */
   hideOne: 'Hide this message',
+  /** The button on an open message that hides it without a swipe. */
+  hide: 'Hide',
   /** The screen reader's action on the folded bar: it hides the message its line names. */
   hideLead: 'Hide the message on the bar',
   /** The same action while the train plays: it ends the arrival's line ("All 8 links added"). */
@@ -2561,6 +2715,8 @@ export const messageBarCopy = {
 export const workRowCopy = {
   links: 'Links',
   remove: 'Remove',
+  paused: 'Paused',
+  resume: 'Resume',
   freeSpace: 'Free up space',
   update: 'Update',
   openHint: 'Opens the details.',
@@ -2607,4 +2763,38 @@ export const folderViewCopy = {
   doneLine: (files: number, skipped: number) => (skipped > 0 ? `${files} files · ${skipped} skipped` : `${files} files`),
   doneFilesOf: (k: number, n: number, skipped: number) => `${k} of ${n} files${skipped > 0 ? ` · ${skipped} skipped` : ''}`,
   done: 'Done',
+} as const;
+
+/**
+ * "Test this download's connection" on a file the browser found. Pull request builds only: it shows whether a site that
+ * refuses Maglev's downloader serves Android's own network stacks.
+ */
+export const connectionTest = {
+  title: "Test this download's connection",
+  action: (name: string) => `Test this download's connection: ${name}`,
+  running: 'Sending the same request four ways. This can take a minute.',
+  host: (host: string) => `Host: ${host}`,
+  phone: (api: number, proxy: boolean) => `Android API ${api} · ${proxy ? 'proxy on' : 'no proxy'}`,
+  sent: (s: { cookie: boolean; referer: boolean; origin: boolean; userAgent: boolean }) =>
+    `Sent: cookie ${s.cookie ? 'yes' : 'no'}, referer ${s.referer ? 'yes' : 'no'}, origin ${s.origin ? 'yes' : 'no'}, user agent ${s.userAgent ? 'yes' : 'no'}`,
+  clients: {
+    maglev_h1: "Maglev's downloader, HTTP/1.1",
+    maglev_h2: "Maglev's downloader, HTTP/2",
+    okhttp: 'OkHttp, HTTP/1.1',
+    platform: "Android's HttpEngine",
+  },
+  blockPage: 'Cloudflare block page',
+  refused: 'refused',
+  redirect: (host: string) => `redirects to ${host}`,
+  unsent: (names: string) => `not sent: ${names}`,
+  skipped: (why: string) => `Skipped: ${why}`,
+  noAnswer: (why: string) => (why ? `No answer: ${why}` : 'No answer'),
+  failed: (why: string) => `The test didn't run: ${why}`,
+  unavailable: "This build can't run the test",
+  copy: 'Copy',
+  copied: 'Copied the results',
+  copyFailed: "Couldn't copy the results",
+  again: 'Test again',
+  back: 'Back to files',
+  reportTitle: 'Maglev connection test',
 } as const;

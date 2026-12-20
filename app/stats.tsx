@@ -8,10 +8,9 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useTheme } from '../context/ThemeContext';
-import { ThemeColors, motion, spacing, type } from '../constants/theme';
+import { ThemeColors, motion, spacing, touch, type } from '../constants/theme';
 import { empty, statsCopy as C } from '../constants/copy';
-import { Button, IconButton, Screen, SegmentedControl } from '../components/ui';
-import { PressableScale } from '../components/ui/PressableScale';
+import { Chip, EmptyBlock, IconButton, Screen, SegmentedControl } from '../components/ui';
 import { useMotion } from '../components/ui/useMotion';
 import { CountUpProvider, useStartCountUp } from '../components/stats/CountUp';
 import { SECTION_KEYS, type SectionKey, type StatsKind } from '../components/stats/cards';
@@ -222,13 +221,10 @@ function StatsBody() {
   let body: React.ReactNode;
   if (failed && loaded == null) {
     body = (
-      <View style={s.offCard}>
-        <Text style={s.emptyTitle}>{C.failedRead.title}</Text>
-        <Text style={s.offText}>{C.failedRead.body}</Text>
-      </View>
+      <EmptyBlock icon="warning" error title={C.failedRead.title} body={C.failedRead.body} />
     );
   } else if (off && section !== 'overview') {
-    body = <OffCard s={s} />;
+    body = <OffCard />;
   } else {
     body = (
       <>
@@ -238,7 +234,7 @@ function StatsBody() {
         {section === 'speed' ? <SpeedSection {...props} /> : null}
         {section === 'blocker' ? <BlockerSection {...props} /> : null}
         {section === 'records' ? <RecordsSection {...props} off={off} now={now} onTicket={() => setTicket(true)} /> : null}
-        {off && section === 'overview' ? <OffCard s={s} /> : null}
+        {off && section === 'overview' ? <OffCard /> : null}
       </>
     );
   }
@@ -306,16 +302,7 @@ function StatsBody() {
         >
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} accessibilityLabel={C.sectionBarLabel}>
             {SECTION_KEYS.map((k) => (
-              <PressableScale
-                key={k}
-                onPress={() => pickSection(k)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: section === k }}
-                accessibilityLabel={C.sections[k]}
-                style={[s.chip, section === k && s.chipOn]}
-              >
-                <Text style={[s.chipText, section === k && s.chipTextOn]}>{C.sections[k]}</Text>
-              </PressableScale>
+              <Chip key={k} label={C.sections[k]} role="tab" selected={section === k} onPress={() => pickSection(k)} />
             ))}
           </ScrollView>
         </View>
@@ -340,13 +327,8 @@ function StatsBody() {
   );
 }
 
-function OffCard({ s }: { s: ReturnType<typeof makeStyles> }) {
-  return (
-    <View style={s.offCard}>
-      <Text style={s.offText}>{C.off.card}</Text>
-      <Button label={C.off.turnOn} variant="secondary" onPress={() => setStatsPrefs({ keepStats: true })} />
-    </View>
-  );
+function OffCard() {
+  return <EmptyBlock icon="bandwidth" title={C.off.title} body={C.off.card} primary={{ label: C.off.turnOn, onPress: () => setStatsPrefs({ keepStats: true }) }} />;
 }
 void empty;
 
@@ -355,18 +337,11 @@ const makeStyles = (c: ThemeColors) =>
     content: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
     rnav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: -spacing.sm, marginVertical: spacing.xs },
     flip: { transform: [{ scaleX: -1 }] },
-    navGap: { width: 44, height: 44 },
+    navGap: { width: touch.min, height: touch.min },
     rl: { ...type.bodyStrong, fontSize: type.size.lg, color: c.text, fontVariant: ['tabular-nums'] },
-    bar: { backgroundColor: c.bg, marginHorizontal: -spacing.lg, paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: c.border },
+    bar: { backgroundColor: c.bg, marginHorizontal: -spacing.lg, paddingVertical: spacing.xs },
     chips: { gap: spacing.sm, paddingHorizontal: spacing.lg },
-    chip: { minHeight: 44, paddingHorizontal: spacing.lg, borderRadius: 999, borderWidth: 1, borderColor: c.borderStrong, justifyContent: 'center' },
-    chipOn: { backgroundColor: c.accent, borderColor: c.accent },
-    chipText: { ...type.bodyStrong, fontSize: type.size.md, color: c.text },
-    chipTextOn: { color: c.onAccent },
-    offCard: { marginTop: spacing.xxl, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 14, padding: spacing.lg, gap: spacing.md },
-    emptyTitle: { ...type.bodyStrong, fontSize: type.size.base, color: c.text },
-    offText: { ...type.body, fontSize: type.size.base, lineHeight: 20, color: c.textMuted },
-    foot: { ...type.body, fontSize: type.size.sm, color: c.textFaint, paddingTop: spacing.lg, paddingHorizontal: spacing.xs },
+    foot: { ...type.body, fontSize: type.size.sm, color: c.textMuted, paddingTop: spacing.lg, paddingHorizontal: spacing.xs },
   });
 
 export { ErrorBoundary } from '../components/ErrorScreen';

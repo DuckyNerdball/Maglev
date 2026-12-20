@@ -55,6 +55,8 @@ data class TransferSummary(
      * by hand stays paused.
      */
     val pausedByAll: Int = 0,
+    /** Added with Add to queue and never started. Not counted in [pausedByUser]: Resume all leaves them alone. */
+    val notStarted: Int = 0,
 ) {
     val active: Int get() = downloading + seeding
 
@@ -155,8 +157,9 @@ object Notifications {
      * Tapping a notification is an exempt user action, so this may start the foreground service
      * (https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
      */
-    private fun serviceStart(context: Context, action: String, code: Int): PendingIntent {
+    private fun serviceStart(context: Context, action: String, code: Int, byUser: Boolean = false): PendingIntent {
         val i = Intent(context, MaglevTorrentService::class.java).setAction(action)
+        if (byUser) i.putExtra(MaglevTorrentService.EXTRA_BY_USER, true)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PendingIntent.getForegroundService(context, code, i, flags)
@@ -249,15 +252,17 @@ object Notifications {
             b.setRequestPromotedOngoing(true)
             n.chip?.let { b.setShortCriticalText(it) }
         }
-        // Pause all only when something runs, Resume all only when the user paused something. There is no stop button:
-        // that lives in Settings, because this notification is the foreground service's and a stray tap must not stop it.
+        // Pause all only when something runs, Resume all only when the user paused something. Tapping the notification
+        // already opens the app, so there is no Open button. Stop Maglev is last and always there: Android shows three
+        // actions at most, and Pause all, Resume all and Stop Boost mode together would push it out, so Stop Boost mode
+        // is the one that gives way. The action goes to the service, so it works with the app process gone.
         if (n.pauseAll) b.addAction(0, DownloadNoticeText.PAUSE_ALL, serviceAction(context, MaglevTorrentService.ACTION_PAUSE_ALL, 1))
         if (n.resumeAll) b.addAction(0, DownloadNoticeText.RESUME_ALL, serviceAction(context, MaglevTorrentService.ACTION_RESUME_ALL, 2))
         // At most three actions: Stop boost only fits when Pause all and Resume all are not both showing.
         if (n.boostStoppable && !(n.pauseAll && n.resumeAll)) {
             b.addAction(0, DownloadNoticeText.STOP_BOOST, serviceAction(context, MaglevTorrentService.ACTION_STOP_BOOST, 4))
         }
-        b.addAction(0, n.openLabel, contentIntent(context))
+        b.addAction(0, DownloadNoticeText.STOP_MAGLEV, serviceAction(context, MaglevTorrentService.ACTION_SHUTDOWN, 3))
         return b.build()
     }
 
@@ -494,15 +499,11 @@ object Notifications {
 
     /** Opens the system settings page for a channel, or the app notification page below API 26. Null on success. */
     fun openChannelSettings(context: Context, channel: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return openAppSettings(context)
         ensureChannels(context)
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, channel)
-        } else {
-            // Literals of Settings.ACTION_APP_NOTIFICATION_SETTINGS and EXTRA_APP_PACKAGE (both API 26).
-            Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", context.packageName)
-        }
+        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, channel)
         return try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             null
@@ -538,7 +539,7 @@ object Notifications {
         )
     }
 
-    /** Background-start refused for a feed drain. One notification per rule. */
+    /** Background-start refused for a feed drain, or Stop Maglev holding it. One notification per rule. */
     fun notifyFeedMatches(context: Context, ruleId: String, ruleName: String, count: Int) {
         post(
             context, banded(FEED_BAND, ruleId),
@@ -548,9 +549,16 @@ object Notifications {
                 .setContentText("Tap to download.")
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setContentIntent(serviceStart(context, MaglevTorrentService.ACTION_DRAIN_FEED_ADDS, 11))
+                .setContentIntent(serviceStart(context, MaglevTorrentService.ACTION_DRAIN_FEED_ADDS, 11, byUser = true))
                 .build(),
         )
+    }
+
+    /** One "Tap to download." notification per rule for every queued feed match. */
+    fun notifyFeedMatches(context: Context, pending: List<com.maglev.engine.feeds.PendingAdd>) {
+        for ((ruleId, group) in pending.groupBy { it.ruleId }) {
+            notifyFeedMatches(context, ruleId, group.first().ruleName, group.size)
+        }
     }
 
     const val ID_STORAGE_FULL = 4104

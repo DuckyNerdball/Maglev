@@ -46,7 +46,7 @@ object StorageManager {
 
     /** Public `Download/Maglev`, only when it exists or can be created, and a write probe passes. */
     fun resolveDefaultDownloadDir(context: Context): Pair<File, Boolean> {
-        val canTryPublic = Build.VERSION.SDK_INT > Build.VERSION_CODES.P ||
+        val canTryPublic = Build.VERSION.SDK_INT > Build.VERSION_CODES.Q ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
             PackageManager.PERMISSION_GRANTED
         if (canTryPublic) {
@@ -79,8 +79,12 @@ object StorageManager {
         val key = dir.absolutePath
         val now = android.os.SystemClock.elapsedRealtime()
         probeCache[key]?.let { (ok, at) -> if (now - at < PROBE_TTL_MS) return ok }
-        return probeUncached(dir).also { probeCache[key] = it to now }
+        return probeNow(dir)
     }
+
+    /** [probeWritable] without the cached answer. */
+    fun probeNow(dir: File): Boolean =
+        probeUncached(dir).also { probeCache[dir.absolutePath] = it to android.os.SystemClock.elapsedRealtime() }
 
     private fun probeUncached(dir: File): Boolean {
         return try {
@@ -140,19 +144,32 @@ object StorageManager {
     }
 
     /**
+     * Where the copy of each staged file of torrent [id] is in the user's folder, as recorded now; the answer stays right
+     * after the record is cleared. With a record, only a file Maglev wrote has a name: a same-size file of the user's
+     * proves nothing. Once the user has picked another folder nothing has a name: the copies are not there.
+     */
+    fun copyNames(context: Context, id: String): (String) -> String? {
+        val tree = customUri(context)
+        val written = customUri(context)?.let { copiedFilesIn(context, id, it) }
+        val prefix = copiedPrefix(context, id)?.takeIf { it.isNotEmpty() }
+        return { rel ->
+            if (customUri(context) != tree) null
+            else if (written != null) written[rel] else if (prefix != null) "$prefix/$rel" else rel
+        }
+    }
+
+    /**
      * Frees the staged files of a torrent whose copy in the user's tree is verified by size. Seeding reads from
      * staging, so call this only when the torrent is removed with its files kept in
      * the tree, or has stopped seeding for good. Returns bytes freed. Blocking, call from IO.
      */
-    fun freeStagedFiles(context: Context, outputFolder: String, relPaths: List<String>, id: String? = null): Long {
+    fun freeStagedFiles(context: Context, outputFolder: String, relPaths: List<String>, copyName: (String) -> String?): Long {
         val tree = customUri(context)?.let { android.net.Uri.parse(it) } ?: return 0L
         if (!isStagingPath(context, outputFolder)) return 0L
-        val prefix = id?.let { copiedPrefix(context, it) }?.takeIf { it.isNotEmpty() }
-        val written = id?.let { copiedFilesIn(context, it, tree.toString()) }
+        val cache = SafStorageManager.SafDocumentCache()
         return StagingCleanup.free(stagingDir(context), File(outputFolder), relPaths) { rel, f ->
-            // With a record, only the file Maglev wrote counts: a same-size file of the user's proves nothing.
-            val destRel = if (written != null) written[rel] else if (prefix != null) "$prefix/$rel" else rel
-            destRel != null && SafStorageManager.copyMatches(context, tree, destRel, f)
+            val destRel = copyName(rel)
+            destRel != null && SafStorageManager.copyMatches(context, tree, destRel, f, cache)
         }
     }
 
@@ -256,7 +273,10 @@ object StorageManager {
         Unit
     }
 
-    /** Drops a temp document from the record once it is renamed or deleted. */
+    /**
+     * Drops a temp document from the record once it is renamed, deleted, or kept as a fallback verified copy.
+     * Written with commit() so startup cleanup can't delete a kept copy after process death.
+     */
     fun forgetTemp(context: Context, uri: String) = synchronized(tempLock) {
         val p = prefs(context)
         val next = HashSet(p.getStringSet(KEY_TEMPS, emptySet()) ?: emptySet())
@@ -270,16 +290,37 @@ object StorageManager {
 
     private fun pendingFinalKey(id: String) = "pending_final:$id"
 
-    /** The final name a link copy is about to rename its verified temp to, so a retry after process death can adopt it. */
-    fun markPendingFinal(context: Context, id: String, name: String) {
-        prefs(context).edit().putString(pendingFinalKey(id), name).commit()
+    private fun pendingFolderKey(id: String) = "pending_final_folder:$id"
+    private fun pendingDocKey(id: String) = "pending_final_doc:$id"
+
+    /**
+     * A link copy Maglev made in the user's folder and hasn't marked copied yet: its [name], the [folder] document it
+     * was made in and the [doc] itself. A retry after process death checks only that document in that folder. A mark
+     * saved by an older build holds only the name (both others null) and is never acted on.
+     */
+    data class PendingFinal(val name: String, val folder: String?, val doc: String?)
+
+    fun markPendingFinal(context: Context, id: String, name: String, folder: String, doc: String) {
+        prefs(context).edit()
+            .putString(pendingFinalKey(id), name)
+            .putString(pendingFolderKey(id), folder)
+            .putString(pendingDocKey(id), doc)
+            .commit()
     }
 
-    fun pendingFinal(context: Context, id: String): String? = prefs(context).getString(pendingFinalKey(id), null)
+    fun pendingFinal(context: Context, id: String): PendingFinal? {
+        val p = prefs(context)
+        val name = p.getString(pendingFinalKey(id), null) ?: return null
+        return PendingFinal(name, p.getString(pendingFolderKey(id), null), p.getString(pendingDocKey(id), null))
+    }
 
     fun clearPendingFinal(context: Context, id: String) {
         val p = prefs(context)
-        if (p.contains(pendingFinalKey(id))) p.edit().remove(pendingFinalKey(id)).apply()
+        val keys = listOf(pendingFinalKey(id), pendingFolderKey(id), pendingDocKey(id))
+        if (keys.none { p.contains(it) }) return
+        val ed = p.edit()
+        keys.forEach { ed.remove(it) }
+        ed.apply()
     }
 
     private const val KEY_COPIED_FILES = "copied_files:"
@@ -340,20 +381,46 @@ object StorageManager {
     }
 
     /**
+     * Parses [raw] at most once and returns the updated JSON string to persist, or null when [rel] already maps to
+     * [actualRel] for [tree]. Drops an existing record when it belongs to another folder. Pure for JVM testing.
+     */
+    internal fun updateCopiedFilesJson(
+        raw: String?,
+        recordedTree: String?,
+        tree: String,
+        rel: String,
+        actualRel: String,
+        wasCopiedInTree: () -> Boolean,
+    ): String? {
+        val parsed = if (raw != null) {
+            try { org.json.JSONObject(raw) } catch (_: Exception) { null }
+        } else {
+            null
+        }
+        val same = parsed == null || (if (recordedTree != null) recordedTree == tree else wasCopiedInTree())
+        val o = if (same && parsed != null) parsed else org.json.JSONObject()
+        if (same && o.optString(rel, "") == actualRel) return null
+        o.put(rel, actualRel)
+        return o.toString()
+    }
+
+    /**
      * Records that [rel] is saved (or about to be, right before the rename) at [actualRel] in [tree]. Durable. A record
      * made for another folder is dropped first, so its paths are never read against this one; what it left in the old
      * folder stays there.
      */
     fun recordCopiedFile(context: Context, id: String, rel: String, actualRel: String, tree: String) = synchronized(copiedFilesLock) {
         val p = prefs(context)
-        val recordedTree = copiedFilesTree(context, id)
-        val same = copiedFiles(context, id) == null || (if (recordedTree != null) recordedTree == tree else wasCopiedIn(context, id, tree))
-        val o = if (same) {
-            try { org.json.JSONObject(p.getString(KEY_COPIED_FILES + id, null) ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
-        } else org.json.JSONObject()
-        if (!same || o.optString(rel, "") != actualRel) {
-            o.put(rel, actualRel)
-            p.edit().putString(KEY_COPIED_FILES + id, o.toString()).putString(KEY_COPIED_FILES_TREE + id, tree).commit()
+        val updated = updateCopiedFilesJson(
+            raw = p.getString(KEY_COPIED_FILES + id, null),
+            recordedTree = p.getString(KEY_COPIED_FILES_TREE + id, null),
+            tree = tree,
+            rel = rel,
+            actualRel = actualRel,
+            wasCopiedInTree = { wasCopiedIn(context, id, tree) },
+        )
+        if (updated != null) {
+            p.edit().putString(KEY_COPIED_FILES + id, updated).putString(KEY_COPIED_FILES_TREE + id, tree).commit()
         }
         Unit
     }

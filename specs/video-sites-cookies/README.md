@@ -194,6 +194,7 @@ The site goes back in the error's details (`details.site`), and TS uses that sit
 | Site | Sign-in page | Extra URLs read for cookies | Auth cookie names (never dropped by the cap) | Auth domains (expired by Sign out too) |
 |---|---|---|---|---|
 | `youtube.com` | `https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F` | `https://music.youtube.com/` | `LOGIN_INFO`, `SID`, `HSID`, `SSID`, `APISID`, `SAPISID`, `__Secure-1PSID`, `__Secure-3PSID`, `__Secure-1PAPISID`, `__Secure-3PAPISID` | `google.com`, `accounts.google.com`, `accounts.youtube.com` |
+| `instagram.com` | the video page, or `https://instagram.com/` | `https://i.instagram.com/` | `sessionid`, `ds_user_id` | none |
 | any other | the video page, or `https://{site}/` when the page belongs to another site (the embedded case) | none | none known | none |
 
 ## Flows
@@ -254,7 +255,7 @@ What each code does:
 | `SITE_NEEDS_LOGIN` | Needs your account | Goes on | Needs your account · **Open** | **Open** |
 | `SITE_SIGN_IN_REFUSED` | Your account can't watch this | Goes on | Your account can't watch this · **Open** | **Open** |
 | `SITE_BLOCKED_WITH_SIGN_IN` | YouTube blocked it | Goes on | YouTube blocked it · **Open** | **Open** |
-| `SITE_RATE_LIMITED` | Too many videos for now | Stops itself; reason "YouTube is limiting your account for up to an hour." | Too many videos for now · none | none |
+| `SITE_RATE_LIMITED` | Too many videos for now | Stops itself; reason "YouTube is limiting your account for up to an hour." or "{site} is limiting your account or connection for now." | Too many videos for now · none | none |
 | `SIGN_IN_PRIVATE` | Private browsing is on | Stops itself; reason "Private browsing is on." | Private browsing is on · **Open** | **Open** |
 | `SIGN_IN_MISSING` | Needs your account | Stops itself; reason "Maglev isn't signed in to {site}." | Needs your account · **Open** | **Open** |
 | `SIGN_IN_FILE_UNREADABLE` | Import your cookies file again | Stops itself; reason "Import your cookies file again." | Import your cookies file again · **Open** | **Open** |
@@ -453,7 +454,7 @@ Kotlin sends `details.site` and, for `SIGN_IN_MISSING`, `details.source`. Screen
 | `SITE_NEEDS_LOGIN` | Kotlin (yt-dlp) | This video needs your account (card: Needs your account) | {site} only shows this video to people who are signed in. | See [A video needs your account](#a-video-needs-your-account): Sign in to {site} + Try again with my account, or (signed in) Try again with my account + Sign in with another account |
 | `SITE_SIGN_IN_REFUSED` | Kotlin (yt-dlp) | Your account can't watch this | Your {site} account can't watch this video. It may be for members only or private. | Close, Sign in with another account |
 | `SITE_BLOCKED_WITH_SIGN_IN` | Kotlin (yt-dlp) | YouTube blocked it | YouTube blocked this video even with your account. Signing in again won't help. Try again later. | Close, Try again (reads once more with the same account) |
-| `SITE_RATE_LIMITED` | Kotlin (yt-dlp) | Too many videos for now | YouTube is limiting your account or connection for up to an hour. Try again later. | Close |
+| `SITE_RATE_LIMITED` | Kotlin (yt-dlp) | Too many videos for now | `{site} is limiting your account or connection for now. Try again later.` (YouTube keeps "for up to an hour") | Close |
 | `SIGN_IN_PRIVATE` | Kotlin | Private browsing is on | Turn off private browsing to use your account. On this phone, turning it off also signs you out of every site in Maglev's browser. | Open settings (Privacy and site data), Close |
 | `SIGN_IN_BROWSER_UNSUPPORTED` | Kotlin | Can't use Maglev's browser | Maglev's browser can't share its sign-in on this phone. | Other ways to sign in, Close |
 | `SIGN_IN_MISSING` (`source: file`) | Kotlin | Not in your cookies file | The cookies file you imported has nothing for {site}. | Open cookies file, Close |
@@ -512,7 +513,7 @@ The places that break it today, all fixed by PR B (TS) or PR A (Kotlin):
 The text is first scrubbed (`SignInRedact.scrub`, below), then split into lines. `errors` = the lines starting with `ERROR:`; when there are none (a crash with no yt-dlp line), the whole text. `warnings` = the lines starting with `WARNING:`. `classify` looks only at `errors`. In this order:
 
 1. `unsupported url` → `SITE_NOT_SUPPORTED`; no-video hints → `SITE_NO_VIDEO`; DRM hints → `SITE_PROTECTED` (as today).
-2. `rate-limited by youtube` → `SITE_RATE_LIMITED`. yt-dlp: "…has been rate-limited by YouTube for up to an hour."
+2. `rate-limited by youtube` → `SITE_RATE_LIMITED`. yt-dlp: "…has been rate-limited by YouTube for up to an hour." With an account (`use != null`), `rate-limit reached` / `please wait a few minutes` → `SITE_RATE_LIMITED` (so an Instagram rate-limit with valid cookies doesn't get classified as `SITE_SIGN_IN_REFUSED` and mark `loginStale`); without an account (`use == null`), `rate-limit reached or login required` still offers `SITE_NEEDS_LOGIN`.
 3. `--cookies` → sign-in. This is yt-dlp's own hint, appended by `raise_login_required` (`_login_hint`: "Use --cookies-from-browser or --cookies for the authentication") and by the YouTube extractor to every playability reason containing "sign in" (`_youtube_login_hint`). It covers "Sign in to confirm you're not a bot", "Sign in to confirm your age", "Private video. Sign in if you've been granted access to this video" and "This video is only available for registered users". It is checked before the unavailable hints, so a private video now offers your sign-in; a removed video has no such hint and stays `SITE_UNAVAILABLE`.
 4. The unavailable hints → `SITE_UNAVAILABLE`; the upcoming hints → `SITE_UPCOMING` (as today).
 5. The remaining login hints (`login`, `log in`, `sign in`, `members-only`, `join this channel`, `confirm your age`, `age-restricted`) → sign-in. The bare word `cookies` is removed from `LOGIN_HINTS`.
@@ -543,6 +544,7 @@ The site is the extractor's site (see [Sites, aliases and extractors](#sites-ali
 | `ERROR: [instagram] x: … login required … --cookies …` | no | `SITE_NEEDS_LOGIN`, site `instagram.com` |
 | `ERROR: [youtube] x: This video is only available to members … join this channel …` | yes | `SITE_SIGN_IN_REFUSED` |
 | `ERROR: [youtube] x: … has been rate-limited by YouTube for up to an hour` | either | `SITE_RATE_LIMITED` |
+| `ERROR: [instagram] x: … rate-limit reached or login required … --cookies …` | yes | `SITE_RATE_LIMITED` |
 | a stderr whose only mention of cookies is in a `WARNING:` line, with an `ERROR:` network failure | no | `SITE_FAILED` |
 
 ## How a read uses your account (Kotlin)

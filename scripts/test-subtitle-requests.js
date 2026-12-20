@@ -167,16 +167,14 @@ function check(name, cond) {
   check('the runner is mounted once in the layout', (read('app/_layout.tsx').match(/<SubtitleRequestRunner \/>/g) || []).length === 1);
 
 
-  // ============================================================ Skip and untick, re-checks, packs, consent, retries, rename, the detail backoff, the cap, tray and banner, key case
+  // ============================================================ Skip and untick, re-checks, packs, consent, retries, rename, the detail backoff, the cap, key case
   {
-    const TR = await import('../utils/addedTray.ts');
     const MK = await import('../utils/mediaKind.ts');
     const RM = await import('../components/subtitles/rowModel.ts');
     const PF = await import('../utils/subtitles/prefs.ts');
     const ST = await import('../components/subtitles/stateStore.ts');
     const noop = () => {};
     const askOf = (key, o = {}) => ({ key, title: key, detail: '', ...o });
-    const tryAdd = (state, hash, name, o = {}) => TR.mergeAdd(state, { hash, name, ask: TR.buildAsk({ infoHash: hash, name }), auto: !!o.auto, phase: o.phase }, o.now ?? 1000);
     const MOVIE = 'The.Prestige.2006.1080p.BluRay.x264-GRP';
 
     console.log('[skip aborts and is never overwritten]');
@@ -190,15 +188,6 @@ function check(name, cond) {
     R.setRun('t:aa', 'a.mkv', { phase: 'saved', tries: 1 });
     check('a run that finishes late never overwrites skipped', R.getRequests()['t:aa'].phase === 'skipped' && R.getRequests()['t:aa'].files['a.mkv'].phase === 'skipped');
     check('requests.ts and the runner share the one registry', /registerRun\(key, fileKey, ctl\)/.test(runner) && /abortKey\(key\)/.test(R.skipSubtitles.toString()));
-    let tray = tryAdd(null, 'aaa', MOVIE, { auto: true });
-    tray = tryAdd(tray, 'bbb', 'Inception.2010.1080p.BluRay.x264-GRP');
-    tray = TR.markAsked(tray, ['t:bbb']);
-    const sk = TR.skipAsked(tray);
-    check('the tray Skip skips only what it asked for in automatic mode, never a Get subtitles ask', sk.keys.join() === 't:aaa' && sk.state.items.find((x) => x.hash === 'bbb').sub === 'asked');
-
-    console.log('[unticking]');
-    check('an unticked row is simply not asked and gets no mark', TR.markAsked(tryAdd(tryAdd(null, 'aaa', MOVIE), 'bbb', 'Inception.2010.1080p.BluRay.x264-GRP'), ['t:aaa']).items.find((x) => x.hash === 'bbb').sub === 'none');
-    check('confirm in choose mode never calls skipSubtitles', !/skipSubtitles/.test(read('components/search/AddedTray.tsx').split('const confirm')[1].split('const skip')[0]));
 
     console.log('[exact re-check for everyone]');
     check('a manual ask runs the fingerprint once more; a typed name never does; never beyond 2 tries', R.planRun({ phase: 'needs-pick', tries: 1 }, { ...{ started: true, complete: true, typed: false, now: 5 }, auto: false }) === 'fingerprint' && R.planRun({ phase: 'none', tries: 1 }, { started: true, complete: true, typed: true, now: 5 }) === null && R.planRun({ phase: 'none', tries: 2 }, { started: true, complete: true, typed: false, now: 5 }) === null);
@@ -213,7 +202,6 @@ function check(name, cond) {
     R.markNotThisOne([askOf('t:held')]);
     check('a held request is not overwritten by the mark', R.phasesFor(['t:held'])['t:held'] === 'queued');
     check('both Add screens write it', /markNotThisOne/.test(read('app/add-torrent.tsx')) && /markNotThisOne/.test(read('app/add-download.tsx')));
-    check('a Search add of a non-video writes nothing (no ask, no request)', tryAdd(null, 'mmm', 'Hans Zimmer - Interstellar (Original Soundtrack)').items.length === 1 && !MK.isVideoResult({ name: 'Hans Zimmer - Interstellar (Original Soundtrack)' }) && !read('app/(tabs)/search.tsx').includes('markNotThisOne'));
 
     console.log('[what counts as new]');
     R.syncAutoBaseline(false, null);
@@ -223,6 +211,27 @@ function check(name, cond) {
     check('new = not in the baseline; no baseline = nothing new; no clock or addedAt', R.isNewTransfer('t:new', R.getAutoBaseline()) && !R.isNewTransfer('t:aa', R.getAutoBaseline()) && !R.isNewTransfer('t:x', null) && !/addedAt/.test(runner));
     R.syncAutoBaseline(false, null);
     check('off clears it', R.getAutoBaseline() === null);
+    // Read once and kept: every engine tick asks for it twice. What is stored stays the same as the copy.
+    R.syncAutoBaseline(true, ['t:aa', 'd:1']);
+    const origParse = JSON.parse;
+    let parses = 0;
+    JSON.parse = (...a) => {
+      parses++;
+      return origParse(...a);
+    };
+    try {
+      for (let i = 0; i < 5; i++) {
+        R.syncAutoBaseline(true, ['t:aa', 'd:1', 't:new']);
+        R.getAutoBaseline();
+      }
+    } finally {
+      JSON.parse = origParse;
+    }
+    check('ticks read the kept baseline without parsing it again', parses === 0);
+    const BK = await import('../utils/prefs/kv.ts');
+    check('the stored baseline matches the kept one', origParse(BK.kvGet('subtitles.autoBaseline') || '[]').join() === 't:aa,d:1');
+    R.syncAutoBaseline(false, null);
+    check('off clears the stored baseline too', R.getAutoBaseline() === null && !BK.kvGet('subtitles.autoBaseline'));
 
     console.log('[same-looking rows]');
     check('ordinals in add order', copy.ordinalSuffix(2) === ' · 2nd' && copy.ordinalSuffix(3) === ' · 3rd' && copy.ordinalSuffix(4) === ' · 4th' && copy.ordinalSuffix(11) === ' · 11th' && copy.ordinalSuffix(21) === ' · 21st');
@@ -270,7 +279,7 @@ function check(name, cond) {
     check('the runner makes no automatic request before the OK', /sub\.autoNewVideos && sub\.privacyAck/.test(runner));
     const heldRow = RM.rowModel({ phase: 'queued', needsOk: true, fileListKnown: true, started: true, canOpenSheet: true });
     check('a held request reads "Needs your OK" with Review', heldRow.line === 'Needs your OK' && heldRow.button.label === 'Review' && heldRow.button.action === 'review');
-    check('the notice is shown at opt-in: Settings switch, Add switch, tray and row', /consent\.require/.test(read('app/settings/subtitles.tsx')) && /consent\.require/.test(read('components/search/SubtitlesAutoRow.tsx')) && /consent\.require/.test(read('components/search/AddedTray.tsx')) && /consent\.require/.test(read('components/subtitles/SubtitlesRow.tsx')));
+    check('the notice is shown at opt-in: Settings switch, Add switch, row', /consent\.require/.test(read('app/settings/subtitles.tsx')) && /consent\.require/.test(read('components/search/SubtitlesAutoRow.tsx')) && /consent\.require/.test(read('components/subtitles/SubtitlesRow.tsx')));
     check('it reuses the existing notice text and the single sheet accepts the same way', /privacyNotice\(names\)/.test(read('components/subtitles/useSubtitleConsent.tsx')) && /acceptPrivacy\(\)/.test(read('components/subtitles/SubtitleSheet.tsx')));
 
     console.log('[confirm before automatic mode turns on]');
@@ -348,31 +357,17 @@ function check(name, cond) {
     R.setRun('t:gone', null, { phase: 'saved', tries: 1 });
     check('a late write for a deleted request does nothing', !('t:gone' in R.getRequests()));
 
-    console.log('[a banner never closes a sheet]');
-    check('with a sheet open the banner waits', TR.bannerPlan({ sheetOpen: true }) === 'wait' && TR.bannerPlan({ sheetOpen: false }) === 'now');
-    check('Search hides only the message, and shows the waiting banner after the sheet closes', /hideMessage/.test(read('app/(tabs)/search.tsx')) && /waitingBanner/.test(read('app/(tabs)/search.tsx')) && !/trayHide = tray\.hide;/.test(read('app/(tabs)/search.tsx')));
-
     console.log('[one lowercase key]');
     check('torrent keys are lowercased in one place', ST.normKey('t:AbC') === 't:abc' && ST.normKey('d:AbC') === 'd:AbC' && F.torrentTarget('ABC', '/dl', { index: 0, path: 'a.mkv', length: 1, progressBytes: 1, included: true }).ownerKey === 't:abc');
     ST.recordState({ videoPath: '/dl/a.mkv', fileName: 'a.mkv', videoBytes: 1, complete: true, ownerKey: 't:ABC' }, { state: 'saved', lang: 'en', file: 'a.srt', savedAt: Date.now() });
     check('card state, targets and requests all find the same entry', ST.stateFor('t:abc') !== null && ST.stateFor('t:ABC') !== null && ST.recallTarget('t:ABC').ownerKey === 't:abc');
     ST.forgetAll('t:ABC', ['/dl/a.mkv']);
 
-    console.log('[the tray follows the requests]');
-    check('the action row shows the live result', TR.liveLabel(['a'], { a: 'searching' }) === 'Getting subtitles' && TR.liveLabel(['a', 'b'], { a: 'saved', b: 'queued' }) === 'Getting subtitles for 2' && TR.liveLabel(['a'], { a: 'saved' }) === 'Subtitles saved' && TR.liveLabel(['a', 'b'], { a: 'needs-pick', b: 'needs-pick' }) === '2 need you' && TR.liveLabel(['a'], { a: 'none' }) === 'No subtitles found');
-    let liveTray = tryAdd(null, 'aaa', MOVIE, { auto: true });
-    check('trayAction takes the phases', TR.trayAction(liveTray, { 't:aaa': 'saved' }).skip === true && TR.trayAction(tryAdd(null, 'aaa', MOVIE), undefined).main.kind === 'ask');
-    const reAdded = tryAdd(null, 'aaa', MOVIE, { auto: true, phase: 'skipped' });
-    check('a re-add of a skipped or saved key does not say Getting', reAdded.items[0].sub === 'skipped' && !/Getting/.test(TR.trayTitle(reAdded)) && tryAdd(null, 'aaa', MOVIE, { auto: true, phase: 'saved' }).items[0].sub === 'skipped');
-    const sr = tryAdd(null, 'aaa', MOVIE, { now: 0 });
-    check('under TalkBack the tray stops merging after 60 s; off the Search tab it never joins', TR.trayMayMerge(sr, { now: 59_000, screenReader: true, focused: true }) && !TR.trayMayMerge(sr, { now: 61_000, screenReader: true, focused: true }) && TR.trayMayMerge(sr, { now: 61_000, screenReader: false, focused: true }) && !TR.trayMayMerge(sr, { now: 1, screenReader: false, focused: false }));
-    check('the hook reads useRequestPhases and joinTrayIfShowing needs focus', /useRequestPhases/.test(read('components/search/AddedTray.tsx')) && /live\.focused\(\)/.test(read('components/search/AddedTray.tsx')));
-
     console.log('[re-add, richer ask, moving]');
     R.resetRequestsForTests();
     R.askSubtitles([askOf('t:re', { title: 'thin', detail: '' })], { auto: true, byRunner: true });
     R.askSubtitles([askOf('t:re', { title: 'Rich (2006)', detail: '1080p · YTS' })], { auto: false });
-    check('the tray\'s richer ask fills the runner\'s thin one', R.getRequests()['t:re'].ask.title === 'Rich (2006)' && R.getRequests()['t:re'].ask.detail === '1080p · YTS' && !R.getRequests()['t:re'].byRunner);
+    check('a richer ask fills the runner\'s thin one', R.getRequests()['t:re'].ask.title === 'Rich (2006)' && R.getRequests()['t:re'].ask.detail === '1080p · YTS' && !R.getRequests()['t:re'].byRunner);
     const back = R.resetEntryForReturn({ ask: askOf('t:z'), auto: false, phase: 'none', tries: 2, updatedAt: 0, files: { a: { phase: 'saved', tries: 1, saved: true, vp: '/a' }, b: { phase: 'none', tries: 2 } } });
     check('a re-added hash whose files are gone starts again; what Maglev saved is remembered', back.files.a.phase === 'queued' && back.files.a.saved === true && back.files.b.tries === 0 && back.phase === 'queued' && R.videosGone([{ path: 'a.mkv', length: 5, progressBytes: 0 }]) && !R.videosGone([{ path: 'a.mkv', length: 5, progressBytes: 2 }]));
     check('the run waits while the transfer is MOVING', !R.canWriteNow('MOVING') && R.canWriteNow('DOWNLOADING') && /canWriteNow\(t\.state\)/.test(runner));

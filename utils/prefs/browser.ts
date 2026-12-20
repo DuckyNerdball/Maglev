@@ -8,6 +8,7 @@ import { isKnownEngine, normalizeCustomEngines, type CustomEngine, type SearchEn
 import { normalizeSiteHost } from '../browser/popups.ts';
 import { redirectSiteKey } from '../browser/siteRules.ts';
 import { normalizeRedirectPairs, type RedirectPair } from '../browser/redirects.ts';
+import { DEFAULT_FILES_BUTTON_SPOT, normalizeFilesButtonSpot, type FilesButtonSpot } from '../browser/filesButton.ts';
 import { DEFAULT_FILTER_LISTS, STEVENBLACK_URL, migrateBlocklistUrls } from '../filters/catalog.ts';
 import {
   AUDIO_FORMATS, AUDIO_QUALITIES, MP3_BITRATES, type AudioFormatPref, type AudioQualityPref, type Mp3BitratePref,
@@ -41,6 +42,18 @@ export interface BrowserPrefs {
   desktopMode: boolean;
   /** Hide video and audio under 1 MB and images under 50 KB in the found-files list. */
   hideSmallFiles: boolean;
+  /**
+   * Name a file found in the browser after the page it came from, so "videoplayback" or a hash is not what lands in
+   * Files. On by default; a missing or non-boolean value reads as on. UI only: the sheet shows the name before Download.
+   */
+  nameFilesAfterPage: boolean;
+  /**
+   * The Files button floating over web pages. On by default; a missing or non-boolean value reads as on. Off hides only
+   * the button: Files stays in the page menu. UI only; read by app/browser.tsx.
+   */
+  showFilesButton: boolean;
+  /** Where the Files button was last dropped: a side and a height (utils/browser/filesButton.ts). UI only. */
+  filesButtonSpot: FilesButtonSpot;
   /** A preset id, or `custom:<id>` of an entry in customEngines. Anything unknown reads as DuckDuckGo. */
   searchEngine: SearchEngineId;
   /** Search engines the user added (at most 8), in the order added. */
@@ -177,6 +190,9 @@ export function defaultBrowserPrefs(): BrowserPrefs {
     filterAutoApplied: [],
     desktopMode: false,
     hideSmallFiles: true,
+    nameFilesAfterPage: true,
+    showFilesButton: true,
+    filesButtonSpot: { ...DEFAULT_FILES_BUTTON_SPOT },
     searchEngine: 'duckduckgo',
     customEngines: [],
     saveHistory: true,
@@ -225,7 +241,7 @@ function normalizeSiteList(v: unknown): string[] {
  * Default lists that earlier 1.4 builds shipped without. Prefs saved by those builds have no `builtInApplied`; they get
  * these switched on once, and every other default is taken as already seen, so a list the user turned off stays off.
  */
-const ADDED_AFTER_TRACKING: readonly string[] = ['hagezi-pro', 'maglev-fixes'];
+const ADDED_AFTER_TRACKING: readonly string[] = ['hagezi-pro', 'maglev-fixes', 'anti-adblock'];
 
 /**
  * The mark `builtInApplied` keeps for a default list. Maglev fixes has its own: builds before it loaded from the APK
@@ -270,6 +286,9 @@ export function normalizeBrowserPrefs(raw: unknown): BrowserPrefs {
     filterAutoApplied: [...new Set(strings(o.filterAutoApplied))],
     desktopMode: o.desktopMode === true,
     hideSmallFiles: o.hideSmallFiles !== false,
+    nameFilesAfterPage: o.nameFilesAfterPage !== false,
+    showFilesButton: o.showFilesButton !== false,
+    filesButtonSpot: normalizeFilesButtonSpot(o.filesButtonSpot),
     // A selection that names a removed or broken custom engine falls back to DuckDuckGo.
     searchEngine: isKnownEngine(o.searchEngine, customEngines) ? o.searchEngine : d.searchEngine,
     customEngines,

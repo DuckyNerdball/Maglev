@@ -18,6 +18,8 @@ export interface CachedTorrent {
   ratio: number;
   finished: boolean;
   addedAt: number | null;
+  /** Added with Add to queue and never started: kept so the group is there from the first frame. */
+  notStarted: boolean;
 }
 
 const KEY = 'maglev.transfers.cache.v1';
@@ -38,14 +40,15 @@ function toCached(t: TorrentTelemetry): CachedTorrent {
     ratio: t.ratio,
     finished: t.finished === true,
     addedAt: t.addedAt ?? null,
+    notStarted: t.notStarted === true,
   };
 }
 
-function parseCache(raw: string | null): CachedTorrent[] {
-  if (!raw) return [];
+/** The rows that are usable, or null when the text is not a list at all. */
+function parseCache(raw: string): CachedTorrent[] | null {
   try {
     const arr = JSON.parse(raw);
-    if (!Array.isArray(arr)) return [];
+    if (!Array.isArray(arr)) return null;
     const out: CachedTorrent[] = [];
     const seen = new Set<string>();
     for (const e of arr) {
@@ -63,11 +66,12 @@ function parseCache(raw: string | null): CachedTorrent[] {
         ratio: num(e.ratio),
         finished: e.finished === true,
         addedAt: typeof e.addedAt === 'number' ? e.addedAt : null,
+        notStarted: e.notStarted === true,
       });
     }
     return out;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -91,6 +95,7 @@ export function fromCached(c: CachedTorrent): TorrentTelemetry {
     seedsConnected: null,
     ratio: c.ratio,
     addedAt: c.addedAt ?? undefined,
+    notStarted: c.notStarted,
   };
 }
 
@@ -100,13 +105,7 @@ export function fromCached(c: CachedTorrent): TorrentTelemetry {
  */
 export function readTransferCache(): CachedTorrent[] | null {
   const raw = kvGet(KEY);
-  if (raw === null) return null;
-  try {
-    if (!Array.isArray(JSON.parse(raw))) return null;
-  } catch {
-    return null;
-  }
-  return parseCache(raw);
+  return raw === null ? null : parseCache(raw);
 }
 
 export function saveTransferCache(list: readonly TorrentTelemetry[]): void {

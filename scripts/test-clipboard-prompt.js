@@ -17,8 +17,8 @@ function check(name, cond) {
 
   check('title', copy.clipboardCopy.title === 'Download the copied link?');
   check('buttons', copy.clipboardCopy.download === 'Download' && copy.clipboardCopy.notNow === 'Not now');
-  check('setting title', copy.clipboardCopy.settingTitle === 'Offer to download copied links');
-  check('setting subtitle', /when you open Maglev with a link copied/i.test(copy.clipboardCopy.settingSubtitle) && /Android shows a notice/.test(copy.clipboardCopy.settingSubtitle) && copy.clipboardCopy.settingSubtitle.length <= 90);
+  check('setting title', copy.clipboardCopy.settingTitle === 'Ask about copied links');
+  check('setting subtitle', /reads the clipboard when you open it/i.test(copy.clipboardCopy.settingSubtitle) && /Android 12\+ shows a notice/.test(copy.clipboardCopy.settingSubtitle) && copy.clipboardCopy.settingSubtitle.length <= 90);
 
   const hash = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
   check('magnet without name never shows the hash', copy.clipboardLabel(hash) === 'Torrent from your clipboard');
@@ -47,7 +47,7 @@ function check(name, cond) {
   check('checkClipboard returns before reading when off', /checkClipboard = useCallback\(async \(\) => \{\s*\/\/ Off.*\n\s*if \(!getCatchCopiedLinks\(\)\) \{\s*setClipboardMagnet\(null\);\s*return;\s*\}\s*try \{\s*const content = await Clipboard/.test(ctx));
 
   const idx = read('app/(tabs)/index.tsx');
-  check('index routes through clipboardRoute', /router\.push\(clipboardRoute\(clipboardMagnet\)\)/.test(idx));
+  check('index routes through clipboardRoute', /openCopied\(clipboardMagnet\)/.test(idx) && /router\.push\(clipboardRoute\(link\)\)/.test(idx));
   check('Not now saves the text', /dismissClip\(clipboardMagnet\)/.test(idx));
   check('dismissed clip is not new', /isDismissedClip\(clipboardMagnet\)/.test(idx));
 

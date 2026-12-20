@@ -25,6 +25,7 @@ import {
   isRefused,
   isUploading,
   networkAllows,
+  quietWake,
   RECHECK_ON,
   safeToInstall,
   type UpdateNet,
@@ -40,6 +41,10 @@ let installedVersionCode: number | null = null;
 let installer: string | null = null;
 let started = false;
 let lastUploadAt: number | null = null;
+// Wakes an install that is only waiting for the 60 s upload quiet window to pass.
+let quietTimer: ReturnType<typeof setTimeout> | null = null;
+// The upload time the pending quietTimer was set for.
+let quietTimerFor: number | null = null;
 let telemetry: { torrents: { state: string; upBps?: number }[]; downloads: { state: string }[] } = { torrents: [], downloads: [] };
 let signer: 'release' | 'foreign' | 'unknown' = 'unknown';
 let wifiSub: (() => void) | null = null;
@@ -808,6 +813,27 @@ export function startUpdates(): () => void {
       telemetry = { torrents: e.torrents, downloads: e.downloads ?? [] };
       // An automatic install that was waiting for a quiet moment tries again when transfers stop.
       if (!wasSafe && state.kind === 'readyAsk' && getUpdatePrefs().updateMode === 'auto') void routeReady();
+      // The quiet window ends by the clock, not by a telemetry tick, and a tick that arrives after it already reads
+      // as safe. So wake up once when it ends instead of relying on a tick that sees the change.
+      const wake = quietWake({
+        waiting: state.kind === 'readyAsk' && getUpdatePrefs().updateMode === 'auto',
+        lastUploadAt,
+        now: Date.now(),
+        timerFor: quietTimer ? quietTimerFor : null,
+      });
+      if (wake !== 'keep') {
+        if (quietTimer) clearTimeout(quietTimer);
+        quietTimer = null;
+        quietTimerFor = null;
+      }
+      if (typeof wake === 'number') {
+        quietTimerFor = lastUploadAt;
+        quietTimer = setTimeout(() => {
+          quietTimer = null;
+          quietTimerFor = null;
+          if (state.kind === 'readyAsk' && getUpdatePrefs().updateMode === 'auto') void routeReady();
+        }, wake);
+      }
     }),
   );
   const app = AppState.addEventListener('change', (next) => {
@@ -818,6 +844,9 @@ export function startUpdates(): () => void {
   subs.push(() => app.remove());
   return () => {
     subs.forEach((s) => s());
+    if (quietTimer) clearTimeout(quietTimer);
+    quietTimer = null;
+    quietTimerFor = null;
     stopWifiWatch();
     started = false;
   };

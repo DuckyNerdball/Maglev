@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 /**
  * Keeps yt-dlp current in the background, with the app open or closed. A read of a video page never waits on
  * this. One unique periodic work, daily, on an unmetered network unless "Update on mobile data" is on. It exists
- * only while "Keep video sites working" is on. While the yt-dlp that runs is not one this app checked and saw run (a
+ * only while Video support's "Update automatically" is on. While the yt-dlp that runs is not one this app checked and saw run (a
  * fresh install runs the library's built-in copy, which the sites already refuse), one extra update is asked for
  * right away, under the same network rule, instead of waiting up to a day. On mobile data with "Update on mobile
  * data" off, that one waits for Wi-Fi; the add screen says so and offers Update now.

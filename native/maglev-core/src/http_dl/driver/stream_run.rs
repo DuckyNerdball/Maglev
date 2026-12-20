@@ -123,6 +123,18 @@ struct Flight {
     mobile: bool,
     /// A mobile fetch that ended before its turn to be written.
     result: Option<Result<Fetched, JoinError>>,
+    /// The request slot (`lanes` or `mobile_lanes` in `run_track`) whose client the request went out on.
+    lane: usize,
+}
+
+/// A lane of `n` that no open request of that network holds, so two requests never share one lane's connection (one
+/// client keeps one HTTP/2 connection per host). There is one lane more than the chunk setting, for the segment next to
+/// write, which always starts; should every lane still be busy, the request shares lane 0, as all did before lanes.
+fn free_lane(window: &Window, mobile: bool, n: usize) -> usize {
+    let busy = |l: usize| {
+        window.0.iter().any(|f| f.mobile == mobile && f.lane == l && f.handle.as_ref().is_some_and(|h| !h.is_finished()))
+    };
+    (0..n).find(|l| !busy(*l)).unwrap_or(0)
 }
 
 /// The segments being fetched. Dropping it cancels them.
@@ -207,14 +219,22 @@ impl Downloads {
 
     /// The plan of a stream download. A `parts` download has no playlist: its two links are in
     /// memory only, so after a restart it asks for a new link (404/410 handling, `LINK_EXPIRED`).
-    async fn resolve_stream(&self, id: &str, ctx: &ReqCtx, url: &str, spec: &StreamSpec) -> Result<Resolved, ResolveFail> {
+    async fn resolve_stream(
+        &self,
+        id: &str,
+        ctx: &ReqCtx,
+        url: &str,
+        spec: &StreamSpec,
+        new_parts: Option<&PartsSpec>,
+    ) -> Result<Resolved, ResolveFail> {
         if spec.kind != StreamKind::Parts {
             let resolved = stream::resolve(ctx, url, spec).await?;
             // An audio save (`.m4a`, or `.mp3` made from it) takes only the sound of the stream.
             let audio = self.update(id, |r, _| r.extract_audio).unwrap_or(false);
             return Ok(if audio { resolved.audio_only() } else { resolved });
         }
-        match self.update(id, |_, l| l.two_files.clone()).flatten() {
+        // A relink brings its own two links, which are stored only once the link is accepted.
+        match new_parts.cloned().or_else(|| self.update(id, |_, l| l.two_files.clone()).flatten()) {
             Some(p) => Ok(stream::parts_resolved(url, &p)),
             None => Err(ResolveFail::Fetch(FetchFail::Status(410, None))),
         }
@@ -231,7 +251,7 @@ impl Downloads {
         }
         let ctx = self.req_ctx(id)?;
         let host = host_of(&url);
-        let resolved = self.resolve_stream(id, &ctx, &url, &st.spec()).await.map_err(|e| probe_fail_of(e, &host))?;
+        let resolved = self.resolve_stream(id, &ctx, &url, &st.spec(), None).await.map_err(|e| probe_fail_of(e, &host))?;
         let base = plan::base_name(requested.as_deref(), &url);
         // An audio save is named for what it ends as: `.mp3` when converted, else `.m4a` (the sound copied out of the
         // stream without re-encoding, with or without tags). Left as `.ts` it would not play as a sound file in most apps.
@@ -258,7 +278,7 @@ impl Downloads {
             .iter()
             .map(|t| (format!("{:?}", t.role).to_lowercase(), t.items.len()))
             .collect();
-        let found = self.inspect_stream(id, &wanted, &shape);
+        let (found, on_disk) = self.inspect_stream(id, &wanted, &shape);
 
         let mut guard = self.inner.lock();
         let inner = &mut *guard;
@@ -289,6 +309,11 @@ impl Downloads {
                 // A name another transfer of this list holds is never adopted.
                 let found = if taken_by_others.contains(&format!("{key}\u{0}{wanted}")) { Inspect::Fresh } else { found };
                 Downloads::apply_inspect(rec, found, &wanted, free);
+                // The held parts are counted in bytes on disk, so progress, the space check and the stats baseline agree
+                // with what a Continue restores.
+                if rec.existing.as_ref().is_some_and(|e| e.kind == crate::http_dl::existing::Kind::Part) {
+                    rec.held = on_disk.min(rec.size.unwrap_or(u64::MAX));
+                }
                 rec.remux_to_mp4 = rewrap;
             } else if rec.remux_to_mp4 && !rewrap {
                 // The name is fixed at the first probe. A later probe (a new link, a restart) that no longer finds one
@@ -443,17 +468,36 @@ impl Downloads {
             auth: auth.clone(),
             origin_host: host.clone(),
         };
-        if let Some(p) = opts.parts.clone() {
+        if let Some(p) = opts.parts.as_ref() {
             parse_http_url(&p.audio.url)?;
-            self.update(id, |_, l| l.two_files = Some(p));
         }
         let resolved = self
-            .resolve_stream(id, &ctx, clean.as_str(), &spec)
+            .resolve_stream(id, &ctx, clean.as_str(), &spec, opts.parts.as_ref())
             .await
             .map_err(|e| probe_error(with_link_login(probe_fail_of(e, &host), auth.is_some())))?;
         let same = known_total == 0 || resolved.total_items() == known_total;
         let needs_login = auth.is_some() || h.cookie.is_some() || !host_cookies.is_empty() || has_secret_query(clean.as_str());
-        self.update(id, |rec, live| {
+        // Added again with Add to queue (`paused`): it takes the link and stays paused, as in `refresh_url`. The hold,
+        // the new link and the pause run under `start_lock`, so the queue can't start it in between. The link, the hold
+        // and the step out of the wait are one `dispatch_if` (one lock), as in `refresh_url`.
+        let _start = self.start_lock.lock();
+        let mut held = false;
+        let stepped = self.dispatch_if(id, None, None, |rec, live| {
+            // Only while it still waits for a link (as in `refresh_url`): a concurrent Add to queue relink that already
+            // took the link and paused it must not be overwritten, in the hold or in the link.
+            if rec.state != State::NeedsLink {
+                return None;
+            }
+            // The separate audio link is stored here, with the video link and not before: a relink that loses the race
+            // must leave the winner's audio in place, or the video could be joined with the wrong sound.
+            if let Some(p) = opts.parts.clone() {
+                live.two_files = Some(p);
+            }
+            // Add to queue keeps the hold, and so does a download you paused before the restart that lost its link
+            // (`resume_paused`) unless the link is added again as a plain Download (`start`): see `refresh_url`. A plain
+            // Download takes a leftover one away. The mark goes in this same step (`dispatch.rs`, leaving `needs_link`).
+            rec.start_paused = opts.paused || (rec.resume_paused && !opts.start);
+            held = rec.start_paused;
             if !same {
                 delete_partial(rec);
                 rec.held = 0;
@@ -480,8 +524,17 @@ impl Downloads {
             live.host_cookies = host_cookies;
             live.attempts = 0;
             live.denied = 0;
+            Some(Event::NewLink { matches: true })
         });
-        self.dispatch(id, Event::NewLink { matches: true });
+        if stepped.is_none() {
+            return Err(if self.state_of(id).is_none() {
+                EngineError::not_found()
+            } else {
+                EngineError::new(ErrorCode::InvalidState, CHANGED_MEANWHILE_MSG)
+            });
+        }
+        self.hold_after_link(id, held);
+        drop(_start);
         self.pump();
         Ok(())
     }
@@ -518,6 +571,12 @@ impl Downloads {
     }
 
     fn flush_stream_side(&self, c: &StreamCtx<'_>, runs: &[TrackRun]) {
+        // Skipped when the download was removed meanwhile.
+        let Some((ticket, origin)) =
+            self.side_ticket(c.id, |r| r.video.as_ref().and_then(|v| v.sidecar_origin()))
+        else {
+            return;
+        };
         tokio::task::block_in_place(|| {
             for r in runs {
                 let _ = r.file.sync_data();
@@ -530,12 +589,8 @@ impl Downloads {
                     .map(|(r, t)| TrackSide { done: r.done, bytes: r.bytes, total: t.items.len(), last_len: Some(r.last_len).filter(|n| *n > 0) })
                     .collect(),
             });
-            // Skipped when the download was removed meanwhile.
-            let guard = self.inner.lock();
-            sc.origin = guard.records.get(c.id).and_then(|r| r.video.as_ref()).and_then(|v| v.sidecar_origin());
-            if guard.records.contains_key(c.id) {
-                let _ = sc.save(&sidecar_path(c.folder, c.name));
-            }
+            sc.origin = origin;
+            self.save_side(c.id, ticket, &sc, &sidecar_path(c.folder, c.name));
         });
     }
 
@@ -616,7 +671,7 @@ impl Downloads {
             if self.state_of(&id) != Some(State::Downloading) {
                 return;
             }
-            match self.resolve_stream(&id, &ctx, &url, &spec).await {
+            match self.resolve_stream(&id, &ctx, &url, &spec, None).await {
                 Ok(r) => break r,
                 Err(e) => match probe_fail_of(e, &typed_host) {
                     ProbeFail::Net => {
@@ -724,8 +779,10 @@ impl Downloads {
             self.dispatch(&id, Event::Enospc);
             return;
         }
-        self.update(&id, |r, _| {
+        self.update(&id, |r, l| {
             r.held = held0;
+            // Bytes already on disk at a start are not this run's, so the stats baseline follows them.
+            l.acct = Some(held0);
             if let Some(s) = r.stream.as_mut() {
                 s.segments_done = done0;
             }
@@ -977,6 +1034,18 @@ impl Downloads {
         let mut biggest_seen: u64 = 0;
         // The estimates above only decide how many requests to open; this counts the real bytes of every body.
         let budget = std::sync::Arc::new(stream::ByteBudget::new(stream::in_flight_bytes_cap(chunks)));
+        // One client per request slot, so the segments in flight go over as many connections as the setting asks, also
+        // when the server speaks HTTP/2 (one client keeps one HTTP/2 connection per host; see `own_client`).
+        let lane = |base: &ReqCtx, mobile: bool| {
+            let mut cx = base.clone();
+            if let Some(client) = self.own_client(c.id, mobile) {
+                cx.client = client;
+            }
+            cx
+        };
+        let lanes: Vec<ReqCtx> = (0..=chunks.clamp(1, stream::MAX_IN_FLIGHT as u32)).map(|_| lane(c.ctx, false)).collect();
+        let mobile_lanes: Vec<ReqCtx> =
+            boost.as_ref().map(|m| (0..m.cap.max(1)).map(|_| lane(&m.ctx, true)).collect()).unwrap_or_default();
         let mut limit = self.update(c.id, |r, _| r.down_limit_bps).unwrap_or(0);
         let start_bytes = runs[ti].bytes;
         let mut pacer = Pacer::default();
@@ -1026,8 +1095,10 @@ impl Downloads {
                     break;
                 }
                 let seq = f.seq;
-                let handle = self.spawn_piece(&c.ctx, &items[seq].url, items[seq].range, seq, &budget);
+                let l = free_lane(&window, false, lanes.len());
+                let handle = self.spawn_piece(&lanes[l], &items[seq].url, items[seq].range, seq, &budget);
                 window.0[i].handle = Some(handle);
+                window.0[i].lane = l;
             }
             while next < total {
                 let weight = stream::segment_weight(items[next].range, biggest_seen);
@@ -1035,8 +1106,9 @@ impl Downloads {
                 if !stream::may_start(&flying, weight, chunks) {
                     break;
                 }
-                let handle = self.spawn_piece(&c.ctx, &items[next].url, items[next].range, next, &budget);
-                window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: false, result: None });
+                let l = free_lane(&window, false, lanes.len());
+                let handle = self.spawn_piece(&lanes[l], &items[next].url, items[next].range, next, &budget);
+                window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: false, result: None, lane: l });
                 next += 1;
             }
             // Mobile data takes the next new segments on top of the Wi-Fi slots.
@@ -1052,8 +1124,10 @@ impl Downloads {
                     && !boost::skip_host(&host_lower(&items[next].url))
                 {
                     let weight = stream::segment_weight(items[next].range, biggest_seen);
-                    let handle = self.spawn_piece(&m.ctx, &items[next].url, items[next].range, next, &budget);
-                    window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: true, result: None });
+                    let l = free_lane(&window, true, mobile_lanes.len());
+                    let cx = mobile_lanes.get(l).unwrap_or(&m.ctx);
+                    let handle = self.spawn_piece(cx, &items[next].url, items[next].range, next, &budget);
+                    window.0.push_back(Flight { seq: next, handle: Some(handle), weight, mobile: true, result: None, lane: l });
                     next += 1;
                 }
             }
@@ -1229,6 +1303,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn two_open_stream_requests_never_share_a_lane_and_an_ended_ones_lane_goes_to_the_next() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let open = || rt.spawn(std::future::pending::<Fetched>());
+        let ended = || {
+            let h = rt.spawn(async { Ok(Vec::new()) as Fetched });
+            while !h.is_finished() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            h
+        };
+        let flight = |seq, lane, mobile, handle| Flight { seq, handle, weight: 1, mobile, result: None, lane };
+        let mut w = Window(VecDeque::new());
+        assert_eq!(free_lane(&w, false, 3), 0);
+        w.0.push_back(flight(0, 0, false, Some(open())));
+        w.0.push_back(flight(1, 1, false, Some(open())));
+        assert_eq!(free_lane(&w, false, 3), 2, "lanes 0 and 1 are taken");
+        // A mobile request and a segment given back by mobile (no request) hold no Wi-Fi lane.
+        w.0.push_back(flight(2, 2, true, Some(open())));
+        w.0.push_back(flight(3, 2, false, None));
+        assert_eq!(free_lane(&w, false, 3), 2);
+        assert_eq!(free_lane(&w, true, 2), 0);
+        // The request on lane 0 ended: its lane is the next one handed out.
+        w.0[0].handle = Some(ended());
+        assert_eq!(free_lane(&w, false, 3), 0);
+        // Every lane busy: the request shares lane 0.
+        w.0[0].handle = Some(open());
+        w.0.push_back(flight(4, 2, false, Some(open())));
+        assert_eq!(free_lane(&w, false, 3), 0);
+        drop(w);
+        rt.shutdown_background();
+    }
+
+    #[test]
     fn stream_errors_map_to_download_errors() {
         assert_eq!(stream_dl_error(StreamError::Protected), DlError::StreamProtected);
         assert_eq!(stream_dl_error(StreamError::Live), DlError::StreamLive);
@@ -1281,6 +1388,26 @@ mod tests {
                 chunks: 6,
             }),
             ..DlRecord::default()
+        }
+    }
+
+    // A stream's periodic write is flushed with the list unlocked: a pause, a removal or the shutdown in that gap wins,
+    // and the older track counts never land after it.
+    #[test]
+    fn a_stream_flush_never_lands_over_what_an_event_wrote_in_its_gap() {
+        use super::super::tests::{flush_across_gap, gap_download, GAP_EVENTS, STALE_URL};
+        for event in GAP_EVENTS {
+            let (rt, dir, d, file) = gap_download("gap_stream");
+            let d2 = d.clone();
+            let folder = dir.clone();
+            flush_across_gap(&rt, &dir, &d, event, move || {
+                let Ok(ctx) = d2.req_ctx("dl_a") else { panic!("no request context") };
+                let tracks = [TrackPlan { role: crate::http_dl::stream::TrackRole::Main, items: vec![], fmp4: false }];
+                let c = StreamCtx { id: "dl_a", ctx: &ctx, folder: &folder, name: "a.bin", url: STALE_URL, est: Some(1000), tracks: &tracks };
+                let runs = [TrackRun { file: Arc::new(file), done: 3, bytes: 300, last_len: 100 }];
+                d2.flush_stream_side(&c, &runs);
+            });
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
@@ -1708,6 +1835,7 @@ mod tests {
         assert!(crate::boost::status_json()["used_bytes"].as_u64().unwrap_or(0) > 0);
         assert!(most_mobile >= 1, "the snapshot never showed a mobile segment");
         assert!(snap["bytes_mobile"].as_u64().unwrap_or(0) > 0, "{snap}");
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), snap["bytes_mobile"].as_u64(), "{snap}");
         assert_eq!(snap["boost_off"], false);
         boost_reset();
         let _ = std::fs::remove_dir_all(&d);
@@ -1745,6 +1873,7 @@ mod tests {
         assert_eq!(std::fs::read(d.join(snap["name"].as_str().unwrap())).unwrap(), whole_stream());
         assert!(stats.nets.lock().iter().all(|(_, mobile)| !*mobile));
         assert_eq!(snap["bytes_mobile"].as_u64(), Some(0));
+        assert_eq!(snap["boost_mobile_bytes"].as_u64(), Some(0));
         assert_eq!(snap["segments_mobile"].as_u64(), Some(0));
         boost_reset();
         let _ = std::fs::remove_dir_all(&d);

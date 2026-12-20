@@ -73,13 +73,15 @@ export function StepSlider({ steps, index, nearestIndex, onChange, label, valueT
     [active, motion],
   );
 
-  const move = useCallback((idx: number) => {
+  // `stepping` is a screen reader increment or decrement: it always lands on the next stop, even from a value resting
+  // between two stops, so the guard below (meant for a touch on the thumb) must not swallow it.
+  const move = useCallback((idx: number, stepping = false) => {
     const l = live.current;
     const next = Math.max(0, Math.min(idx, l.last));
     if (next === l.index) return;
     // A thumb resting between two stops stands for a saved value that is not a stop. Touching the thumb (or a drag that
     // has not left its nearest stop) must not snap that value onto the stop.
-    if (!Number.isInteger(l.index) && next === l.nearest) return;
+    if (!stepping && !Number.isInteger(l.index) && next === l.nearest) return;
     haptic('select');
     l.index = next;
     l.onChange(next);
@@ -107,8 +109,8 @@ export function StepSlider({ steps, index, nearestIndex, onChange, label, valueT
   const gesture = useExclusiveGestures(pan, tap);
 
   const onAction = (e: AccessibilityActionEvent) => {
-    if (e.nativeEvent.actionName === 'increment') move(Math.floor(live.current.index) + 1);
-    if (e.nativeEvent.actionName === 'decrement') move(Math.ceil(live.current.index) - 1);
+    if (e.nativeEvent.actionName === 'increment') move(Math.floor(live.current.index) + 1, true);
+    if (e.nativeEvent.actionName === 'decrement') move(Math.ceil(live.current.index) - 1, true);
   };
 
   const fillStyle = useAnimatedStyle(() => ({ width: Math.max(pos.value - inset, 0) }));

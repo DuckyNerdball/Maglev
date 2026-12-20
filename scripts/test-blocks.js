@@ -45,8 +45,6 @@ async function main() {
   const ctx = (b, q) => ({ blocks: b, queueLimit: q });
   const wm = R.reasonFor('wifi_only', ctx([{ tag: 'wifi_only', cause: 'metered', sinceMs: 1 }]));
   check('wifi metered copy', wm.title === 'Waiting for Wi-Fi' && wm.body === 'Wi-Fi only is on, and this connection is metered.');
-  const ws = R.reasonFor('wifi_only', ctx([{ tag: 'wifi_only', cause: 'ssid', sinceMs: 1 }]));
-  check('wifi ssid copy', ws.title === 'Waiting for an allowed Wi-Fi' && ws.body === "This Wi-Fi isn't in your allowed networks." && ws.override === false);
   const bat = R.reasonFor('battery', ctx([{ tag: 'battery', thresholdPct: 20, levelPct: 17, sinceMs: 1 }]));
   check('battery copy fills the numbers', bat.title === 'Battery below 20%' && bat.body === "Transfers pause when the battery is under 20% and not charging. It's at 17%.");
   check('charging copy', R.reasonFor('charging_only').title === 'Waiting for the charger' && R.reasonFor('charging_only').body === 'Charging only is on.');
@@ -69,7 +67,7 @@ async function main() {
 
   // 3. Settings routes.
   const route = (k, c) => R.reasonFor(k, c)?.setting?.route;
-  check('routes: network', route('wifi_only') === '/settings/network' && route('vpn_required') === '/settings/network' && route('seed_metered') === '/settings/network' && route('wifi_only', ctx([{ tag: 'wifi_only', cause: 'ssid', sinceMs: 1 }])) === '/settings/network');
+  check('routes: network', route('wifi_only') === '/settings/network' && route('vpn_required') === '/settings/network' && route('seed_metered') === '/settings/network');
   check('routes: power', route('battery') === '/settings/power' && route('charging_only') === '/settings/power');
   check('routes: schedule, queue, storage, peers', route('schedule') === '/settings/scheduling' && route('queued') === '/settings/speed' && route('storage_full') === '/settings/storage' && route('no_peers') === '/settings/speed');
   check('no setting for offline, unvalidated', R.reasonFor('offline').setting === null && R.reasonFor('network_unvalidated').setting === null);
@@ -137,7 +135,6 @@ async function main() {
   check('card: battery still resumes anyway', kinds('battery') === 'resumeAnyway');
   check('card: vpn_required shows the setting, not Resume', kinds('vpn_required') === 'setting' && model.torrentCardAction(t('PAUSED', 'vpn_required')).route === '/settings/network');
   check('card: network_unvalidated has no button that re-pauses', kinds('network_unvalidated') === null);
-  check('card: wifi on an unlisted network shows the setting', kinds('wifi_only', ctx([B('wifi_only', { cause: 'ssid' })])) === 'setting');
   check('card: wifi on mobile data still resumes anyway', kinds('wifi_only', ctx([B('wifi_only', { cause: 'metered' })])) === 'resumeAnyway');
   check('card: storage full offers Resume, which the engine answers with a hold', kinds('storage_full') === 'resume');
   check('canResumeAnyway follows the table', model.canResumeAnyway('schedule') && !model.canResumeAnyway('vpn_required') && !model.canResumeAnyway('network_unvalidated') && !model.canResumeAnyway('storage_full'));
@@ -179,7 +176,7 @@ async function main() {
   check('Kotlin: getActiveBlocks function and event registered', /AsyncFunction\("getActiveBlocks"\)/.test(mod) && /Events\([^)]*"onBlocksChanged"/.test(mod) && /fun activeBlocksList/.test(kt));
   check('Kotlin: setBlock reports a levelPct change', !/it != "levelPct"/.test(kt) && /keys\.any \{ old\[it\] != fields\[it\] \}/.test(kt));
   check('Kotlin: onBlocksChanged', /onBlocksChanged/.test(kt));
-  check('Kotlin: ssid branch', /"ssid"/.test(kt));
+  check('Kotlin: no ssid pause reason is left', !/"ssid"|ssidWhitelist/.test(kt));
   const mock = read('modules/maglev-engine/src/MaglevMockEngine.ts');
   check('mock engine: getActiveBlocks and addBlocksListener', /getActiveBlocks/.test(mock) && /addBlocksListener/.test(mock));
 }
