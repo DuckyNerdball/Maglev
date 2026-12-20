@@ -1174,7 +1174,7 @@ export const statsCopy = {
   },
   sites: {
     title: 'Top sites', rankLabel: 'Rank sites by', lead: 'The sites your downloads came from. Torrents have no site and are left out.',
-    debridTag: 'debrid service', mainTag: 'most used',
+    debridTag: 'debrid service', mainTag: 'top',
   },
   saved: {
     title: 'What you saved',
@@ -1342,7 +1342,7 @@ export const snapchatCopy = {
 export const quickShareCopy = {
   setting: {
     title: 'Start shared links right away',
-    subtitle: 'Magnets, torrent files and file links from other apps start at once, with all their files. Web pages and torrents from a file manager still ask.',
+    subtitle: 'Magnets, torrent files and file links from other apps start at once, with all their files. With a default debrid service, magnets go there instead. Web pages still ask.',
   },
   gettingDetails: 'Getting details…',
   magnetName: 'Magnet link',
@@ -1813,7 +1813,7 @@ export const highlightCopy = {
 /** app/settings/network.tsx, app/settings/network-advanced.tsx, components/settings/NetworkRestartBanner.tsx, utils/networkStatus.ts */
 export const networkAdvancedCopy = {
   rowTitle: 'Advanced',
-  rowSubtitle: 'Port, encryption, proxy and blocked addresses.',
+  rowSubtitle: 'Port, encryption, proxy, peer finding and blocked addresses.',
   pageTitle: 'Advanced network',
   restartTitle: 'Restart the downloader to apply these changes',
   restartAction: 'Restart',

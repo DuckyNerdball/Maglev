@@ -500,7 +500,7 @@ Notation:
 | Wagons and legend, Count | Per via: count of rows | same | same |
 | Unknown row | Rows with `via` NULL, as "Unknown (before the update)". Shown on the All tab only; on other tabs those rows are left out of the percentages and the card adds "Some older downloads aren't counted here" | rows | — |
 | "Biggest share" / "Selected" | The top via, or the tapped one | — | — |
-| Top stations | Top 7 `host` by count (or by bytes), excluding NULL. Debrid service names carry the "debrid service" tag, and the first row says "most used" | rows, parts `host` | "No sites yet. Torrents have no site." |
+| Top sites | Top 7 `host` by count (or by bytes), excluding NULL. Debrid service names carry the "debrid service" tag, and the first row says "top" | rows, parts `host` | "No sites yet. Torrents have no site." |
 
 ### Saved
 
@@ -692,7 +692,7 @@ export const statsCopy = {
   },
   sites: {
     title: 'Top sites', rankLabel: 'Rank sites by', lead: 'The sites your downloads came from. Torrents have no site and are left out.',
-    debridTag: 'debrid service', mainTag: 'most used',
+    debridTag: 'debrid service', mainTag: 'top',
   },
   saved: {
     title: 'What you saved',
