@@ -19,7 +19,7 @@ export interface IconAction {
 }
 
 // Rough width of one label character as a share of the font size, with a margin for wider fonts.
-const CHAR_WIDTH_EM = 0.7;
+const CHAR_WIDTH_EM = 0.8;
 
 /** The icon row at the top of a ⋮ menu: evenly spaced 48 dp targets with a small label under each. */
 export function IconActionRow({ actions }: { actions: IconAction[] }) {
@@ -57,7 +57,7 @@ export function IconActionRow({ actions }: { actions: IconAction[] }) {
         style={wrapped ? [styles.item, { width: itemWidth }] : [styles.item, styles.itemShare]}
       >
         <PixelIcon name={a.icon} size={24} color={tint} />
-        <Text style={[styles.label, { color: a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accentText : colors.textMuted }]} numberOfLines={2}>
+        <Text style={[styles.label, { color: a.disabled ? colors.textFaint : a.destructive ? colors.danger : a.active ? colors.accentText : colors.textMuted }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>
           {a.label}
         </Text>
       </PressableScale>
