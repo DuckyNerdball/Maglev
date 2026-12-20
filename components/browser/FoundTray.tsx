@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import type { FoundItem } from 'maglev-engine';
+import { sanitizeFileName, type FoundItem } from 'maglev-engine';
 import { useTheme } from '../../context/ThemeContext';
 import { useEngineActions, useEngineTelemetry } from '../../context/EngineContext';
 import { ThemeColors, radius, spacing, type, touch } from '../../constants/theme';
@@ -11,7 +11,7 @@ import { useBrowserPrefs } from '../../utils/prefs/browser';
 import { PixelIcon, PixelIconName } from '../PixelIcon';
 import { Button, Chip, EmptyBlock, PressableScale, Sheet } from '../ui';
 import { useFoundSize } from './useFoundSize';
-import { stripSiteSuffix } from './defaultName';
+import { isMeaninglessFileName, preferredFoundFileName, stripSiteSuffix, usablePageTitle } from './defaultName';
 import { BATCH_CAP, allSelected, canSelect, selectAllIds, toggleSelected } from './foundBatch';
 import { FILTER_LABEL, chosenFilter, countByKind, defaultFilter, effectiveFilter, foundDetail, foundSizeLabel, isInstaller, pageKeyOf, sortFound, sourceLabel, splitSmall, streamHostLabel, visibleFilters, type FoundFilter } from './foundFilter';
 import { matchTransfers } from './foundTransfers';
@@ -68,7 +68,24 @@ function Row({
   const detail = foundDetail({ ...item, height: item.height ?? probed.height });
   const sizeText = foundSizeLabel(probed);
   // A page's title ends with its site ("Me at the zoo - YouTube"); the row's line already names the site, so the name drops it once.
-  const shownName = item.stream ? stripSiteSuffix(item.name, item.pageUrl) : item.name;
+  // A file with no real name of its own (`videoplayback`) shows the page-title name the download sheet and Transfers give it.
+  const [{ nameFilesAfterPage }] = useBrowserPrefs();
+  const titled = !item.stream && nameFilesAfterPage
+    ? preferredFoundFileName({ pageTitle: item.pageTitle, itemName: item.name, pageUrl: item.pageUrl, mime: item.mime, video: item.kind === 'video', titleFirst: true })
+    : '';
+  // Until the sheet's probe tells the file's type there may be no extension to add, so the row shows the page title alone.
+  const titleOnly =
+    !item.stream && nameFilesAfterPage && (!titled || titled === item.name) && isMeaninglessFileName(item.name)
+      ? stripSiteSuffix(usablePageTitle(item.pageTitle, item.pageUrl), item.pageUrl)
+      : '';
+  // Cleaned the way the download is saved, so the row shows the name the file will get.
+  const shownName = item.stream
+    ? stripSiteSuffix(item.name, item.pageUrl)
+    : titled && titled !== item.name
+      ? sanitizeFileName(titled)
+      : titleOnly
+        ? sanitizeFileName(titleOnly)
+        : item.name;
   const meta = [sizeText, detail, streamHostLabel({ ...item, height: item.height ?? probed.height }), sourceLabel(item, shownName)].filter(Boolean).join(' · ');
   return (
     <View style={styles.rowWrap}>
@@ -77,7 +94,7 @@ function Row({
         onLongPress={onLongPress}
         disabled={unavailable}
         accessibilityRole="button"
-        accessibilityLabel={`${item.name}, ${meta}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
+        accessibilityLabel={`${shownName}, ${meta}${inTransfers ? `, ${foundTray.inTransfers}` : ''}`}
         accessibilityHint={selecting ? undefined : 'Long-press to select several files'}
         accessibilityState={selecting ? (unavailable ? { disabled: true } : { checked }) : undefined}
         style={[styles.row, unavailable && styles.rowUnavailable]}

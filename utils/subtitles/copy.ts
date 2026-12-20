@@ -239,7 +239,7 @@ export const ROW_BUTTONS = {
   review: 'Review',
   getSubtitles: 'Get subtitles',
 } as const;
-export const rowSaved = (language: string): string => `${languageName(language)} · fits this release`;
+export const rowSaved = (language: string): string => `${languageName(language)} · saved`;
 export const rowSavedNoLanguage = 'Saved';
 export const rowHasAlready = (language: string | null): string => (language ? `Already has ${languageName(language)} subtitles` : 'Already has subtitles');
 /** Season pack: "8 of 10 saved · 2 need you". */
