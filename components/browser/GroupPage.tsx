@@ -9,6 +9,7 @@ import { browserTabs } from '../../constants/copy';
 import { haptic } from '../../constants/haptics';
 import { hostOf } from '../../utils/browserUrl';
 import { isBlank, type Tab, type TabGroup } from '../../utils/browser/tabs';
+import { notePressed } from '../../utils/lastPressed';
 import { useReduceMotion } from '../motion';
 import { PixelIcon } from '../PixelIcon';
 import { IconButton, ListRow, PressableScale, Sheet } from '../ui';
@@ -36,14 +37,19 @@ export interface GroupPageProps {
   onChangeColour: () => void;
   onUngroup: () => void;
   onDelete: () => void;
-  /** Long-press a row (or lift it without moving): the tab's menu. */
-  onTabMenu: (id: string) => void;
+  /** Long-press a row (or lift it without moving), its ⋮, or the screen reader's action: the tab's menu. `from` is the control. */
+  onTabMenu: (id: string, from: TabRowPart) => void;
   onMove: (id: string, to: number) => void;
   onRemove: (id: string) => void;
   /** The colour dot and the title: the sheet hands focus back to them. */
   dotRef?: React.RefObject<any>;
   titleRef?: React.RefObject<any>;
+  /** Each row's main button and ⋮ by tab id, so focus can be handed back to the row as it is after a re-render. */
+  onRowNode?: (id: string, part: TabRowPart, node: any) => void;
 }
+
+/** The two controls of a tab row that open its menu. */
+export type TabRowPart = 'row' | 'more';
 
 interface DragState {
   /** Index of the lifted row, or -1. */
@@ -64,12 +70,13 @@ interface RowProps {
   onOverRemove: (over: boolean) => void;
   onSelect: (id: string) => void;
   onCloseTab: (id: string) => void;
-  onTabMenu: (id: string) => void;
+  onTabMenu: (id: string, from: TabRowPart) => void;
   onMove: (id: string, to: number) => void;
   onRemove: (id: string) => void;
+  onRowNode?: (id: string, part: TabRowPart, node: any) => void;
 }
 
-function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOverRemove, onSelect, onCloseTab, onTabMenu, onMove, onRemove }: RowProps) {
+function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOverRemove, onSelect, onCloseTab, onTabMenu, onMove, onRemove, onRowNode }: RowProps) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const reduceMotion = useReduceMotion();
@@ -77,6 +84,8 @@ function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOve
   const live = useRef({ index, count, tab, onMove, onRemove, onTabMenu, onLift, onOverRemove });
   live.current = { index, count, tab, onMove, onRemove, onTabMenu, onLift, onOverRemove };
   const lifted = useRef(false);
+  // The main button: the screen reader's "Add to group" action opens the menu from it, so it counts as the opener.
+  const mainRef = useRef<any>(null);
   const moved = useRef(0);
   const over = useRef(false);
 
@@ -131,7 +140,7 @@ function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOve
         reset();
       } else if (moved.current < STILL_DP) {
         reset();
-        menu(t.id);
+        menu(t.id, 'row');
       } else if (wasOver) {
         reset();
         remove(t.id);
@@ -191,7 +200,14 @@ function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOve
               onMove(tab.id, to);
               AccessibilityInfo.announceForAccessibility(`${title}, ${to + 1} of ${count}`);
             } else if (name === 'remove') onRemove(tab.id);
-            else if (name === 'longpress') onTabMenu(tab.id);
+            else if (name === 'longpress') {
+              notePressed(mainRef);
+              onTabMenu(tab.id, 'row');
+            }
+          }}
+          pressableRef={(node: any) => {
+            mainRef.current = node;
+            onRowNode?.(tab.id, 'row', node);
           }}
           style={s.rowMain}
         >
@@ -204,6 +220,13 @@ function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOve
             </Text>
           ) : null}
         </PressableScale>
+        {/* The hold and drag are shortcuts: this opens the same menu, with Move up and Move down, for one tap or a keyboard. */}
+        <IconButton
+          icon="more"
+          accessibilityLabel={G.tabMenuLabel(title, index + 1, count)}
+          pressableRef={(node: any) => onRowNode?.(tab.id, 'more', node)}
+          onPress={() => onTabMenu(tab.id, 'more')}
+        />
         <IconButton
           icon="close"
           accessibilityLabel={browserTabs.switcher.closeTabLabel(title)}
@@ -217,7 +240,7 @@ function GroupTabRow({ tab, index, count, active, drag, removeTop, onLift, onOve
   );
 }
 
-/** One group, full screen: its tabs in group order, "+" for a new tab in it, and a menu. Hold a row and drag to reorder. */
+/** One group, full screen: its tabs in group order, "+" for a new tab in it, and a menu. Hold a row and drag to reorder, or use its ⋮ menu. */
 export function GroupPage(props: GroupPageProps) {
   const { group, tabs, activeId, onBack, onNewTab, onRename, onChangeColour, onUngroup, onDelete, dotRef, titleRef } = props;
   const { colors } = useTheme();
@@ -287,6 +310,7 @@ export function GroupPage(props: GroupPageProps) {
             onTabMenu={props.onTabMenu}
             onMove={props.onMove}
             onRemove={props.onRemove}
+            onRowNode={props.onRowNode}
           />
         ))}
       </ScrollView>

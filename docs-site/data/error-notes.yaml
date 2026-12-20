@@ -1,0 +1,209 @@
+# Hand-written explanations and recovery steps for generated Error messages pages.
+# Keyed by error code.
+SITE_NOT_SUPPORTED:
+  meaning: "Maglev's video reader did not recognize a supported video on this link."
+  action: "Open the link in Maglev's **Browser** tab, play the video, and check **Find videos**."
+SITE_NEEDS_LOGIN:
+  meaning: "The site hides this video behind an account check."
+  action: "Sign in under **Settings → Video sites → Sites that use your account**, then try again. Private tabs do not send account cookies."
+SITE_FAILED:
+  meaning: "Maglev could not finish reading the video details from this site."
+  action: "Tap **Try again**. If it still fails, run **Settings → Video sites → Update now**."
+SITE_NO_VIDEO:
+  meaning: "This link points to a post without a downloadable video (for example text or images only)."
+  action: "Open the page in Maglev's **Browser** tab to see what is on the page."
+SITE_NO_FORMAT:
+  meaning: "The site only offered video formats Maglev cannot save right now."
+  action: "Update video support under **Settings → Video sites**, or open the page in Maglev's **Browser** tab."
+VIDEO_SITES_UNAVAILABLE:
+  meaning: "Video site support is missing or disabled in this build of Maglev."
+  action: "Install an official release APK from [Install Maglev](/maglev/docs/start/install)."
+VIDEO_SITES_OUTDATED:
+  meaning: "The bundled video reader is older than what the site currently requires."
+  action: "Connect to Wi-Fi and let Maglev update automatically, or tap **Update now** in **Settings → Video sites**."
+SITE_STREAM_ONLY:
+  meaning: "This site delivers the video in small stream pieces instead of one direct file."
+  action: "Open the page in Maglev's **Browser** tab, press play, then tap the video inside **Find videos**."
+SITE_PROTECTED:
+  meaning: "The video uses DRM protection so it cannot be saved."
+  action: "Maglev does not bypass DRM protection."
+SITE_UNAVAILABLE:
+  meaning: "The video may be private, deleted, or blocked in your region."
+  action: "Open the link in a browser to verify it is still public and available."
+SITE_UPCOMING:
+  meaning: "This video or premiere has not started yet."
+  action: "Wait until it is published, then try again."
+STREAM_LIVE:
+  meaning: "This is an active live stream."
+  action: "Wait until the stream ends and try again."
+PLAYLIST_EMPTY:
+  meaning: "The playlist has no public videos Maglev can read."
+  action: "Check in a browser that the playlist is public and contains videos."
+READ_TIMEOUT:
+  meaning: "The website took too long to respond."
+  action: "Check your internet connection and tap **Try again**."
+LAN_ADDRESS:
+  meaning: "Maglev does not fetch video pages from addresses on your home network."
+  action: "Use a public internet link, or open local addresses directly if needed."
+SITE_SNAPCHAT_DOWN:
+  meaning: "Snapchat changed its site and the reader cannot read it right now."
+  action: "Wait for Maglev's automatic video-support update, then try again later."
+SITE_SNAPCHAT_STORY:
+  meaning: "Snapchat stories and profiles are not supported."
+  action: "Try a direct Spotlight video link instead."
+SITE_SIGN_IN_REFUSED:
+  meaning: "Your signed-in account does not have permission to view this video."
+  action: "Confirm in a browser that your account can watch it."
+SITE_BLOCKED_WITH_SIGN_IN:
+  meaning: "The site blocked the request even with your account signed in."
+  action: "Try another network or turn off your VPN, then retry."
+SITE_RATE_LIMITED:
+  meaning: "The site temporarily slowed down requests from your account or network."
+  action: "Wait a while before trying again, or turn off your VPN."
+SIGN_IN_PRIVATE:
+  meaning: "Private browsing tabs never send or save account cookies."
+  action: "Use a normal tab or **Settings → Video sites → Sites that use your account**."
+SIGN_IN_BROWSER_UNSUPPORTED:
+  meaning: "Maglev could not complete sign-in for this site in its built-in browser."
+  action: "Import a cookies file in **Settings → Video sites → Sites that use your account** only if you trust the source."
+SIGN_IN_MISSING:
+  meaning: "No saved sign-in session was found for this site."
+  action: "Sign in under **Settings → Video sites → Sites that use your account**."
+SIGN_IN_FILE_UNREADABLE:
+  meaning: "The selected cookies file could not be read."
+  action: "Pick a valid cookies `.txt` file and try again."
+SIGN_IN_UNAVAILABLE:
+  meaning: "Account sign-in support is not available right now."
+  action: "Restart Maglev or check for an app update."
+NETWORK:
+  meaning: "Maglev could not reach the site over your current connection."
+  action: "Check your Wi-Fi, mobile data, or VPN and tap **Try again**."
+SITE_JS_ENGINE_FAILED:
+  meaning: "The helper needed to read this site's page stopped unexpectedly."
+  action: "Try again, and update video support under **Settings → Video sites**."
+HTTP_STATUS:
+  message: "The server returned an error"
+  meaning: "The website answered with an error code instead of the file."
+  action: "Try again later or open the link in Maglev's browser to check if it moved."
+AUTH_REQUIRED:
+  message: "This link needs a sign-in"
+  meaning: "The server requires an account or login before letting Maglev download this file."
+  action: "Open the page in your browser, sign in, and copy a fresh download link if the site offers one."
+LINK_REFUSED:
+  message: "The site refused this link"
+  meaning: "The server blocked the download request."
+  action: "Open the page in Maglev's browser and start the download from there."
+LINK_EXPIRED:
+  message: "This download link expired"
+  meaning: "Temporary download links stop working after a short time."
+  action: "Tap **Update link** to paste a fresh link, or **Start over** to download from the beginning."
+FILE_CHANGED:
+  message: "The file changed on the server"
+  meaning: "The file at this link is different from the one Maglev started downloading."
+  action: "Tap **Start over** to download the new copy cleanly."
+NOT_A_FILE:
+  message: "Not a file"
+  meaning: "The link opened a web page instead of a downloadable file."
+  action: "Open it in Maglev's browser to find the file or video on the page."
+CHECKSUM_MISMATCH:
+  message: "File check failed"
+  meaning: "The downloaded file did not match the expected checksum."
+  action: "Try downloading the file again."
+STALLED:
+  message: "Download stopped responding"
+  meaning: "No data arrived for too long and Maglev paused the transfer."
+  action: "Check your connection and tap **Resume**."
+LOCAL_REDIRECT:
+  message: "Link tried to reach your local network"
+  meaning: "Maglev blocked a redirect pointing to a device on your home network."
+  action: "Check the link source before trying again."
+BLOCKED:
+  message: "Link blocked"
+  meaning: "Maglev refused to open or download this address."
+  action: "Check that the link starts with `http://` or `https://`."
+SHARE_UNSUPPORTED:
+  message: "This share link isn't supported"
+  meaning: "Maglev cannot read this kind of cloud share link automatically."
+  action: "Open it in Maglev's browser and download the file directly."
+SHARE_PRIVATE:
+  message: "This share link is private"
+  meaning: "The file or folder is restricted to signed-in users."
+  action: "Make sure you have permission to view it, or open it in a browser."
+SHARE_RATE_LIMITED:
+  message: "Too many requests to this cloud site"
+  meaning: "The cloud host temporarily slowed down downloads from this link."
+  action: "Wait a while and tap **Resume**."
+STREAM_PROTECTED:
+  message: "Protected stream"
+  meaning: "This video or audio stream uses DRM protection and cannot be saved."
+  action: "Maglev does not bypass DRM protection."
+STREAM_UNSUPPORTED:
+  message: "Stream format isn't supported"
+  meaning: "Maglev cannot save this stream format."
+  action: "Try another quality or open the page in Maglev's browser."
+MUX_FAILED:
+  message: "Couldn't combine video and sound"
+  meaning: "Both parts downloaded, but joining them into one file failed."
+  action: "Try a different quality or free up some storage space."
+NO_APP:
+  message: "No app can open this file"
+  meaning: "No installed app on your phone registered to handle this file type."
+  action: "Find the file in your file manager or install an app that opens it."
+INVALID_SOURCE:
+  message: "That link is not a valid torrent"
+  meaning: "The magnet link or `.torrent` file is incomplete or unreadable."
+  action: "Copy the full magnet link or download the `.torrent` file again."
+FILE_UNREADABLE:
+  message: "Couldn't read that file"
+  meaning: "The `.torrent` file could not be opened or parsed."
+  action: "Download the `.torrent` file again and share or open it with Maglev."
+DUPLICATE:
+  message: "Already in your list"
+  meaning: "This torrent is already in Transfers."
+  action: "Open it from Transfers instead of adding it again."
+METADATA_TIMEOUT:
+  message: "No peers answered with the file list"
+  meaning: "Maglev waited for someone sharing this torrent to send its file list, and no one replied."
+  action: "Keep it running for a few minutes, check your network or VPN, or try a torrent with more peers."
+TRACKER:
+  message: "Tracker problem"
+  meaning: "A tracker did not answer or returned an error."
+  action: "Torrents can still find peers through other trackers or DHT. Check the **Trackers** tab for details."
+FILES_MISSING:
+  message: "Files are missing"
+  meaning: "The downloaded files were moved, renamed or deleted outside Maglev."
+  action: "Tap **Recheck** if you moved them back, or remove the torrent."
+DISK_FULL:
+  message: "Storage full"
+  meaning: "Your phone does not have enough free space left for this download."
+  action: "Free up space from the storage notice, or remove old files, then resume."
+  link: "[Where files go](/maglev/docs/guides/storage-and-folders)"
+PERMISSION:
+  message: "Can't save to this folder"
+  meaning: "Android removed Maglev's access to the selected download folder."
+  action: "Tap **Pick folder again** and choose your folder."
+  link: "[Where files go](/maglev/docs/guides/storage-and-folders)"
+STORAGE_UNAVAILABLE:
+  message: "Storage isn't available"
+  meaning: "The selected folder or SD card is unmounted or disconnected."
+  action: "Reinsert the SD card or tap **Pick folder again** to switch back to `Download/Maglev`."
+  link: "[Where files go](/maglev/docs/guides/storage-and-folders)"
+FILE_TOO_LARGE:
+  message: "File is too large for this storage"
+  meaning: "Older FAT32 SD cards cannot store a single file larger than 4 GB."
+  action: "Save the download to internal storage (`Download/Maglev`) instead."
+  link: "[Where files go](/maglev/docs/guides/storage-and-folders)"
+COPY_FAILED:
+  message: "Couldn't copy file to your folder"
+  meaning: "Maglev finished the download but could not move it into your chosen folder."
+  action: "Check free space and folder permissions, then tap **Retry**."
+ENGINE_UNAVAILABLE:
+  message: "The downloader didn't start"
+  meaning: "The native downloader part of the app failed to load."
+  action: "Tap **Start the downloader**. If it keeps happening, reinstall the APK matching your phone."
+  link: "[App won't start](/maglev/docs/troubleshooting/app-wont-start)"
+NOT_INITIALIZED:
+  message: "The downloader isn't running"
+  meaning: "Maglev tried to add a transfer before the downloader finished starting."
+  action: "Tap **Start the downloader** and try again."
+  link: "[App won't start](/maglev/docs/troubleshooting/app-wont-start)"

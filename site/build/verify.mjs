@@ -58,6 +58,14 @@ function fileFor(urlPath) {
   return f;
 }
 
+/** True when a /maglev/docs/... link points at a docs page (docs-site/src/content/docs) or a static docs file (docs-site/public). */
+function docsTarget(r) {
+  const rel = decodeURIComponent(r.split('#')[0].split('?')[0]).slice(`${BASE_PATH}/docs`.length).replace(/^\/+|\/+$/g, '');
+  const docs = path.join(ROOT, 'docs-site/src/content/docs');
+  if (rel === '') return fs.existsSync(path.join(docs, 'index.md')) || fs.existsSync(path.join(docs, 'index.mdx'));
+  return ['.md', '.mdx', '/index.md', '/index.mdx'].some((e) => fs.existsSync(path.join(docs, rel + e))) || fs.existsSync(path.join(ROOT, 'docs-site/public', rel));
+}
+
 /** Every internal href/src/srcset is root-absolute under /maglev and points at a real file. Nothing is relative. */
 function checkLinks(name, html) {
   const refs = [...html.matchAll(/\s(?:href|src)="([^"]+)"/g)].map((m) => m[1]);
@@ -66,6 +74,8 @@ function checkLinks(name, html) {
     if (/^(https?:|mailto:|upi:|data:|#)/.test(r)) continue;
     if (r !== BASE_PATH && !r.startsWith(`${BASE_PATH}/`) && !r.startsWith(`${BASE_PATH}#`)) { fail(`${name}: not root-absolute under ${BASE_PATH}: ${r}`); continue; }
     if (/^\/maglev\/?(#|$)/.test(r) || r.startsWith(`${BASE_PATH}#`)) { if (!fs.existsSync(path.join(SITE, 'index.html'))) fail(`${name}: ${r}: no index.html`); continue; }
+    // Docs pages are built from docs-site/ (after this check runs), so a link into them must match a docs page source or file.
+    if (r === `${BASE_PATH}/docs` || r.startsWith(`${BASE_PATH}/docs/`)) { if (!docsTarget(r)) fail(`${name}: ${r} matches no docs page`); continue; }
     if (/\/$/.test(r.split('#')[0])) fail(`${name}: trailing slash in ${r}`);
     const target = fileFor(r);
     if (!fs.existsSync(target)) fail(`${name}: ${r} does not exist`);
@@ -190,6 +200,7 @@ function staticChecks() {
   if (pages.includes('privacy/index.html') && !sm.includes('/maglev/privacy</loc>')) fail('sitemap.xml lacks /maglev/privacy');
   if (pages.includes('sponsor/index.html') && !sm.includes('/maglev/sponsor</loc>')) fail('sitemap.xml lacks /maglev/sponsor');
   if (!sm.includes('/maglev/brand</loc>')) fail('sitemap.xml lacks /maglev/brand');
+  if (!sm.includes('/maglev/docs</loc>')) fail('sitemap.xml lacks /maglev/docs');
   if (!fs.readFileSync(path.join(SITE, 'llms.txt'), 'utf8').includes('/maglev/sponsor')) fail('llms.txt lacks /maglev/sponsor');
   if (fs.existsSync(path.join(SITE, 'robots.txt'))) fail('site/robots.txt exists: robots.txt is only read at the domain root, so none is built here');
   checkBrand();

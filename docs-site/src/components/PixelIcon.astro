@@ -1,0 +1,25 @@
+---
+// Maglev's own pixel icons, from the one generated set the app uses (Pixelarticons, MIT).
+import { ICON_PATHS, ICON_VIEWBOX } from '../../../components/icons.generated';
+
+interface Props {
+  name: keyof typeof ICON_PATHS;
+  size?: number;
+  class?: string;
+}
+
+const { name, size = 24, class: className } = Astro.props;
+const path = ICON_PATHS[name];
+if (!path) throw new Error(`PixelIcon: no icon named "${name}"`);
+---
+
+<svg
+  class={className}
+  width={size}
+  height={size}
+  viewBox={`0 0 ${ICON_VIEWBOX} ${ICON_VIEWBOX}`}
+  fill="currentColor"
+  aria-hidden="true"
+  focusable="false"
+  ><path d={path} /></svg
+>

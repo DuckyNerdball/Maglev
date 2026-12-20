@@ -63,12 +63,12 @@ export function BatchSheet({ items, onClose, onStart }: { items: FoundItem[] | n
         {installers ? <Banner tone="warning" title={banners.browser.installer.title} body={banners.browser.installer.body} /> : null}
         <NoSpaceBanner admission={space} leave={(go) => { onClose(); afterSheetCloses(go); }} />
         <View style={styles.actions}>
+          {/* Its own row: three buttons side by side would not fit at large text sizes. It downloads nothing, so a full phone still allows it. */}
+          <Button label={queueCopy.addToQueue} variant="secondary" fullWidth disabled={list.length === 0} onPress={() => start(true)} />
           <ButtonPair>
             <Button label="Start" fullWidth disabled={doesntFit || list.length === 0} onPress={() => start(false)} />
             <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
           </ButtonPair>
-          {/* Its own row: three buttons side by side would not fit at large text sizes. It downloads nothing, so a full phone still allows it. */}
-          <Button label={queueCopy.addToQueue} variant="secondary" fullWidth disabled={list.length === 0} onPress={() => start(true)} />
         </View>
       </View>
     </FloatingSheet>

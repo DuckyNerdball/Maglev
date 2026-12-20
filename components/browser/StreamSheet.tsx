@@ -314,36 +314,38 @@ export function StreamSheet({ item, pageTitle, userAgent = '', pageUrl = '', all
         <NoSpaceBanner admission={space} leave={(go) => { onClose(); afterSheetCloses(go); }} />
         {message ? <Banner tone="danger" title={message} /> : null}
 
-        <View style={styles.actions}>
-          <Button
-            label="Copy link"
-            icon={copiedNow ? 'check' : 'copy'}
-            variant="ghost"
-            onPress={() => {
-              void onCopyLink(it.url).then((ok) => ok && flashCopied(copiedCopy.link));
-            }}
-            disabled={adding}
-          />
-          {phase === 'error' ? (
-            canRetry ? <Button label="Try again" onPress={() => setTries((n) => n + 1)} /> : <Button label="Close" onPress={onClose} />
-          ) : (
-            <View style={styles.startCell}>
-              <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={phase !== 'ready' || !variant || doesntFit || save.blocked} onPress={() => void start()} />
-            </View>
+        <View style={styles.footer}>
+          {/* Its own row: three buttons side by side would not fit at large text sizes. It sits above Start so Start is the lowest button. It downloads nothing, so a full phone still allows it. */}
+          {phase === 'error' ? null : (
+            <Button
+              label={queueCopy.addToQueue}
+              variant="secondary"
+              size="lg"
+              fullWidth
+              loading={adding && queuedAdd}
+              disabled={(phase !== 'ready' && !(adding && queuedAdd)) || !variant || save.blocked}
+              onPress={() => void start(true)}
+            />
           )}
+          <View style={styles.actions}>
+            <Button
+              label="Copy link"
+              icon={copiedNow ? 'check' : 'copy'}
+              variant="ghost"
+              onPress={() => {
+                void onCopyLink(it.url).then((ok) => ok && flashCopied(copiedCopy.link));
+              }}
+              disabled={adding}
+            />
+            {phase === 'error' ? (
+              canRetry ? <Button label="Try again" onPress={() => setTries((n) => n + 1)} /> : <Button label="Close" onPress={onClose} />
+            ) : (
+              <View style={styles.startCell}>
+                <MorphButton label="Start" morphed={adding && !queuedAdd} disabled={phase !== 'ready' || !variant || doesntFit || save.blocked} onPress={() => void start()} />
+              </View>
+            )}
+          </View>
         </View>
-        {/* Its own row: three buttons side by side would not fit at large text sizes. It downloads nothing, so a full phone still allows it. */}
-        {phase === 'error' ? null : (
-          <Button
-            label={queueCopy.addToQueue}
-            variant="secondary"
-            size="lg"
-            fullWidth
-            loading={adding && queuedAdd}
-            disabled={(phase !== 'ready' && !(adding && queuedAdd)) || !variant || save.blocked}
-            onPress={() => void start(true)}
-          />
-        )}
       </View>
     </FloatingSheet>
   );
@@ -356,6 +358,7 @@ const makeStyles = (c: ThemeColors) =>
     cards: { gap: spacing.sm },
     label: { ...type.bodyStrong, fontSize: type.size.md, color: c.textMuted },
     meta: { ...type.mono, fontSize: type.size.sm, color: c.textMuted },
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md },
+    actions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: spacing.sm },
+    footer: { marginTop: spacing.md, gap: spacing.sm },
     startCell: { flex: 1, minWidth: 120 },
   });

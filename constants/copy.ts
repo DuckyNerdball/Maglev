@@ -593,6 +593,7 @@ export const browserTabs = {
     ungroup: 'Ungroup',
     deleteGroup: 'Delete group',
     menuLabel: 'Group options',
+    tabMenuLabel: (title: string, at: number, of: number) => `Options for ${title}, ${at} of ${of}`,
     moveUp: 'Move up',
     moveDown: 'Move down',
     deleted: (name: string) => (name ? `Deleted ${name}.` : 'Deleted group.'),
@@ -625,6 +626,15 @@ export const browserTabs = {
 /** Labels on the browser's found-files list. Short field names, not notices. */
 export const foundTray = {
   title: 'Files',
+  /** The floating Files button's screen reader hint and actions (components/browser/FilesButton.tsx). */
+  buttonHint: 'Opens the list of files found on this page.',
+  buttonOpen: 'Open',
+  buttonMoveSide: 'Move to the other side',
+  buttonMoveUp: 'Move up',
+  buttonMoveDown: 'Move down',
+  buttonMovedVertical: (dir: 'up' | 'down') => `Files button moved ${dir}`,
+  /** Read out after "Move to the other side", with the side the button now sits on. */
+  buttonMoved: (side: 'left' | 'right') => `Files button moved to the ${side}`,
   count: (n: string | number) => `${n} found on this page`,
   clear: 'Clear',
   clearLabel: 'Clear the list of found files',
@@ -1902,8 +1912,11 @@ export const networkCopy = {
 
 /** The browser's ⋮ page menu: icon-row labels and the Site settings row. */
 export const pageMenuCopy = {
-  back: 'Back',
   forward: 'Forward',
+  /** The icon row's Files: opens the found-files list, with the count once something is found. */
+  files: (n: number) => (n > 0 ? `Files · ${n}` : 'Files'),
+  /** The icon row's switch for "Blocking on this site", lit while it is on. */
+  blockAds: 'Block ads',
   reload: 'Reload',
   stop: 'Stop',
   bookmark: 'Bookmark',
@@ -2686,8 +2699,10 @@ export const messageBarCopy = {
   label: (n: number, line: string) => `Message bar, ${n} ${n === 1 ? 'item' : 'items'}. ${line}`,
   openHint: 'Shows the details.',
   foldHint: 'Hides the details.',
-  /** The screen reader's action on one open message. */
+  /** The screen reader's action on one open message, and the spoken name of its Hide button. */
   hideOne: 'Hide this message',
+  /** The button on an open message that hides it without a swipe. */
+  hide: 'Hide',
   /** The screen reader's action on the folded bar: it hides the message its line names. */
   hideLead: 'Hide the message on the bar',
   /** The same action while the train plays: it ends the arrival's line ("All 8 links added"). */

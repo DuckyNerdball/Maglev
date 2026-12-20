@@ -305,6 +305,38 @@ jobs:
         # run.js exits 1 when any check fails or a scenario errors.
         run: node scripts/eval-assistant/run.js --fake
 
+  # The docs site copies its settings, tips, errors and changelog pages from the app. This job fails the pull request
+  # when the app's copy changed and the pages were not regenerated (npm run gen in docs-site), and when the docs
+  # build breaks, so neither surprises main. Astro needs Node 22.23.4 or newer, so it has its own job on Node 24.
+  docs:
+    name: Docs site (pages match the app, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Install docs dependencies
+        working-directory: docs-site
+        run: npm ci --no-audit --no-fund
+
+      - name: Docs pages match the app copy
+        working-directory: docs-site
+        run: npm run gen:check
+
+      - name: Docs site builds
+        working-directory: docs-site
+        run: npm run build
+
   # On a push to main: if this merge commit has exactly the tree of the pull request it came from, and that
   # pull request's CI (base main) passed, the job `sign` re-signs that run's test-signed com.maglev APKs
   # instead of building them again, and Models is skipped (that run checked every model on this tree). Otherwise main
@@ -1173,7 +1205,7 @@ jobs:
   # signature must also have happened: those runs exist to produce the signed `apks`.
   ci-result:
     name: CI result
-    needs: [changes, models, rust-test, js, reuse, rust-android, apk, lint, apk-set, sign, updater-reach, cache-prune]
+    needs: [changes, models, rust-test, js, docs, reuse, rust-android, apk, lint, apk-set, sign, updater-reach, cache-prune]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
