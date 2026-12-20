@@ -632,6 +632,7 @@ class MaglevEngineModule : Module() {
             if (c == null) promise.resolve(mapOf("ok" to true))
             else EngineHost.scope.launch {
                 StorageManager.clearCustomFolder(c)
+                EngineHost.forgetCopyNoAutoRetry()
                 com.maglev.engine.storage.GalleryHide.apply(c) // the folder changed: re-check the .nomedia
                 promise.resolve(mapOf("ok" to true))
                 EngineHost.emitStorageStatus(probeTypes = true)
@@ -1581,6 +1582,8 @@ class MaglevEngineModule : Module() {
             val mode = if (direct) "direct" else "staging"
             val name = SafStorageManager.displayName(c, tree)
             if (saves) StorageManager.saveCustomFolder(c, tree.toString(), if (direct) path else null, mode, name)
+            // Picking a folder, even the same one again, is how a copy that failed gets tried again.
+            if (saves) EngineHost.forgetCopyNoAutoRetry()
             if (saves) com.maglev.engine.storage.GalleryHide.apply(c) // the folder changed: re-check the .nomedia
             promise.resolve(
                 linkedMapOf(
