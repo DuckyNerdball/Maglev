@@ -1,6 +1,6 @@
 ---
-title: "Updates"
-description: "Update Maglev itself, video support and the lists it uses, and choose what happens when an update is found."
+title: "Updating Maglev and video support"
+description: "Update the Maglev Android app, refresh yt-dlp video support and filter or source lists, verify signed releases, and control automatic update checks."
 sidebar:
   order: 25
 ---

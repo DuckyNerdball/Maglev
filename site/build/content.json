@@ -463,8 +463,8 @@
     }
   ],
   "privacy": {
-    "title": "Privacy policy",
-    "description": "Maglev has no account, no ads and no analytics. This page lists every time the app talks to the internet and what it sends.",
+    "title": "Maglev privacy policy: no ads, no accounts",
+    "description": "Maglev has no account, no ads, and no analytics. This page lists every time the Android app connects to the internet and what data it sends.",
     "updated": "2026-12-05",
     "contact": "yojzt6j3@anonaddy.me",
     "intro": "Maglev has no account, no ads, no analytics and no server of its own. This page lists every time the app talks to the internet, and what it sends.",
@@ -538,8 +538,8 @@
     ]
   },
   "sponsor": {
-    "title": "Support Maglev",
-    "description": "Maglev is free, open source and has no ads. Support it with GitHub Sponsors, Ko-fi or UPI.",
+    "title": "Support Maglev development",
+    "description": "Maglev is a free, open source Android downloader with no ads or tracking. Help fund ongoing development through GitHub Sponsors, Ko-fi, or UPI.",
     "intro": "Hi, I'm Harsh. I try to make apps my 12-year-old self would use and love. Maglev is free and open source, with no ads and no paid version. Support pays for the time that goes into fixing bugs, testing on real phones and building what people ask for.",
     "cards": {
       "sponsors": {

@@ -1,6 +1,6 @@
 ---
-title: "Watches"
-description: "Save a search and get a notification when a new copy of a title appears."
+title: "Saved search watches in Maglev"
+description: "Save a search query as a Watch in Maglev and get an Android notification whenever a matching new copy or release appears across your enabled sources."
 sidebar:
   order: 13
 ---

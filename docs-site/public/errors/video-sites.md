@@ -1,6 +1,6 @@
-# Video sites
+# Video site error messages
 
-_Messages Maglev shows when reading or downloading from a video site, and what to do._
+_Fix errors when Maglev reads or downloads from video sites, including unsupported links, sign-in prompts, rate limits, and blocked videos._
 
 Find the message Maglev showed while checking or downloading a video link.
 

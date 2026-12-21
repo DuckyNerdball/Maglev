@@ -1,6 +1,6 @@
 # The downloader didn't start
 
-_What to do when Maglev shows The downloader didn't start._
+_Fix the error The downloader didn't start in Maglev on Android, with step-by-step checks for low storage, bad updates, permissions, and official APKs._
 
 Maglev shows **The downloader didn't start** when its built-in downloader cannot load or start. Maglev never shows fake download progress when this happens.
 

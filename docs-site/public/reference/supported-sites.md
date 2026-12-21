@@ -1,6 +1,6 @@
-# Supported sites
+# Supported video, music and file sites
 
-_Video, music, photo and cloud share sites that Maglev recognizes by name._
+_Video, music, photo, and cloud share sites Maglev recognizes by name on Android, plus how yt-dlp video support handles over a thousand more._
 
 Maglev reads video with video support (yt-dlp), which supports more than a thousand sites. See the [yt-dlp supported sites list](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) for the full list; sites marked **Currently broken** there will not work until yt-dlp updates.
 

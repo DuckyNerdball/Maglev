@@ -1,6 +1,6 @@
 ---
-title: "Subtitles"
-description: "Find subtitles for your videos, pick languages and sources, and understand what a subtitle search sends."
+title: "Finding and saving subtitles"
+description: "Search and download subtitles for videos in Maglev, pick languages and sources, and learn what information a subtitle search sends over the network."
 sidebar:
   order: 24
 ---

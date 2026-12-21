@@ -1,6 +1,6 @@
 ---
-title: "App startup"
-description: "Messages when the downloader engine does not start."
+title: "App startup error messages"
+description: "Fix error messages when Maglev shows The downloader didn't start, including missing native libraries, low storage, and Android startup failures."
 sidebar:
   order: 6
 ---

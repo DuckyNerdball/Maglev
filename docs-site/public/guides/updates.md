@@ -1,6 +1,6 @@
-# Updates
+# Updating Maglev and video support
 
-_Update Maglev itself, video support and the lists it uses, and choose what happens when an update is found._
+_Update the Maglev Android app, refresh yt-dlp video support and filter or source lists, verify signed releases, and control automatic update checks._
 
 **Quick answer:** **Settings → Updates** holds app updates, video support and the lists. Check now, or let Maglev check once a day.
 

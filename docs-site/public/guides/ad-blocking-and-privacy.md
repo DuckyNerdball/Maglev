@@ -1,6 +1,6 @@
 # Ad blocking and browser privacy
 
-_Manage filter lists, pop-ups, redirects and site data in Maglev's browser._
+_Manage ad-blocking filter lists, pop-up and redirect rules, cookies, and site data inside Maglev's built-in Android browser for cleaner browsing._
 
 Maglev's browser blocks ads, trackers and pop-ups with Brave's blocking engine (adblock-rust) and full uBlock Origin compatible lists.
 

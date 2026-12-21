@@ -1,6 +1,6 @@
 # Play while downloading
 
-_Watch or listen to a torrent's video before it finishes downloading._
+_Stream and watch or listen to a video inside an active torrent before it finishes downloading using an installed video or audio player such as VLC._
 
 A torrent's video or audio can play before the whole file arrives.
 

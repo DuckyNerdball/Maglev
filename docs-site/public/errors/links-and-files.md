@@ -1,6 +1,6 @@
-# Links and files
+# Link and file error messages
 
-_Messages for direct file links, cloud share links and stream downloads._
+_Fix error messages for direct file links, cloud share links, HLS and DASH streams, expired downloads, and blocked server responses in Maglev._
 
 Messages you may see when downloading a direct file link, cloud share link, or stream.
 

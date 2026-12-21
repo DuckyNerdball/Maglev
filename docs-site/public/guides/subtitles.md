@@ -1,6 +1,6 @@
-# Subtitles
+# Finding and saving subtitles
 
-_Find subtitles for your videos, pick languages and sources, and understand what a subtitle search sends._
+_Search and download subtitles for videos in Maglev, pick languages and sources, and learn what information a subtitle search sends over the network._
 
 Maglev can find subtitles for a video, from free sources or your own OpenSubtitles account, and save them next to the video so most players pick them up automatically.
 

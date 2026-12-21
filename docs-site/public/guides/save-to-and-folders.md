@@ -1,6 +1,6 @@
 # Save to and saved folders
 
-_Pick where one download goes, reuse folders you saved, and change the default under Settings._
+_Choose a save folder for one download in Maglev, pin and reuse saved folders, and change the default download location on your Android phone._
 
 **Quick answer:** **Save to** on any add screen picks where this download goes. Saved folders keep the ones you use most.
 

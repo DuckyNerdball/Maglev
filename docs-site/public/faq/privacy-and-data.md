@@ -1,6 +1,6 @@
-# Privacy and data
+# Privacy and data FAQ for Maglev
 
-_What Maglev stores on your phone, what leaves your device, and how backups and debug logs work._
+_Learn what Maglev stores locally on your Android phone, what network requests leave your device, and how backups, logs, and optional services work._
 
 For the full privacy statement, read [harshdayal.dev/maglev/privacy](https://harshdayal.dev/maglev/privacy).
 

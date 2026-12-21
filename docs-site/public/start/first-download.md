@@ -1,6 +1,6 @@
-# Your first download
+# Your first download in Maglev
 
-_Three ways to save a video, audio track, photo, or file in Maglev on Android._
+_Follow three quick ways to save your first video, audio track, photo, file, or torrent in Maglev on Android: share, paste, or open in the browser._
 
 **Quick answer:** Tap **Share** on any video or link, pick **Maglev**, choose a quality or **Audio only**, and tap **Download**. Files save to Download/Maglev.
 

@@ -1,6 +1,6 @@
-# Storage
+# Storage error messages
 
-_Messages about space, SD cards, folders and permissions._
+_Fix storage errors in Maglev about low free space, FAT32 4 GB limits on SD cards, missing folders, read-only paths, and Android permissions._
 
 Messages about saving files, free space, SD cards, or folder permissions.
 

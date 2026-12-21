@@ -1,6 +1,6 @@
-# Report a bug
+# How to report a Maglev bug
 
-_How to send a useful bug report without sharing private information._
+_Send a clear, useful bug report for Maglev on GitHub with the exact app version, Android model, steps to reproduce, and no private links or personal data._
 
 Before opening a new issue, search [existing GitHub issues](https://github.com/Kaos599/Maglev/issues) to see if someone already reported it.
 

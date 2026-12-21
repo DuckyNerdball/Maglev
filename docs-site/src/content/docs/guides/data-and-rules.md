@@ -1,6 +1,6 @@
 ---
 title: "Mobile data, Boost and pause rules"
-description: "Control Wi-Fi only, mobile data Boost limits, VPN-only protection, battery limits, charging rules, and schedules."
+description: "Control Wi-Fi only downloads, mobile data Boost caps, VPN-only protection, battery limits, charging-only rules, and time schedules inside Maglev."
 sidebar:
   order: 19
 ---

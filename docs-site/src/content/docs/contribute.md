@@ -1,6 +1,6 @@
 ---
 title: "Contribute to the docs"
-description: "How to report a docs mistake, edit a page, and build and check the docs site locally."
+description: "How to report a mistake in Maglev Docs, edit a Markdown or MDX page, run the generators and voice lint, and build the documentation site locally."
 sidebar:
   order: 2
 ---

@@ -1,6 +1,6 @@
 ---
-title: "Stats"
-description: "See what you downloaded, when, and how much, and choose what Maglev keeps."
+title: "Download stats and history"
+description: "View what you downloaded in Maglev, total data saved, source breakdowns, and records, and choose how long Maglev keeps local download history."
 sidebar:
   order: 28
 ---

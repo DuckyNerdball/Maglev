@@ -1,6 +1,6 @@
 ---
-title: "Settings reference"
-description: "Index of all 39 Settings screens and 245 options in Maglev for Android."
+title: "Maglev settings reference"
+description: "Complete index of all 39 Settings screens and 245 options in Maglev for Android, with plain-English explanations and defaults."
 sidebar:
   order: 1
   label: "All settings"

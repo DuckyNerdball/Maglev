@@ -1,6 +1,6 @@
 ---
-title: "Storage"
-description: "Messages about space, SD cards, folders and permissions."
+title: "Storage error messages"
+description: "Fix storage errors in Maglev about low free space, FAT32 4 GB limits on SD cards, missing folders, read-only paths, and Android permissions."
 sidebar:
   order: 4
 ---

@@ -1,6 +1,6 @@
-# The browser
+# Using Maglev's built-in browser
 
-_Use Maglev's built-in browser to open pages, find videos and files, manage tabs, bookmarks and history._
+_Use Maglev's built-in Android browser to open pages, detect videos, audio, and downloadable files, and manage tabs, bookmarks, and browsing history._
 
 **Quick answer:** Open the page in the **Browser** tab, play the video, then pick it in **Find videos**. Ads are blocked by default.
 

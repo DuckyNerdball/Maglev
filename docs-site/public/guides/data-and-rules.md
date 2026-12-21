@@ -1,6 +1,6 @@
 # Mobile data, Boost and pause rules
 
-_Control Wi-Fi only, mobile data Boost limits, VPN-only protection, battery limits, charging rules, and schedules._
+_Control Wi-Fi only downloads, mobile data Boost caps, VPN-only protection, battery limits, charging-only rules, and time schedules inside Maglev._
 
 Maglev gives you explicit rules for when downloads and torrent sharing are allowed to run, so you do not burn mobile data or drain your battery unexpectedly.
 

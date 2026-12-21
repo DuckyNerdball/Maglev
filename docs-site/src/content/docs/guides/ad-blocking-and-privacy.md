@@ -1,6 +1,6 @@
 ---
 title: "Ad blocking and browser privacy"
-description: "Manage filter lists, pop-ups, redirects and site data in Maglev's browser."
+description: "Manage ad-blocking filter lists, pop-up and redirect rules, cookies, and site data inside Maglev's built-in Android browser for cleaner browsing."
 sidebar:
   order: 22
 ---

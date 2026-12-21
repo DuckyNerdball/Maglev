@@ -1,6 +1,6 @@
 # Files, links and batches
 
-_Download direct files, handle expired links, save cloud share links, and add many links at once._
+_Download direct HTTP files, refresh expired links, save cloud share links, and queue multiple downloads with pause, resume, and retry in Maglev._
 
 **Quick answer:** Paste a direct file link, or a public Google Drive, OneDrive, SharePoint or MediaFire share link, and Maglev downloads it in parts with pause, resume and retry.
 

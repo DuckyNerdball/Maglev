@@ -1,6 +1,6 @@
-# Torrents FAQ
+# Torrents and magnet links FAQ
 
-_Short answers about legality, privacy, sharing, peers and trackers, speed limits, and why a torrent may not start._
+_Plain answers about torrent legality, privacy, seeding, peers and trackers, speed limits, and why a torrent or magnet link may stall in Maglev._
 
 ## Is torrenting legal?
 

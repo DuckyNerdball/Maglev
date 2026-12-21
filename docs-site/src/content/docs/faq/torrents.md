@@ -1,6 +1,6 @@
 ---
-title: "Torrents FAQ"
-description: "Short answers about legality, privacy, sharing, peers and trackers, speed limits, and why a torrent may not start."
+title: "Torrents and magnet links FAQ"
+description: "Plain answers about torrent legality, privacy, seeding, peers and trackers, speed limits, and why a torrent or magnet link may stall in Maglev."
 sidebar:
   order: 4
 ---

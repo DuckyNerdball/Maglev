@@ -1,6 +1,6 @@
 ---
 title: "Get links into Maglev"
-description: "Share from another app, use Open with, the text menu or a copied link, and choose whether shares start without asking."
+description: "Send links into Maglev from Share, Open with, the text selection menu, or your clipboard, and choose whether shared links start downloading right away."
 sidebar:
   order: 7
 ---

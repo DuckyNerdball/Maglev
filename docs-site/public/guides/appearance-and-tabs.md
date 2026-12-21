@@ -1,6 +1,6 @@
-# Appearance and tabs
+# Appearance, themes and tabs
 
-_Change the theme, accent, font style, download page look, tab bar and app icon._
+_Customize Maglev's theme, accent colour, font style, download card layout, visible tabs, tab order, and Android launcher icon from Settings._
 
 **Quick answer:** **Settings → Appearance** changes the theme, accent, font, download page look, tabs and app icon, all immediately.
 

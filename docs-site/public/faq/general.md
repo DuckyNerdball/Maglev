@@ -1,6 +1,6 @@
-# General FAQ
+# General FAQ about Maglev for Android
 
-_Answers about cost, safety, ads, Android versions, iPhone support, updates, and moving to a new phone._
+_Answers about Maglev cost, safety, ads, open source code, supported Android versions, iPhone availability, app updates, and moving to a new phone._
 
 ## Is Maglev free? Are there ads or tracking?
 

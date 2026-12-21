@@ -1,6 +1,6 @@
-# Assistant
+# Using the optional AI Assistant
 
-_Turn on the optional Assistant, connect your own AI provider, and confirm the changes it suggests._
+_Turn on the optional in-app Assistant in Maglev, connect your own AI provider and API key, and review or confirm any setting changes it suggests._
 
 **Quick answer:** Turn it on in **Settings → Assistant**, connect your own provider and key, and confirm each action it proposes.
 

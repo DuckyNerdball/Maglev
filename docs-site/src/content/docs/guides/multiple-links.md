@@ -1,6 +1,6 @@
 ---
 title: "Add many links at once"
-description: "Paste a list of links or import a .txt file, review what Maglev found, and add the ones you want."
+description: "Paste a list of links or import a .txt file into Maglev, review every detected video, file, or magnet link, and add only the items you want."
 sidebar:
   order: 6
 ---

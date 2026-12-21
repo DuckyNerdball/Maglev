@@ -1,6 +1,6 @@
 # Speed, queue and sharing
 
-_Set speed limits, connections, how many transfers run at once, and when a torrent stops sharing._
+_Set download and upload speed limits, connections per torrent, active transfer counts, and automatic rules for when torrents stop sharing in Maglev._
 
 **Quick answer:** **Settings → Speed and sharing** sets speed limits, how many transfers run at once, and when a torrent stops sharing.
 

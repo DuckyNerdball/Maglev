@@ -1,6 +1,6 @@
 # Use Maglev with an AI assistant
 
-_Paste a ready prompt, or point an assistant at the Markdown version of these docs._
+_Paste a ready prompt or point an AI assistant at the plain Markdown pages, llms.txt index, and llms-full.txt bundle for Maglev documentation._
 
 These docs are written for people and for AI assistants. Every page is a normal web page, and the same text is also available as Markdown, so an assistant can read it without guessing from the layout. Nothing here needs an account or a key.
 

@@ -1,6 +1,6 @@
 ---
-title: "Supported sites"
-description: "Video, music, photo and cloud share sites that Maglev recognizes by name."
+title: "Supported video, music and file sites"
+description: "Video, music, photo, and cloud share sites Maglev recognizes by name on Android, plus how yt-dlp video support handles over a thousand more."
 sidebar:
   order: 1
 ---

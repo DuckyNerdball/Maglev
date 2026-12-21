@@ -1,6 +1,6 @@
-# Common problems
+# Common Maglev problems and fixes
 
-_Short answers for the most common symptoms in Maglev._
+_Quick answers for the most common issues in Maglev on Android: stalled torrents, missing files, slow speeds, failed video links, and paused downloads._
 
 ## Download stuck at Waiting
 

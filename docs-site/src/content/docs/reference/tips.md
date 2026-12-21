@@ -1,6 +1,6 @@
 ---
-title: "Tips"
-description: "All in-app tips from Maglev grouped by topic."
+title: "Tips and shortcuts for Maglev"
+description: "All in-app tips from Maglev on Android, grouped by topic: saving links, video and audio options, playlists, torrents, storage, and shortcuts."
 sidebar:
   order: 2
 tableOfContents:

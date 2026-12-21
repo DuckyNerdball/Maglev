@@ -1,6 +1,6 @@
 ---
-title: "The browser"
-description: "Use Maglev's built-in browser to open pages, find videos and files, manage tabs, bookmarks and history."
+title: "Using Maglev's built-in browser"
+description: "Use Maglev's built-in Android browser to open pages, detect videos, audio, and downloadable files, and manage tabs, bookmarks, and browsing history."
 sidebar:
   order: 21
 ---
