@@ -1,6 +1,6 @@
 ---
 title: "Search torrent sources"
-description: "Search the sources you turned on, sort and filter results, and connect Jackett or Prowlarr."
+description: "Search torrent sources you enable in Maglev, sort and filter results by size or seeders, and optionally connect your own Jackett or Prowlarr server."
 sidebar:
   order: 12
 ---

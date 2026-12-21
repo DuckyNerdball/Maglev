@@ -1,6 +1,6 @@
 # Contribute to the docs
 
-_How to report a docs mistake, edit a page, and build and check the docs site locally._
+_How to report a mistake in Maglev Docs, edit a Markdown or MDX page, run the generators and voice lint, and build the documentation site locally._
 
 The Maglev docs live in `docs-site/` in the [Maglev repository](https://github.com/Kaos599/Maglev). They are written in Markdown and MDX, built with Astro and Starlight, and published at [harshdayal.dev/maglev/docs](https://harshdayal.dev/maglev/docs).
 

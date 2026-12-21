@@ -1,6 +1,6 @@
 ---
-title: "Error messages"
-description: "Find the message Maglev showed by area, and what to do next."
+title: "Maglev error messages reference"
+description: "Look up every error message Maglev can show on Android by area: video sites, direct links and files, torrents, storage, debrid services, and startup."
 sidebar:
   order: 0
 ---

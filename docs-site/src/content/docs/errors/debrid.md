@@ -1,6 +1,6 @@
 ---
-title: "Debrid"
-description: "Messages shown when using a debrid service with torrents."
+title: "Debrid error messages"
+description: "Fix error messages when sending torrents through TorBox, AllDebrid, Real-Debrid, or Offcloud, including API keys, expired plans, and failed jobs."
 sidebar:
   order: 5
 ---

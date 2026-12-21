@@ -1,6 +1,6 @@
-# Playlists and albums
+# Downloading playlists and albums
 
-_Pick exactly which videos to save from a playlist, channel or album, and keep them in order._
+_Pick exactly which videos or songs to download from a playlist, channel, or album in Maglev, keep them numbered in order, and save them as a batch._
 
 A playlist, channel or album link opens **Choose videos** instead of downloading everything at once.
 

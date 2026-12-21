@@ -1,6 +1,6 @@
 ---
-title: "Appearance and tabs"
-description: "Change the theme, accent, font style, download page look, tab bar and app icon."
+title: "Appearance, themes and tabs"
+description: "Customize Maglev's theme, accent colour, font style, download card layout, visible tabs, tab order, and Android launcher icon from Settings."
 sidebar:
   order: 27
 ---

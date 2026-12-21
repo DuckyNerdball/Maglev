@@ -1,6 +1,6 @@
-# Where files go
+# Where downloaded files go
 
-_Find downloaded files in Download/Maglev, pick a custom folder, and avoid SD card 4 GB limits._
+_Find saved files in Download/Maglev, pick a custom folder or SD card on Android, understand copy-on-complete, and avoid the FAT32 4 GB file size limit._
 
 **Quick answer:** By default, Maglev saves everything inside Download/Maglev on your phone so file managers and gallery apps can see it right away.
 

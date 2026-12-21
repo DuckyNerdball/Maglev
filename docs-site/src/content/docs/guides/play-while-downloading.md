@@ -1,6 +1,6 @@
 ---
 title: "Play while downloading"
-description: "Watch or listen to a torrent's video before it finishes downloading."
+description: "Stream and watch or listen to a video inside an active torrent before the download finishes, using Maglev's built-in player or an external Android app."
 sidebar:
   order: 11
 ---

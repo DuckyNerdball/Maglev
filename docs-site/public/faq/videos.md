@@ -1,6 +1,6 @@
-# Videos FAQ
+# Videos and audio downloading FAQ
 
-_Answers about supported video sites, broken links, live streams, protected video, sign-in, and audio formats._
+_Answers about supported video and music sites, broken links, live streams, protected videos, signing in for private links, and audio formats in Maglev._
 
 ## Which video sites does Maglev support?
 

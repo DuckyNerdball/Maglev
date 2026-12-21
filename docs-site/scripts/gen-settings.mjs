@@ -47,8 +47,8 @@ const allKeywords = [...new Set(entries.flatMap((e) => e.keywords || []))].slice
 
 const lines = [
   '---',
-  'title: "Settings reference"',
-  `description: "Index of all ${sortedPages.length} Settings screens and ${entries.length} options in Maglev for Android."`,
+  'title: "Maglev settings reference"',
+  `description: "Complete index of all ${sortedPages.length} Settings screens and ${entries.length} options in Maglev for Android, with plain-English explanations and defaults."`,
   'sidebar:',
   '  order: 1',
   '  label: "All settings"',

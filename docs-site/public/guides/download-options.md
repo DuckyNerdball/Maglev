@@ -1,4 +1,4 @@
-# Download options
+# Download options for videos
 
 _Every choice on Download options for one video link: what to save, quality, sound format, subtitles, file name and folder._
 

@@ -1,6 +1,6 @@
 ---
 title: "Feeds and auto-download"
-description: "Follow RSS feeds and add matching episodes automatically with rules."
+description: "Subscribe to RSS feeds in Maglev on Android, filter items with title rules, and automatically queue matching episodes or releases as they appear."
 sidebar:
   order: 14
 ---

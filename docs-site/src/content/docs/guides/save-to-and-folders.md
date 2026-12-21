@@ -1,6 +1,6 @@
 ---
 title: "Save to and saved folders"
-description: "Pick where one download goes, reuse folders you saved, and change the default under Settings."
+description: "Choose a save folder for one download in Maglev, pin and reuse saved folders, and change the default download location on your Android phone."
 sidebar:
   order: 8
 ---

@@ -1,6 +1,6 @@
-# Managing transfers
+# Managing transfers and queues
 
-_What a Transfers card shows, and how to filter, sort, pause, remove and queue your downloads._
+_Understand what every Maglev Transfers card shows, and how to filter, sort, pause, resume, retry, reorder, queue, and remove downloads on Android._
 
 **Quick answer:** The **Transfers** tab lists every download and torrent. Filter, sort, swipe, select, pause all, or queue what should start later.
 

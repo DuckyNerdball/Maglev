@@ -1,6 +1,6 @@
 ---
-title: "Permissions"
-description: "Every Android permission Maglev declares, why it uses it, and what it never asks for."
+title: "Android permissions Maglev uses"
+description: "Every Android permission Maglev declares, the exact feature that needs it, how to turn it off later, and the sensitive permissions Maglev never asks for."
 sidebar:
   order: 4
 ---

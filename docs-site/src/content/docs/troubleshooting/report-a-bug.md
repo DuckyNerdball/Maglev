@@ -1,6 +1,6 @@
 ---
-title: "Report a bug"
-description: "How to send a useful bug report without sharing private information."
+title: "How to report a Maglev bug"
+description: "Send a clear, useful bug report for Maglev on GitHub with the exact app version, Android model, steps to reproduce, and no private links or personal data."
 sidebar:
   order: 5
 ---

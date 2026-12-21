@@ -1,6 +1,6 @@
 ---
-title: "Find your way around"
-description: "What each tab in Maglev does and how to customize tabs and search Settings."
+title: "Find your way around Maglev"
+description: "Tour every tab in Maglev on Android, learn what Transfers, Browser, Search, and Settings do, and see how to customize tabs and search any setting."
 sidebar:
   order: 4
 ---

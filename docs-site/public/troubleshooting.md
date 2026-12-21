@@ -1,6 +1,6 @@
-# Diagnosis checklist
+# Troubleshooting diagnosis checklist
 
-_Work through these seven checks when a download will not start, stops early, or fails._
+_Work through seven quick checks when a download in Maglev will not start, stops early, gets stuck on Waiting, or fails with an error message._
 
 When something goes wrong in Maglev, run through these checks in order:
 

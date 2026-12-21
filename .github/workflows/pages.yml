@@ -133,6 +133,11 @@ jobs:
         if: steps.first.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
+      - name: Notify IndexNow of published URLs
+        if: (steps.first.outcome == 'success' || steps.retry.outcome == 'success') && github.event_name != 'schedule'
+        continue-on-error: true
+        run: node scripts/submit-indexnow.mjs
+
       # The landing page deploys even when the docs build fails, but the run must not look green without /docs.
       - name: Fail the run when the docs build failed
         if: always() && steps.docs.outcome == 'failure'

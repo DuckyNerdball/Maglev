@@ -1,6 +1,6 @@
 ---
-title: "Common problems"
-description: "Short answers for the most common symptoms in Maglev."
+title: "Common Maglev problems and fixes"
+description: "Quick answers for the most common issues in Maglev on Android: stalled torrents, missing files, slow speeds, failed video links, and paused downloads."
 sidebar:
   order: 2
 ---

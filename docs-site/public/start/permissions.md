@@ -1,6 +1,6 @@
 # Permissions and first launch
 
-_What the first-launch screens ask for, what each choice does, and where to change it later._
+_See what Maglev's first-launch permission screens ask for on Android, what happens if you allow or skip each one, and where to change them later._
 
 When you open Maglev for the first time, a few short screens set up notifications, the download folder, background running and mobile data. You can accept each one or move on, and every choice can be changed later.
 

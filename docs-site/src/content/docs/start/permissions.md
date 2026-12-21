@@ -1,6 +1,6 @@
 ---
 title: "Permissions and first launch"
-description: "What the first-launch screens ask for, what each choice does, and where to change it later."
+description: "See what Maglev's first-launch permission screens ask for on Android, what happens if you allow or skip each one, and where to change them later."
 sidebar:
   order: 2
 ---

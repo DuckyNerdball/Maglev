@@ -1,6 +1,6 @@
 ---
-title: "Privacy and data"
-description: "What Maglev stores on your phone, what leaves your device, and how backups and debug logs work."
+title: "Privacy and data FAQ for Maglev"
+description: "Learn what Maglev stores locally on your Android phone, what network requests leave your device, and how backups, logs, and optional services work."
 sidebar:
   order: 3
 ---

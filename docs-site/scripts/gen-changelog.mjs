@@ -35,8 +35,8 @@ const early = versions.filter((v) => {
 
 const lines = [
   '---',
-  'title: "Changelog"',
-  'description: "Release notes for every version of Maglev, grouped into Stable, Beta, and Early builds."',
+  'title: "Maglev changelog and release notes"',
+  'description: "Release notes for every version of Maglev on Android, grouped into Stable, Beta, and Early builds, with changes, fixes, and download details."',
   'sidebar:',
   '  order: 1',
   'tableOfContents:',

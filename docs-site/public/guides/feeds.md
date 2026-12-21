@@ -1,6 +1,6 @@
 # Feeds and auto-download
 
-_Follow RSS feeds and add matching episodes automatically with rules._
+_Subscribe to RSS feeds in Maglev on Android, filter items with title rules, and automatically queue matching episodes or releases as they appear._
 
 **Feeds** follows RSS or Atom addresses, such as a show's release feed, and adds what matches your rules. It keeps working after you close the app.
 

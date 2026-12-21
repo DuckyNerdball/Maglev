@@ -1,6 +1,6 @@
 # Downloads stop in the background
 
-_Keep Maglev downloading when you turn off the screen or switch apps on Android._
+_Keep Maglev downloading reliably when the screen turns off or you switch apps on Android, including battery settings and vendor background killers._
 
 Maglev runs an Android foreground service with an ongoing notification so transfers continue when you leave the app or lock your phone. If downloads still pause or stop, work through these checks.
 

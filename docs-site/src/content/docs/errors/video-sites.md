@@ -1,6 +1,6 @@
 ---
-title: "Video sites"
-description: "Messages Maglev shows when reading or downloading from a video site, and what to do."
+title: "Video site error messages"
+description: "Fix errors when Maglev reads or downloads from video sites, including unsupported links, sign-in prompts, rate limits, and blocked videos."
 sidebar:
   order: 1
 ---

@@ -1,6 +1,6 @@
-# Videos and audio
+# Downloading videos and audio
 
-_Choose video qualities, sound languages, Audio only formats (Original, Opus, M4A, MP3), tags, cover art, and video-support updates._
+_Choose video qualities, sound languages, and Audio only formats (Best quality, Original, Opus, M4A, MP3) with tags and cover art in Maglev for Android._
 
 **Quick answer:** Share or paste a video link, pick a quality or **Audio only**, and tap **Download**. Music links open on Audio.
 

@@ -1,6 +1,6 @@
-# Changelog
+# Maglev changelog and release notes
 
-_Release notes for every version of Maglev, grouped into Stable, Beta, and Early builds._
+_Release notes for every version of Maglev on Android, grouped into Stable, Beta, and Early builds, with changes, fixes, and download details._
 
 What changed in each Maglev release, newest first.
 

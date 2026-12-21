@@ -1,6 +1,6 @@
-# Debrid services
+# Debrid services with Maglev
 
-_Send torrents to your own TorBox, AllDebrid, Real-Debrid or Offcloud account and save the result over a direct link._
+_Connect your own TorBox, AllDebrid, Real-Debrid, or Offcloud account to turn torrents into direct downloads inside Maglev without peer sharing._
 
 **Quick answer:** Connect your account in **Settings → Debrid services**, then pick **Debrid** when you add a torrent.
 

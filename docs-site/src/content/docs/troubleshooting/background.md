@@ -1,6 +1,6 @@
 ---
 title: "Downloads stop in the background"
-description: "Keep Maglev downloading when you turn off the screen or switch apps on Android."
+description: "Keep Maglev downloading reliably when the screen turns off or you switch apps on Android, including battery settings and vendor background killers."
 sidebar:
   order: 3
 ---

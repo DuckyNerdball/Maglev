@@ -1,6 +1,6 @@
 ---
-title: "Managing transfers"
-description: "What a Transfers card shows, and how to filter, sort, pause, remove and queue your downloads."
+title: "Managing transfers and queues"
+description: "Understand what every Maglev Transfers card shows, and how to filter, sort, pause, resume, retry, reorder, queue, and remove downloads on Android."
 sidebar:
   order: 18
 ---

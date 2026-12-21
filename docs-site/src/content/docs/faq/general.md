@@ -1,6 +1,6 @@
 ---
-title: "General FAQ"
-description: "Answers about cost, safety, ads, Android versions, iPhone support, updates, and moving to a new phone."
+title: "General FAQ about Maglev for Android"
+description: "Answers about Maglev cost, safety, ads, open source code, supported Android versions, iPhone availability, app updates, and moving to a new phone."
 sidebar:
   order: 1
 ---

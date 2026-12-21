@@ -6,7 +6,7 @@ const SITE_URL = 'https://harshdayal.dev/maglev';
 const PERSON_ID = 'https://harshdayal.dev/#person';
 const APP_ID = 'https://harshdayal.dev/maglev#app';
 
-const pathname = Astro.url.pathname.replace(/\/$/, '') || '/maglev/docs';
+const pathname = Astro.url.pathname.replace(/\/index\.html$/, '').replace(/\.html$/, '').replace(/\/$/, '') || '/maglev/docs';
 const canonicalUrl = new URL(pathname, 'https://harshdayal.dev').href;
 const SECTION_OG = new Set(['start', 'guides', 'errors', 'faq', 'reference', 'settings', 'changelog', 'troubleshooting']);
 const section = pathname.split('/')[3];

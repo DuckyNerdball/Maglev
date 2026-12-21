@@ -1,6 +1,6 @@
-# App startup
+# App startup error messages
 
-_Messages when the downloader engine does not start._
+_Fix error messages when Maglev shows The downloader didn't start, including missing native libraries, low storage, and Android startup failures._
 
 Messages when Maglev cannot start its downloader.
 

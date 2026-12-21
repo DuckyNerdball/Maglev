@@ -1,6 +1,6 @@
 ---
-title: "Assistant"
-description: "Turn on the optional Assistant, connect your own AI provider, and confirm the changes it suggests."
+title: "Using the optional AI Assistant"
+description: "Turn on the optional in-app Assistant in Maglev, connect your own AI provider and API key, and review or confirm any setting changes it suggests."
 sidebar:
   order: 29
 ---

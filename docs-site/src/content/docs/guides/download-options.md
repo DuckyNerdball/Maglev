@@ -1,5 +1,5 @@
 ---
-title: "Download options"
+title: "Download options for videos"
 description: "Every choice on Download options for one video link: what to save, quality, sound format, subtitles, file name and folder."
 sidebar:
   order: 4

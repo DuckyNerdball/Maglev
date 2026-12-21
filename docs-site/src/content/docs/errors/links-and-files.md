@@ -1,6 +1,6 @@
 ---
-title: "Links and files"
-description: "Messages for direct file links, cloud share links and stream downloads."
+title: "Link and file error messages"
+description: "Fix error messages for direct file links, cloud share links, HLS and DASH streams, expired downloads, and blocked server responses in Maglev."
 sidebar:
   order: 2
 ---
