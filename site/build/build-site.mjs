@@ -244,7 +244,7 @@ const ogTags = ({ title, desc, url }) => `<meta property="og:type" content="webs
 <meta name="twitter:image" content="${abs('assets/og.png')}">
 <meta name="twitter:image:alt" content="${esc(OG_ALT)}">`;
 
-const header = (base, home, { compare = true, current = '' } = {}) => {
+const header = (base, home, { compare = true, current = '', lang = 'en' } = {}) => {
   const links = [
     ['Features', `${home}#features`],
     ['Docs', `${base}docs`, current === 'docs'],
@@ -256,6 +256,11 @@ const header = (base, home, { compare = true, current = '' } = {}) => {
   // The ⋮ menu is the whole navigation on a phone, where the footer is a long scroll away, so it also carries Privacy.
   const menuLinks = [...links, ...(C.privacy ? [['Privacy', `${BASE_PATH}/privacy`, current === 'privacy']] : [])];
   const a = ([label, href, cur]) => `<a href="${href}"${cur ? ' aria-current="page"' : ''}>${label}</a>`;
+  const langLabel = lang.toUpperCase();
+  const langLinks = [
+    `<a href="${HOME}" hreflang="en"${lang === 'en' ? ' aria-current="page"' : ''}>English</a>`,
+    ...I18N.languages.map((l) => `<a href="${BASE_PATH}/${l.code}" hreflang="${l.hreflang}"${lang === l.code ? ' aria-current="page"' : ''}>${esc(l.label)}</a>`),
+  ];
   return `<a class="skip" href="#main">Skip to content</a>
 <a class="maker-link strip dither" href="${MAKER.url}" rel="author"><span class="wrap strip-in"><span class="plate">${icon('external')}<span>More by Harsh</span><span class="strip-url">harshdayal.dev</span></span></span></a>
 <header class="top">
@@ -268,6 +273,12 @@ const header = (base, home, { compare = true, current = '' } = {}) => {
       <summary aria-label="Menu">${icon('more')}<span>Menu</span></summary>
       <nav aria-label="Main">
         ${menuLinks.map(a).join('\n        ')}
+      </nav>
+    </details>
+    <details class="lang-menu">
+      <summary aria-label="Language">${esc(langLabel)}${icon('chevron-down', 'px')}</summary>
+      <nav aria-label="Languages">
+        ${langLinks.join('\n        ')}
       </nav>
     </details>
     <a class="gh" href="${REPO}" rel="noopener" aria-label="GitHub">${icon('github')}<span>GitHub</span></a>
@@ -1244,7 +1255,7 @@ ${ldBlock(ld)}
 ${ldBlock(faqLd(loc.faq))}
 </head>
 <body>
-${header(A, HOME, { compare: !!cmp })}
+${header(A, HOME, { compare: !!cmp, lang: loc.code })}
 <script src="${A}assets/site.js" defer></script>
 <script src="${A}assets/download.js" defer></script>
 <main id="main">
