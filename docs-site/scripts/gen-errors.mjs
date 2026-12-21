@@ -54,8 +54,8 @@ const videoEntries = Object.entries(vs.VIDEO_SITE_MESSAGES).map(([code, msg]) =>
 }));
 ok = renderPage({
   slug: 'video-sites',
-  title: 'Video sites',
-  description: 'Messages Maglev shows when reading or downloading from a video site, and what to do.',
+  title: 'Video site error messages',
+  description: 'Fix errors when Maglev reads or downloads from video sites, including unsupported links, sign-in prompts, rate limits, and blocked videos.',
   order: 1,
   intro: 'Find the message Maglev showed while checking or downloading a video link.',
   related: 'Related: [Videos and audio](/maglev/docs/guides/video-and-audio) · [Sign in for account-only videos](/maglev/docs/guides/sign-in)',
@@ -71,8 +71,8 @@ const linkCodes = [
 ];
 ok = renderPage({
   slug: 'links-and-files',
-  title: 'Links and files',
-  description: 'Messages for direct file links, cloud share links and stream downloads.',
+  title: 'Link and file error messages',
+  description: 'Fix error messages for direct file links, cloud share links, HLS and DASH streams, expired downloads, and blocked server responses in Maglev.',
   order: 2,
   intro: 'Messages you may see when downloading a direct file link, cloud share link, or stream.',
   related: 'Related: [Files, links and batches](/maglev/docs/guides/files-and-links)',
@@ -85,8 +85,8 @@ const torrentCodes = [
 ];
 ok = renderPage({
   slug: 'torrents',
-  title: 'Torrents',
-  description: 'Messages when adding or downloading a torrent or magnet link.',
+  title: 'Torrent error messages',
+  description: 'Fix error messages when adding or downloading a torrent or magnet link in Maglev, including invalid links, tracker failures, and stalled peers.',
   order: 3,
   intro: 'Messages you may see when adding a magnet link or `.torrent` file, or while a torrent runs.',
   related: 'Related: [Torrents and magnet links](/maglev/docs/guides/torrents) · [Speed, queue and sharing](/maglev/docs/guides/speed-and-seeding)',
@@ -97,8 +97,8 @@ ok = renderPage({
 const storageCodes = ['DISK_FULL', 'PERMISSION', 'STORAGE_UNAVAILABLE', 'FILE_TOO_LARGE', 'COPY_FAILED'];
 ok = renderPage({
   slug: 'storage',
-  title: 'Storage',
-  description: 'Messages about space, SD cards, folders and permissions.',
+  title: 'Storage error messages',
+  description: 'Fix storage errors in Maglev about low free space, FAT32 4 GB limits on SD cards, missing folders, read-only paths, and Android permissions.',
   order: 4,
   intro: 'Messages about saving files, free space, SD cards, or folder permissions.',
   related: 'Related: [Where files go](/maglev/docs/guides/storage-and-folders)',
@@ -114,8 +114,8 @@ const debridCodes = [
 ];
 ok = renderPage({
   slug: 'debrid',
-  title: 'Debrid',
-  description: 'Messages shown when using a debrid service with torrents.',
+  title: 'Debrid error messages',
+  description: 'Fix error messages when sending torrents through TorBox, AllDebrid, Real-Debrid, or Offcloud, including API keys, expired plans, and failed jobs.',
   order: 5,
   intro: 'Messages shown when a debrid service stops or refuses a torrent. Every stopped job can fall back to downloading directly. The messages use TorBox as the example service; yours shows its own name.',
   related: 'Related: [Debrid services](/maglev/docs/guides/debrid)',
@@ -133,8 +133,8 @@ ok = renderPage({
 const appCodes = ['ENGINE_UNAVAILABLE', 'NOT_INITIALIZED'];
 ok = renderPage({
   slug: 'app',
-  title: 'App startup',
-  description: 'Messages when the downloader engine does not start.',
+  title: 'App startup error messages',
+  description: 'Fix error messages when Maglev shows The downloader didn\'t start, including missing native libraries, low storage, and Android startup failures.',
   order: 6,
   intro: 'Messages when Maglev cannot start its downloader.',
   related: "Related: [The downloader didn't start](/maglev/docs/troubleshooting/app-wont-start)",

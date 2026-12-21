@@ -1,6 +1,6 @@
 ---
-title: "Debrid services"
-description: "Send torrents to your own TorBox, AllDebrid, Real-Debrid or Offcloud account and save the result over a direct link."
+title: "Debrid services with Maglev"
+description: "Connect your own TorBox, AllDebrid, Real-Debrid, or Offcloud account to turn torrents into direct downloads inside Maglev without peer sharing."
 sidebar:
   order: 16
 ---

@@ -1,6 +1,6 @@
-# Find your way around
+# Find your way around Maglev
 
-_What each tab in Maglev does and how to customize tabs and search Settings._
+_Tour every tab in Maglev on Android, learn what Transfers, Browser, Search, and Settings do, and see how to customize tabs and search any setting._
 
 Maglev organizes everything into a bottom tab bar. You can hide or reorder tabs in **Settings → Appearance → Tabs**.
 

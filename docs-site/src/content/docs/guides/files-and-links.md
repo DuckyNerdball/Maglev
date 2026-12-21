@@ -1,6 +1,6 @@
 ---
 title: "Files, links and batches"
-description: "Download direct files, handle expired links, save cloud share links, and add many links at once."
+description: "Download direct HTTP files, refresh expired links, save cloud share links, and queue multiple downloads with pause, resume, and retry in Maglev."
 sidebar:
   order: 5
 ---

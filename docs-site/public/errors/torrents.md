@@ -1,6 +1,6 @@
-# Torrents
+# Torrent error messages
 
-_Messages when adding or downloading a torrent or magnet link._
+_Fix error messages when adding or downloading a torrent or magnet link in Maglev, including invalid links, tracker failures, and stalled peers._
 
 Messages you may see when adding a magnet link or `.torrent` file, or while a torrent runs.
 

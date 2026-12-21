@@ -1,6 +1,6 @@
 # Add many links at once
 
-_Paste a list of links or import a .txt file, review what Maglev found, and add the ones you want._
+_Paste a list of links or import a .txt file into Maglev, review every detected video, file, or magnet link, and add only the items you want._
 
 A list of links from a page, a chat, or a text file can go in together.
 

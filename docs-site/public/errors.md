@@ -1,6 +1,6 @@
-# Error messages
+# Maglev error messages reference
 
-_Find the message Maglev showed by area, and what to do next._
+_Look up every error message Maglev can show on Android by area: video sites, direct links and files, torrents, storage, debrid services, and startup._
 
 Every message Maglev can show, grouped by where it happened. Each entry has the exact message, what it means, and what to do.
 

@@ -1,6 +1,6 @@
-# Tips
+# Tips and shortcuts for Maglev
 
-_All in-app tips from Maglev grouped by topic._
+_All in-app tips from Maglev on Android, grouped by topic: saving links, video and audio options, playlists, torrents, storage, and shortcuts._
 
 Every tip shown inside Maglev, grouped by topic.
 

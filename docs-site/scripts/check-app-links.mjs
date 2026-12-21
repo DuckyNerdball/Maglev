@@ -34,7 +34,9 @@ const prefix = 'https://harshdayal.dev/maglev/docs';
 for (const u of urls) {
   const [urlPath, hash] = u.slice(prefix.length).split('#');
   const clean = (urlPath || '').replace(/^\/|\/$/g, '');
-  const htmlPath = clean ? path.join(distDir, clean, 'index.html') : path.join(distDir, 'index.html');
+  const dirHtml = clean ? path.join(distDir, clean, 'index.html') : path.join(distDir, 'index.html');
+  const fileHtml = clean ? path.join(distDir, `${clean}.html`) : path.join(distDir, 'index.html');
+  const htmlPath = fs.existsSync(dirHtml) ? dirHtml : fileHtml;
   if (!fs.existsSync(htmlPath)) {
     console.error(`check-app-links: missing page for ${u} (${htmlPath})`);
     failed = true;

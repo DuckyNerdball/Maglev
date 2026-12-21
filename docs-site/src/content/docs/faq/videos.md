@@ -1,6 +1,6 @@
 ---
-title: "Videos FAQ"
-description: "Answers about supported video sites, broken links, live streams, protected video, sign-in, and audio formats."
+title: "Videos and audio downloading FAQ"
+description: "Answers about supported video and music sites, broken links, live streams, protected videos, signing in for private links, and audio formats in Maglev."
 sidebar:
   order: 2
 ---

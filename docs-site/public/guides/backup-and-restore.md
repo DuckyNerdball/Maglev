@@ -1,6 +1,6 @@
-# Backup and restore
+# Backup and restore settings
 
-_Save your settings, bookmarks and lists to one file, and choose what to bring back on a new phone._
+_Export your Maglev settings, bookmarks, saved folders, feeds, and source lists to one backup file, and choose what to restore on a new Android phone._
 
 **Quick answer:** **Settings → Backup and restore → Export backup** saves your setup to one file. Restore lets you pick what to bring back.
 

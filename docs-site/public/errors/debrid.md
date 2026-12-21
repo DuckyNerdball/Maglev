@@ -1,6 +1,6 @@
-# Debrid
+# Debrid error messages
 
-_Messages shown when using a debrid service with torrents._
+_Fix error messages when sending torrents through TorBox, AllDebrid, Real-Debrid, or Offcloud, including API keys, expired plans, and failed jobs._
 
 Messages shown when a debrid service stops or refuses a torrent. Every stopped job can fall back to downloading directly. The messages use TorBox as the example service; yours shows its own name.
 

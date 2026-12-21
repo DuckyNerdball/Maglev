@@ -1,6 +1,6 @@
-# Glossary
+# Maglev glossary of terms
 
-_Plain-English explanations for words used in Maglev and these docs._
+_Plain-English explanations for words used across Maglev and its documentation, including magnet links, seeders, peers, HLS streams, SAF, and debrid._
 
 Short, plain-English meanings for terms you may see in Maglev.
 

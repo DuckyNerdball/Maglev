@@ -1,6 +1,6 @@
 # Save photos from posts
 
-_Save photos from public posts on Instagram, X, Bluesky, Pinterest, Tumblr and Flickr._
+_Save full-size photos and galleries from public posts on Instagram, X (Twitter), Bluesky, Pinterest, Tumblr, and Flickr directly on Android with Maglev._
 
 Maglev saves the pictures in a public post as well as its videos: share or paste the post link, then choose what to keep.
 

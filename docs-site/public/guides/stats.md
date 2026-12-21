@@ -1,6 +1,6 @@
-# Stats
+# Download stats and history
 
-_See what you downloaded, when, and how much, and choose what Maglev keeps._
+_View what you downloaded in Maglev, total data saved, source breakdowns, and records, and choose how long Maglev keeps local download history._
 
 **Quick answer:** Stats adds up what you downloaded on this phone: bytes, time, sources, speeds, blocked ads and records. Nothing leaves the phone.
 

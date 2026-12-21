@@ -1,6 +1,6 @@
 # Torrents and magnet links
 
-_What magnet links and torrents are, how to pick files in Maglev, and how to control sharing._
+_Learn what magnet links and .torrent files are, how to pick individual files before downloading in Maglev, and how to control seeding and sharing._
 
 **Quick answer:** Tap any magnet link or .torrent file (or share it to Maglev), tick only the files you want, and tap **Download**.
 

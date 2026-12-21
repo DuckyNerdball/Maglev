@@ -1,6 +1,6 @@
-# Permissions
+# Android permissions Maglev uses
 
-_Every Android permission Maglev declares, why it uses it, and what it never asks for._
+_Every Android permission Maglev declares, the exact feature that needs it, how to turn it off later, and the sensitive permissions Maglev never asks for._
 
 Maglev asks only for permissions a downloader needs. Most are normal permissions, which Android grants at install without a prompt. You see a prompt only for notifications (Android 13 and newer), storage (Android 10 and older), and the battery exemption when you tap **Allow** during first launch.
 

@@ -1,6 +1,6 @@
 ---
-title: "Torrents"
-description: "Messages when adding or downloading a torrent or magnet link."
+title: "Torrent error messages"
+description: "Fix error messages when adding or downloading a torrent or magnet link in Maglev, including invalid links, tracker failures, and stalled peers."
 sidebar:
   order: 3
 ---

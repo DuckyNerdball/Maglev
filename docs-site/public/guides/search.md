@@ -1,6 +1,6 @@
 # Search torrent sources
 
-_Search the sources you turned on, sort and filter results, and connect Jackett or Prowlarr._
+_Search torrent sources you enable in Maglev, sort and filter results by size or seeders, and optionally connect your own Jackett or Prowlarr server._
 
 **Quick answer:** Type a title in the **Search** tab. Maglev asks every source you turned on and merges the results.
 

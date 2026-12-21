@@ -1,6 +1,6 @@
 ---
 title: "Speed, queue and sharing"
-description: "Set speed limits, connections, how many transfers run at once, and when a torrent stops sharing."
+description: "Set download and upload speed limits, connections per torrent, active transfer counts, and automatic rules for when torrents stop sharing in Maglev."
 sidebar:
   order: 15
 ---

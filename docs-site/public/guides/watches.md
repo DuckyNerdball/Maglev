@@ -1,6 +1,6 @@
-# Watches
+# Saved search watches in Maglev
 
-_Save a search and get a notification when a new copy of a title appears._
+_Save a search query as a Watch in Maglev and get an Android notification whenever a matching new copy or release appears across your enabled sources._
 
 A **watch** saves a search and checks it again on a schedule, so you hear about a new release without searching for it.
 

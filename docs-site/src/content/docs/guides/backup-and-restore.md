@@ -1,6 +1,6 @@
 ---
-title: "Backup and restore"
-description: "Save your settings, bookmarks and lists to one file, and choose what to bring back on a new phone."
+title: "Backup and restore settings"
+description: "Export your Maglev settings, bookmarks, saved folders, feeds, and source lists to one backup file, and choose what to restore on a new Android phone."
 sidebar:
   order: 26
 ---

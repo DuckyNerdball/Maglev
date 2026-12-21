@@ -54,8 +54,8 @@ if (wrong.length) console.error(`Group names a guide that is gone: ${wrong.join(
 
 const lines = [
   '---',
-  'title: "All guides"',
-  'description: "Every guide on this site, grouped by what you want to do."',
+  'title: "All Maglev user guides"',
+  'description: "Browse every Maglev user guide for Android, grouped by saving videos and files, torrents, managing transfers, browsing, and app settings."',
   'sidebar:',
   '  order: 0',
   '  label: "All guides"',

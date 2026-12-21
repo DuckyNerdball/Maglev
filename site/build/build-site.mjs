@@ -1093,8 +1093,8 @@ function brandJson() {
 
 function brandPage(cmp) {
   const url = abs('brand');
-  const title = 'Maglev logo, icon and colours';
-  const desc = 'Download the Maglev app icon, mark, wordmark and social preview, with the brand colours.';
+  const title = 'Maglev brand assets: logo, icon and colours';
+  const desc = 'Download the official Maglev app icon, pixel train mark, wordmark SVG, and social preview image, along with the exact brand colour palette.';
   const ld = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -1173,7 +1173,7 @@ ${footer(HOME, { compare: !!cmp })}
 
 // GitHub Pages serves 404.html at whatever path was asked for, so relative paths would break:
 // its assets and links are root-absolute under BASE_PATH like every other page.
-const notFound = (cmp) => `${head({ title: 'Page not found | Maglev', desc: 'This page does not exist. Go to the Maglev home page to download the app.', base: A, noindex: true })}
+const notFound = (cmp) => `${head({ title: 'Page not found | Maglev for Android', desc: 'This Maglev page does not exist or has moved. Return to the Maglev home page to download the Android app or browse the user documentation.', base: A, noindex: true })}
 <script src="${A}assets/site.js" defer></script>
 </head>
 <body class="nf-body">
