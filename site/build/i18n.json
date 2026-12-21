@@ -1,0 +1,340 @@
+{
+  "languages": [
+    {
+      "code": "fa",
+      "hreflang": "fa",
+      "dir": "rtl",
+      "label": "فارسی",
+      "title": "Maglev APK: دانلودر رایگان ویدیو، لینک و تورنت برای اندروید",
+      "description": "برنامه رایگان و متن‌باز اندروید برای دانلود ویدیو از یوتیوب، اینستاگرام و ایکس، فایل‌های چندبخشی، مگنت و تورنت بدون تبلیغات و حساب کاربری.",
+      "h1": "تقریباً هر لینکی را دانلود کنید. یک برنامه کوچک.",
+      "lead": "برنامه رایگان و متن‌باز اندروید برای دانلود ویدیوهای یوتیوب، اینستاگرام، ایکس، ردیت و تیک‌تاک، فایل‌های وب، لینک‌های مگنت و تورنت. بدون تبلیغات، بدون ردیابی و بدون نیاز به حساب کاربری.",
+      "downloadBtn": "دانلود APK",
+      "sourceBtn": "کد منبع",
+      "docsBtn": "راهنما (انگلیسی)",
+      "featuresTitle": "امکانات اصلی",
+      "features": [
+        ["ویدیو و صدا", "پشتیبانی از بیش از ۱۰۰۰ سایت از جمله یوتیوب، اینستاگرام و ایکس با انتخاب کیفیت تا 4K یا فقط صدا \u2066(Opus, M4A, MP3)\u2069."],
+        ["تورنت و مگنت", "باز کردن لینک مگنت و فایل تورنت، انتخاب فایل‌های دلخواه، جست‌وجو در بیش از ۴۰ منبع و محدودیت وای‌فای یا VPN."],
+        ["دانلود چندبخشی فایل", "دانلود فایل‌های مستقیم تا ۳۲ بخش هم‌زمان همراه با توقف، ادامه و تلاش مجدد خودکار."],
+        ["مرورگر با مسدودکننده تبلیغات", "مسدودسازی تبلیغات و ردیاب‌ها و شناسایی خودکار جریان‌های HLS و DASH در صفحات وب."]
+      ],
+      "faqTitle": "پرسش‌های متداول",
+      "faq": [
+        ["آیا برنامه Maglev رایگان و امن است؟", "بله. Maglev رایگان و متن‌باز (GPL-3.0) است، تبلیغات و ردیابی ندارد و نسخه‌های رسمی آن فقط از طریق GitHub Releases و Obtainium منتشر می‌شوند."],
+        ["آیا نسخه مود شده (Mod APK) برای Maglev وجود دارد؟", "نیازی به نسخه مود شده نیست. تمام امکانات Maglev از قبل رایگان و بدون تبلیغات است. از دانلود فایل‌های غیررسمی خودداری کنید."],
+        ["به چه نسخه اندرویدی نیاز دارد؟", "اندروید ۷.۰ و جدیدتر."]
+      ],
+      "englishNote": "مستندات کامل، مقایسه برنامه‌ها و جزئیات نسخه‌ها به زبان انگلیسی در دسترس است.",
+      "respect": "فقط محتوایی را دانلود کنید که حق ذخیره آن را دارید."
+    },
+    {
+      "code": "hi",
+      "hreflang": "hi",
+      "dir": "ltr",
+      "label": "हिन्दी",
+      "title": "Maglev APK: Android के लिए फ्री वीडियो और टॉरेंट डाउनलोडर",
+      "description": "YouTube, Instagram, X वीडियो, डायरेक्ट फाइलें, मैग्नेट लिंक और टॉरेंट डाउनलोड करने के लिए फ्री, ओपन-सोर्स Android ऐप। कोई विज्ञापन या अकाउंट नहीं।",
+      "h1": "लगभग कोई भी लिंक डाउनलोड करें। एक छोटा ऐप।",
+      "lead": "Maglev एक फ्री और ओपन-सोर्स Android ऐप है जो YouTube, Instagram, X, Reddit और TikTok वीडियो, डायरेक्ट फाइलें, मैग्नेट लिंक और टॉरेंट एक ही जगह डाउनलोड करता है। कोई विज्ञापन नहीं, कोई ट्रैकिंग नहीं, कोई अकाउंट नहीं।",
+      "downloadBtn": "APK डाउनलोड करें",
+      "sourceBtn": "सोर्स कोड",
+      "docsBtn": "गाइड (English)",
+      "featuresTitle": "मुख्य फीचर्स",
+      "features": [
+        ["वीडियो और ऑडियो", "yt-dlp के साथ 1000+ साइट्स से 4K तक क्वालिटी चुनें या सिर्फ ऑडियो (Opus, M4A, MP3) सेव करें।"],
+        ["टॉरेंट और मैग्नेट लिंक", "ज़रूरी फाइलें चुनें, 40+ सोर्स पर सर्च करें, और Wi-Fi या VPN नियम सेट करें।"],
+        ["मल्टी-पार्ट फाइल डाउनलोड", "सीधे लिंक के लिए 32 पार्ट्स तक स्पीड, पॉज़, रिज़्यूम और ऑटो-रीट्राई।"],
+        ["ऐड-ब्लॉक ब्राउज़र", "इन-बिल्ट ब्राउज़र जो विज्ञापन रोकता है और HLS/DASH स्ट्रीम को पहचानता है।"]
+      ],
+      "faqTitle": "अक्सर पूछे जाने वाले सवाल",
+      "faq": [
+        ["क्या Maglev फ्री और सुरक्षित है?", "हाँ। यह GPL-3.0 के तहत ओपन-सोर्स है, इसमें कोई विज्ञापन या ट्रैकिंग नहीं है। APK केवल आधिकारिक GitHub Releases या Obtainium से ही डाउनलोड करें।"],
+        ["क्या Maglev Mod APK की ज़रूरत है?", "नहीं। Maglev पहले से ही पूरी तरह फ्री है और कोई भी फीचर लॉक नहीं है। नकली मॉड APK साइट्स से बचें।"],
+        ["किस Android वर्ज़न पर चलता है?", "Android 7.0 या उससे ऊपर।"]
+      ],
+      "englishNote": "पूरे गाइड, तुलना और रिलीज़ नोट्स अंग्रेज़ी में उपलब्ध हैं।",
+      "respect": "केवल वही कंटेंट डाउनलोड करें जिसे सेव करने का आपके पास अधिकार है।"
+    },
+    {
+      "code": "ur",
+      "hreflang": "ur",
+      "dir": "rtl",
+      "label": "اردو",
+      "title": "Maglev APK: اینڈرائیڈ کے لیے مفت ویڈیو اور ٹورنٹ ڈاؤنلوڈر",
+      "description": "یوٹیوب، انسٹاگرام اور ایکس ویڈیوز، فائلوں، میگنیٹ لنکس اور ٹورنٹ کے لیے مفت اور اوپن سورس اینڈرائیڈ ایپ۔ بغیر اشتہارات اور اکاؤنٹ کے۔",
+      "h1": "تقریباً ہر لنک ڈاؤنلوڈ کریں۔ ایک چھوٹی ایپ۔",
+      "lead": "Maglev ایک مفت اور اوپن سورس اینڈرائیڈ ایپ ہے جو یوٹیوب، انسٹاگرام، ایکس، ریڈٹ اور ٹک ٹاک ویڈیوز، ویب فائلیں، میگنیٹ لنکس اور ٹورنٹ ایک ہی جگہ ڈاؤنلوڈ کرتی ہے۔ کوئی اشتہار نہیں، کوئی ٹریکنگ نہیں۔",
+      "downloadBtn": "APK ڈاؤنلوڈ کریں",
+      "sourceBtn": "سورس کوڈ",
+      "docsBtn": "گائیڈ (انگریزی)",
+      "featuresTitle": "اہم خصوصیات",
+      "features": [
+        ["ویڈیو اور آڈیو", "yt-dlp کے ذریعے 1000+ سائٹس سے 4K تک کوالٹی یا صرف آڈیو \u2066(Opus, M4A, MP3)\u2069 محفوظ کریں۔"],
+        ["ٹورنٹ اور میگنیٹ لنکس", "صرف مطلوبہ فائلیں منتخب کریں، 40+ ذرائع پر تلاش کریں، اور Wi-Fi یا VPN قوانین لگائیں۔"],
+        ["ملٹی پارٹ ڈاؤنلوڈ", "فائلوں کے لیے 32 حصوں تک رفتار، پاز، ریزیوم اور خودکار دوبارہ کوشش۔"],
+        ["ایڈ بلاک براؤزر", "بلٹ ان براؤزر جو اشتہارات روکتا ہے اور HLS/DASH ویڈیوز پہچانتا ہے۔"]
+      ],
+      "faqTitle": "عام سوالات",
+      "faq": [
+        ["کیا Maglev مفت اور محفوظ ہے؟", "جی ہاں۔ یہ GPL-3.0 کے تحت اوپن سورس ہے اور بغیر اشتہارات کے ہے۔ ہمیشہ صرف GitHub Releases یا Obtainium سے ڈاؤنلوڈ کریں۔"],
+        ["کیا Maglev کا Mod APK موجود ہے؟", "اس کی ضرورت نہیں۔ تمام فیچرز پہلے ہی مفت اور بغیر اشتہارات کے ہیں۔ غیر سرکاری سائٹس سے بچیں۔"],
+        ["کون سا اینڈرائیڈ ورژن درکار ہے؟", "اینڈرائیڈ 7.0 یا اس سے نیا۔"]
+      ],
+      "englishNote": "مکمل دستاویزات اور موازنہ انگریزی میں دستیاب ہیں۔",
+      "respect": "صرف وہی مواد ڈاؤنلوڈ کریں جسے محفوظ کرنے کا آپ کو حق ہے۔"
+    },
+    {
+      "code": "bn",
+      "hreflang": "bn",
+      "dir": "ltr",
+      "label": "বাংলা",
+      "title": "Maglev APK: Android-এর জন্য ফ্রি ভিডিও ও টরেন্ট ডাউনলোডার",
+      "description": "YouTube, Instagram ও X ভিডিও, ফাইল, ম্যাগনেট লিঙ্ক এবং টরেন্ট ডাউনলোডের জন্য ফ্রি ও ওপেন-সোর্স Android অ্যাপ। বিজ্ঞাপন বা অ্যাকাউন্ট ছাড়াই।",
+      "h1": "প্রায় যেকোনো লিঙ্ক ডাউনলোড করুন। একটি ছোট অ্যাপ।",
+      "lead": "Maglev একটি ফ্রি এবং ওপেন-সোর্স Android অ্যাপ যা YouTube, Instagram, X, Reddit ও TikTok ভিডিও, সরাসরি ফাইল, ম্যাগনেট লিঙ্ক এবং টরেন্ট এক অ্যাপেই ডাউনলোড করে। কোনো বিজ্ঞাপন বা ট্র্যাকিং নেই।",
+      "downloadBtn": "APK ডাউনলোড করুন",
+      "sourceBtn": "সোর্স কোড",
+      "docsBtn": "গাইড (English)",
+      "featuresTitle": "মূল ফিচার",
+      "features": [
+        ["ভিডিও ও অডিও", "yt-dlp দিয়ে 1000+ সাইট থেকে 4K পর্যন্ত কোয়ালিটি অথবা শুধু অডিও (Opus, M4A, MP3) সেভ করুন।"],
+        ["টরেন্ট ও ম্যাগনেট", "দরকারি ফাইল বেছে নিন, 40+ সোর্সে সার্চ করুন এবং Wi-Fi বা VPN নিয়ম সেট করুন।"],
+        ["মাল্টি-পার্ট ডাউনলোড", "ফাইলের জন্য ৩২ পার্ট পর্যন্ত গতি, পজ, রিজিউম ও অটো-রিট্রাই।"],
+        ["অ্যাড-ব্লক ব্রাউজার", "ইন-বিল্ট ব্রাউজার যা বিজ্ঞাপন ব্লক করে এবং HLS/DASH স্ট্রিম শনাক্ত করে।"]
+      ],
+      "faqTitle": "সাধারণ প্রশ্ন",
+      "faq": [
+        ["Maglev কি ফ্রি এবং নিরাপদ?", "হ্যাঁ। এটি GPL-3.0 ওপেন-সোর্স, কোনো বিজ্ঞাপন বা ট্র্যাকিং নেই। শুধু GitHub Releases বা Obtainium থেকে APK ডাউনলোড করুন।"],
+        ["Maglev Mod APK কি দরকার?", "না। সব ফিচার আগে থেকেই সম্পূর্ণ ফ্রি। অননুমোদিত মড APK সাইট এড়িয়ে চলুন।"],
+        ["কোন Android ভার্সন লাগবে?", "Android 7.0 বা তার পরের ভার্সন।"]
+      ],
+      "englishNote": "সম্পূর্ণ ডকুমেন্টেশন ও তুলনা ইংরেজিতে রয়েছে।",
+      "respect": "শুধুমাত্র সেই কনটেন্টই ডাউনলোড করুন যা সেভ করার অধিকার আপনার আছে।"
+    },
+    {
+      "code": "ar",
+      "hreflang": "ar",
+      "dir": "rtl",
+      "label": "العربية",
+      "title": "Maglev APK: تطبيق مجاني لتحميل الفيديو والتورنت لأندرويد",
+      "description": "تطبيق أندرويد مجاني ومفتوح المصدر لتحميل فيديوهات يوتيوب وإنستغرام وإكس والملفات والتورنت دون إعلانات أو تتبع أو حساب.",
+      "h1": "حمّل أي رابط تقريباً. تطبيق واحد صغير.",
+      "lead": "Maglev تطبيق أندرويد مجاني ومفتوح المصدر لتحميل فيديوهات يوتيوب وإنستغرام وإكس وريديت وتيك توك، والملفات المباشرة، وروابط ماجنت والتورنت في مكان واحد. بلا إعلانات وبلا حساب.",
+      "downloadBtn": "تحميل APK",
+      "sourceBtn": "الشيفرة المصدرية",
+      "docsBtn": "الدليل (إنجليزي)",
+      "featuresTitle": "أبرز المزايا",
+      "features": [
+        ["الفيديو والصوت", "يدعم أكثر من 1000 موقع عبر yt-dlp بجودة حتى 4K أو صوت فقط \u2066(Opus, M4A, MP3)\u2069."],
+        ["التورنت والماجنت", "اختر الملفات التي تريدها، وابحث في أكثر من 40 مصدراً، وحدد قواعد Wi-Fi وVPN."],
+        ["تحميل متعدد الأجزاء", "سرعة حتى 32 جزءاً للملفات المباشرة مع الإيقاف والاستئناف وإعادة المحاولة."],
+        ["متصفح مانع للإعلانات", "متصفح مدمج يحظر الإعلانات ويكتشف بث HLS وDASH تلقائياً."]
+      ],
+      "faqTitle": "الأسئلة الشائعة",
+      "faq": [
+        ["هل تطبيق Maglev مجاني وآمن؟", "نعم. التطبيق مفتوح المصدر بترخيص GPL-3.0 ودون إعلانات أو تتبع. حمّله فقط من GitHub Releases أو Obtainium."],
+        ["هل توجد نسخة معدلة (Mod APK) من Maglev؟", "لا حاجة إليها. جميع المزايا مجانية بالكامل ولا توجد إعلانات. تجنّب مواقع النسخ المعدلة."],
+        ["ما إصدار أندرويد المطلوب؟", "أندرويد 7.0 أو أحدث."]
+      ],
+      "englishNote": "الدليل الكامل ومقارنة التطبيقات متوفرة باللغة الإنجليزية.",
+      "respect": "حمّل فقط المحتوى الذي يحق لك حفظه."
+    },
+    {
+      "code": "pt",
+      "hreflang": "pt-BR",
+      "dir": "ltr",
+      "label": "Português",
+      "title": "Maglev APK: Downloader Grátis de Vídeos e Torrents Android",
+      "description": "App Android gratuito e open source para baixar vídeos do YouTube, Instagram e X, arquivos em partes e torrents. Sem anúncios e sem conta.",
+      "h1": "Baixe quase qualquer link. Um app leve.",
+      "lead": "O Maglev é um app Android grátis e open source para baixar vídeos do YouTube, Instagram, X, Reddit e TikTok, arquivos diretos, links magnet e torrents em um só lugar. Sem anúncios, sem rastreamento e sem conta.",
+      "downloadBtn": "Baixar APK",
+      "sourceBtn": "Código-fonte",
+      "docsBtn": "Guia (Inglês)",
+      "featuresTitle": "Principais recursos",
+      "features": [
+        ["Vídeo e áudio", "Mais de 1.000 sites com yt-dlp em até 4K ou só áudio (Opus, M4A, MP3)."],
+        ["Torrents e magnets", "Escolha os arquivos desejados, busque em 40+ fontes e use regras de Wi-Fi ou VPN."],
+        ["Downloads em partes", "Até 32 conexões para arquivos diretos com pausa, retomada e nova tentativa automática."],
+        ["Navegador sem anúncios", "Bloqueador integrado que também detecta streams HLS e DASH nas páginas."]
+      ],
+      "faqTitle": "Perguntas frequentes",
+      "faq": [
+        ["O Maglev é grátis e seguro?", "Sim. É open source (GPL-3.0), sem anúncios e sem rastreamento. Baixe apenas pelo GitHub Releases ou Obtainium."],
+        ["Existe Maglev Mod APK?", "Não precisa. Todos os recursos já são gratuitos e sem anúncios. Evite sites de mod APK."],
+        ["Qual versão do Android é necessária?", "Android 7.0 ou superior."]
+      ],
+      "englishNote": "A documentação completa e os comparativos estão em inglês.",
+      "respect": "Baixe apenas o que você tem o direito de salvar."
+    },
+    {
+      "code": "es",
+      "hreflang": "es",
+      "dir": "ltr",
+      "label": "Español",
+      "title": "Maglev APK: Descargador Gratis de Videos y Torrents Android",
+      "description": "App Android gratuita y open source para descargar videos de YouTube, Instagram y X, archivos en partes y torrents. Sin anuncios ni cuenta.",
+      "h1": "Descarga casi cualquier enlace. Una app ligera.",
+      "lead": "Maglev es una app Android gratuita y de código abierto para descargar videos de YouTube, Instagram, X, Reddit y TikTok, archivos directos, enlaces magnet y torrents en un solo lugar. Sin anuncios, sin rastreo y sin cuenta.",
+      "downloadBtn": "Descargar APK",
+      "sourceBtn": "Código fuente",
+      "docsBtn": "Guía (Inglés)",
+      "featuresTitle": "Funciones principales",
+      "features": [
+        ["Video y audio", "Más de 1.000 sitios con yt-dlp en hasta 4K o solo audio (Opus, M4A, MP3)."],
+        ["Torrents y magnets", "Elige los archivos que quieras, busca en más de 40 fuentes y usa reglas de Wi-Fi o VPN."],
+        ["Descargas en partes", "Hasta 32 conexiones para archivos directos con pausa, reanudación y reintento automático."],
+        ["Navegador sin anuncios", "Bloqueador integrado que además detecta transmisiones HLS y DASH en las páginas."]
+      ],
+      "faqTitle": "Preguntas frecuentes",
+      "faq": [
+        ["¿Maglev es gratis y seguro?", "Sí. Es código abierto (GPL-3.0), sin anuncios y sin rastreo. Descárgalo solo desde GitHub Releases u Obtainium."],
+        ["¿Existe un Mod APK de Maglev?", "No hace falta. Todas las funciones ya son gratuitas y sin anuncios. Evita sitios de mod APK."],
+        ["¿Qué versión de Android necesita?", "Android 7.0 o superior."]
+      ],
+      "englishNote": "La documentación completa y las comparativas están en inglés.",
+      "respect": "Descarga solo contenido que tengas derecho a guardar."
+    },
+    {
+      "code": "fr",
+      "hreflang": "fr",
+      "dir": "ltr",
+      "label": "Français",
+      "title": "Maglev APK : Téléchargeur Vidéo et Torrent Android Gratuit",
+      "description": "App Android gratuite et open source pour télécharger des vidéos YouTube, Instagram et X, fichiers et torrents. Sans pub ni compte.",
+      "h1": "Téléchargez presque n'importe quel lien. Une appli légère.",
+      "lead": "Maglev est une application Android gratuite et open source pour télécharger des vidéos YouTube, Instagram, X, Reddit et TikTok, des fichiers directs, des liens magnet et des torrents au même endroit. Sans publicité, sans pistage et sans compte.",
+      "downloadBtn": "Télécharger l'APK",
+      "sourceBtn": "Code source",
+      "docsBtn": "Guide (Anglais)",
+      "featuresTitle": "Fonctionnalités clés",
+      "features": [
+        ["Vidéo et audio", "Plus de 1 000 sites avec yt-dlp jusqu'en 4K ou audio seul (Opus, M4A, MP3)."],
+        ["Torrents et magnets", "Choisissez vos fichiers, recherchez dans 40+ sources et définissez des règles Wi-Fi ou VPN."],
+        ["Téléchargements multi-parties", "Jusqu'à 32 connexions avec pause, reprise et nouvelle tentative automatique."],
+        ["Navigateur sans publicité", "Bloqueur intégré qui détecte aussi les flux HLS et DASH sur les pages web."]
+      ],
+      "faqTitle": "Questions fréquentes",
+      "faq": [
+        ["Maglev est-il gratuit et sûr ?", "Oui. Il est open source (GPL-3.0), sans pub ni pistage. Téléchargez-le uniquement sur GitHub Releases ou Obtainium."],
+        ["Existe-t-il un Mod APK de Maglev ?", "Inutile. Toutes les fonctions sont déjà gratuites et sans publicité. Évitez les sites de mod APK."],
+        ["Quelle version d'Android est requise ?", "Android 7.0 ou supérieur."]
+      ],
+      "englishNote": "La documentation complète et les comparatifs sont en anglais.",
+      "respect": "Téléchargez uniquement ce que vous avez le droit d'enregistrer."
+    },
+    {
+      "code": "zh",
+      "hreflang": "zh-Hans",
+      "dir": "ltr",
+      "label": "中文",
+      "title": "Maglev APK：免费开源的 Android 视频、文件与 BT 下载器",
+      "description": "免费开源的 Android 下载器，支持 YouTube、Instagram、X 视频、多线程直链、磁力链接和种子文件，无广告、无追踪、无需注册。",
+      "h1": "几乎可下载任意链接，只需一个小巧应用。",
+      "lead": "Maglev 是一款免费且开源的 Android 下载器，支持在一处下载 YouTube、Instagram、X、Reddit、TikTok 视频、直链文件、磁力链接与 BT 种子。无广告、无统计追踪、无需账号。",
+      "downloadBtn": "下载 APK",
+      "sourceBtn": "源代码",
+      "docsBtn": "文档（英文）",
+      "featuresTitle": "核心功能",
+      "features": [
+        ["视频与音频", "基于 yt-dlp 支持 1000+ 网站，最高 4K 画质或仅音频（Opus、M4A、MP3）。"],
+        ["磁力与种子下载", "支持按文件勾选、40+ 源搜索，以及仅 Wi-Fi 或仅 VPN 保护规则。"],
+        ["多线程分片下载", "直链最高 32 线程加速，支持暂停、续传与自动重试。"],
+        ["内置去广告浏览器", "屏蔽广告与追踪器，并自动嗅探网页中的 HLS 与 DASH 流媒体。"]
+      ],
+      "faqTitle": "常见问题",
+      "faq": [
+        ["Maglev 免费且安全吗？", "是的。它基于 GPL-3.0 开源，无广告、无追踪。请仅从官方 GitHub Releases 或 Obtainium 下载。"],
+        ["需要寻找 Maglev 破解版/修改版吗？", "不需要。所有功能均免费开放且无广告，请远离第三方修改版 APK 网站。"],
+        ["支持哪些 Android 版本？", "Android 7.0 及以上版本。"]
+      ],
+      "englishNote": "完整使用文档、功能对比与更新日志提供英文版本。",
+      "respect": "请仅下载你有权保存的内容。"
+    },
+    {
+      "code": "ja",
+      "hreflang": "ja",
+      "dir": "ltr",
+      "label": "日本語",
+      "title": "Maglev APK：Android向け無料動画・ファイル・トレントダウンローダー",
+      "description": "YouTube・Instagram・Xの動画、分割ファイル、マグネットリンク、トレントを1つで保存できる無料オープンソースAndroidアプリ。広告・アカウント不要。",
+      "h1": "ほぼすべてのリンクを保存。小さくシンプルなアプリ。",
+      "lead": "MaglevはYouTube、Instagram、X、Reddit、TikTokの動画、直接リンクのファイル、マグネットリンク、トレントを1つのアプリでダウンロードできる無料のオープンソースAndroidアプリです。広告・トラッキング・アカウント不要。",
+      "downloadBtn": "APKをダウンロード",
+      "sourceBtn": "ソースコード",
+      "docsBtn": "ガイド（英語）",
+      "featuresTitle": "主な機能",
+      "features": [
+        ["動画と音声", "yt-dlpで1,000以上のサイトに対応。最大4Kや音声のみ（Opus・M4A・MP3）で保存可能。"],
+        ["トレントとマグネット", "必要なファイルだけを選択、40以上のソース検索、Wi-Fi限定・VPN限定ルールに対応。"],
+        ["分割高速ダウンロード", "最大32並列のファイル取得に対応し、一時停止・再開・自動リトライが可能。"],
+        ["広告ブロックブラウザ", "広告やトラッカーを遮断し、ページ内のHLS・DASHストリームを自動検出します。"]
+      ],
+      "faqTitle": "よくある質問",
+      "faq": [
+        ["Maglevは無料で安全ですか？", "はい。GPL-3.0のオープンソースで、広告もトラッキングもありません。公式のGitHub ReleasesまたはObtainiumからのみ入手してください。"],
+        ["MaglevのMod APKは必要ですか？", "不要です。すべての機能が最初から無料で広告なしです。非公式のMod APKサイトは避けてください。"],
+        ["対応するAndroidバージョンは？", "Android 7.0以降に対応しています。"]
+      ],
+      "englishNote": "詳細なドキュメント・比較表・変更履歴は英語で提供しています。",
+      "respect": "保存する権利のあるコンテンツのみをダウンロードしてください。"
+    },
+    {
+      "code": "de",
+      "hreflang": "de",
+      "dir": "ltr",
+      "label": "Deutsch",
+      "title": "Maglev APK: Kostenloser Video- & Torrent-Downloader (Android)",
+      "description": "Kostenlose Open-Source-App für Android zum Download von YouTube-, Instagram- & X-Videos, Dateien und Torrents. Ohne Werbung oder Konto.",
+      "h1": "Fast jeden Link laden. Eine kleine App.",
+      "lead": "Maglev ist ein kostenloser Open-Source-Downloader für Android für Videos von YouTube, Instagram, X, Reddit und TikTok, direkte Dateien, Magnet-Links und Torrents an einem Ort. Ohne Werbung, ohne Tracking und ohne Konto.",
+      "downloadBtn": "APK herunterladen",
+      "sourceBtn": "Quellcode",
+      "docsBtn": "Doku (Englisch)",
+      "featuresTitle": "Wichtige Funktionen",
+      "features": [
+        ["Video & Audio", "Über 1.000 Seiten mit yt-dlp bis 4K oder nur Audio (Opus, M4A, MP3)."],
+        ["Torrents & Magnet-Links", "Einzelne Dateien auswählen, 40+ Quellen durchsuchen und WLAN-/VPN-Regeln festlegen."],
+        ["Multi-Part-Downloads", "Bis zu 32 Verbindungen mit Pause, Fortsetzen und automatischem Neuversuch."],
+        ["Browser mit Werbeblocker", "Blockiert Werbung und Tracker und erkennt HLS- sowie DASH-Streams direkt auf der Seite."]
+      ],
+      "faqTitle": "Häufige Fragen",
+      "faq": [
+        ["Ist Maglev kostenlos und sicher?", "Ja. Es ist Open Source (GPL-3.0), werbefrei und ohne Tracking. Lade die APK nur von GitHub Releases oder Obtainium herunter."],
+        ["Gibt es eine Maglev Mod APK?", "Nicht nötig. Alle Funktionen sind bereits kostenlos und werbefrei. Meide Drittanbieter-Mod-Seiten."],
+        ["Welche Android-Version wird benötigt?", "Android 7.0 oder neuer."]
+      ],
+      "englishNote": "Die vollständige Dokumentation und App-Vergleiche sind auf Englisch verfügbar.",
+      "respect": "Lade nur Inhalte herunter, die du speichern darfst."
+    },
+    {
+      "code": "ko",
+      "hreflang": "ko",
+      "dir": "ltr",
+      "label": "한국어",
+      "title": "Maglev APK: 무료 Android 동영상·파일·토렌트 다운로더",
+      "description": "YouTube, Instagram, X 동영상, 분할 파일, 마그넷 링크, 토렌트를 하나로 내려받는 무료 오픈소스 Android 앱. 광고·추적·계정 없음.",
+      "h1": "거의 모든 링크를 다운로드하세요. 가볍고 간단한 앱.",
+      "lead": "Maglev는 YouTube, Instagram, X, Reddit, TikTok 동영상, 직접 링크 파일, 마그넷 링크, 토렌트를 한곳에서 내려받는 무료 오픈소스 Android 앱입니다. 광고, 추적, 계정이 필요 없습니다.",
+      "downloadBtn": "APK 다운로드",
+      "sourceBtn": "소스 코드",
+      "docsBtn": "가이드 (영어)",
+      "featuresTitle": "주요 기능",
+      "features": [
+        ["동영상 및 오디오", "yt-dlp 기반으로 1,000개 이상 사이트에서 최대 4K 화질 또는 오디오 전용(Opus, M4A, MP3) 저장."],
+        ["토렌트 및 마그넷", "원하는 파일만 선택하고 40개 이상의 소스 검색, Wi-Fi 전용·VPN 전용 규칙 설정 지원."],
+        ["멀티파트 고속 다운로드", "최대 32개 분할 연결로 직접 파일을 빠르게 저장하며 일시정지·이어받기·자동 재시도 지원."],
+        ["광고 차단 브라우저", "광고와 추적기를 차단하고 웹페이지의 HLS 및 DASH 스트림을 자동 감지합니다."]
+      ],
+      "faqTitle": "자주 묻는 질문",
+      "faq": [
+        ["Maglev는 무료이고 안전한가요?", "네. GPL-3.0 오픈소스이며 광고와 추적이 없습니다. 공식 GitHub Releases 또는 Obtainium에서만 APK를 다운로드하세요."],
+        ["Maglev Mod APK가 필요한가요?", "필요 없습니다. 모든 기능이 이미 무료이며 광고도 없습니다. 비공식 모드 APK 사이트는 피하세요."],
+        ["어떤 Android 버전이 필요한가요?", "Android 7.0 이상이 필요합니다."]
+      ],
+      "englishNote": "전체 문서와 앱 비교 표는 영어로 제공됩니다.",
+      "respect": "저장할 권리가 있는 콘텐츠만 다운로드하세요."
+    }
+  ]
+}

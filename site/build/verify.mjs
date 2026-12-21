@@ -103,6 +103,21 @@ function guideList() {
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).guides : [];
 }
 
+/** The localized landing pages (i18n.json). */
+function i18nList() {
+  const file = path.join(HERE, 'i18n.json');
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).languages : [];
+}
+
+/** Checks that a page's hreflang alternate links include its own canonical URL. */
+function checkHreflang(name, html, canon, wantLang) {
+  const alts = [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)].map((m) => [m[1], m[2]]);
+  if (!alts.length) return fail(`${name}: missing hreflang alternate links`);
+  if (!alts.some(([lang, href]) => lang === wantLang && href === canon)) {
+    fail(`${name}: hreflang="${wantLang}" does not match canonical ${canon}`);
+  }
+}
+
 /** Title at most 60 characters, description at most 155, a direct answer of 40 to 60 words, HowTo and FAQ JSON-LD, no absolute claims. */
 function checkGuide(g) {
   const name = `${g.slug}/index.html`;
@@ -170,7 +185,8 @@ function checkSponsor() {
 }
 
 function staticChecks() {
-  const pages = ['index.html', 'compare/index.html', 'privacy/index.html', 'sponsor/index.html', 'brand/index.html', ...altSlugs().map((s) => `${s}/index.html`), ...guideList().map((g) => `${g.slug}/index.html`)].filter((p) => fs.existsSync(path.join(SITE, p)));
+  const langs = i18nList();
+  const pages = ['index.html', 'compare/index.html', 'privacy/index.html', 'sponsor/index.html', 'brand/index.html', ...altSlugs().map((s) => `${s}/index.html`), ...guideList().map((g) => `${g.slug}/index.html`), ...langs.map((l) => `${l.code}/index.html`)].filter((p) => fs.existsSync(path.join(SITE, p)));
   if (!pages.includes('compare/index.html')) fail('compare/index.html missing (is site/build/compare.json there?)');
   if (!pages.includes('privacy/index.html')) fail('privacy/index.html missing (content.json needs a privacy section)');
   if (!pages.includes('sponsor/index.html')) fail('sponsor/index.html missing (content.json needs a sponsor section)');
@@ -206,6 +222,14 @@ function staticChecks() {
   checkBrand();
   for (const s of altSlugs()) if (pages.includes(`${s}/index.html`) && !sm.includes(`/maglev/${s}</loc>`)) fail(`sitemap.xml lacks /maglev/${s}`);
   for (const g of guideList()) if (!sm.includes(`/maglev/${g.slug}</loc>`)) fail(`sitemap.xml lacks /maglev/${g.slug}`);
+  for (const l of langs) {
+    const name = `${l.code}/index.html`;
+    if (!pages.includes(name)) { fail(`${name} missing`); continue; }
+    const html = fs.readFileSync(path.join(SITE, name), 'utf8');
+    const canon = (html.match(/<link rel="canonical" href="([^"]+)"/) || [])[1];
+    checkHreflang(name, html, canon, l.hreflang);
+    if (!sm.includes(`/maglev/${l.code}</loc>`)) fail(`sitemap.xml lacks /maglev/${l.code}`);
+  }
   if (/<loc>[^<]*\/<\/loc>/.test(sm)) fail('sitemap.xml has a URL with a trailing slash');
 }
 
@@ -252,7 +276,7 @@ async function browserChecks(outDir) {
   const srv = await serve();
   const base = `http://localhost:${srv.address().port}${BASE_PATH}`;
 
-  const targets = [['index', base], ['compare', `${base}/compare`], ['privacy', `${base}/privacy`], ['sponsor', `${base}/sponsor`], ['brand', `${base}/brand`], ...altSlugs().map((s) => [s, `${base}/${s}`]), ...guideList().map((g) => [g.slug, `${base}/${g.slug}`]), ['404', `${base}/no/such/page`]];
+  const targets = [['index', base], ['compare', `${base}/compare`], ['privacy', `${base}/privacy`], ['sponsor', `${base}/sponsor`], ['brand', `${base}/brand`], ...altSlugs().map((s) => [s, `${base}/${s}`]), ...guideList().map((g) => [g.slug, `${base}/${g.slug}`]), ...i18nList().map((l) => [l.code, `${base}/${l.code}`]), ['404', `${base}/no/such/page`]];
   for (const [name, url] of targets) {
     for (const vp of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       const ctx = await browser.newContext({ viewport: vp });

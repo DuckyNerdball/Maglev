@@ -4,8 +4,8 @@
     {
       "slug": "youtube-downloader-android",
       "short": "YouTube",
-      "title": "YouTube downloader for Android, free and open source",
-      "description": "Download YouTube videos and Shorts on Android with Maglev. Paste a link, pick a quality, save. Free, open source, no ads, no account.",
+      "title": "YouTube Downloader for Android (No Ads, 4K & MP3) | Maglev",
+      "description": "Free, open source YouTube downloader APK for Android. Save videos up to 4K, Shorts, and Audio only (Opus, M4A, MP3) with pause and resume. No ads.",
       "h1": "YouTube downloader for Android",
       "answer": "Maglev is a free, open source YouTube downloader for Android. Share or paste a YouTube video or Shorts link, and a card opens right away, over the app you were in. Tap Download, or pick from up to 8 qualities, Audio only as Opus, M4A or MP3. It downloads, with pause and resume, into Download/Maglev. No ads, no account needed.",
       "stepsTitle": "How to download a YouTube video on Android",
@@ -136,8 +136,8 @@
     {
       "slug": "twitter-video-downloader",
       "short": "X (Twitter)",
-      "title": "X (Twitter) video downloader for Android, free",
-      "description": "Download X (Twitter) videos on Android with Maglev. Paste the post link, pick a quality. Free, open source, no ads, no account.",
+      "title": "X (Twitter) Video Downloader APK for Android (No Ads)",
+      "description": "Free, open source X (Twitter) video and photo downloader for Android. Works with x.com and twitter.com links, no ads, no tracking, no account.",
       "h1": "X (Twitter) video downloader for Android",
       "answer": "Maglev is a free, open source X (Twitter) video downloader for Android. Share or paste the link of a post with a video, and Maglev reads it with yt-dlp on your phone and shows up to 8 qualities. Pick one and it downloads into Download/Maglev. For videos that need your account, sign in to X in Maglev's browser.",
       "stepsTitle": "How to download a Twitter video on Android",
@@ -195,6 +195,72 @@
         [
           "Can Maglev save photos from X?",
           "Yes. Paste the post link and pick Photo to save each picture at full size, with no sign-in. A post with photos and videos opens on All, which saves every photo and video."
+        ]
+      ]
+    },
+    {
+      "slug": "torrent-downloader-android",
+      "short": "Torrents",
+      "title": "Torrent Downloader for Android (Free, No Ads) | Maglev",
+      "description": "Free, open source Android torrent client for magnet links and .torrent files. Pick files, search 40+ sources, set speed and VPN rules. No ads.",
+      "h1": "Torrent downloader for Android",
+      "answer": "Maglev is a free, open source torrent downloader for Android. Open a magnet link or .torrent file, pick only the files you want, and download with pause, resume, speed limits, and Wi-Fi or VPN rules. Maglev also includes 40+ torrent search sources, RSS feeds, and saved search Watches, with no ads and no account.",
+      "stepsTitle": "How to download a torrent on Android",
+      "steps": [
+        [
+          "Install Maglev",
+          "Get the official APK from [GitHub releases](https://github.com/Kaos599/Maglev/releases/latest), or add Maglev to Obtainium. Maglev needs Android 7 or later."
+        ],
+        [
+          "Open a magnet link or .torrent file",
+          "Tap a magnet link in your browser, open a .torrent file from your files app, or paste the link inside Maglev with +. You can also search enabled sources directly from the Search tab."
+        ],
+        [
+          "Pick the files you want",
+          "Before starting, tick only the files you need inside the torrent and choose which folder to save them to."
+        ],
+        [
+          "Control speed, data and sharing",
+          "Downloads run in the background with pause and resume. Set download or upload speed limits, Wi-Fi only, VPN-only protection, and when a finished torrent stops sharing in Settings."
+        ]
+      ],
+      "extra": {
+        "heading": "Play while downloading and optional debrid",
+        "body": [
+          "For video torrents, you can stream a file before the download finishes using an installed player on your phone such as VLC.",
+          "If you already pay for TorBox, AllDebrid, Real-Debrid or Offcloud, you can connect your account in Settings so torrents download over a direct link without peer sharing."
+        ]
+      },
+      "limits": [
+        "Download only files you have the right to share or save.",
+        "BitTorrent v2-only magnets and creating new .torrent files are not supported yet.",
+        "Streaming a torrent while it downloads needs an external player installed on Android, such as VLC.",
+        "Maglev is not on Google Play. Install it only from GitHub releases, Obtainium or another official source listed on the home page."
+      ],
+      "faq": [
+        [
+          "Is Maglev a free torrent downloader with no ads?",
+          "Yes. Maglev is GPL-3.0 open source with no ads, no tracking, and no account required."
+        ],
+        [
+          "Does Maglev support magnet links and .torrent files?",
+          "Yes. Tap any magnet link or .torrent file on Android and choose Maglev, or paste the magnet link directly inside the app."
+        ],
+        [
+          "Can I download only specific files inside a torrent?",
+          "Yes. Maglev lists every file inside the torrent so you can tick only the ones you want before or during the download."
+        ],
+        [
+          "Can Maglev stay restricted to Wi-Fi or a VPN?",
+          "Yes. In Settings → Network you can turn on Wi-Fi only and Only download over a VPN so transfers pause automatically when your connection changes."
+        ],
+        [
+          "Can I play a torrent video before it finishes?",
+          "Yes. Maglev streams the file locally so you can watch it in an installed video or audio player such as VLC while it downloads."
+        ],
+        [
+          "Where are downloaded torrent files saved?",
+          "In Download/Maglev on internal storage by default, or any custom folder you pick through Android's folder picker."
         ]
       ]
     }

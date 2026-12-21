@@ -1562,8 +1562,8 @@
     }
   ],
   "page": {
-    "title": "Maglev vs Seal, YTDLnis, 1DM+, ADM, LibreTorrent and Flud",
-    "description": "Honest comparison of Maglev against Seal, YTDLnis, NewPipe, 1DM+, ADM, FDM, LibreTorrent, BiglyBT and Flud, based on each app's own docs and store listings.",
+    "title": "Maglev vs Seal, YTDLnis, 1DM+, ADM, LibreTorrent & Flud",
+    "description": "Honest side-by-side comparison of Maglev vs Seal, YTDLnis, 1DM+, ADM, FDM, LibreTorrent, BiglyBT, and Flud across videos, torrents, and privacy.",
     "intro": "Each app below was built for a different job: some are dedicated yt-dlp video tools, some are pure torrent clients, and some are general download managers. This page compares them on their own strengths as well as what Maglev adds.",
     "sections": [
       {
