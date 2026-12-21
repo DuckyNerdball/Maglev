@@ -228,7 +228,22 @@ ${alternates ? `${alternates}\n` : ''}<meta name="theme-color" content="#05070A"
 <link rel="preload" href="${base}assets/fonts/silkscreen-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${base}assets/site.css">`;
 
-const ogTags = ({ title, desc, url }) => `<meta property="og:type" content="website">
+const OG_LOCALES = {
+  en: 'en_US',
+  fa: 'fa_IR',
+  hi: 'hi_IN',
+  ur: 'ur_PK',
+  bn: 'bn_BD',
+  ar: 'ar_AR',
+  pt: 'pt_BR',
+  es: 'es_ES',
+  fr: 'fr_FR',
+  zh: 'zh_CN',
+  ja: 'ja_JP',
+  de: 'de_DE',
+  ko: 'ko_KR',
+};
+const ogTags = ({ title, desc, url, locale = 'en_US' }) => `<meta property="og:type" content="website">
 <meta property="og:site_name" content="Maglev">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(desc)}">
@@ -237,7 +252,7 @@ const ogTags = ({ title, desc, url }) => `<meta property="og:type" content="webs
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="${esc(OG_ALT)}">
-<meta property="og:locale" content="en_US">
+<meta property="og:locale" content="${locale}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(desc)}">
@@ -1250,7 +1265,7 @@ function localizedPage(loc, cmp) {
     ],
   };
   return `${head({ title: loc.title, desc: loc.description, base: A, canonical: url, lang: loc.hreflang, dir: loc.dir, alternates: hreflangTags() })}
-${ogTags({ title: loc.title, desc: loc.description, url })}
+${ogTags({ title: loc.title, desc: loc.description, url, locale: OG_LOCALES[loc.code] || 'en_US' })}
 ${ldBlock(ld)}
 ${ldBlock(faqLd(loc.faq))}
 </head>

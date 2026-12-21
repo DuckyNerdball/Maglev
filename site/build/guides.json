@@ -252,7 +252,7 @@
         ],
         [
           "Can Maglev stay restricted to Wi-Fi or a VPN?",
-          "Yes. In Settings → Network and data you can turn on Wi-Fi only and VPN-only rules so transfers pause automatically when your connection changes."
+          "Yes. In Settings → Network you can turn on Wi-Fi only and Only download over a VPN so transfers pause automatically when your connection changes."
         ],
         [
           "Can I play a torrent video before it finishes?",
