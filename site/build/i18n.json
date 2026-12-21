@@ -307,6 +307,34 @@
       ],
       "englishNote": "Die vollständige Dokumentation und App-Vergleiche sind auf Englisch verfügbar.",
       "respect": "Lade nur Inhalte herunter, die du speichern darfst."
+    },
+    {
+      "code": "ko",
+      "hreflang": "ko",
+      "dir": "ltr",
+      "label": "한국어",
+      "title": "Maglev APK: 무료 Android 동영상·파일·토렌트 다운로더",
+      "description": "YouTube, Instagram, X 동영상, 분할 파일, 마그넷 링크, 토렌트를 하나로 내려받는 무료 오픈소스 Android 앱. 광고·추적·계정 없음.",
+      "h1": "거의 모든 링크를 다운로드하세요. 가볍고 간단한 앱.",
+      "lead": "Maglev는 YouTube, Instagram, X, Reddit, TikTok 동영상, 직접 링크 파일, 마그넷 링크, 토렌트를 한곳에서 내려받는 무료 오픈소스 Android 앱입니다. 광고, 추적, 계정이 필요 없습니다.",
+      "downloadBtn": "APK 다운로드",
+      "sourceBtn": "소스 코드",
+      "docsBtn": "가이드 (영어)",
+      "featuresTitle": "주요 기능",
+      "features": [
+        ["동영상 및 오디오", "yt-dlp 기반으로 1,000개 이상 사이트에서 최대 4K 화질 또는 오디오 전용(Opus, M4A, MP3) 저장."],
+        ["토렌트 및 마그넷", "원하는 파일만 선택하고 40개 이상의 소스 검색, Wi-Fi 전용·VPN 전용 규칙 설정 지원."],
+        ["멀티파트 고속 다운로드", "최대 32개 분할 연결로 직접 파일을 빠르게 저장하며 일시정지·이어받기·자동 재시도 지원."],
+        ["광고 차단 브라우저", "광고와 추적기를 차단하고 웹페이지의 HLS 및 DASH 스트림을 자동 감지합니다."]
+      ],
+      "faqTitle": "자주 묻는 질문",
+      "faq": [
+        ["Maglev는 무료이고 안전한가요?", "네. GPL-3.0 오픈소스이며 광고와 추적이 없습니다. 공식 GitHub Releases 또는 Obtainium에서만 APK를 다운로드하세요."],
+        ["Maglev Mod APK가 필요한가요?", "필요 없습니다. 모든 기능이 이미 무료이며 광고도 없습니다. 비공식 모드 APK 사이트는 피하세요."],
+        ["어떤 Android 버전이 필요한가요?", "Android 7.0 이상이 필요합니다."]
+      ],
+      "englishNote": "전체 문서와 앱 비교 표는 영어로 제공됩니다.",
+      "respect": "저장할 권리가 있는 콘텐츠만 다운로드하세요."
     }
   ]
 }
