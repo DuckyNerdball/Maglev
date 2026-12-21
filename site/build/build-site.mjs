@@ -107,7 +107,7 @@ const icon = (name, cls = 'px') => {
 
 const TITLE = 'Maglev: free video, link and torrent downloader for Android';
 const DESC =
-  'Free Android app that downloads YouTube, Instagram, X, Reddit, Vimeo and TikTok videos, multi-part files, magnets and torrents. Open source, no ads, no account. Android 7+.';
+  'Free Android app to download YouTube, Instagram, X, Reddit, and TikTok videos, files, magnets, and torrents. Open source, no ads, no account.';
 /** Alt text for the mark when it stands alone. The nav link keeps alt="" because the word Maglev is written beside it. */
 const MARK_ALT = 'Maglev logo, a pixel maglev train';
 const OG_ALT = 'The Maglev pixel train logo next to the words: Download almost any link. One small app.';
