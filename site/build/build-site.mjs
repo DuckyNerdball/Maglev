@@ -276,7 +276,7 @@ const header = (base, home, { compare = true, current = '' } = {}) => {
 </header>`;
 };
 
-const footer = (home, { compare = true } = {}) => `<footer class="foot">
+const footer = (home, { compare = true } = {}) => `<footer class="foot" dir="ltr">
   <div class="wrap foot-in">
     <p class="made">Made by <a href="${MAKER.url}" rel="author">${MAKER.name}</a></p>
     <ul class="foot-links">
@@ -1261,7 +1261,7 @@ ${header(A, HOME, { compare: !!cmp })}
   </div>
 </section>
 <section class="prose-sec" aria-labelledby="features-title">
-  <div class="wrap narrow prose">
+  <div class="wrap prose">
     <h2 class="h2" id="features-title">${esc(loc.featuresTitle)}</h2>
 ${loc.features.map(([h, p]) => `    <h3 class="h3">${esc(h)}</h3>\n    <p>${esc(p)}</p>`).join('\n')}
     <p class="meta">${esc(loc.englishNote)} <a href="${HOME}">English</a> · <a href="${BASE_PATH}/docs">Docs</a>${cmp ? ` · <a href="${COMPARE}">Compare apps</a>` : ''}</p>
@@ -1269,7 +1269,7 @@ ${loc.features.map(([h, p]) => `    <h3 class="h3">${esc(h)}</h3>\n    <p>${esc(
   </div>
 </section>
 <section class="faq" id="faq" aria-labelledby="faq-title">
-  <div class="wrap narrow">
+  <div class="wrap">
     <h2 class="h2" id="faq-title">${esc(loc.faqTitle)}</h2>
     <div class="faq-list">
 ${faqList(loc.faq)}

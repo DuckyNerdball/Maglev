@@ -274,6 +274,8 @@ section { padding: 56px 0; }
 .prose-sec { padding-top: 24px; }
 .prose .h2 { margin-top: 40px; }
 .prose .h2:first-child { margin-top: 0; }
+.prose .h3 { margin-top: 28px; }
+.prose .h2 + .h3 { margin-top: 20px; }
 .prose p { margin-top: 12px; color: var(--copy); overflow-wrap: anywhere; }
 .alt-list { margin: 12px 0 0; padding: 0; list-style: none; color: var(--copy); overflow-wrap: anywhere; }
 .alt-list li { padding: 12px 0; border-bottom: 1px solid var(--hairline); }
