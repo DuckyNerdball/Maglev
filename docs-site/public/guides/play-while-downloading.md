@@ -1,6 +1,6 @@
 # Play while downloading
 
-_Stream and watch or listen to a video inside an active torrent before the download finishes, using Maglev's built-in player or an external Android app._
+_Stream and watch or listen to a video inside an active torrent before it finishes downloading using an installed video or audio player such as VLC._
 
 A torrent's video or audio can play before the whole file arrives.
 
