@@ -442,6 +442,10 @@
     [
       "Does Boost mode use my mobile data?",
       "Only while it runs on Wi-Fi, and only up to your limit: 1 GB a day by default, which you can change to any amount from 50 MB to 1 TB, or turn off if your plan has unlimited mobile data. Boost mode is off by default."
+    ],
+    [
+      "Is there a Maglev mod APK?",
+      "No mod is needed. Maglev is already free, open source under GPL-3.0, and has no ads, no tracking, and no locked features. Download APKs only from the official [GitHub releases](https://github.com/Kaos599/Maglev/releases/latest) page or Obtainium, and avoid third-party mod APK sites."
     ]
   ],
   "howItWorks": [

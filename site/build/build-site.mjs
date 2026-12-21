@@ -105,7 +105,7 @@ const icon = (name, cls = 'px') => {
   return `<svg class="${cls}" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="${ICONS[name]}"/></svg>`;
 };
 
-const TITLE = 'Maglev: free video, link and torrent downloader for Android';
+const TITLE = 'Maglev APK: Free Video, Link & Torrent Downloader for Android';
 const DESC =
   'Free Android app to download YouTube, Instagram, X, Reddit, and TikTok videos, files, magnets, and torrents. Open source, no ads, no account.';
 /** Alt text for the mark when it stands alone. The nav link keeps alt="" because the word Maglev is written beside it. */
@@ -326,6 +326,7 @@ function indexLd() {
         '@type': ['SoftwareApplication', 'MobileApplication'],
         '@id': `${SITE_URL}#app`,
         name: 'Maglev',
+        alternateName: ['Maglev app', 'Maglev download manager', 'Maglev APK'],
         description:
           'A small Android downloader for almost any link: YouTube, Instagram and X videos, files, magnets and torrents. Free, open source, no ads, no account.',
         url: SITE_URL,
@@ -339,7 +340,20 @@ function indexLd() {
         isAccessibleForFree: true,
         license: LICENSE_URL,
         downloadUrl: RELEASES,
-        sameAs: [REPO],
+        installUrl: OBTAINIUM,
+        releaseNotes: `${SITE_URL}/docs/changelog`,
+        softwareHelp: { '@type': 'WebPage', name: 'Maglev Docs', url: `${SITE_URL}/docs` },
+        identifier: { '@type': 'PropertyValue', propertyID: 'APK Signing Certificate SHA-256', value: FINGERPRINT },
+        featureList: [
+          'Video and audio downloads from YouTube, Instagram, X (Twitter), Reddit, Vimeo, TikTok and 1,000+ yt-dlp sites',
+          'Magnet links and .torrent files with file selection, sequential playback in an external player, and seeding controls',
+          'Multi-part HTTP file downloads (up to 32 parts) with pause, resume and automatic retry',
+          'Built-in ad-blocking browser that detects HLS and DASH streams and downloadable files',
+          'Optional RSS feeds, saved search Watches, and 22 external subtitle sources',
+          'Optional debrid integration (TorBox, AllDebrid, Real-Debrid, Offcloud)',
+          'Open source under GPL-3.0 with no ads, no analytics and no account required',
+        ],
+        sameAs: [REPO, 'https://www.reddit.com/r/MaglevDownloader/'],
         image: { '@type': 'ImageObject', url: abs('assets/icon-512.png'), width: 512, height: 512, caption: 'The Maglev app icon: a pixel maglev train on a deep teal tile' },
         screenshot: C.screens.map((s) => ({ '@type': 'ImageObject', url: abs(`assets/screens/${s.id}-1080.webp`), width: 1080, height: 2400, caption: s.title, description: s.description })),
         author: PERSON_REF,
