@@ -57,8 +57,16 @@ const human = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', 
 const UPDATED_HUMAN = human(UPDATED);
 
 const C = JSON.parse(fs.readFileSync(path.join(HERE, 'content.json'), 'utf8'));
-/** Intent landing pages (YouTube, Instagram Reels, X). */
+/** Intent landing pages (YouTube, Instagram Reels, X, Torrents). */
 const G = JSON.parse(fs.readFileSync(path.join(HERE, 'guides.json'), 'utf8'));
+/** Localized landing pages for top countries in Search Console. */
+const I18N = JSON.parse(fs.readFileSync(path.join(HERE, 'i18n.json'), 'utf8'));
+const hreflangTags = () =>
+  [
+    `<link rel="alternate" hreflang="en" href="${SITE_URL}">`,
+    ...I18N.languages.map((l) => `<link rel="alternate" hreflang="${l.hreflang}" href="${abs(l.code)}">`),
+    `<link rel="alternate" hreflang="x-default" href="${SITE_URL}">`,
+  ].join('\n');
 
 // ---------------------------------------------------------------- helpers
 
@@ -200,15 +208,15 @@ ${body}
 
 // ---------------------------------------------------------------- shared chrome
 
-const head = ({ title, desc, base, canonical, noindex }) => `<!doctype html>
-<html lang="en">
+const head = ({ title, desc, base, canonical, noindex, lang = 'en', dir = 'ltr', alternates = '' }) => `<!doctype html>
+<html lang="${lang}"${dir === 'rtl' ? ' dir="rtl"' : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 ${noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${canonical}">`}
-<meta name="theme-color" content="#05070A">
+${alternates ? `${alternates}\n` : ''}<meta name="theme-color" content="#05070A">
 <meta name="color-scheme" content="dark">
 <meta name="author" content="${MAKER.name}">
 <link rel="author" href="${MAKER.url}">
@@ -283,6 +291,7 @@ const footer = (home, { compare = true } = {}) => `<footer class="foot">
       <li><a href="${BRAND}">Brand</a></li>
       <li><a href="${LICENSE_URL}" rel="noopener">GPL-3.0 licence</a></li>
     </ul>
+    <p class="fine">Languages: <a href="${HOME}" hreflang="en">English</a>${I18N.languages.map((l) => ` · <a href="${BASE_PATH}/${l.code}" hreflang="${l.hreflang}">${esc(l.label)}</a>`).join('')}</p>
     <p class="fine">Icons are <a href="https://github.com/halfmage/pixelarticons" rel="noopener">Pixelarticons</a> by Gerrit Halfmann (MIT). Fonts are Inter and Silkscreen (SIL Open Font License), served from this site. Maglev v${esc(VERSION)}, page updated ${esc(UPDATED_HUMAN)}.</p>
   </div>
 </footer>`;
@@ -416,7 +425,7 @@ function teaser(d) {
 }
 
 function index(cmp) {
-  return `${head({ title: TITLE, desc: DESC, base: A, canonical: SITE_URL })}
+  return `${head({ title: TITLE, desc: DESC, base: A, canonical: SITE_URL, alternates: hreflangTags() })}
 ${ogTags({ title: TITLE, desc: DESC, url: SITE_URL })}
 <script src="${A}assets/site.js" defer></script>
 <script src="${A}assets/download.js" defer></script>
@@ -1209,6 +1218,71 @@ ${footer(HOME, { compare: !!cmp })}
 </html>
 `;
 
+function localizedPage(loc, cmp) {
+  const url = abs(loc.code);
+  const ld = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        '@id': `${url}#webpage`,
+        url,
+        name: loc.title,
+        description: loc.description,
+        inLanguage: loc.hreflang,
+        isPartOf: { '@id': `${SITE_URL}#website` },
+        about: { '@id': `${SITE_URL}#app` },
+        dateModified: UPDATED,
+        author: PERSON_REF,
+      },
+      PERSON,
+    ],
+  };
+  return `${head({ title: loc.title, desc: loc.description, base: A, canonical: url, lang: loc.hreflang, dir: loc.dir, alternates: hreflangTags() })}
+${ogTags({ title: loc.title, desc: loc.description, url })}
+${ldBlock(ld)}
+${ldBlock(faqLd(loc.faq))}
+</head>
+<body>
+${header(A, HOME, { compare: !!cmp })}
+<script src="${A}assets/site.js" defer></script>
+<script src="${A}assets/download.js" defer></script>
+<main id="main">
+<section class="page-head" aria-labelledby="page-title">
+  <div class="grid-bg" aria-hidden="true"></div>
+  <div class="wrap">
+    <h1 id="page-title">${esc(loc.h1)}</h1>
+    <p class="lede">${esc(loc.lead)}</p>
+    <div class="ctas">
+      <a class="btn primary" href="${BAKED_APK}" data-dl="link" rel="noopener">${icon('download')}<span>${esc(loc.downloadBtn)}</span></a>
+      <a class="btn" href="${REPO}" rel="noopener">${icon('github')}<span>${esc(loc.sourceBtn)}</span></a>
+      <a class="btn" href="${BASE_PATH}/docs">${icon('external')}<span>${esc(loc.docsBtn)}</span></a>
+    </div>
+  </div>
+</section>
+<section class="prose-sec" aria-labelledby="features-title">
+  <div class="wrap narrow prose">
+    <h2 class="h2" id="features-title">${esc(loc.featuresTitle)}</h2>
+${loc.features.map(([h, p]) => `    <h3 class="h3">${esc(h)}</h3>\n    <p>${esc(p)}</p>`).join('\n')}
+    <p class="meta">${esc(loc.englishNote)} <a href="${HOME}">English</a> · <a href="${BASE_PATH}/docs">Docs</a>${cmp ? ` · <a href="${COMPARE}">Compare apps</a>` : ''}</p>
+    <p class="meta">${esc(loc.respect)}</p>
+  </div>
+</section>
+<section class="faq" id="faq" aria-labelledby="faq-title">
+  <div class="wrap narrow">
+    <h2 class="h2" id="faq-title">${esc(loc.faqTitle)}</h2>
+    <div class="faq-list">
+${faqList(loc.faq)}
+    </div>
+  </div>
+</section>
+</main>
+${footer(HOME, { compare: !!cmp })}
+</body>
+</html>
+`;
+}
+
 // ---------------------------------------------------------------- small files
 
 const sitemap = (cmp) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -1216,7 +1290,11 @@ const sitemap = (cmp) => `<?xml version="1.0" encoding="UTF-8"?>
   <url>
     <loc>${SITE_URL}</loc>
     <lastmod>${UPDATED}</lastmod>
-  </url>
+  </url>${I18N.languages.map((l) => `
+  <url>
+    <loc>${abs(l.code)}</loc>
+    <lastmod>${UPDATED}</lastmod>
+  </url>`).join('')}
   <url>
     <loc>${SITE_URL}/docs</loc>
     <lastmod>${UPDATED}</lastmod>
@@ -1320,6 +1398,7 @@ const files = {
 if (cmp) files['compare/index.html'] = comparePage(cmp);
 if (cmp) for (const alt of cmp.alternatives || []) files[`${alt.slug}/index.html`] = alternativePage(cmp, alt);
 for (const g of G.guides) files[`${g.slug}/index.html`] = guidePage(g);
+for (const loc of I18N.languages) files[`${loc.code}/index.html`] = localizedPage(loc, cmp);
 files['brand/index.html'] = brandPage(cmp);
 if (C.sponsor) files['sponsor/index.html'] = sponsorPage(C.sponsor, cmp);
 if (C.privacy) files['privacy/index.html'] = privacyPage(C.privacy, cmp);
